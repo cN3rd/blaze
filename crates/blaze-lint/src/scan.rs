@@ -4,10 +4,10 @@
 //!
 //! `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
+use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::vec::Vec;
 
-/// The hit offsets and their referenced bytes share one lifetime and allocator.
+/// The offsets in `hits` refer into the owned `data` buffer.
 pub struct ScanColumns<T> {
     pub hits: Vec<T>,
     pub data: Vec<u8>,
@@ -27,7 +27,7 @@ fn source_tokens(text: &str) -> Vec<SourceToken> {
     let mut toks = Vec::<SourceToken>::new();
     let mut opens = Vec::<usize>::new();
     let mut offset = 0usize;
-    for raw in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for raw in tokenize(text, FrontmatterAllowed::No) {
         let start = offset;
         offset += usize::try_from(raw.len).expect("token length fits usize");
         if matches!(raw.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
@@ -90,11 +90,9 @@ pub(crate) fn test_attribute<'a>(
 /// (replaces the standalone tokenizer formerly in `scripts/src/bin/fmts.rs`).
 pub mod core_fmt {
     
-use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-    use blaze_own::Alloc;
+use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
     use std::vec::Vec;
 
-    use crate::LintOutput;
 
     const MACROS: [&str; 8] =
         ["format", "write", "writeln", "format_args", "print", "println", "eprint", "eprintln"];
@@ -162,7 +160,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
         let mut opens = Vec::<usize>::new();
         let bytes = text.as_bytes();
         let mut offset = 0usize;
-        for raw in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
+        for raw in tokenize(text, FrontmatterAllowed::No) {
             let start = offset;
             let end = offset + usize::try_from(raw.len).expect("token length fits usize");
             offset = end;
@@ -348,19 +346,19 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
     }
 
     /// Scans `text` for all `core::fmt` sites (test code included; callers filter test lines).
-    pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> LintOutput<'a, Vec<CoreFmtHit>> {
+    pub fn scan(text: &str) -> Vec<CoreFmtHit> {
         {
-            let mut out = LintOutput::keep_std(Vec::new(), alloc);
-            scan_into(text, out.columns_mut(), alloc);
-            out.columns_mut().sort_unstable();
+            let mut out = Vec::new();
+            scan_into(text, &mut out);
+            out.sort_unstable();
             out
         }
     }
 
-    fn scan_into(text: &str, out: &mut Vec<CoreFmtHit>, alloc: Alloc<'_>) {
+    fn scan_into(text: &str, out: &mut Vec<CoreFmtHit>) {
         let toks = lex(text);
         let slice = toks.as_slice();
-        let mut members = blaze_own::cap::BitCol::from_elem(false, slice.len(), alloc);
+        let mut members = vec![false; slice.len()];
         let mut imports = false;
 
         for (i, tok) in slice.iter().enumerate() {
@@ -406,7 +404,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
                                 && matches!(slice[j - 1].kind, TokKind::Punct(b'{' | b','))
                             {
                                 imports = true;
-                                members.set(j, true);
+                                members[j] = true;
                                 out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::FmtPath });
                             }
                         }
@@ -422,14 +420,13 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
                     && text.get(tok.start..tok.end) == Some("fmt")
                     && is(slice, i + 1, TokKind::Path)
                     && (i == 0 || !is(slice, i - 1, TokKind::Path))
-                    && members.get(i) == Some(false);
+                    && !members[i];
                 if bare {
                     out.push(CoreFmtHit { byte: tok.start, kind: CoreFmtKind::FmtPath });
                 }
             }
         }
 
-        members.free();
         drop(toks);
     }
 }
@@ -437,13 +434,10 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 /// Pure-syntax scanner for binary magic byte literals (`b"BZ..."`, `b"BLZ..."`, and `const *MAGIC*`
 /// byte string literals) outside `#[cfg(test)]` / `#[test]` items (replaces `scripts/src/bin/magic.rs`).
 pub mod magic {
-    use blaze_own::cap::VecCompat;
-use blaze_lex::{LiteralKind, TokenKind};
-    use blaze_own::Alloc;
+use rustc_lexer::{LiteralKind, TokenKind};
     use std::vec::Vec;
 
     use super::{ScanColumns, SourceToken, source_tokens};
-    use crate::LintOutput;
 
     /// One decoded magic literal site inside a file, indexing into [`ScanColumns::data`].
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -454,9 +448,9 @@ use blaze_lex::{LiteralKind, TokenKind};
     }
 
     /// Flat arena-allocated magic hits for one file.
-    pub type MagicOut<'a> = LintOutput<'a, ScanColumns<MagicHit>>;
+    pub type MagicOut = ScanColumns<MagicHit>;
 
-    impl MagicOut<'_> {
+    impl MagicOut {
         #[inline]
         pub fn bytes_of(&self, hit: MagicHit) -> &[u8] {
             self.data.as_slice().get(hit.data_start..hit.data_end).unwrap_or(&[])
@@ -634,10 +628,10 @@ use blaze_lex::{LiteralKind, TokenKind};
 
     /// Scans `text` for non-test `b"BZ..."` / `b"BLZ..."` literals and `const *MAGIC*` byte
     /// string literals (`len >= 4`), deduplicated per file by exact byte content.
-    pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> MagicOut<'a> {
+    pub fn scan(text: &str) -> MagicOut {
         {
-            let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
-            scan_into(text, out.columns_mut());
+            let mut out = ScanColumns { hits: Vec::new(), data: Vec::new() };
+            scan_into(text, &mut out);
             out
         }
     }
@@ -725,12 +719,10 @@ use blaze_lex::{LiteralKind, TokenKind};
 /// flags, and Rust target triples) outside attributes and `extern "..."` ABIs.
 pub mod vocab {
     
-use blaze_lex::{LiteralKind, TokenKind};
-    use blaze_own::Alloc;
+use rustc_lexer::{LiteralKind, TokenKind};
     use std::vec::Vec;
 
     use super::{ScanColumns, source_tokens};
-    use crate::LintOutput;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     #[repr(u8)]
@@ -759,9 +751,9 @@ use blaze_lex::{LiteralKind, TokenKind};
         pub text_end: usize,
     }
 
-    pub type VocabOut<'a> = LintOutput<'a, ScanColumns<VocabHit>>;
+    pub type VocabOut = ScanColumns<VocabHit>;
 
-    impl VocabOut<'_> {
+    impl VocabOut {
         #[inline]
         pub fn bytes_of(&self, hit: VocabHit) -> &[u8] {
             self.data.as_slice().get(hit.text_start..hit.text_end).unwrap_or(&[])
@@ -859,10 +851,10 @@ use blaze_lex::{LiteralKind, TokenKind};
     }
 
     /// Scans `text` for closed-vocabulary string literals outside attributes and `extern "..."`.
-    pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> VocabOut<'a> {
+    pub fn scan(text: &str) -> VocabOut {
         {
-            let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
-            scan_into(text, out.columns_mut());
+            let mut out = ScanColumns { hits: Vec::new(), data: Vec::new() };
+            scan_into(text, &mut out);
             out
         }
     }
@@ -927,7 +919,6 @@ mod tests {
 
     #[test]
     fn core_fmt_scan_detects_all_five_columns() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = r#"use core::fmt;
 #[derive(Debug)]
 struct A;
@@ -936,7 +927,7 @@ impl fmt::Display for A {
 }
 fn p() { panic!("bare"); panic!("x = {x}"); }
 "#;
-        let hits = core_fmt::scan(src, alloc);
+        let hits = core_fmt::scan(src);
         let has = |kind| hits.iter().any(|hit| hit.kind == kind);
         assert!(has(core_fmt::CoreFmtKind::Display));
         assert!(has(core_fmt::CoreFmtKind::DebugDerive));
@@ -947,17 +938,15 @@ fn p() { panic!("bare"); panic!("x = {x}"); }
 
     #[test]
     fn absolute_fmt_impl_stops_at_the_header_boundary() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "impl ::core::fmt::Debug for X {} impl ::other::fmt::Debug for Y {}";
-        let hits = core_fmt::scan(src, alloc);
+        let hits = core_fmt::scan(src);
         assert!(hits.iter().filter(|h| h.kind == core_fmt::CoreFmtKind::DebugImpl).map(|h| h.byte).eq([0]));
     }
 
     #[test]
     fn nested_groups_do_not_duplicate_or_mask_fmt_sites() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = r#"derive(derive(Debug)) panic!(panic!("{}", x)) impl<T: Fn() -> X> Display for Y<T> {}"#;
-        let hits = core_fmt::scan(src, alloc);
+        let hits = core_fmt::scan(src);
         assert!(hits.iter().map(|h| h.kind).eq([
             core_fmt::CoreFmtKind::DebugDerive,
             core_fmt::CoreFmtKind::Macro,
@@ -967,9 +956,8 @@ fn p() { panic!("bare"); panic!("x = {x}"); }
 
     #[test]
     fn magic_dedup_preserves_first_offsets_and_compacts_in_source_order() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = r##"/* π */ br#"BZZZ"# b"BZ\x5aZ" b"BZAA" b"BZAA" b"BLZ00""##;
-        let out = magic::scan(src, alloc);
+        let out = magic::scan(src);
         assert_eq!(out.data.as_slice(), b"BZZZBZAABLZ00");
         assert_eq!(out.hits.len(), 3);
         assert_eq!(out.hits[0].byte, "/* π */ ".len());
@@ -979,7 +967,6 @@ fn p() { panic!("bare"); panic!("x = {x}"); }
 
     #[test]
     fn inner_test_gate_ends_at_the_containing_scope() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = r#"
 mod tests {
     #![cfg(all(unix, all(test, debug_assertions)))]
@@ -988,43 +975,40 @@ mod tests {
 }
 const C: &[u8] = b"BZCC";
 "#;
-        assert_eq!(magic::scan(src, alloc).data.as_slice(), b"BZCC");
-        assert!(magic::scan(r#"#![cfg(test)] const A: &[u8] = b"BZAA";"#, alloc).hits.is_empty());
+        assert_eq!(magic::scan(src).data.as_slice(), b"BZCC");
+        assert!(magic::scan(r#"#![cfg(test)] const A: &[u8] = b"BZAA";"#).hits.is_empty());
     }
 
     #[test]
     fn magic_skips_test_bodies_after_signature_groups() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = r#"
 #[cfg(test)] fn f() / {block} { let x = b"BZAA"; }
 #[test] fn g() using {fs} { let y = b"BZBB"; }
 #[cfg(test)] fn h() using {fs} / {block} { let z = b"BZCC"; }
 fn production() { let x = b"BZDD"; }
 "#;
-        assert_eq!(magic::scan(src, alloc).data.as_slice(), b"BZDD");
+        assert_eq!(magic::scan(src).data.as_slice(), b"BZDD");
     }
 
     #[test]
     fn magic_does_not_skip_production_alternatives() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = r#"
 #[cfg(all(unix, any(test, feature = "prod")))] const A: &[u8] = b"BZAA";
 #[cfg(all(unix, all(test, debug_assertions)))] const B: &[u8] = b"BZBB";
 "#;
-        let out = magic::scan(src, alloc);
+        let out = magic::scan(src);
         assert_eq!(out.data.as_slice(), b"BZAA");
     }
 
     #[test]
     fn magic_scan_finds_blaze_and_const_magic_outside_tests() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = r#"
 pub const A_MAGIC: [u8; 4] = *b"BZAA";
 pub const CUSTOM_MAGIC: [u8; 4] = *b"CUST";
 #[cfg(test)]
 mod tests { const IGNORED: [u8; 4] = *b"BZXX"; }
 "#;
-        let out = magic::scan(src, alloc);
+        let out = magic::scan(src);
         assert_eq!(out.hits.len(), 2);
         assert_eq!(out.bytes_of(out.hits[0]), b"BZAA");
         assert_eq!(out.bytes_of(out.hits[1]), b"CUST");
@@ -1032,7 +1016,6 @@ mod tests { const IGNORED: [u8; 4] = *b"BZXX"; }
 
     #[test]
     fn vocab_scanner_matches_env_flag_triple_and_skips_attrs() {
-        let alloc = blaze_own::testing::heap().alloc();
         let src = r#"
 #[doc = "BLAZE_IN_ATTR"]
 extern "C" fn abi() {}
@@ -1040,7 +1023,7 @@ fn f() {
     let _ = ("BLAZE_WORKERS", "--compile-all", "aarch64-apple-darwin", "plain text");
 }
 "#;
-        let out = vocab::scan(src, alloc);
+        let out = vocab::scan(src);
         let got = out.hits.iter().map(|&h| (h.kind, out.bytes_of(h)));
         assert!(got.eq([
             (vocab::VocabKind::Env, b"BLAZE_WORKERS".as_slice()),

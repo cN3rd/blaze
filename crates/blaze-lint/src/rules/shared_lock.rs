@@ -94,7 +94,7 @@ fn is_non_shared_lock_type(s: &str) -> bool {
 /// Fused single-pass entry point called from `Pass::on_word` on `WC_MOD_SHARED_LOCK` words and
 /// `NO_WORD` identifiers matching [`is_custom_lock_ident`] when `!t.in_attr()`.
 #[inline]
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some(tok) = view.tok(i) else { return };
     let word = tok.word();
 
@@ -155,7 +155,7 @@ pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
 /// Checks `.lock()`, `.try_lock()`, `.read()`, `.try_read()`, `.write()`, `.try_write()` on
 /// unambiguously lock-shaped receivers with zero arguments. Never fires on `io::Read::read(buf)`,
 /// `io::Write::write(buf)`, or `fs::File::lock()` (`file.lock()`).
-fn check_method_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, word: u16) {
+fn check_method_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word: u16) {
     let is_mutex_method = matches!(word, W_LOCK | W_TRY_LOCK);
     let is_rw_method = matches!(word, W_READ | W_TRY_READ | W_WRITE | W_TRY_WRITE);
     if !is_mutex_method && !is_rw_method {
@@ -500,11 +500,10 @@ mod tests {
         );
 
         // Actionable diagnostic message carries share-nothing replacements & allow hatch.
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(m: Arc<Mutex<BTreeMap<K, V>>>) { let _ = m; }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         let s = msg.as_str();

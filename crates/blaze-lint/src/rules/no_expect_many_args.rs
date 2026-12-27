@@ -30,7 +30,7 @@ const EXPECT_TOO_MANY_ARGS: u8 = 0;
 /// Fused single-pass entry point called on `#` when `SAW_TOO_MANY_ARGS` is set.
 #[inline]
 pub(crate) fn check_attr_at(
-    view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, next_test: &mut (usize, bool),
+    view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, next_test: &mut (usize, bool),
 ) -> Option<usize> {
     let (inner, bracket) = if view.punct(i + 1, b'!') && view.punct(i + 2, b'[') {
         (true, i + 2)

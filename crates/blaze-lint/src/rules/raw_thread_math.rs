@@ -11,7 +11,6 @@
 //! `#[allow(blaze::raw_thread_math)]` / `#[expect(blaze::raw_thread_math)]` /
 //! `#![allow(blaze::raw_thread_math)]`.
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use crate::rules::scope_track::{is_locally_allowed, path_start};
@@ -58,11 +57,11 @@ impl Stream {
         Self { frames: Vec::new() }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.frames);
     }
 
-    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         while self.frames.last().is_some_and(|frame| i >= frame.close) {
             self.frames.pop();
         }
@@ -235,11 +234,10 @@ mod tests {
             ) == [("raw-workgroup-barrier", "gpu::workgroup_barrier()")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "#[gpu::kernel]\nfn k(t: Thread) { let _ = t.global().x * 4 + 1; workgroup_barrier(); }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 2);
         let msg0 = message(&only, src, &out, &out.list[0]);
         assert!(msg0.as_str().contains("gpu::Tiles"), "msg0: {}", msg0.as_str());

@@ -204,11 +204,10 @@ mod tests {
 
     #[test]
     fn specific_rule_owns_the_discard_when_both_run() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let rules = RuleSet::only(&[R, Rule::DiscardedError]);
         let text = "fn f() { let _ = file.flush(); let _ = work().ok(); }";
-        assert!(lint(&rules, &Unit { text, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        assert!(lint(&rules, &Unit { text, holes: &[], scope: FILE }, &mut out).is_ok());
         assert_eq!(out.list.len(), 2);
         assert!(out.list.iter().all(|finding| finding.template.rule() == R));
     }

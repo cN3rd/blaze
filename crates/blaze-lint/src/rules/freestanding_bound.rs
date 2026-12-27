@@ -63,7 +63,7 @@ const DURATIONS: [&str; 4] = ["from_secs", "from_millis", "from_micros", "from_n
 
 /// Sized constructors and `const` bounds. Unsized constructors are decided at their close.
 #[inline]
-pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, word_id: u16, root_allowed: bool) {
+pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16, root_allowed: bool) {
     match word_id {
         W_FRAME => sized_constructor(view, sink, i, "with_reserve", root_allowed),
         W_SHARED_BUMP => sized_constructor(view, sink, i, "new", root_allowed),
@@ -86,7 +86,7 @@ impl Stream {
     /// Each duration has a single diagnostic site even under many nested waits.
     /// At a constructor close the most recent Tag or RootOpts determines membership
     /// in its arguments, including nested expressions, without rescanning the span.
-    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         let Some(token) = view.tok(i) else { return };
         match token.k {
             K::P(b'(') if wait_opener(view, i) && view.closing(i).is_some() => self.open_waits += 1,
@@ -148,7 +148,7 @@ fn piped_wait(view: &View<'_, '_>, last: usize) -> bool {
     view.tok(at).is_some_and(|t| WAITS.contains(&t.word())) && crate::loop_tokens::terminal_target(view, at)
 }
 
-fn sized_constructor(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, name: &str, root_allowed: bool) {
+fn sized_constructor(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, name: &str, root_allowed: bool) {
     let open = i + 4;
     if !view.colons(i + 1) || !view.is_ident(i + 3, name) || !view.punct(open, b'(') {
         return;
@@ -183,7 +183,7 @@ fn literal_arg(view: &View<'_, '_>, from: usize, close: usize) -> Option<usize> 
     (ints > 0 && j > from).then_some(j - 1)
 }
 
-fn bound_const(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+fn bound_const(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     // `const NAME : usize =`, never `const fn` nor `const _`.
     let Some(name) = view.ident(i + 1) else { return };
     if !(view.punct(i + 2, b':') && view.is_ident(i + 3, "usize") && view.punct(i + 4, b'=')) {
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn nested_waits_report_each_literal_once() {
-        let mut src = blaze_own::FixedString::<16384>::new();
+        let mut src = arrayvec::ArrayString::<16384>::new();
         assert!(src.try_push_str("fn f() { ").is_ok());
         for _ in 0..2048 {
             assert!(src.try_push_str("wait(").is_ok());

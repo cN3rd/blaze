@@ -365,7 +365,7 @@ pub fn file_part(file: ContentId, units: &[Part]) -> Option<Part> {
 /// literals' counts; nothing when none, or when the rule does not run: `variants` is `None`).
 pub trait UnitKey {
     /// Unit `at` of `text` (`units` planned from it), whose own text is `own`, in `scope`.
-    fn source(units: &Units<'_>, at: usize, text: &str, own: &OwnUnit<'_>, scope: Scope, marks: RootMarks, variants: Option<&Variants<'_>>) -> Result<ContentId, &'static str>;
+    fn source(units: &Units, at: usize, text: &str, own: &OwnUnit, scope: Scope, marks: RootMarks, variants: Option<&Variants>) -> Result<ContentId, &'static str>;
 }
 
 /// The unit as its pass reads it ([`OwnUnit`]): its own text, each child one mark, with the
@@ -376,7 +376,7 @@ pub trait UnitKey {
 pub struct Structural;
 
 impl UnitKey for Structural {
-    fn source(units: &Units<'_>, at: usize, _text: &str, own: &OwnUnit<'_>, scope: Scope, marks: RootMarks, variants: Option<&Variants<'_>>) -> Result<ContentId, &'static str> {
+    fn source(units: &Units, at: usize, _text: &str, own: &OwnUnit, scope: Scope, marks: RootMarks, variants: Option<&Variants>) -> Result<ContentId, &'static str> {
         let read = variants.and_then(|variants| variants.view().unit_key_own(geometry(units, at)));
         let mut h = Hasher::new(UNIT_SOURCE_DOMAIN);
         let len = u32::try_from(own.text.len()).map_err(|_| "lint unit text exceeds 4 GiB")?;
@@ -405,7 +405,7 @@ pub struct ByOffsets;
 
 #[cfg(any(test, feature = "test-support"))]
 impl UnitKey for ByOffsets {
-    fn source(units: &Units<'_>, at: usize, text: &str, _own: &OwnUnit<'_>, scope: Scope, marks: RootMarks, variants: Option<&Variants<'_>>) -> Result<ContentId, &'static str> {
+    fn source(units: &Units, at: usize, text: &str, _own: &OwnUnit, scope: Scope, marks: RootMarks, variants: Option<&Variants>) -> Result<ContentId, &'static str> {
         let plan = units.list[at];
         let own = &text.as_bytes()[(plan.base as usize)..(plan.end as usize)];
         let mut h = Hasher::new("blaze-cli lint unit source 1");
@@ -427,7 +427,7 @@ impl UnitKey for ByOffsets {
 pub type Keyed = Structural;
 
 /// Unit `at`'s place in its file, as `variant-count` finds its sites by.
-fn geometry<'u>(units: &'u Units<'_>, at: usize) -> Geometry<'u> {
+fn geometry<'u>(units: &'u Units, at: usize) -> Geometry<'u> {
     let plan = units.list[at];
     Geometry { base: plan.base, len: plan.end - plan.base, holes: units.holes_of(at) }
 }
@@ -575,7 +575,7 @@ pub fn parts_with_bindings<K: UnitKey>(
         LintFile::Verified { subject, digest } => (subject, Some(digest)),
         LintFile::FromText(subject) => (subject, None),
     };
-    let units = Units::plan(outline.items(), text.len(), alloc).map_err(|_| UNPLANNED)?;
+    let units = Units::plan(outline.items(), text.len()).map_err(|_| UNPLANNED)?;
     let marked = effective_rules(marks, *rules, path);
     let runs_unused_import = marked.runs(Rule::UnusedImport);
     let reads_bindings = marked.reads_module_bindings();
@@ -591,14 +591,14 @@ pub fn parts_with_bindings<K: UnitKey>(
         scopes
     };
     let variants = if marked.runs(Rule::VariantCount) && file_may_have_variant_count(text) {
-        Some(Variants::gather(text, alloc).map_err(|_| UNGATHERED)?)
+        Some(Variants::gather(text).map_err(|_| UNGATHERED)?)
     } else {
         None
     };
-    let mut findings = Findings::new_in(alloc);
-    let mut scratch = blaze_lint::Scratch::new_in(alloc);
+    let mut findings = Findings::new();
+    let mut scratch = blaze_lint::Scratch::new();
     for at in 0..count {
-        let own = units.own(at, text, alloc).map_err(|_| UNLINTED)?;
+        let own = units.own(at, text).map_err(|_| UNLINTED)?;
         let scope = scope_with_module_bindings(
             scopes.get(at).copied().ok_or(UNLINTED)?,
             outline.items(),
@@ -1031,12 +1031,12 @@ fn may_have_variant_count_site(
 }
 
 /// Dense planning hands over the existing blaze-lint buffer without copying it.
-enum UnitHoles<'a> {
+enum UnitHoles {
     Sparse(Scratch<Span>),
-    Dense(blaze_lint::LintOutput<'a, std::vec::Vec<Span>>),
+    Dense(std::vec::Vec<Span>),
 }
 
-impl UnitHoles<'_> {
+impl UnitHoles {
     fn as_slice(&self) -> &[Span] {
         match self {
             Self::Sparse(holes) => holes.as_slice(),
@@ -1047,16 +1047,16 @@ impl UnitHoles<'_> {
 
 /// Prepared unit plans, ancestor-derived scopes, holes, and optional `variant-count` facts shared
 /// by [`lint_units_in`] and [`lint_units_sparse`].
-struct PreparedUnits<'a> {
+struct PreparedUnits {
     jobs: Scratch<(usize, usize)>,
     lone: Scratch<(usize, Lone)>,
-    holes: UnitHoles<'a>,
-    variants: Option<Variants<'a>>,
+    holes: UnitHoles,
+    variants: Option<Variants>,
     imports: Scratch<ImportRow>,
     import_bytes: Scratch<u8>,
 }
 
-impl PreparedUnits<'_> {
+impl PreparedUnits {
     fn shared<'s>(&'s self, text: &'s str, rules: &'s RuleSet) -> Shared<'s> {
         Shared {
             text,
@@ -1080,7 +1080,7 @@ fn prepare_units<'a>(
     marks: RootMarks,
     counts: &mut LintCounts,
     alloc: Alloc<'a>,
-) -> Result<PreparedUnits<'a>, SparseLintError> {
+) -> Result<PreparedUnits, SparseLintError> {
     let text_len = u32::try_from(text.len()).map_err(|_| SparseLintError::Unplanned)?;
     let mut jobs = Scratch::with_capacity(asked.len(), alloc);
     for (task, (name, place)) in asked.iter().enumerate() {
@@ -1126,8 +1126,8 @@ fn prepare_units<'a>(
         if needed.first() == Some(&0) {
             scopes[0] = Some(root_scope);
         }
-        let mut findings = Findings::new_in(alloc);
-        let mut scratch = blaze_lint::Scratch::new_in(alloc);
+        let mut findings = Findings::new();
+        let mut scratch = blaze_lint::Scratch::new();
         let mut parent_holes = Scratch::new(alloc);
         let mut parent_children = Scratch::new(alloc);
         for &parent in ancestors.iter() {
@@ -1152,7 +1152,7 @@ fn prepare_units<'a>(
             }
             let child_count = u32::try_from(parent_holes.len()).map_err(|_| SparseLintError::Unplanned)?;
             let plan = UnitPlan { base, end, children: blaze_lint::Run { from: 0, to: child_count } };
-            let own = blaze_lint::own_text(plan, &parent_holes, text, alloc).map_err(|_| SparseLintError::Unlinted)?;
+            let own = blaze_lint::own_text(plan, &parent_holes, text).map_err(|_| SparseLintError::Unlinted)?;
             findings.clear();
             let at = Geometry { base, len: end.saturating_sub(base), holes: &parent_holes };
             let linted = blaze_lint::lint_own_with(&none, &own, scope, at, None, &mut scratch, &mut findings).map_err(|_| SparseLintError::Unlinted)?;
@@ -1200,7 +1200,7 @@ fn prepare_units<'a>(
         (lone, UnitHoles::Sparse(holes))
     } else {
         // Dense path (cold / whole-file lint): plan all units once into flat arrays.
-        let units = Units::plan(items, text.len(), alloc).map_err(|_| SparseLintError::Unplanned)?;
+        let units = Units::plan(items, text.len()).map_err(|_| SparseLintError::Unplanned)?;
         let count = units.list.len();
         let mut scopes = Scratch::with_capacity(count, alloc);
         scopes.resize(count, None);
@@ -1209,9 +1209,9 @@ fn prepare_units<'a>(
         }
         let mut walked = Scratch::with_capacity(count, alloc);
         walked.resize(count, false);
-        let mut findings = Findings::new_in(alloc);
+        let mut findings = Findings::new();
         let mut stack = Scratch::new(alloc);
-        let mut scratch = blaze_lint::Scratch::new_in(alloc);
+        let mut scratch = blaze_lint::Scratch::new();
         for &(unit, _) in jobs.iter() {
             stack.clear();
             let mut up = Units::parent_of(items, unit);
@@ -1230,7 +1230,7 @@ fn prepare_units<'a>(
                     text,
                     reads_bindings,
                 );
-                let own = units.own(parent, text, alloc).map_err(|_| SparseLintError::Unlinted)?;
+                let own = units.own(parent, text).map_err(|_| SparseLintError::Unlinted)?;
                 findings.clear();
                 let linted = blaze_lint::lint_own_with(&none, &own, scope, geometry(&units, parent), None, &mut scratch, &mut findings).map_err(|_| SparseLintError::Unlinted)?;
                 for (child, given) in units.children_of(parent).iter().zip(linted.children.iter()) {
@@ -1279,9 +1279,9 @@ fn prepare_units<'a>(
         };
         if need_gather {
             counts.variants_gathered += 1;
-            Some(Variants::gather(text, alloc).map_err(|_| SparseLintError::Ungathered)?)
+            Some(Variants::gather(text).map_err(|_| SparseLintError::Ungathered)?)
         } else {
-            Some(Variants::new_in(alloc))
+            Some(Variants::new())
         }
     } else {
         None
@@ -1289,9 +1289,9 @@ fn prepare_units<'a>(
     let mut imports = Scratch::new(alloc);
     let mut import_bytes = Scratch::new(alloc);
     if rules.runs(Rule::UnusedImport) && lone.iter().any(|(unit, _)| is_top_level_use_unit(items, *unit)) {
-        let mut found = Findings::new_in(alloc);
-        blaze_lint::lint_file_imports(text, root_scope, alloc, &mut found).map_err(|_| SparseLintError::Unlinted)?;
-        let mut msg = blaze_own::String::new_in(alloc);
+        let mut found = Findings::new();
+        blaze_lint::lint_file_imports(text, root_scope, &mut found).map_err(|_| SparseLintError::Unlinted)?;
+        let mut msg = String::new();
         // Both the requested units and the import pass are in source order.
         let mut remaining = found.list.as_slice();
         let mut previous = None;
@@ -1316,7 +1316,7 @@ fn prepare_units<'a>(
                     continue;
                 }
                 msg.clear();
-                blaze_lint::show_message(rules, text, &found, finding, &mut msg);
+                blaze_lint::show_message(rules, text, &found, finding, &mut msg).map_err(|_| SparseLintError::Unlinted)?;
                 let start = import_bytes.len();
                 import_bytes.extend_from_slice(msg.as_bytes());
                 let middle = import_bytes.len();
@@ -1566,13 +1566,13 @@ fn lint_batch_sparse<A: Allocator + Copy>(
 ) -> Result<(Vec<SparseUnit<A>, A>, u64), SparseLintError> {
     let mut out = Vec::with_capacity_in(lone.len(), out_alloc);
     let mut bytes = 0u64;
-    let mut findings = Findings::new_in(alloc);
-    let mut scratch = blaze_lint::Scratch::new_in(alloc);
-    let mut msg = blaze_own::String::new_in(alloc);
+    let mut findings = Findings::new();
+    let mut scratch = blaze_lint::Scratch::new();
+    let mut msg = String::new();
     let mut fix_tmp = { Scratch::new(alloc) };
     for &(unit, one) in lone {
         let holes = blaze_lint::holes_in(one.plan, shared.holes);
-        let own = blaze_lint::own_text(one.plan, holes, shared.text, alloc).map_err(|_| SparseLintError::Unlinted)?;
+        let own = blaze_lint::own_text(one.plan, holes, shared.text).map_err(|_| SparseLintError::Unlinted)?;
         findings.clear();
         let at = Geometry { base: one.plan.base, len: one.plan.end.saturating_sub(one.plan.base), holes };
         let linted = blaze_lint::lint_own_with(shared.rules, &own, one.scope, at, shared.variants, &mut scratch, &mut findings).map_err(|_| SparseLintError::Unlinted)?;
@@ -1591,7 +1591,8 @@ fn lint_batch_sparse<A: Allocator + Copy>(
         let mut words = Vec::new_in(out_alloc);
         for finding in list {
             msg.clear();
-            blaze_lint::show_message(shared.rules, own.text.as_str(), &findings, finding, &mut msg);
+            blaze_lint::show_message(shared.rules, own.text.as_str(), &findings, finding, &mut msg)
+                .map_err(|_| SparseLintError::Unlinted)?;
             let first = words.len();
             words.extend_from_slice(msg.as_bytes());
             unit_findings.push((LINT_BASE + finding.rule().id(), finding.range.start, finding.range.end, first, words.len()));
@@ -1629,11 +1630,11 @@ fn lint_batch<A: Allocator + Copy, R: RecordSink<A>>(
 ) -> Result<(Vec<R, A>, u64), &'static str> {
     let mut records = Vec::with_capacity_in(lone.len(), out_alloc);
     let mut bytes = 0u64;
-    let mut findings = Findings::new_in(alloc);
-    let mut scratch = blaze_lint::Scratch::new_in(alloc);
+    let mut findings = Findings::new();
+    let mut scratch = blaze_lint::Scratch::new();
     for &(_, one) in lone {
         let holes = blaze_lint::holes_in(one.plan, shared.holes);
-        let own = blaze_lint::own_text(one.plan, holes, shared.text, alloc).map_err(|_| UNLINTED)?;
+        let own = blaze_lint::own_text(one.plan, holes, shared.text).map_err(|_| UNLINTED)?;
         findings.clear();
         let at = Geometry { base: one.plan.base, len: one.plan.end.saturating_sub(one.plan.base), holes };
         let linted = blaze_lint::lint_own_with(shared.rules, &own, one.scope, at, shared.variants, &mut scratch, &mut findings).map_err(|_| UNLINTED)?;
@@ -1676,8 +1677,8 @@ fn record<A: Allocator + Copy, R: RecordSink<A>>(
     name: Name,
     rules: &RuleSet,
     item: &str,
-    findings: &Findings<'_>,
-    linted: &blaze_lint::Linted<'_>,
+    findings: &Findings,
+    linted: &blaze_lint::Linted,
     imports: Imports<'_>,
     alloc: A,
 ) -> Result<R, &'static str> {
@@ -1687,8 +1688,8 @@ fn record<A: Allocator + Copy, R: RecordSink<A>>(
     let to = usize::try_from(run.to).map_err(|_| UNLINTED)?;
     let list = findings.list.get(from..to).ok_or(UNLINTED)?;
     for finding in list {
-        let mut words = blaze_own::String::new_in(alloc);
-        blaze_lint::show_message(rules, item, findings, finding, &mut words);
+        let mut words = String::new();
+        blaze_lint::show_message(rules, item, findings, finding, &mut words).map_err(|_| UNLINTED)?;
         made.finding(number_of(finding.rule()), (finding.range.start, finding.range.end), words.as_str());
     }
     for row in imports.rows {
@@ -1737,7 +1738,7 @@ pub fn fixes_of(payload: &[u8]) -> Option<&[u8]> {
 /// range one of the unit's OWN text (a reader places it as [`own_to_item`] does). What `--fix`
 /// is to read back to apply a fix (blaze-lint `apply`; nothing reads it yet); the drive's
 /// findings hold only the words.
-fn payload(findings: &Findings<'_>, list: &[blaze_lint::Finding], imports: Imports<'_>, mut append: impl FnMut(&[u8])) -> Result<(), &'static str> {
+fn payload(findings: &Findings, list: &[blaze_lint::Finding], imports: Imports<'_>, mut append: impl FnMut(&[u8])) -> Result<(), &'static str> {
     let total = list.len().checked_add(imports.rows.len()).ok_or(UNLINTED)?;
     append(&payload_count(total)?);
     for finding in list {
@@ -1754,7 +1755,7 @@ fn payload_count(len: usize) -> Result<[u8; 4], &'static str> {
 }
 
 fn encode_finding(
-    findings: &Findings<'_>,
+    findings: &Findings,
     finding: &blaze_lint::Finding,
     unit: Span,
     mut append: impl FnMut(&[u8]),
@@ -2100,7 +2101,7 @@ mod tests {
             rules: &RuleSet,
             alloc: Alloc<'a>,
         ) -> Scratch<Part> {
-            let units = Units::plan(outline.items(), text.len(), alloc).unwrap_or_else(|error| panic!("plan: {error:?}"));
+            let units = Units::plan(outline.items(), text.len()).unwrap_or_else(|error| panic!("plan: {error:?}"));
             let marked = effective_rules(marks, *rules, path);
             let digest = marked.runs(Rule::UnusedImport).then(|| ContentId::of(blaze_zir::FILE_ITEMS_DOMAIN, text.as_bytes()));
             let reads_bindings = marked.reads_module_bindings();
@@ -2108,12 +2109,12 @@ mod tests {
             let count = units.list.len();
             let mut scopes = Scratch::with_capacity(count, alloc);
             scopes.resize(count, file_scope_in(marks, path, text));
-            let variants = marked.runs(Rule::VariantCount).then(|| Variants::gather(text, alloc).unwrap_or_else(|error| panic!("gather: {error:?}")));
-            let mut findings = Findings::new_in(alloc);
-            let mut scratch = blaze_lint::Scratch::new_in(alloc);
+            let variants = marked.runs(Rule::VariantCount).then(|| Variants::gather(text).unwrap_or_else(|error| panic!("gather: {error:?}")));
+            let mut findings = Findings::new();
+            let mut scratch = blaze_lint::Scratch::new();
             let mut out = Scratch::with_capacity(count + 1, alloc);
             for at in 0..count {
-                let own = units.own(at, text, alloc).unwrap_or_else(|error| panic!("own: {error:?}"));
+                let own = units.own(at, text).unwrap_or_else(|error| panic!("own: {error:?}"));
                 let scope = scope_with_module_bindings(scopes[at], outline.items(), at, text, reads_bindings);
                 findings.clear();
                 let linted = blaze_lint::lint_own_with(&none, &own, scope, geometry(&units, at), None, &mut scratch, &mut findings).unwrap_or_else(|error| panic!("lint: {error:?}"));

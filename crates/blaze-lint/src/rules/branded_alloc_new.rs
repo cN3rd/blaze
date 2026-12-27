@@ -18,7 +18,7 @@ pub(crate) const RULE: Module = Module {
 };
 
 /// The stream dispatches on the type name outside the owner crate.
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let mut end = i + 1;
     if view.colons(end) && view.punct(end + 2, b'<') {
         end += 2;

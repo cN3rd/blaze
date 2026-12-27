@@ -25,7 +25,7 @@ pub(crate) const RULE: Module = Module {
 
 const SOURCE: u16 = word("Source");
 
-pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     if v.tok(i).is_some_and(|t| t.in_attr() || t.after_dot() || t.after_colons()) {
         return;
     }

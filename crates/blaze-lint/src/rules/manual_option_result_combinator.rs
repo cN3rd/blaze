@@ -108,7 +108,7 @@ impl ConstContext {
         }
     }
 
-    pub(super) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, tok: Tok, bare_word: bool) {
+    pub(super) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, tok: Tok, bare_word: bool) {
         match tok.k {
             K::P(b'(' | b'[') => {
                 if self.pending_item || self.pending_fn {
@@ -645,11 +645,10 @@ mod tests {
             ) == [("manual-option-map", "match x")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(x: Option<u32>) -> Option<u32> { match x { Some(v) => Some(v + 1), None => None } }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains(".map(|v|"), "msg: {}", msg.as_str());

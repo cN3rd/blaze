@@ -6,13 +6,9 @@
 //! exemptions, read over tokens instead of bytes; where the two read differently, the comment at
 //! the rule says how (docs/plan/design/lints-stage.md lists them all).
 
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::ReservedMap as _;
-use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
+use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use memchr::{memchr, memrchr};
 use std::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 use blaze_zir::{Edition, RangeU32, SyntaxKind, ZirView, word_kind};
 use aho_corasick::{Anchored, automaton::{Automaton, StateID}};
 
@@ -450,12 +446,7 @@ pub(crate) struct TestRegion {
 
 /// Reusable per-pass work buffers, kept across units by [`crate::Units::lint_all`] and
 /// [`crate::lint_in_with`] / [`crate::lint_own_with`] to eliminate per-unit heap allocations.
-pub struct Scratch<'a> {
-    pub(crate) alloc: Alloc<'a>,
-    buffers: (ScratchBuffers, Alloc<'a>),
-}
-
-struct ScratchBuffers {
+pub struct Scratch {
     line_comments: Vec<Span>,
     toks: Vec<Tok>,
     match_pos: Vec<u32>,
@@ -471,10 +462,10 @@ struct ScratchBuffers {
     children: Vec<Scope>,
 }
 
-impl<'a> Scratch<'a> {
-    /// Allocates an empty scratch workspace backed by `alloc`.
-    pub fn new_in(alloc: Alloc<'a>) -> Scratch<'a> {
-        let buffers = ScratchBuffers {
+impl Scratch {
+    /// An empty scratch workspace.
+    pub const fn new() -> Self {
+        Self {
             line_comments: Vec::new(),
             toks: Vec::new(),
             match_pos: Vec::new(),
@@ -488,24 +479,17 @@ impl<'a> Scratch<'a> {
             bodies: Vec::new(),
             fns: Vec::new(),
             children: Vec::new(),
-        };
-        Scratch { alloc, buffers: (buffers, alloc) }
-    }
-
-    /// Empties every work buffer while retaining allocated capacities for the next unit.
-    pub fn clear(&mut self) {
-        self.buffers.0.clear();
+        }
     }
 
     /// The child scopes produced by the most recent pass run with this scratch.
     #[inline]
     pub fn children(&self) -> &[Scope] {
-        &self.buffers.0.children
+        &self.children
     }
-}
 
-impl ScratchBuffers {
-    fn clear(&mut self) {
+    /// Empties every work buffer while retaining allocated capacities for the next unit.
+    pub fn clear(&mut self) {
         self.line_comments.clear();
         self.toks.clear();
         self.match_pos.clear();
@@ -521,26 +505,6 @@ impl ScratchBuffers {
         self.children.clear();
     }
 
-    fn release((buffers, alloc): (Self, Alloc<'_>)) {
-        let Self {
-            line_comments,
-            toks, match_pos, local_allows, delim_stack, lex_blocks, cands, fix_buf, regions,
-            frames, bodies, fns, children,
-        } = buffers;
-        drop(line_comments);
-        drop(toks);
-        drop(match_pos);
-        drop(local_allows);
-        drop(delim_stack);
-        drop(lex_blocks);
-        drop(cands);
-        drop(fix_buf);
-        drop(regions);
-        drop(frames);
-        drop(bodies);
-        drop(fns);
-        drop(children);
-    }
 }
 
 /// Non-allocating summary returned by [`run_with`]; child scopes live in `scratch.children()`.
@@ -554,52 +518,46 @@ pub(crate) struct PassDone {
     pub(crate) walk_visits: usize,
 }
 
-pub(crate) fn run_with<'a>(
+pub(crate) fn run_with(
     rules: &RuleSet,
     unit: &Unit<'_>,
-    scratch: &mut Scratch<'a>,
-    out: &mut Findings<'a>,
-    alloc: Alloc<'_>,
+    scratch: &mut Scratch,
+    out: &mut Findings,
 ) -> Result<PassDone, LintError> {
-    run_with_wave1(rules, unit, scratch, out, &mut crate::wave1::Stream::disabled(), alloc)
+    run_with_wave1(rules, unit, scratch, out, &mut crate::wave1::Stream::disabled())
 }
 
-pub(crate) fn run_with_wave1<'a>(
+pub(crate) fn run_with_wave1(
     rules: &RuleSet,
     unit: &Unit<'_>,
-    scratch: &mut Scratch<'a>,
-    out: &mut Findings<'a>,
-    wave1: &mut crate::wave1::Stream<'_, '_>,
-    alloc: Alloc<'_>,
+    scratch: &mut Scratch,
+    out: &mut Findings,
+    wave1: &mut crate::wave1::Stream<'_>,
 ) -> Result<PassDone, LintError> {
-    run(rules, unit, scratch, out, wave1, None, alloc)
+    run(rules, unit, scratch, out, wave1, None)
 }
 
-pub(crate) fn run_with_zir<'a>(
+pub(crate) fn run_with_zir(
     rules: &RuleSet,
     unit: &Unit<'_>,
-    scratch: &mut Scratch<'a>,
-    out: &mut Findings<'a>,
+    scratch: &mut Scratch,
+    out: &mut Findings,
     tokens: ZirTokens<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<PassDone, LintError> {
-    run(rules, unit, scratch, out, &mut crate::wave1::Stream::disabled(), Some(tokens), alloc)
+    run(rules, unit, scratch, out, &mut crate::wave1::Stream::disabled(), Some(tokens))
 }
 
-fn run<'a>(
+fn run(
     rules: &RuleSet,
     unit: &Unit<'_>,
-    scratch: &mut Scratch<'a>,
-    out: &mut Findings<'a>,
-    wave1: &mut crate::wave1::Stream<'_, '_>,
+    scratch: &mut Scratch,
+    out: &mut Findings,
+    wave1: &mut crate::wave1::Stream<'_>,
     tokens: Option<ZirTokens<'_>>,
-    alloc: Alloc<'_>,
 ) -> Result<PassDone, LintError> {
     if u32::try_from(unit.text.len()).is_err() {
         return Err(LintError::TooLong { len: unit.text.len() });
     }
-    let pass_alloc = scratch.alloc;
-    let scratch = &mut scratch.buffers.0;
     scratch.clear();
     // Sized by the unit's own bytes (about one token per five), not its children's; only grows
     // when a unit exceeds the high-water mark already held by `scratch`.
@@ -609,13 +567,13 @@ fn run<'a>(
     count(bytes.checked_add(unit.holes.len()).ok_or(LintError::TooMany)?)?;
     let need_toks = bytes / 5 + 8;
     if scratch.toks.capacity() < need_toks {
-        scratch.toks.try_reserve(need_toks).map_err(blaze_own::AllocFailure::from)?;
+        scratch.toks.try_reserve(need_toks)?;
     }
     if scratch.match_pos.capacity() < need_toks {
-        scratch.match_pos.try_reserve(need_toks).map_err(blaze_own::AllocFailure::from)?;
+        scratch.match_pos.try_reserve(need_toks)?;
     }
     if scratch.children.capacity() < unit.holes.len() {
-        scratch.children.try_reserve(unit.holes.len()).map_err(blaze_own::AllocFailure::from)?;
+        scratch.children.try_reserve(unit.holes.len())?;
     }
     let mut pass = Pass {
         refused: None,
@@ -625,7 +583,6 @@ fn run<'a>(
         const_depth: None,
         exit_cursor: 0,
         rules,
-        alloc: pass_alloc,
         text: unit.text,
         bytes: unit.text.as_bytes(),
         scope: unit.scope,
@@ -674,15 +631,15 @@ fn run<'a>(
     };
     pass.lex(unit.holes, tokens)?;
     match wave1.active.waves() {
-        (false, false) => pass.walk::<false, false>(false, wave1, alloc),
-        (true, false) => pass.walk::<true, false>(false, wave1, alloc),
-        (false, true) => pass.walk::<false, true>(false, wave1, alloc),
-        (true, true) => pass.walk::<true, true>(false, wave1, alloc),
+        (false, false) => pass.walk::<false, false>(false, wave1),
+        (true, false) => pass.walk::<true, false>(false, wave1),
+        (false, true) => pass.walk::<false, true>(false, wave1),
+        (true, true) => pass.walk::<true, true>(false, wave1),
     }?;
     crate::large_result::record_cost(rules, unit.scope, &mut pass.cost);
     let test_at_end = pass.test_at(low_u32(unit.text.len().saturating_sub(1)));
     let from = count(out.list.len())?;
-    {  pass.emit(out.columns_mut())?; }
+    {  pass.emit(out)?; }
     let to = count(out.list.len())?;
     // Holes are tokens of the walk too, but not of the lex: the item's own tokens alone.
     let tokens = count(pass.toks.len().saturating_sub(unit.holes.len()))?;
@@ -695,19 +652,16 @@ fn run<'a>(
 
 /// Whole-file top-level `use` pass for [`Rule::UnusedImport`], separate from [`run_with`] so
 /// per-item passes remain strictly independent of sibling items.
-pub(crate) fn run_file_imports<'a>(
+pub(crate) fn run_file_imports(
     text: &str,
     scope: Scope,
-    scratch: &mut Scratch<'a>,
-    out: &mut Findings<'a>,
-    alloc: Alloc<'_>,
+    scratch: &mut Scratch,
+    out: &mut Findings,
 ) -> Result<PassDone, LintError> {
     if u32::try_from(text.len()).is_err() {
         return Err(LintError::TooLong { len: text.len() });
     }
     let only = RuleSet::only(&[Rule::UnusedImport]);
-    let pass_alloc = scratch.alloc;
-    let scratch = &mut scratch.buffers.0;
     scratch.clear();
     let mut pass = Pass {
         refused: None,
@@ -717,7 +671,6 @@ pub(crate) fn run_file_imports<'a>(
         const_depth: None,
         exit_cursor: 0,
         rules: &only,
-        alloc: pass_alloc,
         text,
         bytes: text.as_bytes(),
         scope,
@@ -765,9 +718,9 @@ pub(crate) fn run_file_imports<'a>(
         cap_types: scope.cap_types,
     };
     pass.lex(&[], None)?;
-    pass.walk::<false, false>(true, &mut crate::wave1::Stream::disabled(), alloc)?;
+    pass.walk::<false, false>(true, &mut crate::wave1::Stream::disabled())?;
     let from = count(out.list.len())?;
-    {  pass.emit(out.columns_mut())?; }
+    {  pass.emit(out)?; }
     let to = count(out.list.len())?;
     let tokens = count(pass.toks.len())?;
     Ok(PassDone {
@@ -783,9 +736,9 @@ fn own_bytes(unit: &Unit<'_>) -> usize {
     unit.holes.iter().fold(unit.text.len(), |n, h| n.saturating_sub(crate::index(h.end.saturating_sub(h.start))))
 }
 
-pub(crate) struct Pass<'u, 's, 'a> {
+pub(crate) struct Pass<'u, 's> {
     /// Rule callbacks latch the first refusal until the walk releases its scratch state.
-    pub(crate) refused: Option<blaze_own::AllocFailure>,
+    pub(crate) refused: Option<LintError>,
     line_comments: &'s mut Vec<Span>,
     line_cache: Option<(Span, crate::Context)>,
     /// First non-attribute token and byte end of the target of a stacked attribute list.
@@ -794,7 +747,6 @@ pub(crate) struct Pass<'u, 's, 'a> {
     const_depth: Option<u32>,
     exit_cursor: usize,
     rules: &'u RuleSet,
-    pub(crate) alloc: Alloc<'a>,
     pub(crate) text: &'u str,
     pub(crate) bytes: &'u [u8],
     pub(crate) scope: Scope,
@@ -911,15 +863,15 @@ pub(crate) struct ZirTokens<'t> {
 
 impl<'t> ZirTokens<'t> {
     pub(crate) fn new(view: ZirView<'t>, unit: usize, base: u32) -> Result<Self, LintError> {
-        let bad = LintError::BadZirUnit { unit };
+        let bad = || LintError::BadZirUnit { unit };
         let range = match unit.checked_sub(1) {
             None => 0..view.raw_tokens.len(),
-            Some(item) => view.item_tokens.get(item).ok_or(bad)?.as_range(),
+            Some(item) => view.item_tokens.get(item).ok_or_else(bad)?.as_range(),
         };
         Ok(Self {
             unit,
-            words: view.raw_tokens.get(range.clone()).ok_or(bad)?,
-            ranges: view.token_ranges.get(range).ok_or(bad)?,
+            words: view.raw_tokens.get(range.clone()).ok_or_else(bad)?,
+            ranges: view.token_ranges.get(range).ok_or_else(bad)?,
             edition: view.edition,
             base,
         })
@@ -953,7 +905,7 @@ impl LexState {
     }
 }
 
-impl<'u, 's, 'a> Pass<'u, 's, 'a> {
+impl<'u, 's> Pass<'u, 's> {
     // ---- the lex ------------------------------------------------------------------------
 
     fn lex(&mut self, holes: &[Span], mut tokens: Option<ZirTokens<'_>>) -> Result<(), LintError> {
@@ -1013,9 +965,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let Some(tokens) = tokens else {
             return self.lex_run(from, to, st);
         };
-        let bad = LintError::BadZirUnit { unit: tokens.unit };
-        let file_start = tokens.base.checked_add(low_u32(from)).ok_or(bad)?;
-        let file_end = tokens.base.checked_add(low_u32(to)).ok_or(bad)?;
+        let bad = || LintError::BadZirUnit { unit: tokens.unit };
+        let file_start = tokens.base.checked_add(low_u32(from)).ok_or_else(bad)?;
+        let file_end = tokens.base.checked_add(low_u32(to)).ok_or_else(bad)?;
         let skipped = if tokens.ranges.first().is_some_and(|range| range.start < file_start) {
             tokens.ranges.partition_point(|range| range.start < file_start)
         } else {
@@ -1030,13 +982,13 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             // A ZIR view can be supplied independently of the unit plan. Check once
             // before publishing spans used to slice text throughout the rule walk.
             if range.start < file_start || range.end <= range.start || range.end > file_end {
-                return Err(bad);
+                return Err(bad());
             }
             let start = range.start - tokens.base;
             let end = range.end - tokens.base;
-            let text = self.text.get(crate::index(start)..crate::index(end)).ok_or(bad)?;
+            let text = self.text.get(crate::index(start)..crate::index(end)).ok_or_else(bad)?;
             if crate::index(start) < at {
-                return Err(bad);
+                return Err(bad());
             }
             self.read_zir_trivia(at, crate::index(start), st)?;
             let kind = word_kind(word);
@@ -1098,7 +1050,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             return Ok(());
         }
         let mut pos = low_u32(from);
-        for token in tokenize(&self.text[from..to], FrontmatterAllowed::No, Cpu::BASELINE) {
+        for token in tokenize(&self.text[from..to], FrontmatterAllowed::No) {
             let start = pos;
             let end = pos + token.len;
             pos = end;
@@ -1471,8 +1423,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             self.cost.add(Rule::Allocs);
             self.alloc_comment(start, end);
         }
-        if let Some(why) = self.refused {
-            return Err(LintError::Refused(why));
+        if let Some(why) = self.refused.take() {
+            return Err(why);
         }
         Ok(())
     }
@@ -1683,8 +1635,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     fn walk<const WAVE1: bool, const WAVE2: bool>(
         &mut self,
         top_level_imports: bool,
-        wave1: &mut crate::wave1::Stream<'_, '_>,
-        alloc: Alloc<'_>,
+        wave1: &mut crate::wave1::Stream<'_>,
     ) -> Result<(), LintError> {
         let n = self.toks.len();
         self.enter_import_scope(0, n, false);
@@ -1701,7 +1652,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let run_battery = self.rules.runs(Rule::PreferBstdBattery);
         let run_module_stream = !top_level_imports && crate::large_result::Stream::enabled(self.rules);
         let read_impl_bounds = !top_level_imports && (self.has_holes || self.rules.runs(Rule::UncheckedSliceCopyCast));
-        let mut module_stream = crate::large_result::Stream::new(self.saw, (run_module_stream && n != 0).then_some(self.rules), alloc);
+        let mut module_stream = crate::large_result::Stream::new(self.saw, (run_module_stream && n != 0).then_some(self.rules));
         let read_symbols = self.rules.runs(Rule::UncheckedSymbolUnderscoreStrip);
         // A const argument before an impl body can itself contain another impl.
         let mut pending_impls = Vec::new();
@@ -1716,10 +1667,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             delimiter_depth: 0, brace_depth: 0, active: Vec::new(), pending: Vec::new(),
         };
         let mutations = if (self.saw & SAW_MUT) != 0 && self.rules.runs(Rule::UnusedMut) {
-            let mut refused = self.refused;
-            let mutations = crate::autofix::Mutations::new(&self.token_view(), &mut refused, alloc);
-            self.refused = refused;
-            Some(mutations)
+            Some(crate::autofix::Mutations::new(&self.token_view()))
         } else {
             None
         };
@@ -1745,9 +1693,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let mut i = 0;
         // Bounded: one turn per token (fuses walk, L1-resident `SEQ_DFA`, `heap_leak`,
         // `unused_mut`, and 20+ module rules into one linear streaming scan).
-        let walk_result = 'walk: loop {
-            if let Some(why) = self.refused {
-                break Err(LintError::Refused(why));
+        let walk_result = loop {
+            if let Some(why) = self.refused.clone() {
+                break Err(why);
             }
             if i >= n {
                 break Ok(());
@@ -1777,7 +1725,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let before = self.cands.len();
             if run_imports {
                 let scope_open = self.frames.last().map(|frame| crate::index(frame.open_tok));
-                self.import_event(i, t, scope_open, &mut imports, alloc);
+                self.import_event(i, t, scope_open, &mut imports);
             }
             if top_level_imports {
                 match t.k {
@@ -1789,18 +1737,18 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 continue;
             }
             if run_mut_borrows {
-                if let Err(error) = self.mut_borrow_event(i, t, &mut mut_borrows, alloc) {
+                if let Err(error) = self.mut_borrow_event(i, t, &mut mut_borrows) {
                     break Err(error);
                 }
             }
             if run_io_refs {
-                self.io_ref_event(i, t, &mut io_refs, alloc);
+                self.io_ref_event(i, t, &mut io_refs);
             }
             if run_vec_runs {
-                self.parallel_vecs_event(i, t, &mut vec_runs, alloc);
+                self.parallel_vecs_event(i, t, &mut vec_runs);
             }
             if run_linear {
-                if let Err(error) = self.linear_method_event(i, t, &mut linear_methods, alloc) {
+                if let Err(error) = self.linear_method_event(i, t, &mut linear_methods) {
                     break Err(error);
                 }
             }
@@ -1839,7 +1787,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     || (self.tok(i + 1).is_some_and(|next| next.k == K::P(b'!'))
                         && self.str_of(t) == "macro_rules"));
             if run_map_err && t.k == K::P(b'}') {
-                map_errors.end_macro_scope(i, alloc);
+                map_errors.end_macro_scope(i);
                 if let Some(error) = map_errors.refusal() {
                     break Err(error);
                 }
@@ -1857,10 +1805,10 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 };
                 if macro_scope {
                     let close = self.frames.last().and_then(|frame| view.closing(crate::index(frame.open_tok)));
-                    map_errors.observe_macro_scope(&view, i, close.unwrap_or(usize::MAX), alloc);
+                    map_errors.observe_macro_scope(&view, i, close.unwrap_or(usize::MAX));
                 }
                 if map_errors.active() {
-                    map_errors.observe(&view, i, t, alloc);
+                    map_errors.observe(&view, i, t);
                 }
                 if let Some(error) = map_errors.refusal() {
                     break Err(error);
@@ -1868,11 +1816,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if (store_word || err_arm) && i >= module_stream.quoted_until() {
                     let brace = self.frames.last().map(|frame| crate::index(frame.open_tok));
                     if store_word {
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::SilentStoreErrorDrop, alloc };
-                        store_bindings.check_word(&view, i, brace, &mut sink, alloc);
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::SilentStoreErrorDrop };
+                        store_bindings.check_word(&view, i, brace, &mut sink);
                     }
                     if err_arm {
-                        crate::rules::swallowed_error_cause::err_arm(&view, i, brace, &mut map_errors, alloc);
+                        crate::rules::swallowed_error_cause::err_arm(&view, i, brace, &mut map_errors);
                         if let Some(error) = map_errors.refusal() {
                             break Err(error);
                         }
@@ -1881,14 +1829,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if generic_impl {
                     let end = crate::rules::item_terminator(&view, i + 1, false);
                     if let Some(body) = end.filter(|&j| view.punct(j, b'{')) {
-                        let mask = crate::rules::unchecked_slice_copy_cast::impl_copy_params(&view, i, body, alloc);
+                        let mask = crate::rules::unchecked_slice_copy_cast::impl_copy_params(&view, i, body);
                         if mask != 0 {
                             pending_impls.push((body, mask));
                         }
                     }
                 }
                 if run_module_stream {
-                    if let Err(error) = module_stream.token(self.rules, &view, self.cands, i, self.in_use, alloc) {
+                    if let Err(error) = module_stream.token(self.rules, &view, self.cands, i, self.in_use) {
                         break Err(error);
                     }
                 }
@@ -1903,7 +1851,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
                 if map_call && i >= module_stream.quoted_until() {
                     if map_call {
-                        map_errors.check(&view, i, self.rules, self.test_at(t.start), alloc);
+                        map_errors.check(&view, i, self.rules, self.test_at(t.start));
                         if let Some(error) = map_errors.refusal() {
                             break Err(error);
                         }
@@ -2052,7 +2000,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::NoExpectTooManyArgs, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::NoExpectTooManyArgs };
                         if let Some(next) = crate::rules::no_expect_many_args::check_attr_at(
                             &view, &mut sink, i, &mut next_test,
                         ) {
@@ -2090,7 +2038,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                                 local_allows: &self.local_allows[..],
                                 scope: self.scope,
                             };
-                            let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PathBySpelling, alloc };
+                            let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PathBySpelling };
                             crate::rules::path_by_spelling::check_eq(&view, &mut sink, i);
                         }
                     }
@@ -2118,7 +2066,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                                     // Leading `::` resolves directly in the extern prelude.
                                     let bound = if prev.after_colons() { 0 } else { self.battery_bound };
                                     let in_test = self.test_at(prev.start) != TestBits::NONE;
-                                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PreferBstdBattery, alloc };
+                                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PreferBstdBattery };
                                     crate::rules::prefer_bstd_battery::check_qualified_at(
                                         &view, &mut sink, i - 1, in_test, &mut self.battery_reported, bound,
                                     );
@@ -2134,7 +2082,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     {
                         self.const_depth.get_or_insert(0);
                     }
-                    self.on_word(i, t, module_stream.quoted_until(), &mut handles, mutations.as_ref(), alloc);
+                    self.on_word(i, t, module_stream.quoted_until(), &mut handles, mutations.as_ref());
                 }
                 K::Raw => self.defining = false,
                 K::Lit => {
@@ -2151,7 +2099,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::FmtIdiom, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::FmtIdiom };
                         crate::rules::fmt_idiom::check_hex_lit(&view, &mut sink, i);
                     }
                 }
@@ -2167,7 +2115,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
         }
         if let Some(index) = mutations {
-            index.free(alloc);
+            index.free();
         }
         drop(pending_impls);
         drop(mut_borrows.active);
@@ -2180,14 +2128,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         drop(handles.locals);
         drop(mut_borrows.pending);
         if walk_result.is_ok() && self.refused.is_none() {
-            self.finish_io_refs(io_refs, alloc);
-            self.finish_imports(imports, alloc);
-            self.finish_parallel_vecs(vec_runs, alloc);
+            self.finish_io_refs(io_refs);
+            self.finish_imports(imports);
+            self.finish_parallel_vecs(vec_runs);
         } else {
             io_refs.free();
-            imports.free(alloc);
+            imports.free();
         }
-        linear_methods.finish(alloc);
+        linear_methods.finish();
         while self.cands.len() > before {
             if let Some(cand) = self.cands.pop() {
                 deferred.push(cand);
@@ -2197,14 +2145,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let rank = DEFERRED_RANK[cand.template.rule().index()];
             (rank, cand.range.start, cand.range.end, cand.template.id())
         });
-        let append_result = self.cands.try_extend_from_slice(&deferred);
+        let append_result = crate::try_extend_from_slice(self.cands, &deferred);
         drop(deferred);
-        let capture_result = map_errors.finish(self.cands, alloc);
-        store_bindings.free(alloc);
-        let stream_result = module_stream.finish(self.cands, alloc);
+        let capture_result = map_errors.finish(self.cands);
+        store_bindings.free();
+        let stream_result = module_stream.finish(self.cands);
         walk_result?;
-        if let Some(why) = self.refused {
-            return Err(LintError::Refused(why));
+        if let Some(why) = self.refused.take() {
+            return Err(why);
         }
         append_result?;
         capture_result?;
@@ -2216,7 +2164,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 self.rules,
                 &mut self.cost,
                 self.cands,
-                alloc,
             );
         }
         Ok(())
@@ -2500,10 +2447,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     fn on_word(
         &mut self, i: usize, t: Tok, quoted_until: usize,
         handles: &mut HandleIndex<'u>, mutations: Option<&crate::autofix::Mutations<'u>>,
-        alloc: Alloc<'_>,
     ) {
         if self.rules.runs(Rule::Renamed) {
-            self.record_owner(handles, i, t, alloc);
+            self.record_owner(handles, i, t);
         }
         let word_id = t.word();
         if word_id == NO_WORD {
@@ -2523,7 +2469,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     local_allows: &self.local_allows[..],
                     scope: self.scope,
                 };
-                let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::SharedLock, alloc };
+                let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::SharedLock };
                 crate::rules::shared_lock::check_at(&view, &mut sink, i);
             }
             if self.rules.runs(Rule::Recursion) {
@@ -2555,7 +2501,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                                 local_allows: &self.local_allows[..],
                                 scope: self.scope,
                             };
-                            let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PreferBstdBattery, alloc };
+                            let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PreferBstdBattery };
                             crate::rules::prefer_bstd_battery::check_use_at(
                                 &view,
                                 &mut sink,
@@ -2596,7 +2542,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 W_CLONE => {
                     if !t.in_comptime() && !t.in_attr() && rules.runs(Rule::Clones) {
                         self.cost.add(Rule::Clones);
-                        self.clone_call(i, t, handles, alloc);
+                        self.clone_call(i, t, handles);
                     }
                     if t.in_loop() && !t.in_attr() && rules.runs(Rule::CloneInLoop) {
                         let view = crate::rules::View {
@@ -2607,7 +2553,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CloneInLoop, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CloneInLoop };
                         crate::rules::clone_in_loop::check_at(&view, &mut sink, i);
                     }
                 }
@@ -2633,7 +2579,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             refused: &mut self.refused,
                             cands: self.cands,
                             template: Template::IncompleteKeyHashDestructure,
-                            alloc,
                         };
                         crate::rules::incomplete_key_hash_destructure::check_fn(&view, &mut sink, i);
                     }
@@ -2644,7 +2589,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         }
                     }
                     if let Some(index) = mutations {
-                        self.check_unused_mut_fn_at(i, index, alloc);
+                        self.check_unused_mut_fn_at(i, index);
                     }
                     if (self.saw & SAW_CAPABILITY) != 0
                         && rules.runs(Rule::CapabilityShadowed)
@@ -2658,7 +2603,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CapabilityShadowed, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CapabilityShadowed };
                         if let Some(next) = crate::rules::capability_shadowed::check_fn_at(&view, &mut sink, i) {
                             self.cap_skip_until = next;
                         }
@@ -2676,7 +2621,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::FmtIdiom, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::FmtIdiom };
                         if let Some(next) = crate::rules::fmt_idiom::check_fn_at(&view, &mut sink, i) {
                             self.fmt_skip_until = next;
                         }
@@ -2694,7 +2639,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::StringDispatch, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::StringDispatch };
                         if let Some(next) = crate::rules::string_dispatch::check_word(&view, &mut sink, i, W_FN) {
                             self.sd_skip_until = next;
                         }
@@ -2711,14 +2656,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ParallelSameKeyMaps, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ParallelSameKeyMaps };
                         if let Some(next) = crate::rules::parallel_maps::check_fn_at(&view, &mut sink, i) {
                             self.pm_skip_until = next;
                         }
                     }
                 }
                 W_TYPE if !t.in_attr() => {
-                    self.type_word(i, t, alloc);
+                    self.type_word(i, t);
                     if rules.runs(Rule::Untyped) {
                         self.cost.add(Rule::Untyped);
                     }
@@ -2741,7 +2686,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::StringDispatch, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::StringDispatch };
                         if let Some(next) = crate::rules::string_dispatch::check_word(&view, &mut sink, i, W_IMPL) {
                             self.sd_skip_until = next;
                         }
@@ -2801,7 +2746,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ThreadBoundCache, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ThreadBoundCache };
                         if let Some(next) = crate::rules::thread_bound_cache::check_struct_at(&view, &mut sink, i) {
                             self.tbc_skip_until = next;
                         }
@@ -2818,7 +2763,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ParallelSameKeyMaps, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ParallelSameKeyMaps };
                         if let Some(next) = crate::rules::parallel_maps::check_struct_at(&view, &mut sink, i) {
                             self.pm_skip_until = next;
                         }
@@ -2835,7 +2780,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ParallelBuckets, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ParallelBuckets };
                         if let Some(next) = crate::rules::parallel_buckets::check_struct_at(&view, &mut sink, i) {
                             self.pb_skip_until = next;
                         }
@@ -2850,7 +2795,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     {
                         if rules.runs(Rule::ManualSliceIdioms) {
                             self.cost.add(Rule::ManualSliceIdioms);
-                            self.manual_index_loop(i, t, &mut handles.index_uses, alloc);
+                            self.manual_index_loop(i, t, &mut handles.index_uses);
                         }
                         if (self.saw & SAW_LEN) != 0 && !t.in_attr() && rules.runs(Rule::IndexedSliceLoop) {
                             let view = crate::rules::View {
@@ -2861,7 +2806,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                                 local_allows: &self.local_allows[..],
                                 scope: self.scope,
                             };
-                            let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::IndexedSliceLoop, alloc };
+                            let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::IndexedSliceLoop };
                             crate::rules::indexed_slice_loop::check_at(&view, &mut sink, i, W_FOR);
                         }
                     }
@@ -2876,7 +2821,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::IndexedSliceLoop, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::IndexedSliceLoop };
                         crate::rules::indexed_slice_loop::check_at(&view, &mut sink, i, W_WHILE);
                     }
                 }
@@ -2928,7 +2873,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     }
                     if !self.frames.is_empty() && self.saw_let_mut {
                         if let Some(index) = mutations {
-                            self.check_unused_mut_let_at(i, index, alloc);
+                            self.check_unused_mut_let_at(i, index);
                         }
                     }
                 }
@@ -2972,7 +2917,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                                 local_allows: &self.local_allows[..],
                                 scope: self.scope,
                             };
-                            let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PreferBstdBattery, alloc };
+                            let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PreferBstdBattery };
                             crate::rules::prefer_bstd_battery::check_extern_crate_at(
                                 &view,
                                 &mut sink,
@@ -3001,7 +2946,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     }
                 }
                 W_LEAK if rules.runs(Rule::HeapLeak) => {
-                    self.check_heap_leak_at(i, t, alloc);
+                    self.check_heap_leak_at(i, t);
                 }
                 W_MATCH => {
                     if rules.runs(Rule::HandWrittenDerivable) {
@@ -3020,7 +2965,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             local_allows: &self.local_allows[..],
                             scope: self.scope,
                         };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::StringDispatch, alloc };
+                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::StringDispatch };
                         let _ = crate::rules::string_dispatch::check_word(&view, &mut sink, i, W_MATCH);
                     }
                 }
@@ -3092,7 +3037,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             if class & WC_LOCK_TYPE != 0 && rules.runs(Rule::LockWithoutReason) {
                 self.cost.add(Rule::LockWithoutReason);
-                self.lock_ctor(i, t, self.str_of(t), alloc);
+                self.lock_ctor(i, t, self.str_of(t));
             }
             if class & WC_MOD_ANY != 0 {
                 let view = crate::rules::View {
@@ -3105,7 +3050,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 };
                 let brace = self.frames.last().map(|frame| crate::index(frame.open_tok));
                 if i >= quoted_until && !t.in_attr() && (class & WC_MOD_DISCARDED) != 0 && rules.runs(Rule::DiscardedError) {
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::DiscardedError, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::DiscardedError };
                     crate::rules::discarded_error::check_word(
                         &view, i, word_id, brace, rules.runs(Rule::IgnoredFallibleResult), &mut sink,
                     );
@@ -3114,11 +3059,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && rules.runs(Rule::HostTargetFact)
                     && !self.scope.marks.has(crate::rules::HOST_GLUE)
                 {
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::HostTargetFact, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::HostTargetFact };
                     crate::rules::host_target_fact::check_word(&view, &mut sink, i, word_id);
                 }
                 if (class & WC_MOD_CORE_ASSERT) != 0 && rules.runs(Rule::CoreAssertEq) {
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CoreAssertEq, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CoreAssertEq };
                     crate::rules::core_assert_eq::check_at(&view, &mut sink, i);
                 }
                 if (class & (WC_MOD_SPELLING_KW | WC_MOD_SPELLING_METHOD)) != 0
@@ -3126,16 +3071,16 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && rules.runs(Rule::PathBySpelling)
                     && !self.scope.marks.has(crate::rules::SPELLING_TABLE)
                 {
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PathBySpelling, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PathBySpelling };
                     crate::rules::path_by_spelling::check_word(&view, &mut sink, i, word_id, class);
                 }
                 if (class & WC_MOD_FREESTANDING) != 0 && rules.runs(Rule::FreestandingBound) {
                     let root_allowed = self.scope.bin_root || self.scope.marks.has(crate::rules::BOUND_ROOT);
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::FreestandingBound, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::FreestandingBound };
                     crate::rules::freestanding_bound::check_word(&view, &mut sink, i, word_id, root_allowed);
                 }
                 if (class & WC_MOD_SHARED_LOCK) != 0 && !t.in_attr() && rules.runs(Rule::SharedLock) {
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::SharedLock, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::SharedLock };
                     crate::rules::shared_lock::check_at(&view, &mut sink, i);
                 }
                 if (class & WC_MOD_ALLOC_LOOP) != 0
@@ -3145,14 +3090,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 {
                     let capability = self.capability_constructor(i);
                     let block_close = self.enclosing_brace_end();
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::AllocInLoop, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::AllocInLoop };
                     crate::rules::alloc_in_loop::check_at(&view, &mut sink, i, word_id, capability, block_close);
                 }
                 if (class & WC_MOD_PTR_CHASE) != 0
                     && !t.in_attr()
                     && rules.runs(Rule::PointerChasingCollection)
                 {
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PointerChasingCollection, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::PointerChasingCollection };
                     crate::rules::pointer_chasing_collection::check_at(&view, &mut sink, i, word_id);
                 }
                 if (class & WC_MOD_COMPILE_PAT) != 0
@@ -3161,7 +3106,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && (self.saw_in_loop & SAW_COMPILE_PAT) != 0
                     && rules.runs(Rule::CompileInLoop)
                 {
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CompileInLoop, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CompileInLoop };
                     crate::rules::compile_in_loop::check_at(&view, &mut sink, i);
                 }
                 if (class & WC_MOD_ZIP) != 0
@@ -3170,7 +3115,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && (self.saw & SAW_ZIP) != 0
                     && rules.runs(Rule::ZipTruncating)
                 {
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ZipTruncating, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::ZipTruncating };
                     crate::rules::zip_truncating::check_at(&view, &mut sink, i);
                 }
                 if (class & WC_MOD_COLLECT) != 0
@@ -3179,7 +3124,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && (self.saw & SAW_COLLECT) != 0
                     && rules.runs(Rule::CollectThenIter)
                 {
-                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CollectThenIter, alloc };
+                    let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CollectThenIter };
                     crate::rules::collect_then_iter::check_at(&view, &mut sink, i);
                 }
             }
@@ -3298,7 +3243,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// clones.rs: `.clone()` (not `..clone`), or `Clone::clone(`; its kind by its comment,
     /// then by its receiver's declaration in this item.
-    fn clone_call(&mut self, i: usize, t: Tok, handles: &mut HandleIndex<'u>, alloc: Alloc<'_>) {
+    fn clone_call(&mut self, i: usize, t: Tok, handles: &mut HandleIndex<'u>) {
         let next = self.tok(i + 1);
         let receiver = if self.method(i) {
             let closes = matches!(next, Some(n) if n.k == K::P(b'('))
@@ -3318,7 +3263,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             return;
         };
         let handle_kind = match receiver {
-            Some(recv) => self.declared_handle(handles, recv, i, alloc),
+            Some(recv) => self.declared_handle(handles, recv, i),
             None => None,
         };
         let context = self.line_context(t.start);
@@ -3364,7 +3309,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// call determine whether handle_at can suggest a sharing method.
     fn declared_handle(
         &mut self, index: &mut HandleIndex<'u>, recv: Receiver<'u>, call: usize,
-        alloc: Alloc<'_>,
     ) -> Option<HandleKind> {
         if recv.is_field {
             if !index.fields_ready {
@@ -3372,8 +3316,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     let Some(name) = self.word(self.tok(k)) else { continue };
                     if let Some(ty) = self.handle_type(k) {
                         if !index.fields.contains_key(name) {
-                            if let Err(blaze_own::Refused { why, .. }) = index.fields.reserve_and_insert(name, ty) {
-                                self.refused.get_or_insert(why);
+                            if let Err(why) = crate::try_map_insert(&mut index.fields, name, ty) {
+                                self.refused.get_or_insert(why.into());
                                 return None;
                             }
                         }
@@ -3389,8 +3333,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let ty = self.handle_type(k).or_else(|| self.handle_value(k));
             if let Some(ty) = ty {
                 if !index.locals.get(name).is_some_and(|&(decl, _)| decl >= from) {
-                    if let Err(blaze_own::Refused { why, .. }) = index.locals.reserve_and_insert(name, (k, ty)) {
-                        self.refused.get_or_insert(why);
+                    if let Err(why) = crate::try_map_insert(&mut index.locals, name, (k, ty)) {
+                        self.refused.get_or_insert(why.into());
                         return None;
                     }
                 }
@@ -3543,7 +3487,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// untyped.rs's alias kind: `type X = <a Result with an untyped error>;`.
-    fn type_word(&mut self, i: usize, t: Tok, _alloc: Alloc<'_>) {
+    fn type_word(&mut self, i: usize, t: Tok) {
         if !self.rules.runs(Rule::Untyped) || (self.scope.bin_root && !self.in_module()) || self.scope.build_script {
             return;
         }
@@ -4891,7 +4835,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// no reason over it, here or on an ancestor item ([`crate::Scope::lock_reason`]), it is
     /// one finding over the path. `Self::new` inside the type's own impl is not seen (the rule
     /// says less, never more).
-    fn lock_ctor(&mut self, i: usize, t: Tok, w: &str, _alloc: Alloc<'_>) {
+    fn lock_ctor(&mut self, i: usize, t: Tok, w: &str) {
         if self.in_use || self.method(i) || (self.colons_before(i) && !self.lock_path_head(i)) || !self.colons_at(i + 1) {
             return;
         }
@@ -5542,7 +5486,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         last: usize,
         quoted_until: usize,
         std_table_at: &mut usize,
-        wave1: &mut crate::wave1::Stream<'_, '_>,
+        wave1: &mut crate::wave1::Stream<'_>,
     ) {
         for match_index in 0..SEQ_DFA.match_len(state) {
             let row = SEQ_DFA.match_pattern(state, match_index).as_usize();
@@ -5872,7 +5816,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Accumulate binding agreement once per function/name. An unknown or
     /// conflicting binding permanently rules out an automatic rewrite there.
-    fn record_owner(&mut self, handles: &mut HandleIndex<'u>, k: usize, token: Tok, alloc: Alloc<'_>) {
+    fn record_owner(&mut self, handles: &mut HandleIndex<'u>, k: usize, token: Tok) {
         let from = match self.sig {
             Some(sig) => sig.fn_at,
             None => {
@@ -5910,8 +5854,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             Some(_) => return,
             None => owner,
         };
-        if let Err(blaze_own::Refused { why, .. }) = handles.owners.reserve_and_insert(key, agreed) {
-            self.refused.get_or_insert(why);
+        if let Err(why) = crate::try_map_insert(&mut handles.owners, key, agreed) {
+            self.refused.get_or_insert(why.into());
         }
     }
 
@@ -6025,7 +5969,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    fn mut_borrow_event(&mut self, i: usize, tok: Tok, state: &mut MutBorrows<'u>, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn mut_borrow_event(&mut self, i: usize, tok: Tok, state: &mut MutBorrows<'u>) -> Result<(), LintError> {
         match tok.k {
             K::P(b'{' | b'(' | b'[') => {
                 state.delimiter_depth += 1;
@@ -6043,7 +5987,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         if let Some(binding) = state.active.pop() {
                             let name = self.str_of(binding.name);
                             if let Some(previous) = binding.previous {
-                                let _shadow = state.names.reserve_and_insert(name, previous)?;
+                                let _shadow = crate::try_map_insert(&mut state.names, name, previous)?;
                             } else {
                                 // No shadowed binding to restore. Only absence matters.
                                 let _removed = state.names.remove(name);
@@ -6058,7 +6002,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 while state.pending.last().is_some_and(|b| b.depth == state.delimiter_depth) {
                     if let Some(mut binding) = state.pending.pop() {
                         binding.depth = state.brace_depth;
-                        binding.previous = state.names.reserve_and_insert(self.str_of(binding.name), state.active.len())?;
+                        binding.previous = crate::try_map_insert(&mut state.names, self.str_of(binding.name), state.active.len())?;
                         state.active.push(binding);
                     }
                 }
@@ -6790,7 +6734,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// stops and redundant bounds checks.
     fn manual_index_loop(
         &mut self, i: usize, for_tok: Tok, index_uses: &mut Option<hashbrown::HashMap<usize, usize, foldhash::fast::FixedState>>,
-        alloc: Alloc<'_>,
     ) {
         let (Some(idx_tok), Some(in_tok), Some(zero_tok), Some(d1), Some(d2)) =
             (self.tok(i + 1), self.tok(i + 2), self.tok(i + 3), self.tok(i + 4), self.tok(i + 5))
@@ -6842,8 +6785,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if a.word() == W_FOR {
                     if let (Some(idx), Some(xs)) = (self.tok(j + 1), self.tok(j + 6)) {
                         if let Some(&at) = nearest.get(&(self.str_of(xs), self.str_of(idx))) {
-                            if let Err(blaze_own::Refused { why, .. }) = uses.reserve_and_insert(j, at) {
-                                self.refused.get_or_insert(why);
+                            if let Err(why) = crate::try_map_insert(&mut uses, j, at) {
+                                self.refused.get_or_insert(why.into());
                                 break;
                             }
                         }
@@ -6853,8 +6796,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && self.tok(j + 3).is_some_and(|t| t.k == K::P(b']'))
                 {
                     if let Some(b) = self.tok(j + 2).filter(|t| t.k == K::Ident) {
-                        if let Err(blaze_own::Refused { why, .. }) = nearest.reserve_and_insert((self.str_of(a), self.str_of(b)), j) {
-                            self.refused.get_or_insert(why);
+                        if let Err(why) = crate::try_map_insert(&mut nearest, (self.str_of(a), self.str_of(b)), j) {
+                            self.refused.get_or_insert(why.into());
                             break;
                         }
                     }
@@ -7005,7 +6948,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     // ---- the end ------------------------------------------------------------------------
 
     /// The candidates outside the test code their rule exempts, written out.
-    fn emit(&mut self, out: &mut crate::FindingColumns) -> Result<(), LintError> {
+    fn emit(&mut self, out: &mut crate::Findings) -> Result<(), LintError> {
         if self.cands.is_empty() {
             return Ok(());
         }
@@ -7593,7 +7536,7 @@ mod tests {
         assert!(args.is_empty());
         assert_eq!(args.len(), 0);
         let finding = Finding { template: Template::StopExpect, range: reversed, args, fixes };
-        let out = Findings::new_in(blaze_own::testing::heap().alloc());
+        let out = Findings::new();
         assert!(out.args_of(&finding).is_empty());
         assert!(out.fixes_of(&finding).is_empty());
         assert!(out.edits_of(&Fix { edits: fixes }).is_empty());
@@ -7609,11 +7552,10 @@ mod tests {
             ("#[cfg(all(unix, any(test, debug_assertions)))] fn f() { panic!(); }", 1),
             ("mod m { #![cfg(test)] fn f() { panic!() } } fn g() { panic!() }", 1),
         ] {
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut out = Findings::new_in(alloc);
+            let mut out = Findings::new();
             let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
             let rules = RuleSet::only(&[Rule::Stops]);
-            let Ok(_) = lint(&rules, &unit, alloc, &mut out) else { panic!("lint failed") };
+            let Ok(_) = lint(&rules, &unit, &mut out) else { panic!("lint failed") };
             assert_eq!(out.list.len(), count, "{text}");
         }
     }
@@ -7621,10 +7563,9 @@ mod tests {
     #[test]
     fn generic_argument_comma_does_not_authorize_prefix_fix() {
         let text = "fn f(xs: &[u8]) -> bool { xs.get(..2) == Some(&[value::<A, B>()]) }";
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
-        let Ok(_) = lint(&RuleSet::only(&[Rule::MagicSliceLen]), &unit, alloc, &mut out) else { panic!("lint failed") };
+        let Ok(_) = lint(&RuleSet::only(&[Rule::MagicSliceLen]), &unit, &mut out) else { panic!("lint failed") };
         assert_eq!(out.list.len(), 1);
         assert!(out.list[0].fixes.is_empty());
     }
@@ -7653,11 +7594,10 @@ mod tests {
             ("fn f() { unsafe {} unsafe {} } // SAFETY: valid", 0),
             ("fn f() { let s = \"// SAFETY: é\"; unsafe {} } // seqcst: valid", 1),
         ] {
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut out = Findings::new_in(alloc);
+            let mut out = Findings::new();
             let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
             let rules = RuleSet::only(&[Rule::UnsafeComment, Rule::SeqCstUnexplained]);
-            let Ok(_) = lint(&rules, &unit, alloc, &mut out) else { panic!("lint failed") };
+            let Ok(_) = lint(&rules, &unit, &mut out) else { panic!("lint failed") };
             assert_eq!(out.list.len(), count, "{text}");
         }
     }
@@ -7672,20 +7612,18 @@ mod tests {
             (Rule::Renamed, "fn f(v: &mut blaze_own::cap::Vec<u8>) { fn h(v: X) {} v.remove(0); }", 1),
             (Rule::UnboundedWait, "fn f() { loop { loop {} break; } loop { g()?; } }", 1),
         ] {
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut out = Findings::new_in(alloc);
+            let mut out = Findings::new();
             let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
-            let Ok(_) = lint(&RuleSet::only(&[rule]), &unit, alloc, &mut out) else { panic!("lint failed") };
+            let Ok(_) = lint(&RuleSet::only(&[rule]), &unit, &mut out) else { panic!("lint failed") };
             assert_eq!(out.list.len(), count, "{text}");
         }
     }
 
     fn assert_ambient_kinds(text: &str, expected: &[&str]) {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
         let rules = RuleSet::only(&[Rule::Ambient]);
-        let Ok(_) = lint(&rules, &unit, alloc, &mut out) else { panic!("lint failed") };
+        let Ok(_) = lint(&rules, &unit, &mut out) else { panic!("lint failed") };
         assert_eq!(out.list.len(), expected.len(), "finding count for {text:?}");
         for (finding, &kind) in out.list.iter().zip(expected) {
             assert_eq!(finding.template.kind(), kind, "finding kind for {text:?}");

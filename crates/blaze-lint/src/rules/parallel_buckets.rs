@@ -33,7 +33,7 @@ const PARALLEL_BUCKETS: u8 = 0;
 
 /// Fused single-pass entry point called on `struct` when `SAW_BUCKET_VEC` is set.
 #[inline]
-pub(crate) fn check_struct_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) -> Option<usize> {
+pub(crate) fn check_struct_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) -> Option<usize> {
     let (span, open, close, braced) = scan_struct_header(view, i)?;
     let mut collector = TypeGroupCollector::new();
     for_each_struct_field_type(view, open, close, braced, |ty_from, ty_to| {

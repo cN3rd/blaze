@@ -79,7 +79,7 @@ const MAX_CLOSURE_LOCALS: usize = 32;
 
 pub(super) fn check_combinator_call(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     muts: &[Binding<'_, ()>],
     fn_depth: usize,
     method_idx: usize,
@@ -352,7 +352,7 @@ mod tests {
     fn malformed_closure_generics_stop_before_the_next_combinator() {
         use core::fmt::Write;
 
-        let mut text = blaze_own::FixedString::<8192>::new();
+        let mut text = arrayvec::ArrayString::<8192>::new();
         assert!(text.write_str("fn f() { let mut c = 0; xs.map(|x: T").is_ok());
         for _ in 0..2048 {
             assert!(text.write_str("<T").is_ok());
@@ -427,11 +427,10 @@ mod tests {
             [("impure-combinator-capture", "log.insert_shift")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(xs: &[u32]) { let mut c = 0; let _ = xs.iter().map(|&x| { c += 1; x }).count(); }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains(".fold()"), "msg: {}", msg.as_str());

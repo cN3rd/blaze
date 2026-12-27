@@ -28,7 +28,7 @@ const CHAINED_STR_MATCH: u8 = 0;
 const MIN_BRANCHES: usize = 3;
 
 /// Token-stream entry point called from `Stream::token` on `if` tokens.
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     // Only inspect the head of an `if / else if / ...` chain so each chain reports once.
     if i > 0 && view.is_ident(i - 1, "else") {
         return;

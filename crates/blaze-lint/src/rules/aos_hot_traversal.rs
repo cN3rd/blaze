@@ -13,7 +13,6 @@
 //! - test code (`TestBits::ANY`) and `#[allow(blaze::aos_hot_traversal)]` /
 //!   `#[expect(blaze::aos_hot_traversal)]` / `#![allow(blaze::aos_hot_traversal)]`.
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use crate::rules::scope_track::is_locally_allowed;
@@ -75,11 +74,11 @@ impl<'u> Stream<'u> {
         Self { loops: Vec::new() }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.loops);
     }
 
-    pub(crate) fn token(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn token(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_>, i: usize) {
         while self.loops.last().is_some_and(|entry| i >= entry.close) {
             let Some(entry) = self.loops.pop() else { break };
             if !entry.invalid && entry.field.is_some()
@@ -259,11 +258,10 @@ mod tests {
                 == [("aos-hot-traversal", "for p in ps.iter_mut()")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(ps: &[Particle]) { for p in ps.iter() { use_val(p.weight); } }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("bstd::soa"), "msg: {}", msg.as_str());

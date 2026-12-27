@@ -41,7 +41,7 @@ const ATTR: u8 = 1;
 
 /// Fused single-pass entry point called from `Pass::on_word` for `cfg` / `cfg_attr`.
 #[inline]
-pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, word_id: u16) {
+pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16) {
     if word_id == W_CFG && view.punct(i + 1, b'!') && view.punct(i + 2, b'(') {
         let Some(close) = view.closing(i + 2) else { return };
         if names_target(view, i + 3, close) {

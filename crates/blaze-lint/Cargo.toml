@@ -15,14 +15,14 @@ doctest = false
 
 [dependencies]
 aho-corasick = "1.1.5"
+fnv = "1.0"
 foldhash.workspace = true
 hashbrown.workspace = true
+parser = { path = "../parser", default-features = false }
 # `tokenize`: an item's own bytes to rustc_lexer's tokens, the one lex every rule shares.
-# `cap::Vec` and `Alloc`: the findings' columns and the pass's scratch, in the caller's allocator.
-# `Put` and `Writes`: a finding's message, written from its template and arguments.
+rustc_lexer.workspace = true
 # `Hasher::new_derive_key`: a rule set's identity, which joins every finding record's key.
 blake3.workspace = true
-# FNV-1a's one home: `variants`' module hash. The examples also take `HashMap`/`HashSet` from it.
 # `memchr`, `memrchr`: line bounds, for the rules that read the comment above a site.
 memchr.workspace = true
 # `Item`: an outline's entries, which `Units::plan` makes a file's lint units of.
@@ -36,8 +36,8 @@ blaze-lint-defs.workspace = true
 edition.workspace = true
 
 [dev-dependencies]
+arrayvec.workspace = true
 blaze-sim.workspace = true
-# `testing`: the heap the tests lint in.
 
 [lints]
 workspace = true

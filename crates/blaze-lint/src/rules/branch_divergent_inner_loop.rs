@@ -12,7 +12,6 @@
 //!   `#[expect(blaze::branch_divergent_inner_loop)]` /
 //!   `#![allow(blaze::branch_divergent_inner_loop)]`.
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use crate::rules::scope_track::is_locally_allowed;
@@ -58,12 +57,12 @@ impl Stream {
         Self { frames: Vec::new(), headers: Vec::new(), last_proceed: None }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.frames);
         drop(self.headers);
     }
 
-    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         while self.frames.last().is_some_and(|frame| i >= frame.close) {
             self.frames.pop();
         }
@@ -172,11 +171,10 @@ mod tests {
             ) == [("branch-divergent-inner-loop", "while i > 0")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "#[gpu::kernel]\nfn k(mut x: u32) { while x > 0 { x -= 1; } }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("divergence"), "msg: {}", msg.as_str());

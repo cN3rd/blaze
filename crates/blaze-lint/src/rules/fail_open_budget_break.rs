@@ -1,8 +1,6 @@
 //! A budget exit must not turn an incomplete search into a successful negative answer.
 
-use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use super::func_scan::is_for_loop_start;
@@ -70,7 +68,7 @@ impl Block<'_> {
     }
 }
 
-pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) -> Result<(), LintError> {
+pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, at: usize) -> Result<(), LintError> {
     let Some((_, params_end, body, end)) = find_fn_parts(v, at) else { return Ok(()) };
     let Some(arrow) = (params_end + 1..body).find(|&i| v.pair(i, b'-', b'>')) else { return Ok(()) };
     let Some((name, _)) = path_end(v, arrow + 2) else { return Ok(()) };
@@ -78,11 +76,11 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) -> 
         return Ok(());
     }
 
-    { let alloc = sink.alloc;
+    {
         let mut scan = Scan {
             loops: Vec::new(), blocks: Vec::new(), headers: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), labels: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), breaks: Vec::new(),
         };
-        let result = scan.check(v, sink, body, end, alloc);
+        let result = scan.check(v, sink, body, end);
         drop(scan.breaks);
         drop(scan.labels);
         drop(scan.headers);
@@ -102,8 +100,7 @@ struct Scan<'a> {
 
 impl<'a> Scan<'a> {
     fn check(
-        &mut self, v: &View<'a, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize,
-        alloc: Alloc<'_>,
+        &mut self, v: &View<'a, '_>, sink: &mut Sink<'_>, body: usize, end: usize,
     ) -> Result<(), LintError> {
         let Self { loops, blocks, headers, labels, breaks } = self;
         blocks.push(Block::default());
@@ -118,7 +115,7 @@ impl<'a> Scan<'a> {
             let Some(block) = blocks.last_mut() else { break };
             if matches!(v.ident(i), Some("while" | "loop")) || is_for_loop_start(v, i) {
                 if let Some(open) = find_loop_body_open(v, i + 1).filter(|&open| open < end) {
-                    let _previous = headers.reserve_and_insert(open, i)?;
+                    let _previous = crate::try_map_insert(headers, open, i)?;
                 }
             } else if v.is_ident(i, "if") {
                 guard_open = budget_body(v, i + 1);
@@ -147,7 +144,7 @@ impl<'a> Scan<'a> {
                 }
                 if labeled {
                     let label = v.str_at(keyword - 2);
-                    child.label = Some((label, labels.reserve_and_insert(label, blocks.len())?));
+                    child.label = Some((label, crate::try_map_insert(labels, label, blocks.len())?));
                 }
                 blocks.push(child);
             } else if v.punct(i, b'}') {
@@ -155,7 +152,7 @@ impl<'a> Scan<'a> {
                 let Some(parent) = blocks.last_mut() else { break };
                 if let Some((label, previous)) = closed.label {
                     if let Some(target) = previous {
-                        let _previous = labels.reserve_and_insert(label, target)?;
+                        let _previous = crate::try_map_insert(labels, label, target)?;
                     } else {
                         let _removed = labels.remove(label);
                     }

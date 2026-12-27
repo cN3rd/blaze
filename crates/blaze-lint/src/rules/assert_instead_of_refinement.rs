@@ -36,7 +36,7 @@ pub(crate) const RULE: Module = Module {
 const ASSERT_INSTEAD_OF_REFINEMENT: u8 = 0;
 const MAX_PARAMS: usize = 16;
 
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some(tok) = view.tok(i) else { return };
     if tok.in_attr() || tok.after_dot() || tok.after_colons() || !view.is_ident(i, "fn") {
         return;
@@ -107,7 +107,7 @@ fn collect_param_names<'u>(view: &View<'u, '_>, from: usize, to: usize, out: &mu
 /// Checks consecutive leading `assert!(...);` entry guards at the start of a `fn` body.
 fn check_leading_asserts(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     from: usize,
     to: usize,
     params: &[&str],
@@ -328,11 +328,10 @@ mod tests {
                 == [("assert-instead-of-refinement", "assert!(idx < Self::MAX)")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(n: u32) -> u32 { assert!(n > 0); n }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("u32 is 1.."), "msg: {}", msg.as_str());

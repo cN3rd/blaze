@@ -1,17 +1,12 @@
 //! The rules on written cases and their look-alikes, the fix round trip, the item-alone
 //! property over generated files, and planted bugs those checks must catch.
 
-use blaze_own::cap::VecCompat;
 use core::fmt::{Arguments, Write};
 
-use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::FixedString;
-use blaze_own::FixedVec;
-use blaze_own::LinearGuard;
-use blaze_own::cap::{BTreeSet, String, Vec};
-use blaze_sim::{Broke, Config, Tape};
+use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
+use arrayvec::ArrayString;
+use arrayvec::ArrayVec;
+use std::collections::BTreeSet;use blaze_sim::{Broke, Config, Tape};
 use blaze_zir::{Edition, Extensions, ZirFile, lower_file};
 
 use aho_corasick::{Anchored, MatchKind, automaton::Automaton, dfa::{Builder, DFA}};
@@ -32,10 +27,9 @@ const FILE: Scope = Scope::file(TestBits::NONE, false, false);
 
 /// What `rules` finds in `text` linted as one unit: each finding's kind and range text.
 fn found<'t>(rules: &RuleSet, text: &'t str, scope: Scope) -> Rows<(&'static str, &'t str)> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope };
-    match lint(rules, &unit, alloc, &mut out) {
+    match lint(rules, &unit, &mut out) {
         Ok(_) => Rows::from_iter(out.list.iter().map(|f| (f.template.kind(), f.range.of(text)))),
         Err(error) => panic!("lint refused {text:?}: {error:?}"),
     }
@@ -52,17 +46,16 @@ fn none(rule: Rule, texts: &[&str]) {
     }
 }
 
-pub(crate) fn fixture_text(args: Arguments<'_>) -> FixedString<4096> {
-    let mut text = FixedString::new();
+pub(crate) fn fixture_text(args: Arguments<'_>) -> ArrayString<4096> {
+    let mut text = ArrayString::new();
     assert_eq!(text.write_fmt(args), Ok(()));
     text
 }
 
 #[test]
 fn walk_visits_every_token_once() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = crate::Scratch::new_in(alloc);
-    let mut out = Findings::new_in(alloc);
+    let mut scratch = crate::Scratch::new();
+    let mut out = Findings::new();
     let text = concat!(
         "use api::{Used};\n",
         "mod m {\n",
@@ -82,7 +75,7 @@ fn walk_visits_every_token_once() {
     let Some(start) = text.find(child).map(crate::low_u32) else { panic!("missing fixture item") };
     let holes = [Span::new(start, start + crate::low_u32(child.len()))];
     let unit = Unit { text, holes: &holes, scope: FILE };
-    let variants = Variants::new_in(alloc);
+    let variants = Variants::new();
     let Ok(item) = crate::lint_in_scratch(&RuleSet::ALL, &unit, &variants, 0, &mut scratch, &mut out) else { panic!("lint failed") };
     assert!(item.tokens > 0);
     assert_eq!(item.walk_visits, crate::index(item.tokens) + holes.len());
@@ -94,7 +87,7 @@ fn walk_visits_every_token_once() {
     }
 
     let file = {
-        crate::engine::run_file_imports(text, FILE, &mut scratch, &mut out, alloc)
+        crate::engine::run_file_imports(text, FILE, &mut scratch, &mut out)
     };
     let Ok(file) = file else { panic!("file import lint failed") };
     assert!(file.tokens > item.tokens);
@@ -387,19 +380,18 @@ fn ambient_heap_resolves_collection_bindings() {
 
 #[test]
 fn ambient_heap_keys_separate_import_and_function_items() {
-    let alloc = blaze_own::testing::heap().alloc();
     let check = |text: &str, expected: usize| {
         let rules = RuleSet::only(&[Rule::AmbientHeap]);
-        let zir = parsed_zir(text, alloc);
+        let zir = parsed_zir(text);
         let view = zir.view();
-        let Ok(units) = Units::plan_zir(view, alloc) else { panic!("plan") };
-        let mut out = Findings::new_in(alloc);
+        let Ok(units) = Units::plan_zir(view) else { panic!("plan") };
+        let mut out = Findings::new();
         let mut scopes = Vec::new();
         let mut key = None;
-        let Ok(_) = units.lint_all(&rules, text, FILE, alloc, &mut out, &mut scopes, |_| {}) else { panic!("lint fixture failed") };
+        let Ok(_) = units.lint_all(&rules, text, FILE, &mut out, &mut scopes, |_| {}) else { panic!("lint fixture failed") };
         assert_eq!(out.list.len(), expected, "{text}");
         out.clear();
-        let Ok(_) = units.lint_all_zir(&rules, view, FILE, alloc, &mut out, &mut scopes, |done| {
+        let Ok(_) = units.lint_all_zir(&rules, view, FILE, &mut out, &mut scopes, |done| {
             if text[crate::index(units.list[done.unit].base)..].starts_with("fn f") {
                 key = Some(done.scope.key());
             }
@@ -475,10 +467,9 @@ fn left_undone() {
 
 /// How many fixes `rule` offers in `text`.
 fn fix_count(rule: Rule, text: &str) -> usize {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    assert!(lint(&RuleSet::only(&[rule]), &unit, alloc, &mut out).is_ok());
+    assert!(lint(&RuleSet::only(&[rule]), &unit, &mut out).is_ok());
     out.list.iter().map(|f| out.fixes_of(f).len()).sum()
 }
 
@@ -553,15 +544,14 @@ fn ambient_hasher() {
         none(rule, &["use bstd::cap::Map as HashMap; fn f() { HashMap::new(); }"]);
     }
     // The message names a capability constructor with the matching capacity (D126).
-    let alloc = blaze_own::testing::heap().alloc();
     let text = "fn f(a: A) { let m = HashMap::with_capacity_in(8, a); }";
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    assert!(lint(&only, &unit, alloc, &mut out).is_ok());
+    assert!(lint(&only, &unit, &mut out).is_ok());
     let mut said = Rows::new();
     for finding in out.list.iter() {
-        let mut line = FixedString::<2048>::new();
-        show_message(&only, text, &out, finding, &mut line);
+        let mut line = ArrayString::<2048>::new();
+        show_message(&only, text, &out, finding, &mut line).unwrap();
         said.push(line);
     }
     assert!(said.iter().any(|s| s.contains("bstd::cap::Map::with_capacity_and_hasher(n, FixedState)")), "{said:?}");
@@ -599,28 +589,26 @@ fn a_std_table_path_is_one_finding() {
 
 /// `variant-count`'s findings in `text` (one unit, its whole file): kind, range text, and the
 /// text after its fixes are applied.
-fn counted(text: &str) -> (Rows<(&'static str, &str)>, FixedString<4096>) {
+fn counted(text: &str) -> (Rows<(&'static str, &str)>, ArrayString<4096>) {
     let only = RuleSet::only(&[Rule::VariantCount]);
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    if let Err(error) = lint(&only, &unit, alloc, &mut out) {
+    if let Err(error) = lint(&only, &unit, &mut out) {
         panic!("lint refused {text:?}: {error:?}");
     }
     let found = Rows::from_iter(out.list.iter().map(|f| (f.template.kind(), f.range.of(text))));
     match apply_all(text, &out) {
-        Ok(new) => (found, copy_fixed_text(new, alloc)),
+        Ok(new) => (found, copy_fixed_text(new)),
         Err(error) => panic!("fixes refused on {text:?}: {error:?}"),
     }
 }
 
 /// `variant-count`'s messages in `text`.
-fn count_messages(text: &str) -> Rows<FixedString<1024>> {
+fn count_messages(text: &str) -> Rows<ArrayString<1024>> {
     let only = RuleSet::only(&[Rule::VariantCount]);
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    assert!(lint(&only, &unit, alloc, &mut out).is_ok());
+    assert!(lint(&only, &unit, &mut out).is_ok());
     Rows::from_iter(out.list.iter().map(|finding| message(&only, text, &out, finding)))
 }
 
@@ -696,7 +684,7 @@ fn variant_count_names_each_enum_and_fixes_only_by_a_bare_name() {
     assert!(said[0].starts_with("`3` is the number of variants of `A`, `B`: if it counts one of them"), "{said:?}");
     // The one enum of the count, its message and fix.
     let said = count_messages(&fixture_text(format_args!("{KIND}pub const KINDS: usize = 3;\n")));
-    assert_eq!(Rows::from_iter(said.iter().map(FixedString::as_str)), [
+    assert_eq!(Rows::from_iter(said.iter().map(ArrayString::as_str)), [
         "`3` is the number of variants of `Kind`: write `core::mem::variant_count::<Kind>()` (feature `variant_count`) so a \
          new variant cannot leave it stale"
     ]);
@@ -725,21 +713,20 @@ fn variant_count_names_each_enum_and_fixes_only_by_a_bare_name() {
 /// unit's key moves when the enum's count does, the enum's own unit's key never.
 #[test]
 fn variant_count_reads_the_file_and_keys_the_unit() {
-    let alloc = blaze_own::testing::heap().alloc();
     let rules = RuleSet::only(&[Rule::VariantCount]);
     let find = |text: &str| {
-        let zir = parsed_zir(text, alloc);
-        let units = match Units::plan_zir(zir.view(), alloc) {
+        let zir = parsed_zir(text);
+        let units = match Units::plan_zir(zir.view()) {
             Ok(units) => units,
             Err(error) => panic!("{error:?}"),
         };
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let mut scratch = Vec::new();
         let mut by_unit = Rows::new();
-        let linted = units.lint_all_zir(&rules, zir.view(), FILE, alloc, &mut out, &mut scratch, |done| by_unit.push(done.findings.len()));
+        let linted = units.lint_all_zir(&rules, zir.view(), FILE, &mut out, &mut scratch, |done| by_unit.push(done.findings.len()));
         drop(scratch);
         assert!(linted.is_ok(), "{linted:?}");
-        let variants = match Variants::gather(text, alloc) {
+        let variants = match Variants::gather(text) {
             Ok(variants) => variants,
             Err(error) => panic!("{error:?}"),
         };
@@ -1089,7 +1076,7 @@ fn budget_breaks_distinguish_long_range_bounds_from_long_loop_bodies() {
         ("0..{ ", "if steps >= MAX_STEPS { break; } } { work(); } Ok(()) }"),
         ("0..({ ", "limit }) { if steps >= MAX_STEPS { break; } } Ok(()) }"),
     ] {
-        let mut text = FixedString::<8192>::new();
+        let mut text = ArrayString::<8192>::new();
         assert_eq!(text.write_str("fn f() -> Result<()> { for steps in "), Ok(()));
         assert_eq!(text.write_str(prefix), Ok(()));
         for _ in 0..1025 {
@@ -1165,7 +1152,6 @@ fn budget_breaks_distinguish_outer_labels_from_range_bound_labels() {
 
 #[test]
 fn edition_module_diagnostics_pin_ranges_kinds_and_advice() {
-    let alloc = blaze_own::testing::heap().alloc();
     for (template, text, control, kind, range, hint) in [
         (
             Template::FailOpenBudgetBreak,
@@ -1229,10 +1215,10 @@ fn edition_module_diagnostics_pin_ranges_kinds_and_advice() {
         ),
     ] {
         let rules = RuleSet::only(&[template.rule()]);
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let unit = Unit { text, holes: &[], scope: FILE };
-        let mut scratch = crate::Scratch::new_in(alloc);
-        let variants = Variants::new_in(alloc);
+        let mut scratch = crate::Scratch::new();
+        let variants = Variants::new();
         let Ok(run) = crate::lint_in_scratch(&rules, &unit, &variants, 0, &mut scratch, &mut out)
         else { panic!("lint edition fixture failed") };
         assert_eq!(run.walk_visits, crate::index(run.tokens));
@@ -1243,7 +1229,7 @@ fn edition_module_diagnostics_pin_ranges_kinds_and_advice() {
         assert_eq!(finding.range.of(text), range);
         let rendered = message(&rules, text, &out, finding);
         assert!(rendered.contains(hint), "{rendered}");
-        assert_partitioned_findings(text, FILE, template, &[(template, finding.range.start, finding.range.end)], alloc);
+        assert_partitioned_findings(text, FILE, template, &[(template, finding.range.start, finding.range.end)]);
         assert!(found(&rules, control, FILE).is_empty(), "{control}");
         for test in [TestBits::CFG, TestBits::ATTR] {
             let hits = found(&rules, text, Scope::file(test, false, false));
@@ -1354,10 +1340,9 @@ fn result_cost_rules_are_advice_and_render_actionable_messages() {
             assert_eq!(step.levels().of(rule), Level::Advice);
         }
         let rules = RuleSet::only(&[rule]);
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let unit = Unit { text, holes: &[], scope: FILE };
-        assert!(lint(&rules, &unit, alloc, &mut out).is_ok());
+        assert!(lint(&rules, &unit, &mut out).is_ok());
         assert_eq!(out.list.len(), 1);
         let finding = &out.list[0];
         assert_eq!(finding.template, template);
@@ -1855,12 +1840,14 @@ fn map_err_distinguishes_format_captures_from_argument_labels() {
 
 #[test]
 fn map_err_decodes_escaped_and_unterminated_literals() {
-    use crate::rules::lossy_map_err::captures_without_space;
+    use crate::rules::lossy_map_err::captures_literal;
 
-    assert_eq!(captures_without_space(r#""\x7be\x7d""#), Ok(true));
-    assert_eq!(captures_without_space(r#""{e}""#), Ok(true));
-    assert_eq!(captures_without_space(r#""{{e}}""#), Ok(false));
-    assert_eq!(captures_without_space("\"unterminated"), Ok(false));
+    assert_eq!(captures_literal(r#""\x7be\x7d""#), Ok(true));
+    assert_eq!(captures_literal(r#""{e}""#), Ok(true));
+    assert_eq!(captures_literal(r#""{{e}}""#), Ok(false));
+    assert_eq!(captures_literal("\"unterminated"), Ok(false));
+    assert_eq!(captures_literal(r#""\x7be\x7d"suffix"#), Ok(false));
+    assert_eq!(captures_literal("\"{\\\r\n  e}\""), Ok(true));
 }
 
 #[test]
@@ -1946,7 +1933,7 @@ fn swallowed_error_cause_tracks_modified_bindings_and_raw_constructors() {
 #[test]
 fn nested_map_err_bindings_are_visited_in_one_walk() {
     let depth = 128usize;
-    let mut text = FixedString::<4096>::new();
+    let mut text = ArrayString::<4096>::new();
     assert_eq!(text.write_str("fn f() { "), Ok(()));
     for _ in 0..depth {
         assert_eq!(text.write_str("r.map_err(|_e| "), Ok(()));
@@ -1957,11 +1944,10 @@ fn nested_map_err_bindings_are_visited_in_one_walk() {
     }
     assert_eq!(text.write_str(" }"), Ok(()));
     let rules = RuleSet::only(&[Rule::LossyMapErr]);
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = crate::Scratch::new_in(alloc);
-    let mut out = Findings::new_in(alloc);
+    let mut scratch = crate::Scratch::new();
+    let mut out = Findings::new();
     let unit = Unit { text: &text, holes: &[], scope: FILE };
-    let variants = Variants::new_in(alloc);
+    let variants = Variants::new();
     let Ok(item) = crate::lint_in_scratch(&rules, &unit, &variants, 0, &mut scratch, &mut out) else { panic!("lint failed") };
     assert_eq!(item.walk_visits, crate::index(item.tokens));
     assert_eq!(out.list.len(), depth - 1);
@@ -2027,10 +2013,9 @@ fn store_and_key_levels_follow_root_marks_and_render_module_messages() {
     assert_eq!(levels.of(store), Level::Error);
     assert_eq!(levels.of(key), Level::Advice);
     let text = "fn f() -> ContentId { let Inputs { x, .. } = i; let _ = store.put(x); digest(x) }";
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    assert!(lint(&rules, &unit, alloc, &mut out).is_ok());
+    assert!(lint(&rules, &unit, &mut out).is_ok());
     assert_eq!(out.list.len(), 2);
     for (rule, phrase) in [(store, "store result"), (key, "cache key")] {
         let Some(finding) = out.list.iter().find(|f| f.template.rule() == rule) else { panic!("module finding") };
@@ -2110,15 +2095,14 @@ fn process_static() {
         "#[cfg(test)]\nmod t {\n    thread_local! { static K: u8 = 0; }\n}",
     ]);
     // The message names the type that holds the state.
-    let alloc = blaze_own::testing::heap().alloc();
     let text = "static N: AtomicU64 = AtomicU64::new(0);";
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    assert!(lint(&only, &unit, alloc, &mut out).is_ok());
+    assert!(lint(&only, &unit, &mut out).is_ok());
     let mut said = Rows::new();
     for finding in out.list.iter() {
-        let mut line = FixedString::<2048>::new();
-        show_message(&only, text, &out, finding, &mut line);
+        let mut line = ArrayString::<2048>::new();
+        show_message(&only, text, &out, finding, &mut line).unwrap();
         said.push(line);
     }
     assert!(said.len() == 1 && said[0].contains("holds `AtomicU64`") && said[0].contains("C3"), "{said:?}");
@@ -2228,11 +2212,10 @@ fn sans_io_core() {
     // A child item of a core is in the core too.
     let text = "mod m {\n    fn g() {}\n}";
     let start = text.find("fn g").map_or(0, crate::low_u32);
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let holes = [Span::new(start, start + crate::low_u32("fn g() {}".len()))];
     let unit = Unit { text, holes: &holes, scope: CORE };
-    match lint(&only, &unit, alloc, &mut out) {
+    match lint(&only, &unit, &mut out) {
         Ok(linted) => {
             assert_eq!(linted.children.len(), 1);
             assert!(linted.children.iter().all(|child| child.sans_io), "a child left the core");
@@ -2523,11 +2506,10 @@ fn lock_without_reason() {
     let text = fixture_text(format_args!("{reason}\nfn new() {{}}\nfn other() {{}}"));
     let first = text.find("fn new").map_or(0, crate::low_u32);
     let second = text.find("fn other").map_or(0, crate::low_u32);
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let holes = [Span::new(first, first + crate::low_u32("fn new() {}".len())), Span::new(second, second + crate::low_u32("fn other() {}".len()))];
     let unit = Unit { text: &text, holes: &holes, scope: FILE };
-    match lint(&only, &unit, alloc, &mut out) {
+    match lint(&only, &unit, &mut out) {
         Ok(linted) => {
             assert_eq!(linted.children.len(), 2);
             assert!(linted.children[0].lock_reason && !linted.children[1].lock_reason, "the reason's reach");
@@ -2539,13 +2521,13 @@ fn lock_without_reason() {
     assert_ne!(covered.key(), FILE.key());
     // The message names the lock by its first argument's string, else by the path, and D179.
     let text = "fn f() { let l = Lock::new(\"jobs\", 0); let m = RwLock::new(0); }";
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    assert!(lint(&only, &unit, alloc, &mut out).is_ok());
+    assert!(lint(&only, &unit, &mut out).is_ok());
     let mut said = Rows::new();
     for finding in out.list.iter() {
-        let mut line = FixedString::<2048>::new();
-        show_message(&only, text, &out, finding, &mut line);
+        let mut line = ArrayString::<2048>::new();
+        show_message(&only, text, &out, finding, &mut line).unwrap();
         said.push(line);
     }
     assert!(
@@ -2558,10 +2540,9 @@ fn lock_without_reason() {
 
 /// What `rules` finds in `text` with `holes` left out, as kinds and range texts.
 fn found_holed<'t>(rules: &RuleSet, text: &'t str, holes: &[Span]) -> Rows<(&'static str, &'t str)> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes, scope: FILE };
-    match lint(rules, &unit, alloc, &mut out) {
+    match lint(rules, &unit, &mut out) {
         Ok(_) => Rows::from_iter(out.list.iter().map(|f| (f.template.kind(), f.range.of(text)))),
         Err(error) => panic!("lint refused {text:?}: {error:?}"),
     }
@@ -2680,7 +2661,15 @@ fn matcher_equals_a_scan_per_sequence() {
 /// case k of n" on standard error).
 #[test]
 fn control_matcher_root_only() {
-    blaze_sim::control(Config::cases(500), MatchPlant::None, MatchPlant::RootOnly, "the matcher differs", match_case);
+    assert_control(Config::cases(500), MatchPlant::None, MatchPlant::RootOnly, "the matcher differs", match_case);
+}
+
+fn assert_control<P: Copy>(config: Config, normal: P, plant: P, expected: &str, case: fn(&Tape, P) -> Result<(), Broke>) {
+    blaze_sim::check(config.clone(), |tape| case(tape, normal));
+    let verdict = blaze_sim::search(config, |tape| case(tape, plant));
+    assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failure)
+        if failure.failure.origin == blaze_sim::Origin::Oracle && failure.failure.text.contains(expected)),
+        "unexpected verdict: {verdict:?}");
 }
 
 /// The rules' own table: streams made of whole sequences, their prefixes and `OTHER`, so the
@@ -2720,22 +2709,21 @@ fn rule_trie_equals_a_scan_per_sequence() {
 }
 
 /// The fixes of `text`'s findings applied.
-fn fixed(text: &str) -> FixedString<4096> {
+fn fixed(text: &str) -> ArrayString<4096> {
     fixed_rules(&RuleSet::ALL, text)
 }
 
-fn fixed_rules(rules: &RuleSet, text: &str) -> FixedString<4096> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+fn fixed_rules(rules: &RuleSet, text: &str) -> ArrayString<4096> {
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    assert!(lint(rules, &unit, alloc, &mut out).is_ok());
+    assert!(lint(rules, &unit, &mut out).is_ok());
     match apply_all(text, &out) {
-        Ok(new) => copy_fixed_text(new, alloc),
+        Ok(new) => copy_fixed_text(new),
         Err(error) => panic!("fixes refused on {text:?}: {error:?}"),
     }
 }
 
-fn copy_fixed_text(text: String, alloc: Alloc<'_>) -> FixedString<4096> {
+fn copy_fixed_text(text: String) -> ArrayString<4096> {
     let copy = fixture_text(format_args!("{}", text.as_str()));
     drop(text);
     copy
@@ -2771,11 +2759,10 @@ fn renamed() {
 
 #[test]
 fn apply_refuses_overlaps() {
-    let alloc = blaze_own::testing::heap().alloc();
     let text = "abcdef";
     let first = Span::new(1, 3);
     let second = Span::new(2, 4);
-    assert_eq!(apply(text, &[(second, "y"), (first, "x")]).map(|s| copy_fixed_text(s, alloc)), Err(FixError::Overlap {
+    assert_eq!(apply(text, &[(second, "y"), (first, "x")]).map(|s| copy_fixed_text(s)), Err(FixError::Overlap {
         first,
         second
     }));
@@ -2790,7 +2777,7 @@ fn apply_refuses_overlaps() {
     assert_eq!(apply("é", &[(Span::new(1, 2), "x")]).map(drop), Err(FixError::NotCharBoundary { at: 1 }));
     let made = apply(text, &[(Span::new(3, 3), "-"), (Span::new(0, 1), "A"), (Span::new(5, 6), "")]);
     let Ok(made) = made else { panic!("failed to apply edits") };
-    let made = copy_fixed_text(made, alloc);
+    let made = copy_fixed_text(made);
     assert_eq!(made.as_str(), "Abc-de");
 }
 
@@ -2812,15 +2799,14 @@ fn rule_set_identity() {
 
 #[test]
 fn messages() {
-    let alloc = blaze_own::testing::heap().alloc();
     let text = "fn f(al: A) -> u32 {\n    std::vec::Vec::new(); let v = vec_in![al; 1]; v.contains(&1) as u32\n}";
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    assert!(lint(&RuleSet::ALL, &unit, alloc, &mut out).is_ok());
+    assert!(lint(&RuleSet::ALL, &unit, &mut out).is_ok());
     let mut said = Rows::new();
     for finding in out.list.iter() {
-        let mut line = FixedString::<2048>::new();
-        show_message(&RuleSet::ALL, text, &out, finding, &mut line);
+        let mut line = ArrayString::<2048>::new();
+        show_message(&RuleSet::ALL, text, &out, finding, &mut line).unwrap();
         said.push(line);
     }
     assert!(said.iter().any(|s| s.contains("`contains` was renamed `scan_for` (then `.is_some()`)")), "{said:?}");
@@ -2834,10 +2820,10 @@ fn messages() {
 type Abs = (Template, u32, u32);
 
 /// The file linted as one unit.
-fn whole(text: &str, scope: Scope, alloc: Alloc<'_>) -> Vec<Abs> {
-    let mut out = Findings::new_in(alloc);
+fn whole(text: &str, scope: Scope) -> Vec<Abs> {
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope };
-    match lint(&RuleSet::ALL, &unit, alloc, &mut out) {
+    match lint(&RuleSet::ALL, &unit, &mut out) {
         Ok(_) => {
             let mut rows = Vec::with_capacity(out.list.len());
             rows.extend(out.list.iter().map(|f| (f.template, f.range.start, f.range.end)));
@@ -2847,9 +2833,9 @@ fn whole(text: &str, scope: Scope, alloc: Alloc<'_>) -> Vec<Abs> {
     }
 }
 
-pub(super) fn parsed_zir<'a>(text: &str, alloc: Alloc<'a>) -> ZirFile {
+pub(super) fn parsed_zir(text: &str) -> ZirFile {
     let zir = {
-        lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE, alloc)
+        lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE)
     };
     let Ok(zir) = zir else { panic!("failed to lower ZIR fixture") };
     zir
@@ -2857,10 +2843,9 @@ pub(super) fn parsed_zir<'a>(text: &str, alloc: Alloc<'a>) -> ZirFile {
 
 #[test]
 fn zir_rejects_an_identifier_ending_inside_a_code_point() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let zir = parsed_zir("fn μ() {}", alloc);
+    let zir = parsed_zir("fn μ() {}");
     let mut view = zir.view();
-    let Ok(units) = Units::plan_zir(view, alloc) else { panic!("plan ZIR fixture") };
+    let Ok(units) = Units::plan_zir(view) else { panic!("plan ZIR fixture") };
     let mut copy = [view.token_ranges[0]; 16];
     let ranges = &mut copy[..view.token_ranges.len()];
     ranges.copy_from_slice(view.token_ranges);
@@ -2869,9 +2854,9 @@ fn zir_rejects_an_identifier_ending_inside_a_code_point() {
     ident.end = 4;
     view.token_ranges = ranges;
     let rules = RuleSet::only(&[Rule::Stops]);
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let mut scratch = Vec::new();
-    let result = units.lint_all_zir(&rules, view, FILE, alloc, &mut out, &mut scratch, |_| {});
+    let result = units.lint_all_zir(&rules, view, FILE, &mut out, &mut scratch, |_| {});
     drop(scratch);
     assert_eq!(result, Err(crate::LintError::BadZirUnit { unit: 1 }));
 }
@@ -2902,10 +2887,9 @@ fn zir_tokens_match_text_lint_around_item_holes() {
         "    use blake3::Hasher;\n",
         "    // alloc: after the child\n}\n",
     );
-    let alloc = blaze_own::testing::heap().alloc();
-    let zir = parsed_zir(text, alloc);
+    let zir = parsed_zir(text);
     let view = zir.view();
-    let Ok(units) = Units::plan_zir(view, alloc) else { panic!("plan ZIR fixture") };
+    let Ok(units) = Units::plan_zir(view) else { panic!("plan ZIR fixture") };
     let rules = RuleSet::only(&[
         Rule::Allocs, Rule::LeftUndone, Rule::IncompleteKeyHashDestructure, Rule::SilentStoreErrorDrop,
         Rule::LossyMapErr, Rule::SwallowedErrorCause,
@@ -2916,10 +2900,10 @@ fn zir_tokens_match_text_lint_around_item_holes() {
         Rule::UnboundedWithCapacity, Rule::Stage0UnsupportedStd, Rule::UnorderedMapIterInCodegen,
     ]);
     let mut scratch = Vec::new();
-    let mut expected = Findings::new_in(alloc);
-    let mut actual = Findings::new_in(alloc);
-    let text_run = units.lint_all(&rules, text, FILE, alloc, &mut expected, &mut scratch, |_| {});
-    let zir_run = units.lint_all_zir(&rules, view, FILE, alloc, &mut actual, &mut scratch, |_| {});
+    let mut expected = Findings::new();
+    let mut actual = Findings::new();
+    let text_run = units.lint_all(&rules, text, FILE, &mut expected, &mut scratch, |_| {});
+    let zir_run = units.lint_all_zir(&rules, view, FILE, &mut actual, &mut scratch, |_| {});
     drop(scratch);
     let Ok(_) = text_run else { panic!("lint fixture failed") };
     let Ok(_) = zir_run else { panic!("lint fixture failed") };
@@ -2941,19 +2925,19 @@ fn zir_tokens_match_text_lint_around_item_holes() {
 
 /// The file linted item by item, as a driver does: the root with its items as holes, then each
 /// item in its parent's scope for it, its own children as holes. Ranges made absolute.
-fn split(text: &str, scope: Scope, prelexed: bool, alloc: Alloc<'_>) -> Vec<Abs> {
-    let zir = parsed_zir(text, alloc);
-    let Ok(units) = Units::plan_zir(zir.view(), alloc) else { panic!("plan ZIR fixture") };
+fn split(text: &str, scope: Scope, prelexed: bool) -> Vec<Abs> {
+    let zir = parsed_zir(text);
+    let Ok(units) = Units::plan_zir(zir.view()) else { panic!("plan ZIR fixture") };
     let mut scopes = Vec::new();
     let mut runs = Vec::with_capacity(units.list.len());
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let record = |done: crate::UnitLinted| {
         runs.push((units.list[done.unit].base, done.findings));
     };
     let result = if prelexed {
-        units.lint_all_zir(&RuleSet::ALL, zir.view(), scope, alloc, &mut out, &mut scopes, record)
+        units.lint_all_zir(&RuleSet::ALL, zir.view(), scope, &mut out, &mut scopes, record)
     } else {
-        units.lint_all(&RuleSet::ALL, text, scope, alloc, &mut out, &mut scopes, record)
+        units.lint_all(&RuleSet::ALL, text, scope, &mut out, &mut scopes, record)
     };
     drop(scopes);
     if let Err(error) = result {
@@ -3124,11 +3108,11 @@ enum Plant {
 }
 
 /// The token boundaries of `text`: every token's start and end.
-fn boundaries(text: &str, alloc: Alloc<'_>) -> BTreeSet<u32> {
+fn boundaries(text: &str) -> BTreeSet<u32> {
     let mut at = 0u32;
     let mut set = BTreeSet::new();
     set.insert(0);
-    for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for token in tokenize(text, FrontmatterAllowed::No) {
         at += token.len;
         set.insert(at);
     }
@@ -3141,7 +3125,7 @@ fn significant(text: &str) -> (Vec<(u32, u32)>, bool) {
     let mut at = 0u32;
     let mut out = Vec::new();
     let mut bad = false;
-    for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for token in tokenize(text, FrontmatterAllowed::No) {
         let (start, end) = (at, at + token.len);
         at = end;
         match token.kind {
@@ -3191,7 +3175,7 @@ fn fix_oracle_rejects_malformed_literals_and_trivia() {
 }
 
 /// The oracle over one generated file.
-fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Result<(), Broke> {
+fn check_file(text: &str, scope: Scope, plant: Plant) -> Result<(), Broke> {
     let shift = |mut list: Vec<Abs>| {
         if plant == Plant::RangeOffByOne {
             for f in list.iter_mut() {
@@ -3202,9 +3186,9 @@ fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resul
         list.sort_unstable();
         list
     };
-    let all = shift(whole(text, scope, alloc));
-    let parts = shift(split(text, scope, true, alloc));
-    let cut = boundaries(text, alloc);
+    let all = shift(whole(text, scope));
+    let parts = shift(split(text, scope, true));
+    let cut = boundaries(text);
     for (template, start, end) in all.iter() {
         if !cut.contains(start) || !cut.contains(end) {
             return Err(blaze_sim::broke!(oracle: format_args!(
@@ -3215,15 +3199,15 @@ fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resul
     if all.as_slice() != parts.as_slice() {
         return Err(blaze_sim::broke!(oracle: format_args!("the items alone differ from their file:\nfile  {:?}\nitems {:?}\nin\n{text}", all.as_slice(), parts.as_slice())));
     }
-    check_fixes(text, scope, plant, alloc)
+    check_fixes(text, scope, plant)
 }
 
 /// Every first fix applied: each edit respects token boundaries, the result's tokens are the
 /// old ones with those replaced, it lexes, and the corrected sites stay fixed.
-fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Result<(), Broke> {
-    let mut out = Findings::new_in(alloc);
+fn check_fixes(text: &str, scope: Scope, plant: Plant) -> Result<(), Broke> {
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope };
-    if let Err(error) = lint(&RuleSet::ALL, &unit, alloc, &mut out) {
+    if let Err(error) = lint(&RuleSet::ALL, &unit, &mut out) {
         return Err(blaze_sim::broke!(harness: format_args!("lint refused: {error:?}")));
     }
     let mut edits = Vec::new();
@@ -3347,7 +3331,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
         }
         retained + added
     };
-    let again = whole(new, scope, alloc);
+    let again = whole(new, scope);
     for finding in out.list.iter() {
         let Some(fix) = out.fixes_of(finding).first() else { continue };
         let recurs = |site: Span| {
@@ -3370,18 +3354,17 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
 #[test]
 fn fix_oracle_catches_a_recurring_non_rename_after_an_earlier_deletion() {
     let text = "fn f(mut x: u32, mut y: u32) -> u32 { x + y }";
-    { let alloc = blaze_own::testing::heap().alloc();
-        assert!(check_fixes(text, FILE, Plant::None, alloc).is_ok());
-        assert!(check_fixes(text, FILE, Plant::FixRecurs, alloc).is_err());
+    {
+        assert!(check_fixes(text, FILE, Plant::None).is_ok());
+        assert!(check_fixes(text, FILE, Plant::FixRecurs).is_err());
     }
 }
 
 fn run_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let text = gen_file(tape);
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
-        let result = check_file(&text, scope, plant, alloc);
+        let result = check_file(&text, scope, plant);
         drop(text);
         result
     }
@@ -3404,13 +3387,13 @@ enum OwnPlant {
 /// Lints stage does (blaze-cli lints.rs), each range given its children's lengths back by
 /// `real_range`; and every place of each unit outside its children through `own_place` and
 /// `real_place` and back to itself.
-fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Result<Vec<Abs>, Broke> {
-    let zir = parsed_zir(text, alloc);
-    let units = Units::plan_zir(zir.view(), alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the units were refused: {e:?}")))?;
-    let variants = Variants::gather(text, alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the file's variants were refused: {e:?}")))?;
+fn split_own(text: &str, scope: Scope, plant: OwnPlant) -> Result<Vec<Abs>, Broke> {
+    let zir = parsed_zir(text);
+    let units = Units::plan_zir(zir.view()).map_err(|e| blaze_sim::broke!(harness: format_args!("the units were refused: {e:?}")))?;
+    let variants = Variants::gather(text).map_err(|e| blaze_sim::broke!(harness: format_args!("the file's variants were refused: {e:?}")))?;
     let mut scopes = Vec::from_iter(core::iter::repeat_n(scope, units.list.len()));
     let mut got = Vec::new();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     for at in 0..units.list.len() {
         let plan = units.list[at];
         let holes = units.holes_of(at);
@@ -3423,7 +3406,7 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
                 return Err(blaze_sim::broke!(oracle: format_args!("unit {at}: place {real} came back as {back:?} through its own text\n{text}")));
             }
         }
-        let own = units.own(at, text, alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("unit {at}'s own text was refused: {e:?}")))?;
+        let own = units.own(at, text).map_err(|e| blaze_sim::broke!(harness: format_args!("unit {at}'s own text was refused: {e:?}")))?;
         out.clear();
         let geometry = crate::Geometry { base: plan.base, len: plan.end - plan.base, holes };
         // Import items are holes. Supply their bindings before walking this unit, as in lint_all_zir.
@@ -3432,7 +3415,7 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
         if here.test == TestBits::NONE && (at == 0 || view.item_kind.get(at - 1) == Some(&blaze_zir::ItemKind::Mod.byte())) {
             here = here.with_module_bindings(crate::module_bindings_zir(view, at), at != 0);
         }
-        let linted = crate::lint_own_in(&RuleSet::ALL, &own, here, geometry, Some(variants.view()), alloc, &mut out)
+        let linted = crate::lint_own_in(&RuleSet::ALL, &own, here, geometry, Some(variants.view()), &mut out)
             .map_err(|e| blaze_sim::broke!(harness: format_args!("lint refused unit {at}'s own text: {e:?}")))?;
         for (child, given) in units.children_of(at).iter().zip(linted.children.iter()) {
             scopes[crate::index(*child)] = *given;
@@ -3451,16 +3434,16 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
 }
 
 /// Check just this rule because whole-file import diagnostics need not be item-local.
-fn assert_partitioned_findings(text: &str, scope: Scope, template: Template, expected: &[Abs], alloc: Alloc<'_>) {
+fn assert_partitioned_findings(text: &str, scope: Scope, template: Template, expected: &[Abs]) {
     let check = |mode: &str, rows: Vec<Abs>| {
         let matches = rows.iter().filter(|row| row.0 == template).eq(expected.iter());
         drop(rows);
         assert!(matches, "{mode} expected {expected:?} in {text}");
     };
-    check("whole", whole(text, scope, alloc));
-    check("text items", split(text, scope, false, alloc));
-    check("ZIR items", split(text, scope, true, alloc));
-    let Ok(own) = split_own(text, scope, OwnPlant::None, alloc) else { panic!("lint own fixture failed") };
+    check("whole", whole(text, scope));
+    check("text items", split(text, scope, false));
+    check("ZIR items", split(text, scope, true));
+    let Ok(own) = split_own(text, scope, OwnPlant::None) else { panic!("lint own fixture failed") };
     check("own", own);
 }
 
@@ -3472,13 +3455,11 @@ fn local_scan_helper_and_ufcs_survive_item_holes() {
         let Some(start) = text.find(call).map(crate::low_u32) else { panic!("missing fixture item") };
         (template, start, start + crate::low_u32(call.len()))
     });
-    let alloc = blaze_own::testing::heap().alloc();
-    assert_partitioned_findings(text, FILE, template, &expected, alloc);
+    assert_partitioned_findings(text, FILE, template, &expected);
 }
 
 #[test]
 fn symbol_context_survives_item_holes_and_stops_at_branch_boundaries() {
-    let alloc = blaze_own::testing::heap().alloc();
     let template = Template::UncheckedSymbolUnderscoreStrip;
     for text in [
         "fn lookup_name(name: &str) -> &str {
@@ -3524,7 +3505,7 @@ fn symbol_context_survives_item_holes_and_stops_at_branch_boundaries() {
     ] {
         let method = "strip_prefix";
         let Some(start) = text.rfind(method).map(crate::low_u32) else { panic!("missing fixture item") };
-        assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))], alloc);
+        assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))]);
     }
 }
 
@@ -3547,7 +3528,6 @@ fn inherited_rule_context_has_distinct_scope_key_bits() {
 
 #[test]
 fn inherited_rule_exemptions_stop_at_item_boundaries() {
-    let alloc = blaze_own::testing::heap().alloc();
     for (template, text, method) in [
         (Template::UnboundedWithCapacity,
             "mod a { #![allow(blaze::unbounded_with_capacity)] fn f() { v.reserve(read_usize(r)?); } }
@@ -3570,7 +3550,7 @@ fn inherited_rule_exemptions_stop_at_item_boundaries() {
              fn g() { transmute::<_, &'static T>(x); }", "transmute"),
     ] {
         let Some(start) = text.rfind(method).map(crate::low_u32) else { panic!("missing fixture item") };
-        assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))], alloc);
+        assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))]);
     }
 }
 
@@ -3600,20 +3580,18 @@ fn impl_copy_params_have_distinct_scope_key_bits() {
 
 #[test]
 fn method_scope_carries_unproven_copy_params_even_without_parent_rules() {
-    let alloc = blaze_own::testing::heap().alloc();
     let text = "impl<A: Copy, Z: Copy, T: Copy + Pod> Buffer<A, Z, T> { fn read(&self) {} }";
     let Some(start) = text.find("fn read").map(crate::low_u32) else { panic!("missing fixture item") };
     let holes = [Span::new(start, start + crate::low_u32("fn read(&self) {}".len()))];
     let unit = Unit { text, holes: &holes, scope: FILE };
-    let mut out = Findings::new_in(alloc);
-    let Ok(parent) = lint(&RuleSet::only(&[]), &unit, alloc, &mut out) else { panic!("lint impl") };
+    let mut out = Findings::new();
+    let Ok(parent) = lint(&RuleSet::only(&[]), &unit, &mut out) else { panic!("lint impl") };
     assert_eq!(parent.children.len(), 1);
     assert_eq!(parent.children[0].impl_copy_params, 1 | (1 << 25));
 }
 
 #[test]
 fn impl_copy_bounds_survive_method_holes_and_stop_at_nested_functions() {
-    let alloc = blaze_own::testing::heap().alloc();
     let template = Template::UncheckedSliceCopyCast;
     for (text, expected) in [
         (
@@ -3645,7 +3623,7 @@ fn impl_copy_bounds_survive_method_holes_and_stop_at_nested_functions() {
     ] {
         let Some(start) = text.find("transmute").map(crate::low_u32) else { panic!("missing fixture item") };
         let hit = (template, start, start + crate::low_u32("transmute".len()));
-        assert_partitioned_findings(text, FILE, template, expected.then_some(hit).as_slice(), alloc);
+        assert_partitioned_findings(text, FILE, template, expected.then_some(hit).as_slice());
     }
 }
 
@@ -3655,7 +3633,6 @@ fn digest_context_is_local_and_survives_item_holes() {
     assert!(!digest.has_digest_context);
     digest.has_digest_context = true;
     assert_eq!(digest.key().base_bits() ^ FILE.key().base_bits(), 1u128 << 100);
-    let alloc = blaze_own::testing::heap().alloc();
     for (text, expected) in [
         ("use blake3::Hasher; fn scan() { read_dir(p)?.flatten(); }", true),
         ("fn scan() { read_dir(p)?.flatten(); } use blake3::Hasher;", true),
@@ -3675,7 +3652,7 @@ fn digest_context_is_local_and_survives_item_holes() {
         {
             let Some(start) = text.find("flatten").map(crate::low_u32) else { panic!("missing fixture item") };
             let hit = (Template::LossyIoInDigest, start, start + 7);
-            assert_partitioned_findings(text, FILE, hit.0, expected.then_some(hit).as_slice(), alloc);
+            assert_partitioned_findings(text, FILE, hit.0, expected.then_some(hit).as_slice());
         }
     }
 }
@@ -3688,7 +3665,6 @@ fn digest_context_is_local_and_survives_item_holes() {
 const HATCH_AFTER_CHILD: &str = "impl S {\n    fn hatch(&self) -> u8 {\n        1\n    }\n    // alloc: after a child\n}";
 
 fn run_own_case(tape: &Tape, plant: OwnPlant) -> Result<(), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut text = gen_file(tape);
         if tape.coin("a finding after a child") {
@@ -3696,9 +3672,9 @@ fn run_own_case(tape: &Tape, plant: OwnPlant) -> Result<(), Broke> {
         }
         let text = text.as_str();
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
-        let mut all = whole(text, scope, alloc);
+        let mut all = whole(text, scope);
         all.sort_unstable();
-        let own = split_own(text, scope, plant, alloc)?;
+        let own = split_own(text, scope, plant)?;
         let equal = all.as_slice() == own.as_slice();
         let result = if equal {
             Ok(())
@@ -3720,19 +3696,18 @@ fn own_texts_find_what_the_file_finds() {
 
 #[test]
 fn control_own_range_unshifted() {
-    blaze_sim::control(Config::cases(300), OwnPlant::None, OwnPlant::Unshifted, "own texts differ from their file", run_own_case);
+    assert_control(Config::cases(300), OwnPlant::None, OwnPlant::Unshifted, "own texts differ from their file", run_own_case);
 }
 
 /// The balanced-parenthesis walk agrees with the independent item-parent column.
 #[test]
 fn units_plan_matches_zir_item_parents() {
     blaze_sim::check(Config::cases(200), |tape| {
-        let alloc = blaze_own::testing::heap().alloc();
         {
         let text = gen_file(tape);
-        let zir = parsed_zir(&text, alloc);
+        let zir = parsed_zir(&text);
         let view = zir.view();
-        let units = Units::plan_zir(view, alloc).map_err(|e| blaze_sim::broke!(oracle: format_args!("{e:?}")))?;
+        let units = Units::plan_zir(view).map_err(|e| blaze_sim::broke!(oracle: format_args!("{e:?}")))?;
         for unit in 0..units.list.len() {
             let parent = unit.checked_sub(1).map_or(blaze_zir::NONE, crate::low_u32);
             let base = units.list[unit].base;
@@ -3755,12 +3730,12 @@ fn units_plan_matches_zir_item_parents() {
 
 #[test]
 fn control_range_off_by_one() {
-    blaze_sim::control(Config::cases(100), Plant::None, Plant::RangeOffByOne, "off a token boundary", run_case);
+    assert_control(Config::cases(100), Plant::None, Plant::RangeOffByOne, "off a token boundary", run_case);
 }
 
 #[test]
 fn control_fix_eats_neighbour() {
-    blaze_sim::control(Config::cases(200), Plant::None, Plant::FixEatsNeighbour, "neighbouring token", run_case);
+    assert_control(Config::cases(200), Plant::None, Plant::FixEatsNeighbour, "neighbouring token", run_case);
 }
 
 #[test]
@@ -3903,7 +3878,6 @@ fn profile_guided_linting_and_advisor() {
         FnSpan::for_symbol(Span::new(cold_start, hot_start), "cold_fn"),
         FnSpan::for_symbol(Span::new(hot_start, struct_start), "hot_fn"),
     ];
-    let alloc = blaze_own::testing::heap().alloc();
     {
     let hints = PgoHints::from_sites(&[
             HotSite::for_symbol("hot_fn", 90_000, 90_000),
@@ -3911,12 +3885,12 @@ fn profile_guided_linting_and_advisor() {
     ]);
 
     let rules = RuleSet::only(&[Rule::Clones]);
-    let mut findings = Findings::new_in(alloc);
-    let Ok(_) = lint(&rules, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut findings) else { panic!("lint fixture failed") };
+    let mut findings = Findings::new();
+    let Ok(_) = lint(&rules, &Unit { text: src, holes: &[], scope: FILE }, &mut findings) else { panic!("lint fixture failed") };
     assert_eq!(findings.list.len(), 2);
 
     // Default policy: hot_fn's clone is promoted to Error and ranked first; cold_fn stays Advice.
-    let ranked = rank_findings(&findings, &Levels::ADVICE, &fn_spans, &hints, PgoPolicy::DEFAULT, alloc);
+    let ranked = rank_findings(&findings, &Levels::ADVICE, &fn_spans, &hints, PgoPolicy::DEFAULT);
     assert_eq!(ranked.len(), 2);
     assert_eq!(ranked[0].heat, Heat::Critical);
     assert_eq!(ranked[0].level, EffectiveLevel::Error);
@@ -3925,14 +3899,14 @@ fn profile_guided_linting_and_advisor() {
 
     // HOT_ONLY policy suppresses cold perf noise while keeping hot errors.
     drop(ranked);
-    let hot_only = rank_findings(&findings, &Levels::ADVICE, &fn_spans, &hints, PgoPolicy::HOT_ONLY, alloc);
+    let hot_only = rank_findings(&findings, &Levels::ADVICE, &fn_spans, &hints, PgoPolicy::HOT_ONLY);
     assert_eq!(hot_only.len(), 1);
     assert_eq!(hot_only[0].heat, Heat::Critical);
 
     // PGO-guided advisor fires on hot Vec::new, loop .clear(), .binary_search, and bare AtomicU64 —
     // and does NOT fire on CachePadded<AtomicU64>.
     drop(hot_only);
-    let advice = suggest_from_pgo(src, &fn_spans, &hints, Heat::Hot, alloc);
+    let advice = suggest_from_pgo(src, &fn_spans, &hints, Heat::Hot);
     let mut kinds_found = Vec::new();
     kinds_found.extend(advice.iter().map(|a| a.kind));
     kinds_found.sort_unstable();
@@ -3979,14 +3953,13 @@ fn dup_and_health_scanner() {
         "}\n",
     );
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
-    let fps = fingerprint_file(0, src, 12, alloc);
+    let fps = fingerprint_file(0, src, 12);
     assert_eq!(fps.len(), 3);
     assert_eq!((fps[0].token_count, fps[1].token_count, fps[2].token_count), (46, 46, 32));
     assert_eq!(fps[0].exact_hash, fps[1].exact_hash);
     assert_eq!(fps[0].minhash, fps[1].minhash);
-    let dups = find_duplicates(&fps, alloc);
+    let dups = find_duplicates(&fps);
     assert_eq!(dups.len(), 1);
     assert_eq!(dups[0].kind, CloneKind::ExactClone);
     assert_eq!(dups[0].similarity_pct, 100);
@@ -4014,41 +3987,38 @@ fn dup_and_health_scanner() {
 
 #[test]
 fn reference_patterns_match_across_files_at_the_driver_threshold() {
-    let alloc = blaze_own::testing::heap().alloc();
     let src = "fn f(xs: &[u64], cap: u64) { let mut sum = 0; for &x in xs { sum = sum.wrapping_add(x.min(cap)); } }";
     let renamed = "fn g(vals: &[u64], limit: u64) { let mut total = 0; for &v in vals { total = total.wrapping_add(v.min(limit)); } }";
     let min = HealthLimits::DEFAULT.min_dup_tokens;
-    let a = fingerprint_file(1, src, min, alloc);
-    let b = fingerprint_file(2, renamed, min, alloc);
+    let a = fingerprint_file(1, src, min);
+    let b = fingerprint_file(2, renamed, min);
     assert_eq!((a.len(), b.len()), (1, 1));
     assert_eq!(a[0].exact_hash, b[0].exact_hash);
-    let pairs = find_duplicates(&[b[0], a[0]], alloc);
+    let pairs = find_duplicates(&[b[0], a[0]]);
     assert_eq!(pairs.len(), 1);
     assert_eq!((pairs[0].kind, pairs[0].first_file, pairs[0].second_file), (CloneKind::ExactClone, 1, 2));
 }
 
 #[test]
 fn scanners_handle_truncated_tokens_and_bodies() {
-    let alloc = blaze_own::testing::heap().alloc();
     for src in ["", ".", "::", "fn", "fn f(", "fn f();", "fn f() { x.", "fn f() { x::", "fn f() { fn"] {
-        assert!(fingerprint_file(0, src, 0, alloc).is_empty());
+        assert!(fingerprint_file(0, src, 0).is_empty());
         let findings = analyze_health(src, HealthLimits::DEFAULT);
         assert!(findings.is_empty());
         drop(findings);
     }
     for src in ["fn f() {}", "fn f() { x. }", "fn f() { x:: }", "fn f() { x! }", "fn f() { fn }"] {
-        assert_eq!(fingerprint_file(0, src, 0, alloc).len(), 1);
+        assert_eq!(fingerprint_file(0, src, 0).len(), 1);
     }
 }
 
 #[test]
 fn exact_clones_bill_later_files_after_binding_renames() {
-    let alloc = blaze_own::testing::heap().alloc();
     // The caller maps file IDs to crates. Files 1 and 2 share a crate, file 3 belongs to another.
-    let first = fingerprint_file(1, "fn r#type(a: u32, b: u32) { let v = a.wrapping_mul(31).wrapping_add(b); use_it(v); }", 1, alloc);
-    let same = fingerprint_file(2, "fn g(x: u32, y: u32) { let sum = x.wrapping_mul(31).wrapping_add(y); use_it(sum); }", 1, alloc);
-    let other = fingerprint_file(3, "fn h(m: u32, n: u32) { let z = m.wrapping_mul(31).wrapping_add(n); use_it(z); }", 1, alloc);
-    let pairs = find_duplicates(&[other[0], same[0], first[0]], alloc);
+    let first = fingerprint_file(1, "fn r#type(a: u32, b: u32) { let v = a.wrapping_mul(31).wrapping_add(b); use_it(v); }", 1);
+    let same = fingerprint_file(2, "fn g(x: u32, y: u32) { let sum = x.wrapping_mul(31).wrapping_add(y); use_it(sum); }", 1);
+    let other = fingerprint_file(3, "fn h(m: u32, n: u32) { let z = m.wrapping_mul(31).wrapping_add(n); use_it(z); }", 1);
+    let pairs = find_duplicates(&[other[0], same[0], first[0]]);
     assert_eq!(pairs.len(), 2);
     for (pair, later) in pairs.iter().zip([same[0], other[0]]) {
         assert_eq!((pair.kind, pair.similarity_pct), (CloneKind::ExactClone, 100));
@@ -4059,7 +4029,6 @@ fn exact_clones_bill_later_files_after_binding_renames() {
 
 #[test]
 fn fingerprints_distinguish_values_names_and_operand_order() {
-    let alloc = blaze_own::testing::heap().alloc();
     // Keep each body short enough that every 5-gram fits in the sample.
     for (left, right) in [
         ("31", "32"),
@@ -4079,16 +4048,16 @@ fn fingerprints_distinguish_values_names_and_operand_order() {
         let src = fixture_text(format_args!(
             "fn f(a: i32, b: i32) {{ let _ = {left}; }} fn g(a: i32, b: i32) {{ let _ = {right}; }}"
         ));
-        let fps = fingerprint_file(0, &src, 1, alloc);
+        let fps = fingerprint_file(0, &src, 1);
         assert_eq!(fps.len(), 2);
         assert_ne!(fps[0].exact_hash, fps[1].exact_hash, "{left} vs {right}");
         assert_ne!(fps[0].minhash, fps[1].minhash, "{left} vs {right}");
-        assert!(find_duplicates(&fps, alloc).is_empty(), "{left} vs {right}");
+        assert!(find_duplicates(&fps).is_empty(), "{left} vs {right}");
     }
 
     let src = "fn sub(a: i32, b: i32) { a - b } fn diff(x: i32, y: i32) { x - y }";
-    let fps = fingerprint_file(0, src, 1, alloc);
-    let pairs = find_duplicates(&[fps[1], fps[0]], alloc);
+    let fps = fingerprint_file(0, src, 1);
+    let pairs = find_duplicates(&[fps[1], fps[0]]);
     assert_eq!(pairs.len(), 1);
     assert_eq!(pairs[0].kind, CloneKind::ExactClone);
     assert_eq!((pairs[0].first_range, pairs[0].second_range), (fps[0].range, fps[1].range));
@@ -4096,7 +4065,6 @@ fn fingerprints_distinguish_values_names_and_operand_order() {
 
 #[test]
 fn bound_names_keep_their_spelling_outside_value_positions() {
-    let alloc = blaze_own::testing::heap().alloc();
     // Swap the parameter names so accidental normalization gives both spellings the same ID.
     for (left, right) in [
         ("a.a", "b.b"),
@@ -4109,7 +4077,7 @@ fn bound_names_keep_their_spelling_outside_value_positions() {
         let src = fixture_text(format_args!(
             "fn f(a: T, b: T) {{ let _ = {left}; }} fn g(b: T, a: T) {{ let _ = {right}; }}"
         ));
-        let fps = fingerprint_file(0, &src, 1, alloc);
+        let fps = fingerprint_file(0, &src, 1);
         assert_ne!(fps[0].exact_hash, fps[1].exact_hash, "{left} vs {right}");
         assert_ne!(fps[0].minhash, fps[1].minhash, "{left} vs {right}");
     }
@@ -4117,12 +4085,11 @@ fn bound_names_keep_their_spelling_outside_value_positions() {
 
 #[test]
 fn shadowing_initializer_uses_the_parameter_after_nested_types() {
-    let alloc = blaze_own::testing::heap().alloc();
     let src = concat!(
         "fn f<T>(p: Pair<T, T>, cb: fn(T, T) -> T, a: usize) { let a = [a; 2][a]; consume(p, cb, a); }",
         "fn g<T>(q: Pair<T, T>, op: fn(T, T) -> T, x: usize) { let y = [x; 2][x]; consume(q, op, y); }",
     );
-    let fps = fingerprint_file(0, src, 1, alloc);
+    let fps = fingerprint_file(0, src, 1);
     assert_eq!(fps.len(), 2);
     assert_eq!(fps[0].exact_hash, fps[1].exact_hash);
     assert_eq!(fps[0].minhash, fps[1].minhash);
@@ -4130,10 +4097,9 @@ fn shadowing_initializer_uses_the_parameter_after_nested_types() {
 
 #[test]
 fn near_clone_recall_when_the_first_window_changes_the_minimum() {
-    let alloc = blaze_own::testing::heap().alloc();
     // Twelve tokens give exactly eight windows. Only the first contains the edited literal.
-    let left = fingerprint_file(1, "fn f() { 9 + 2 + 3 + 4 + 5 + 6; }", 12, alloc);
-    let right = fingerprint_file(2, "fn g() { 1 + 2 + 3 + 4 + 5 + 6; }", 12, alloc);
+    let left = fingerprint_file(1, "fn f() { 9 + 2 + 3 + 4 + 5 + 6; }", 12);
+    let right = fingerprint_file(2, "fn g() { 1 + 2 + 3 + 4 + 5 + 6; }", 12);
     assert_eq!((left.len(), right.len()), (1, 1));
     let (a, b) = (left[0], right[0]);
     assert_eq!((a.token_count, b.token_count), (12, 12));
@@ -4142,7 +4108,7 @@ fn near_clone_recall_when_the_first_window_changes_the_minimum() {
     assert_ne!(a.minhash[0], b.minhash[0]);
     assert_eq!(a.minhash[1], b.minhash[0]);
     assert_eq!(a.minhash.iter().filter(|h| b.minhash.contains(*h)).count(), 7);
-    let pairs = find_duplicates(&[b, a], alloc);
+    let pairs = find_duplicates(&[b, a]);
     assert_eq!(pairs.len(), 1);
     assert_eq!((pairs[0].kind, pairs[0].similarity_pct), (CloneKind::NearClone, 87));
     assert_eq!((pairs[0].first_file, pairs[0].second_file), (1, 2));
@@ -4150,7 +4116,6 @@ fn near_clone_recall_when_the_first_window_changes_the_minimum() {
 
 #[test]
 fn near_clones_use_both_minima_and_emit_each_pair_once() {
-    let alloc = blaze_own::testing::heap().alloc();
     let first = FnFingerprint {
         file_id: 1,
         range: Span::new(20, 120),
@@ -4165,23 +4130,23 @@ fn near_clones_use_both_minima_and_emit_each_pair_once() {
         [1, 2, 3, 4, 5, 6, 7, 9], // Both index entries match.
     ] {
         let too_short = FnFingerprint { file_id: 2, exact_hash: [2; 16], minhash, token_count: 31, ..first };
-        assert!(find_duplicates(&[first, too_short], alloc).is_empty());
+        assert!(find_duplicates(&[first, too_short]).is_empty());
         for token_count in [32, 36, 40] {
             let later = FnFingerprint { file_id: 2, exact_hash: [2; 16], minhash, token_count, ..first };
-            let pairs = find_duplicates(&[later, first], alloc);
+            let pairs = find_duplicates(&[later, first]);
             assert_eq!(pairs.len(), 1);
             assert_eq!((pairs[0].kind, pairs[0].similarity_pct), (CloneKind::NearClone, 87));
             assert_eq!((pairs[0].first_file, pairs[0].second_file), (1, 2));
             assert_eq!(pairs[0].wasted_tokens, token_count);
-            assert_eq!(&pairs[..], &find_duplicates(&[first, later], alloc)[..]);
+            assert_eq!(&pairs[..], &find_duplicates(&[first, later])[..]);
         }
     }
     let six = FnFingerprint { file_id: 2, exact_hash: [2; 16], minhash: [1, 2, 3, 4, 5, 6, 9, 10], ..first };
-    assert!(find_duplicates(&[first, six], alloc).is_empty());
+    assert!(find_duplicates(&[first, six]).is_empty());
 
     // Force a tie on file, start and token count so only the range end decides billing.
     let longer = FnFingerprint { range: Span::new(20, 121), exact_hash: [3; 16], ..first };
-    let pairs = find_duplicates(&[longer, first], alloc);
+    let pairs = find_duplicates(&[longer, first]);
     assert_eq!(pairs.len(), 1);
     assert_eq!((pairs[0].first_range, pairs[0].second_range), (first.range, longer.range));
 }
@@ -4263,14 +4228,13 @@ fn double_indirection_arc() {
     );
 
     // Messages advise ThinArc for Arc<Vec<...>> and ThinStr for Arc<String>.
-    let alloc = blaze_own::testing::heap().alloc();
     let msg_src = "struct S { a: Arc<Vec<u8>>, b: Arc<String> }";
-    let mut out = Findings::new_in(alloc);
-    assert!(lint(&only, &Unit { text: msg_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    let mut out = Findings::new();
+    assert!(lint(&only, &Unit { text: msg_src, holes: &[], scope: FILE }, &mut out).is_ok());
     let mut said = Rows::new();
     for f in out.list.iter() {
-        let mut line = FixedString::<2048>::new();
-        show_message(&only, msg_src, &out, f, &mut line);
+        let mut line = ArrayString::<2048>::new();
+        show_message(&only, msg_src, &out, f, &mut line).unwrap();
         said.push(line);
     }
     assert_eq!(said.len(), 2);
@@ -4330,13 +4294,12 @@ fn raw_sandbox_exec() {
     );
 
     // Message advises bstd::procs::hermetic::Hermetic and Plan.
-    let alloc = blaze_own::testing::heap().alloc();
     let msg_src = "fn f() { Command::new(\"/usr/bin/sandbox-exec\"); }";
-    let mut out = Findings::new_in(alloc);
-    assert!(lint(&only, &Unit { text: msg_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    let mut out = Findings::new();
+    assert!(lint(&only, &Unit { text: msg_src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 1);
-    let mut line = FixedString::<2048>::new();
-    show_message(&only, msg_src, &out, &out.list[0], &mut line);
+    let mut line = ArrayString::<2048>::new();
+    show_message(&only, msg_src, &out, &out.list[0], &mut line).unwrap();
     assert!(
         line.as_str().contains("bstd::procs::hermetic::Hermetic") && line.as_str().contains("Plan"),
         "{}",
@@ -4353,7 +4316,7 @@ fn raw_sandbox_exec() {
     let Some(start) = mod_text.find("fn g").map(crate::low_u32) else { panic!("missing fixture item") };
     let holes = [Span::new(start, start + crate::low_u32("fn g() {}".len()))];
     out.clear();
-    let Ok(linted) = lint(&only, &Unit { text: mod_text, holes: &holes, scope: hermetic }, alloc, &mut out) else { panic!("lint failed") };
+    let Ok(linted) = lint(&only, &Unit { text: mod_text, holes: &holes, scope: hermetic }, &mut out) else { panic!("lint failed") };
     assert_eq!(linted.children.len(), 1);
     assert!(linted.children[0].in_hermetic);
 
@@ -4401,9 +4364,8 @@ fn mut_ref_deprecated_with_autofix() {
 
     // Detection across `&mut`, `&'a mut`, `&&mut`, and `ref mut`.
     let src = "fn obj_row<'a>(&'a mut self, ui: &mut UiWorld, x: &&mut i32) { let mut n = 0; let r = &mut n; let ref mut y = n; let &mut z = r; }";
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
-    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    let mut out = Findings::new();
+    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
     let matched = Rows::from_iter(out.list.iter().map(|f| (f.template.kind(), f.range.of(src))));
     assert_eq!(
         matched,
@@ -4427,16 +4389,16 @@ fn mut_ref_deprecated_with_autofix() {
 
     // Re-linting the fixed output produces zero findings!
     out.clear();
-    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, &mut out).is_ok());
     drop(fixed);
     assert!(out.list.is_empty(), "fixed code must have zero mut-ref findings");
 
     // Deprecation message mentions `&uniq`.
     out.clear();
     let msg_src = "fn f(x: &mut i32) {}";
-    assert!(lint(&only, &Unit { text: msg_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    let mut msg = FixedString::<2048>::new();
-    show_message(&only, msg_src, &out, &out.list[0], &mut msg);
+    assert!(lint(&only, &Unit { text: msg_src, holes: &[], scope: FILE }, &mut out).is_ok());
+    let mut msg = ArrayString::<2048>::new();
+    show_message(&only, msg_src, &out, &out.list[0], &mut msg).unwrap();
     assert!(msg.as_str().contains("deprecated") && msg.as_str().contains("&uniq"), "{}", msg.as_str());
 
     // Negative controls: `let mut`, `*mut`, `&raw mut`, `mut` bindings, raw idents, strings, comments.
@@ -4452,11 +4414,10 @@ fn mut_ref_deprecated_with_autofix() {
 
 #[test]
 fn clone_handle_autofixes_only_capability_handles() {
-    let alloc = blaze_own::testing::heap().alloc();
     let only = RuleSet::only(&[Rule::Clones]);
     let src = "use blaze_own::cap::{Arc, Rc};\nfn f(a: &Arc<u8>, r: &Rc<u8>) using alloc: Alloc<'_> {\n    let a2 = a.clone();\n    let r2 = r.clone();\n    let r3 = Rc::new(1);\n    let r4 = r3.clone();\n}\n";
-    let mut out = Findings::new_in(alloc);
-    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    let mut out = Findings::new();
+    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 3);
     let Ok(fixed) = apply_all(src, &out) else { panic!("autofix failed") };
     assert_eq!(
@@ -4472,7 +4433,7 @@ fn clone_handle_autofixes_only_capability_handles() {
     }
     // Re-linting the fixed code produces zero CloneHandle findings!
     out.clear();
-    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, &mut out).is_ok());
     drop(fixed);
     assert!(out.list.is_empty(), "fixed code must have zero clone findings");
 }
@@ -4491,16 +4452,15 @@ fn magic_slice_len_detects_and_autofixes() {
     assert!(Step::Edition.rules().runs(rule), "Step::Edition runs magic-slice-len");
     assert!(!Step::Rust.rules().runs(rule));
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
 
     // 1. Auto-fixable prefix comparisons (`0..3`, `..4`, `&x[..7] == b".."`, `.get(..4).is_some_and`).
     let autofix_src = "fn f(bytes: &[u8], sect: &[u8]) -> bool { bytes.get(0..3) == Some(&[0xEF, 0xBB, 0xBF]) && bytes.get(..4) == Some(b\"RIFF\") && &sect[..7] == b\"__text\\0\" && bytes.get(..4).is_some_and(|m| m == b\"WEBP\") }";
-    assert!(lint(&only, &Unit { text: autofix_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: autofix_src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 4, "expected 4 prefix findings");
     assert!(out.list.iter().all(|f| f.template == Template::MagicSlicePrefix));
-    let mut msg = FixedString::<2048>::new();
-    show_message(&only, autofix_src, &out, &out.list[0], &mut msg);
+    let mut msg = ArrayString::<2048>::new();
+    show_message(&only, autofix_src, &out, &out.list[0], &mut msg).unwrap();
     assert!(msg.as_str().contains("strip_prefix(&[0xEF, 0xBB, 0xBF])"), "{}", msg.as_str());
     let Ok(fixed) = apply_all(autofix_src, &out) else { panic!("autofix failed") };
     assert_eq!(
@@ -4509,7 +4469,7 @@ fn magic_slice_len_detects_and_autofixes() {
     );
     // Re-linting fixed output produces zero findings!
     out.clear();
-    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, &mut out).is_ok());
     drop(fixed);
     assert!(out.list.is_empty(), "fixed code must have zero magic-slice-len findings");
 
@@ -4520,14 +4480,14 @@ fn magic_slice_len_detects_and_autofixes() {
         entry.get(..8).is_some_and(|m| m == MAGIC)
     }"#;
     out.clear();
-    assert!(lint(&only, &Unit { text: cursor_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: cursor_src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 3, "expected 3 prefix findings");
     assert!(out.list.iter().all(|f| f.template == Template::MagicSlicePrefix));
 
     // 3. Bug detector: hardcoded length mismatches literal length (`0..4` vs `b"//"`).
     let mismatch_src = "fn f(bytes: &[u8]) -> bool { bytes.get(0..4) == Some(b\"//\") }";
     out.clear();
-    assert!(lint(&only, &Unit { text: mismatch_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: mismatch_src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 1);
     assert_eq!(out.list[0].template, Template::MagicSlicePrefixMismatch);
     assert!(out.list[0].fixes.is_empty(), "mismatched length bug must not silently autofix");
@@ -4540,7 +4500,7 @@ fn magic_slice_len_detects_and_autofixes() {
         s
     }"#;
     out.clear();
-    assert!(lint(&only, &Unit { text: adv_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: adv_src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 2);
     assert!(out.list.iter().all(|f| f.template == Template::MagicSliceAdvance));
 
@@ -4550,7 +4510,7 @@ fn magic_slice_len_detects_and_autofixes() {
         bytes.get(0..3)
     }"#;
     out.clear();
-    assert!(lint(&only, &Unit { text: standalone_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: standalone_src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 2);
     assert_eq!(out.list[0].template, Template::MagicSliceBytes);
     assert_eq!(out.list[1].template, Template::MagicSliceRange);
@@ -4576,10 +4536,9 @@ fn bool_as_int_detects_and_autofixes() {
     assert_eq!(Rule::from_lint("bool_as_int"), Some(rule));
     assert_eq!(Template::BoolAsInt.rule(), rule);
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let src = "fn f(a: u32, b: u32, opt: Option<u8>) -> usize { (a == b) as usize + opt.is_some() as usize + (a < b) as usize + true as usize }";
-    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 4);
     let Ok(fixed) = apply_all(src, &out) else { panic!("autofix failed") };
     assert_eq!(
@@ -4587,7 +4546,7 @@ fn bool_as_int_detects_and_autofixes() {
         "fn f(a: u32, b: u32, opt: Option<u8>) -> usize { usize::from(a == b) + usize::from(opt.is_some()) + usize::from(a < b) + usize::from(true) }"
     );
     out.clear();
-    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, &mut out).is_ok());
     drop(fixed);
     assert!(out.list.is_empty());
 
@@ -4609,12 +4568,11 @@ fn manual_slice_idioms_detects_and_autofixes() {
     assert_eq!(Rule::from_name("manual-slice-idioms"), Some(rule));
     assert_eq!(Rule::from_lint("manual_slice_idioms"), Some(rule));
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
 
     // 1. `.len() == 0` / `.len() > 0` / `.len() != 0` / `.len() >= 1` -> `is_empty()` / `!is_empty()`.
     let len_src = "fn f(xs: &[u8], ys: &[u8]) -> bool { xs.len() == 0 && ys.len() > 0 && xs.len() != 0 && ys.len() >= 1 }";
-    assert!(lint(&only, &Unit { text: len_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: len_src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 4);
     assert!(out.list.iter().all(|f| f.template == Template::LenZeroCheck));
     let Ok(fixed) = apply_all(len_src, &out) else { panic!("autofix failed") };
@@ -4623,21 +4581,21 @@ fn manual_slice_idioms_detects_and_autofixes() {
         "fn f(xs: &[u8], ys: &[u8]) -> bool { xs.is_empty() && !ys.is_empty() && !xs.is_empty() && !ys.is_empty() }"
     );
     out.clear();
-    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, &mut out).is_ok());
     drop(fixed);
     assert!(out.list.is_empty());
 
     // 2. Index loop `for i in 0..xs.len() { let _ = xs[i]; }`.
     let loop_src = "fn f(xs: &[u8]) -> u8 { let mut s = 0; for i in 0..xs.len() { s += xs[i]; } s }";
     out.clear();
-    assert!(lint(&only, &Unit { text: loop_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: loop_src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 1);
     assert_eq!(out.list[0].template, Template::IndexLoop);
 
     // 3. `.find('\n')` followed by `[..pos]` / `[pos + 1..]`.
     let find_src = "fn f(s: &str) -> (&str, &str) { if let Some(pos) = s.find(':') { (&s[..pos], &s[pos + 1..]) } else { (s, \"\") } }";
     out.clear();
-    assert!(lint(&only, &Unit { text: find_src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: find_src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 1);
     assert_eq!(out.list[0].template, Template::ManualFindSplit);
 
@@ -4656,10 +4614,9 @@ fn test_ambient_leak_catches_test_global_alloc_and_extern_std() {
     assert_eq!(Rule::from_name("test-ambient-leak"), Some(rule));
     assert_eq!(Rule::from_lint("test_ambient_leak"), Some(rule));
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let src = "#[cfg(test)]\nextern crate std;\n#[test]\nfn t() { let _a = Alloc::global(); }\n";
-    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 2);
     assert_eq!(out.list[0].template, Template::TestExternStd);
     assert_eq!(out.list[1].template, Template::TestGlobalAlloc);
@@ -4678,10 +4635,9 @@ fn mut_for_uniq_borrow_autofixes_non_rebound_let_mut_and_keeps_rebindings() {
     assert_eq!(Rule::from_name("mut-for-uniq-borrow"), Some(rule));
     assert_eq!(Rule::from_lint("mut_for_uniq_borrow"), Some(rule));
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let src = "fn demo() -> i32 { let mut n = 41; bump(&uniq n); n }";
-    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
     assert_eq!(out.list.len(), 1);
     assert_eq!(out.list[0].template, Template::MutForUniqBorrow);
     let Ok(fixed) = apply_all(src, &out) else { panic!("autofix failed") };
@@ -4733,14 +4689,13 @@ fn io_ref_denies_general_io_bundle() {
 fn unused_import_minimizes_and_autofixes() {
     let rule = Rule::UnusedImport;
     let only = RuleSet::only(&[rule]);
-    let alloc = blaze_own::testing::heap().alloc();
 
     let fix = |src: &str| {
-        let mut out = Findings::new_in(alloc);
-        let Ok(_) = crate::lint_file_imports(src, FILE, alloc, &mut out) else { panic!("lint fixture failed") };
-        let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out) else { panic!("lint fixture failed") };
+        let mut out = Findings::new();
+        let Ok(_) = crate::lint_file_imports(src, FILE, &mut out) else { panic!("lint fixture failed") };
+        let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out) else { panic!("lint fixture failed") };
         let Ok(fixed) = apply_all(src, &out) else { panic!("autofix failed") };
-        copy_fixed_text(fixed, alloc)
+        copy_fixed_text(fixed)
     };
 
     // Collapse braced import down to minimal single import (`{Io, Missing}` -> `Missing`).
@@ -4799,13 +4754,12 @@ fn unused_import_minimizes_and_autofixes() {
 fn unused_mut_autofixes_and_preserves_mutations() {
     let rule = Rule::UnusedMut;
     let only = RuleSet::only(&[rule]);
-    let alloc = blaze_own::testing::heap().alloc();
 
     let fix = |src: &str| {
-        let mut out = Findings::new_in(alloc);
-        let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out) else { panic!("lint fixture failed") };
+        let mut out = Findings::new();
+        let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out) else { panic!("lint fixture failed") };
         let Ok(fixed) = apply_all(src, &out) else { panic!("autofix failed") };
-        copy_fixed_text(fixed, alloc)
+        copy_fixed_text(fixed)
     };
 
     // Unnecessary `mut` on `let mut` and `fn` parameter is removed cleanly.
@@ -5085,16 +5039,15 @@ fn linear_in_loop_flags_shifts_and_scans_across_loop_kinds() {
     );
 
     // 3. Diagnostic messages explain O(N²) risk and name concrete replacements.
-    let alloc = blaze_own::testing::heap().alloc();
     for (src, expected_sub) in [
         ("fn f(v: &mut Vec<u32>, xs: &[u32]) { for &x in xs { v.insert_shift(0, x); } }", "O(N²)"),
         ("fn f(xs: &[u32], ys: &[u32]) { for x in xs { let _ = ys.iter().find(|y| *y == x); } }", "O(N²)"),
     ] {
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert_eq!(out.list.len(), 1);
-        let mut msg = FixedString::<2048>::new();
-        show_message(&only, src, &out, &out.list[0], &mut msg);
+        let mut msg = ArrayString::<2048>::new();
+        show_message(&only, src, &out, &out.list[0], &mut msg).unwrap();
         let s = msg.as_str();
         assert!(s.contains(expected_sub), "missing O(N²) in: {s}");
         assert!(s.contains("Map") && s.contains("Set"), "missing Map/Set suggestion in: {s}");
@@ -5154,13 +5107,12 @@ fn linear_in_loop_true_negatives_and_allow_attributes() {
 #[test]
 fn seq_dfa_fits_l1_budget_and_swar_gap_skips_cleanly() {
     // Exercise SWAR 8-byte whitespace/comment gap skipping on inter-hole spans.
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let spaced = "        \n\t\r        // gap comment 1\n                // gap comment 2\n        fn f() {}\n        ";
     let Some(start) = spaced.find("fn f()").map(crate::low_u32) else { panic!("missing hole") };
     let hole = Span::new(start, start + 9);
     let unit = Unit { text: spaced, holes: &[hole], scope: FILE };
-    assert!(lint(&RuleSet::ALL, &unit, alloc, &mut out).is_ok());
+    assert!(lint(&RuleSet::ALL, &unit, &mut out).is_ok());
     assert!(out.list.is_empty());
 }
 
@@ -5174,23 +5126,23 @@ fn word_phf_matches_every_word_and_rejects_near_misses() {
         let Ok(id) = u16::try_from(idx) else { panic!("word ID out of range") };
         assert_eq!(lookup_word_in(bytes, 0, bytes.len()), id, "eof lookup failed for {w}");
         // Mid-buffer with 16 trailing bytes (exercises branchless 2-word fast path).
-        let mut padded = FixedVec::<u8, 128>::new();
-        assert_eq!(padded.try_extend(b"____".iter().chain(bytes).chain(b"___trailing_pad!").copied()), Ok(()));
+        let mut padded = ArrayVec::<u8, 128>::new();
+        padded.extend(b"____".iter().chain(bytes).chain(b"___trailing_pad!").copied());
         assert_eq!(lookup_word_in(padded.as_slice(), 4, bytes.len()), id, "padded lookup failed for {w}");
 
         // Single-byte mutation at every position (especially middle bytes 8..16 for len > 16!)
         // must never false-match `idx`.
         for pos in 0..bytes.len() {
-            let mut mutated = FixedVec::<u8, 128>::new();
-            assert_eq!(mutated.try_extend(bytes.iter().copied()), Ok(()));
+            let mut mutated = ArrayVec::<u8, 128>::new();
+            mutated.extend(bytes.iter().copied());
             let byte = &mut mutated.as_mut_slice()[pos];
             *byte = if *byte == b'z' { b'q' } else { b'z' };
             let got = lookup_word_in(mutated.as_slice(), 0, mutated.len());
             if got != NO_WORD {
                 assert_eq!(WORDS[usize::from(got)].as_bytes(), mutated.as_slice(), "false match for mutated {w} at {pos}");
             }
-            let mut padded_mut = FixedVec::<u8, 128>::new();
-            assert_eq!(padded_mut.try_extend(b"__".iter().chain(mutated.as_slice()).chain(b"__pad_extra_bytes").copied()), Ok(()));
+            let mut padded_mut = ArrayVec::<u8, 128>::new();
+            padded_mut.extend(b"__".iter().chain(mutated.as_slice()).chain(b"__pad_extra_bytes").copied());
             let got_padded = lookup_word_in(padded_mut.as_slice(), 2, mutated.len());
             if got_padded != NO_WORD {
                 assert_eq!(
@@ -5206,8 +5158,8 @@ fn word_phf_matches_every_word_and_rejects_near_misses() {
     for miss in ["", "x", "use\0", "use\0\0\0\0\0", "foo", "bar_baz", "is_ascii_graphic", "try_insert_slice_shift_extra", "aaaaaaaaaa"] {
         let b = miss.as_bytes();
         assert_eq!(lookup_word_in(b, 0, b.len()), NO_WORD, "unexpected hit for {miss}");
-        let mut padded = FixedVec::<u8, 128>::new();
-        assert_eq!(padded.try_extend(b.iter().chain(b"________padding_").copied()), Ok(()));
+        let mut padded = ArrayVec::<u8, 128>::new();
+        padded.extend(b.iter().chain(b"________padding_").copied());
         assert_eq!(lookup_word_in(padded.as_slice(), 0, b.len()), NO_WORD, "unexpected padded hit for {miss}");
     }
 }
@@ -5275,12 +5227,11 @@ fn constant_time_scope_and_div_lint() {
     assert_eq!(found(&only, "fn f(a: u32, b: u32) -> u32 { (a / b) + (a % b) }", FILE), none_vec);
 
     // 6. Child scopes inherit `constant_time` from `#![blaze::constant_time]` and `#[blaze::constant_time]`.
-    let alloc = blaze_own::testing::heap().alloc();
     let text = "mod m {\n    fn g() {}\n}";
     let start = text.find("fn g").map_or(0, crate::low_u32);
     let holes = [Span::new(start, start + crate::low_u32("fn g() {}".len()))];
-    let mut out = Findings::new_in(alloc);
-    let Ok(linted) = lint(&only, &Unit { text, holes: &holes, scope: ct_scope }, alloc, &mut out)
+    let mut out = Findings::new();
+    let Ok(linted) = lint(&only, &Unit { text, holes: &holes, scope: ct_scope }, &mut out)
         else { panic!("lint parent fixture failed") };
     assert_eq!(linted.children.len(), 1);
     assert!(linted.children[0].constant_time, "child scope must inherit constant_time");
@@ -5288,11 +5239,11 @@ fn constant_time_scope_and_div_lint() {
     // 7. Diagnostic message mentions KyberSlash and Barrett multiplication.
     out.clear();
     let div_src = "fn f(a: u32) -> u32 { a / 3329 }";
-    let Ok(_) = lint(&only, &Unit { text: div_src, holes: &[], scope: ct_scope }, alloc, &mut out)
+    let Ok(_) = lint(&only, &Unit { text: div_src, holes: &[], scope: ct_scope }, &mut out)
         else { panic!("lint division fixture failed") };
     assert_eq!(out.list.len(), 1);
-    let mut msg = FixedString::<2048>::new();
-    show_message(&only, div_src, &out, &out.list[0], &mut msg);
+    let mut msg = ArrayString::<2048>::new();
+    show_message(&only, div_src, &out, &out.list[0], &mut msg).unwrap();
     assert!(msg.as_str().contains("KyberSlash"), "unexpected message: {}", msg.as_str());
     assert!(msg.as_str().contains("Barrett"), "unexpected message: {}", msg.as_str());
 }
@@ -5385,12 +5336,11 @@ fn unproven_unsafe_warns_even_with_safety_comment() {
     ]);
 
     // Exact actionable diagnostic message.
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
-    let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out) else { panic!("lint src") };
+    let mut out = Findings::new();
+    let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out) else { panic!("lint src") };
     assert_eq!(out.list.len(), 1);
-    let mut msg = FixedString::<2048>::new();
-    show_message(&only, src, &out, &out.list[0], &mut msg);
+    let mut msg = ArrayString::<2048>::new();
+    show_message(&only, src, &out, &out.list[0], &mut msg).unwrap();
     assert_eq!(
         msg.as_str(),
         "`unsafe` block has no machine-checked proof obligation: add `#[blaze::proof(<invariant>)]` (verified by `blaze prove`), a refinement contract, or `#[blaze::trust(unsafe, reason = \"..\")]` for an irreducible FFI/hardware boundary"
@@ -5427,12 +5377,11 @@ fn proven_unsafe_with_blaze_proof_silences_warning() {
     );
 
     // Child scopes inherit `unsafe_proven` from an enclosing `#[blaze::proof(..)]` item and update `Scope::key()`.
-    let alloc = blaze_own::testing::heap().alloc();
     let text = "#[blaze::proof(x != 0)]\nmod m {\n    fn g() {}\n}";
     let start = text.find("fn g").map_or(0, crate::low_u32);
     let holes = [Span::new(start, start + crate::low_u32("fn g() {}".len()))];
-    let mut out = Findings::new_in(alloc);
-    let Ok(linted) = lint(&only, &Unit { text, holes: &holes, scope: FILE }, alloc, &mut out) else { panic!("lint proof parent") };
+    let mut out = Findings::new();
+    let Ok(linted) = lint(&only, &Unit { text, holes: &holes, scope: FILE }, &mut out) else { panic!("lint proof parent") };
     assert_eq!(linted.children.len(), 1);
     assert!(linted.children[0].unsafe_proven, "child scope must inherit unsafe_proven");
     assert_ne!(linted.children[0].key(), FILE.key());
@@ -5471,13 +5420,12 @@ fn local_blaze_trust_boundary_silences_unproven_unsafe() {
 #[test]
 fn unsafe_fn_inherits_local_trust_but_still_needs_a_contract_under_proof() {
     let only = RuleSet::only(&[Rule::UnprovenUnsafe]);
-    let alloc = blaze_own::testing::heap().alloc();
     let child = "unsafe fn f() {}";
     let parent_scope = |text: &str| {
         let Some(start) = text.find(child).map(crate::low_u32) else { panic!("missing fixture item") };
         let holes = [Span::new(start, start + crate::low_u32(child.len()))];
-        let mut out = Findings::new_in(alloc);
-        let Ok(result) = lint(&only, &Unit { text, holes: &holes, scope: FILE }, alloc, &mut out) else { panic!("parent") };
+        let mut out = Findings::new();
+        let Ok(result) = lint(&only, &Unit { text, holes: &holes, scope: FILE }, &mut out) else { panic!("parent") };
         result.children[0]
     };
     let proof = parent_scope("#[blaze::proof(true)] mod m { unsafe fn f() {} }");
@@ -5532,16 +5480,15 @@ fn unproven_unsafe_covers_unsafe_fn_and_unsafe_impl() {
     ]);
 
     // Crisp actionable messages for `unsafe fn` and `unsafe impl`.
-    let alloc = blaze_own::testing::heap().alloc();
     for (src, expected_sub) in [
         ("unsafe fn f() {}", "`unsafe fn` has no machine-checked safety contract"),
         ("unsafe impl Send for S {}", "`unsafe impl` has no machine-checked proof obligation"),
     ] {
-        let mut out = Findings::new_in(alloc);
-        let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out) else { panic!("lint") };
+        let mut out = Findings::new();
+        let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out) else { panic!("lint") };
         assert_eq!(out.list.len(), 1, "expected 1 finding for {src}");
-        let mut msg = FixedString::<2048>::new();
-        show_message(&only, src, &out, &out.list[0], &mut msg);
+        let mut msg = ArrayString::<2048>::new();
+        show_message(&only, src, &out, &out.list[0], &mut msg).unwrap();
         assert!(msg.as_str().contains(expected_sub), "unexpected message: {}", msg.as_str());
     }
 }

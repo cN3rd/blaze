@@ -1,6 +1,5 @@
 //! Scope and attribute queries shared by token rules.
 
-use blaze_own::cap::VecCompat;
 use std::vec::Vec;
 
 use crate::{Rule, RuleMask};
@@ -81,7 +80,8 @@ pub(crate) fn index(view: &View<'_, '_>, masks: &mut Vec<RuleMask>) -> Result<()
                 continue;
             }
             if masks.is_empty() {
-                masks.try_resize(view.len(), RuleMask::EMPTY)?;
+                masks.try_reserve_exact(view.len())?;
+                masks.resize(view.len(), RuleMask::EMPTY);
             }
             while let Some(bit) = bits.pop_first() {
                 let id = usize::from(bit);

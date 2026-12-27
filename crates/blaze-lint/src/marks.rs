@@ -16,7 +16,7 @@
 
 use core::iter::Peekable;
 
-use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, Tokens, tokenize};
+use rustc_lexer::{Cursor, FrontmatterAllowed, TokenKind};
 
 use crate::{FileMarks, Level, Levels, Rule, RuleMask, RuleSet, Scope, TestBits};
 
@@ -234,7 +234,7 @@ impl RootMarks {
         // A script's shebang is outside the token stream. Distinguish it from #![..]
         // even when whitespace or a comment separates the bang from the bracket.
         let text = if let Some(rest) = text.strip_prefix("#!") {
-            let mut tokens = Sig { text: rest, pos: 0, tokens: tokenize(rest, FrontmatterAllowed::No, Cpu::BASELINE) };
+            let mut tokens = Sig { text: rest, pos: 0, tokens: Cursor::new(rest, FrontmatterAllowed::No) };
             if matches!(tokens.next(), Some((TokenKind::OpenBracket, _))) {
                 text
             } else {
@@ -244,7 +244,7 @@ impl RootMarks {
             text
         };
         let mut marks = RootMarks::NONE;
-        let mut sig = Sig { text, pos: 0, tokens: tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) }.peekable();
+        let mut sig = Sig { text, pos: 0, tokens: Cursor::new(text, FrontmatterAllowed::No) }.peekable();
         // Bounded: each turn reads one inner attribute of the text, or ends the loop.
         loop {
             let opens = next_is(&mut sig, TokenKind::Pound)
@@ -483,7 +483,7 @@ impl OwnHeads {
 struct Sig<'t> {
     text: &'t str,
     pos: usize,
-    tokens: Tokens<'t>,
+    tokens: Cursor<'t>,
 }
 
 impl<'t> Iterator for Sig<'t> {
@@ -492,7 +492,7 @@ impl<'t> Iterator for Sig<'t> {
     fn next(&mut self) -> Option<(TokenKind, &'t str)> {
         // Bounded: each turn takes one token of the text.
         loop {
-            let token = self.tokens.next()?;
+            let token = self.tokens.advance_token();
             let start = self.pos;
             self.pos = start.checked_add(crate::index(token.len))?;
             if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {

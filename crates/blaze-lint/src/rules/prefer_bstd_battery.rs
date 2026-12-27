@@ -19,7 +19,7 @@
 
 use core::iter::Peekable;
 
-use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, Tokens, tokenize};
+use rustc_lexer::{Cursor, FrontmatterAllowed, TokenKind};
 use blaze_lint_defs::batteries::{BATTERY_REPLACEMENTS, lookup_external_crate_index};
 use blaze_surface::{Item, ItemKind};
 
@@ -76,7 +76,7 @@ const BSTD_GLOB: u128 = {
 /// && !t.after_dot() && !t.after_colons()`.
 pub(crate) fn check_use_at(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     use_idx: usize,
     in_test: bool,
     reported: &mut u128,
@@ -149,7 +149,7 @@ fn visit_use(
 /// Fused single-pass entry point called from `Pass::on_word` on `W_EXTERN` when `!t.in_attr()`.
 pub(crate) fn check_extern_crate_at(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     extern_idx: usize,
     in_test: bool,
     reported: &mut u128,
@@ -227,7 +227,7 @@ pub(crate) fn record_mod_at(view: &View<'_, '_>, mod_idx: usize, in_test: bool, 
 #[inline]
 pub(crate) fn check_qualified_at(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     crate_idx: usize,
     in_test: bool,
     reported: &mut u128,
@@ -379,12 +379,12 @@ fn has_direct_entry(view: &View<'_, '_>, mut i: usize, end: usize, matches: impl
 pub(crate) struct Sig<'t> {
     text: &'t str,
     pos: usize,
-    tokens: Tokens<'t>,
+    tokens: Cursor<'t>,
 }
 
 impl<'t> Sig<'t> {
     pub(crate) fn new(text: &'t str) -> Sig<'t> {
-        Sig { text, pos: 0, tokens: tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) }
+        Sig { text, pos: 0, tokens: Cursor::new(text, FrontmatterAllowed::No) }
     }
 }
 
@@ -394,7 +394,7 @@ impl<'t> Iterator for Sig<'t> {
     fn next(&mut self) -> Option<Self::Item> {
         // Bounded: advances through `self.tokens`.
         loop {
-            let token = self.tokens.next()?;
+            let token = self.tokens.advance_token();
             let start = self.pos;
             self.pos = start + crate::index(token.len);
             match token.kind {
@@ -995,7 +995,6 @@ pub fn top_level_battery_bound(text: &str) -> u128 {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use crate::rules::tests::{FILE, Rows, found, message, none};
     use crate::{
         Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
@@ -1187,11 +1186,10 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         assert!(found(R, scoped_local, FILE) == [("prefer-bstd-battery", "csv")]);
 
         // Exact diagnostic message format check.
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "use roxmltree::Document;";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(
@@ -1331,17 +1329,16 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         // `battery_bound` from their direct child `use`/`mod`/`extern crate` items, and every
         // item is linted independently via `lint_own_in`.
         fn lint_item_grain(src: &str) -> Rows<&str> {
-            let alloc = blaze_own::testing::heap().alloc();
-            let zir = parsed_zir(src, alloc);
+            let zir = parsed_zir(src);
             let view = zir.view();
-            let units = match Units::plan_zir(view, alloc) {
+            let units = match Units::plan_zir(view) {
                 Ok(units) => units,
                 Err(err) => panic!("plan: {err:?}"),
             };
             let none = RuleSet::only(&[]);
             let only = RuleSet::only(&[R]);
             let mut scopes = { Vec::from_iter(core::iter::repeat_n(FILE, units.list.len())) };
-            let mut out = Findings::new_in(alloc);
+            let mut out = Findings::new();
             let mut hits = Rows::new();
             for at in 0..units.list.len() {
                 let mut scope = scopes[at];
@@ -1354,7 +1351,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                     let extra = module_bindings_zir(view, at);
                     scope = scope.with_module_bindings(extra, at != 0);
                 }
-                let own = match units.own(at, src, alloc) {
+                let own = match units.own(at, src) {
                     Ok(own) => own,
                     Err(err) => panic!("own unit {at}: {err:?}"),
                 };
@@ -1366,7 +1363,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                 };
                 if !units.children_of(at).is_empty() {
                     out.clear();
-                    let walked = match lint_own_in(&none, &own, scope, geom, None, alloc, &mut out) {
+                    let walked = match lint_own_in(&none, &own, scope, geom, None, &mut out) {
                         Ok(walked) => walked,
                         Err(err) => panic!("parent scope walk at unit {at}: {err:?}"),
                     };
@@ -1377,7 +1374,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                     }
                 }
                 out.clear();
-                if let Err(err) = lint_own_in(&only, &own, scope, geom, None, alloc, &mut out) {
+                if let Err(err) = lint_own_in(&only, &own, scope, geom, None, &mut out) {
                     panic!("item lint at unit {at}: {err:?}");
                 }
                 for finding in out.list.iter() {

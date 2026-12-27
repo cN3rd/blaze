@@ -5,8 +5,8 @@
 //! cannot. The rule is the one of this crate that reads more than its item: whether `21` is a
 //! count depends on the enums of the FILE. So it is two halves:
 //!
-//! - [`Variants::gather`]: one lex of the whole file, once, into two small tables in the caller's
-//!   allocator, each capped (rule 18): every enum with at least [`MIN_COUNT`] variants and no
+//! - [`Variants::gather`]: one lex of the whole file into two small tables, each capped (rule 18):
+//!   every enum with at least [`MIN_COUNT`] variants and no
 //!   `#[cfg]` variant (its name, its count, its module, whether a bare name reaches it), and every
 //!   site (an integer literal of value at least [`MIN_COUNT`] in one of the three positions below,
 //!   with its module and whether `usize` is its type).
@@ -28,10 +28,7 @@
 //! The message names each matching enum, never its line: a line is a position of the file, which
 //! no record holds (rule 71), and the record would move with every line added above the enum.
 
-use blaze_own::cap::VecCompat;
-use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
+use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::vec::Vec;
 
 use crate::engine::{K, token_kind};
@@ -94,8 +91,8 @@ struct Site {
 
 /// A file's enums with counts and its counting sites: the fact `variant-count` reads, gathered
 /// once per file ([`Variants::gather`]).
-pub struct Variants<'a> {
-    tables: TablesGuard<'a>,
+pub struct Variants {
+    tables: VariantTables,
     /// Bit `c` is set when some enum in `enums` has `count == c` (`c < 64`).
     count_mask: u64,
     /// Whether some enum in `enums` has `count >= 64`.
@@ -107,18 +104,6 @@ struct VariantTables {
     names: Vec<u8>,
     /// In file order.
     sites: Vec<Site>,
-}
-
-// The public owner releases all three tables through the one allocator used to gather them.
-type TablesGuard<'a> = (VariantTables, Alloc<'a>);
-
-impl VariantTables {
-    fn release( owned: (Self, Alloc<'_>)) {
-        let (Self { enums, names, sites }, alloc) = owned;
-        drop(enums);
-        drop(names);
-        drop(sites);
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,8 +171,11 @@ enum Pending {
 
 /// One step of the module hash: FNV-1a over the parent's hash and the name, a separator after.
 fn mix(parent: u64, name: &[u8]) -> u64 {
-    use blaze_fnv::{FNV64_OFFSET, Fnv1a64};
-    Fnv1a64::from_state(parent ^ FNV64_OFFSET).bytes(name).byte(0xff).get()
+    use core::hash::Hasher;
+    let mut hash = fnv::FnvHasher::with_key(parent ^ fnv::FnvHasher::default().finish());
+    hash.write(name);
+    hash.write_u8(0xff);
+    hash.finish()
 }
 
 /// A parsed integer literal and whether its suffix leaves its type as `usize`.
@@ -235,28 +223,24 @@ fn int_value(lit: &str) -> Option<IntLiteral> {
     Some(IntLiteral { value, suffix_usize: suffix.is_empty() || suffix == "usize" })
 }
 
-impl<'a> Variants<'a> {
+impl Variants {
     /// No enum, no site: what a file without the word `enum` has.
-    pub fn new_in(alloc: Alloc<'a>) -> Variants<'a> {
+    pub const fn new() -> Self {
         let tables = VariantTables { enums: Vec::new(), names: Vec::new(), sites: Vec::new() };
         Variants {
-            tables: (tables, alloc),
+            tables,
             count_mask: 0,
             has_large: false,
         }
     }
 
-    /// The fact of the whole file `text`: one lex of it, its tables and scratch in `alloc`. A
+    /// The fact of the whole file `text`: one lex of it. A
     /// file without the bytes `enum` has no enum to count, so it is not lexed.
-    pub fn gather(text: &str, alloc: Alloc<'a>) -> Result<Variants<'a>, LintError> {
-        Self::gather_in(text, alloc)
-    }
-
-    fn gather_in(text: &str, alloc: Alloc<'a>) -> Result<Self, LintError> {
+    pub fn gather(text: &str) -> Result<Self, LintError> {
         if u32::try_from(text.len()).is_err() {
             return Err(LintError::TooLong { len: text.len() });
         }
-        let mut made = Variants::new_in(alloc);
+        let mut made = Variants::new();
         if !text.contains("enum") {
             return Ok(made);
         }
@@ -292,10 +276,10 @@ impl<'a> Variants<'a> {
                 }
                 G::Int if !top.quiet => {
                     if let Some(site) = site_at(text, &toks, i, top) {
-                        if count(made.tables.0.sites.len())? >= MAX_SITES {
+                        if count(made.tables.sites.len())? >= MAX_SITES {
                             return Err(LintError::Capped { what: "variant-count sites in one file", cap: MAX_SITES });
                         }
-                        made.tables.0.sites.push(site);
+                        made.tables.sites.push(site);
                     }
                 }
                 G::P(b';') => pending = Pending::None,
@@ -399,13 +383,13 @@ impl<'a> Variants<'a> {
                         let e = open[crate::index(at)];
                         let total = e.count + u32::from(e.named);
                         if !e.skip && e.angles == 0 && total >= MIN_COUNT {
-                            if count(made.tables.0.enums.len())? >= MAX_ENUMS {
+                            if count(made.tables.enums.len())? >= MAX_ENUMS {
                                 return Err(LintError::Capped { what: "variant-count enums in one file", cap: MAX_ENUMS });
                             }
-                            let from = count(made.tables.0.names.len())?;
-                            made.tables.0.names.try_extend_from_slice(e.name.of(text).as_bytes())?;
-                            let name = Run { from, to: count(made.tables.0.names.len())? };
-                            made.tables.0.enums.push(EnumFact {
+                            let from = count(made.tables.names.len())?;
+                            crate::try_extend_from_slice(&mut made.tables.names, e.name.of(text).as_bytes())?;
+                            let name = Run { from, to: count(made.tables.names.len())? };
+                            made.tables.enums.push(EnumFact {
                                 name,
                                 count: total,
                                 match_bytes: 0,
@@ -426,7 +410,7 @@ impl<'a> Variants<'a> {
         }
         // Preserve file order within each count. Reject an excessive Cartesian
         // product before either hashing its names or materializing findings.
-        let enums = &mut made.tables.0.enums;
+        let enums = &mut made.tables.enums;
         enums.sort_unstable_by_key(|e| (e.count, e.name.from));
         let mut previous = None;
         let mut bytes = 0u32;
@@ -457,9 +441,9 @@ impl<'a> Variants<'a> {
     /// workers read the one fact gathered for the file ([`VariantsView`]).
     pub fn view(&self) -> VariantsView<'_> {
         VariantsView {
-            enums: &self.tables.0.enums,
-            names: &self.tables.0.names,
-            sites: &self.tables.0.sites,
+            enums: &self.tables.enums,
+            names: &self.tables.names,
+            sites: &self.tables.sites,
             count_mask: self.count_mask,
             has_large: self.has_large,
         }
@@ -476,7 +460,7 @@ impl<'a> Variants<'a> {
 
     /// The findings of `variant-count` in `unit`, which starts at `base` of the file this fact
     /// was gathered from, pushed onto `out`.
-    pub(crate) fn find(&self, unit: &Unit<'_>, base: u32, out: &mut Findings<'_>) -> Result<(), LintError> {
+    pub(crate) fn find(&self, unit: &Unit<'_>, base: u32, out: &mut Findings) -> Result<(), LintError> {
         self.view().find(unit, base, out)
     }
 }
@@ -525,7 +509,7 @@ impl<'a> VariantsView<'a> {
 
     /// The findings of `variant-count` in the unit at `at`, linted as its own text, each placed
     /// in that text ([`crate::own_place`]), pushed onto `out`.
-    pub(crate) fn find_own(&self, at: Geometry<'_>, out: &mut Findings<'_>) -> Result<(), LintError> {
+    pub(crate) fn find_own(&self, at: Geometry<'_>, out: &mut Findings) -> Result<(), LintError> {
         let mut place = crate::units::own_places(at.holes);
         self.find_in(at.base, at.len, at.holes, |range| Span::new(place(range.start), place(range.end)), out)
     }
@@ -534,7 +518,7 @@ impl<'a> VariantsView<'a> {
         self.key_of(base, len, holes, |range| range)
     }
 
-    fn find(&self, unit: &Unit<'_>, base: u32, out: &mut Findings<'_>) -> Result<(), LintError> {
+    fn find(&self, unit: &Unit<'_>, base: u32, out: &mut Findings) -> Result<(), LintError> {
         let len = count(unit.text.len())?;
         self.find_in(base, len, unit.holes, |range| range, out)
     }
@@ -596,12 +580,11 @@ impl<'a> VariantsView<'a> {
 
     /// The findings of `variant-count` in the unit at `base` of `len` bytes with `holes`, each
     /// placed by `place` from its item-relative range, pushed onto `out`.
-    fn find_in(&self, base: u32, len: u32, holes: &[Span], mut place: impl FnMut(Span) -> Span, out: &mut Findings<'_>) -> Result<(), LintError> {
+    fn find_in(&self, base: u32, len: u32, holes: &[Span], mut place: impl FnMut(Span) -> Span, out: &mut Findings) -> Result<(), LintError> {
         if self.enums.is_empty() {
             return Ok(());
         }
         { 
-            let out = out.columns_mut();
             for (range, site) in self.sites_of(base, len, holes) {
                 if !self.may_match(site.value) {
                     continue;
@@ -627,16 +610,16 @@ impl<'a> VariantsView<'a> {
                 out.args.push(Arg::Int(reason));
                 for e in matching {
                     let from = count(out.text.len())?;
-                    out.text.try_extend_from_slice(self.name(e))?;
+                    crate::try_extend_from_slice(&mut out.text, self.name(e))?;
                     out.args.push(Arg::Text(Run { from, to: count(out.text.len())? }));
                 }
                 let args = Run { from: args_from, to: count(out.args.len())? };
                 let fixes_from = count(out.fixes.len())?;
                 if !many && reason == FIXED {
                     let from = count(out.text.len())?;
-                    out.text.try_extend_from_slice(b"core::mem::variant_count::<")?;
-                    out.text.try_extend_from_slice(self.name(first))?;
-                    out.text.try_extend_from_slice(b">()")?;
+                    crate::try_extend_from_slice(&mut out.text, b"core::mem::variant_count::<")?;
+                    crate::try_extend_from_slice(&mut out.text, self.name(first))?;
+                    crate::try_extend_from_slice(&mut out.text, b">()")?;
                     let text = Run { from, to: count(out.text.len())? };
                     let edits_from = count(out.edits.len())?;
                     out.edits.push(Edit { range, text });
@@ -653,9 +636,9 @@ impl<'a> VariantsView<'a> {
 
 /// The significant tokens of `text`: no whitespace, no comment.
 fn lex(text: &str, toks: &mut Vec<T>) -> Result<(), LintError> {
-    toks.try_reserve((text.len() / 5 + 8).min(64 * 1024)).map_err(blaze_own::AllocFailure::from)?;
+    toks.try_reserve((text.len() / 5 + 8).min(64 * 1024))?;
     let mut pos = 0u32;
-    for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for token in tokenize(text, FrontmatterAllowed::No) {
         let (start, end) = (pos, pos + token.len);
         pos = end;
         if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
@@ -744,7 +727,6 @@ fn site_at(text: &str, toks: &[T], i: usize, top: Frame) -> Option<Site> {
 
 #[test]
 fn only_variant_separators_count() -> Result<(), LintError> {
-    let alloc = blaze_own::testing::heap().alloc();
     for (text, expected) in [
         ("enum E { A, B, C, r#type }", 4),
         ("enum Flags { A = 1 << 0, B = 1 << 1, C = 1 << 2 }", 3),
@@ -753,7 +735,7 @@ fn only_variant_separators_count() -> Result<(), LintError> {
         ("enum E { A = f::<Pair<u8, u16>, fn() -> u8, u32>(), B, C, }", 3),
         ("enum E { A = <Pair<u8, u16> as Trait>::X, B, r#enum }", 3),
     ] {
-        let variants = Variants::gather(text, alloc)?;
+        let variants = Variants::gather(text)?;
         let view = variants.view();
         assert_eq!(view.enums.len(), 1);
         assert_eq!(view.matching(expected).len(), 1);
@@ -762,34 +744,39 @@ fn only_variant_separators_count() -> Result<(), LintError> {
         "enum E { A, B, C, #[r#cfg(any())] D }",
         "enum E { A, B, C, #[r#cfg_attr(all(), cfg(any()))] D }",
     ] {
-        let variants = Variants::gather(text, alloc)?;
+        let variants = Variants::gather(text)?;
         assert!(variants.view().enums.is_empty(), "{text}");
     }
     Ok(())
 }
 
 #[test]
+fn nested_module_hash_preserves_the_variant_cache_identity() -> Result<(), LintError> {
+    let variants = Variants::gather("mod outer { mod inner { enum E { A, B, C } } }")?;
+    assert_eq!(variants.view().matching(3)[0].module, 0x9d5c_be65_61c2_8791);
+    Ok(())
+}
+
+#[test]
 fn reject_excessive_variant_name_expansion_before_emitting() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut src = std::string::String::new();
         for _ in 0..2048 {
             src.push_str("enum E { A, B, C } const N: usize = 3;\n");
         }
-        assert!(matches!(Variants::gather(src.as_str(), alloc), Err(LintError::Capped { cap: MAX_MATCH_BYTES, .. })));
+        assert!(matches!(Variants::gather(src.as_str()), Err(LintError::Capped { cap: MAX_MATCH_BYTES, .. })));
     }
 }
 
 #[test]
 fn ordered_variant_sites_skip_whole_holes_and_keep_relative_offsets() {
-    let alloc = blaze_own::testing::heap().alloc();
     let prefix = "enum E { A, B, C } const N: usize = 3;";
     let child = "fn f() { let a = [0; 3]; let b = [0; 3]; }";
     let text = "enum E { A, B, C } const N: usize = 3;fn f() { let a = [0; 3]; let b = [0; 3]; }const M: usize = 3;";
     let own = "enum E { A, B, C } const N: usize = 3;{}const M: usize = 3;";
     let holes = [Span::new(crate::low_u32(prefix.len()), crate::low_u32(prefix.len() + child.len()))];
-    let actual = Variants::gather(text, alloc);
-    let expected = Variants::gather(own, alloc);
+    let actual = Variants::gather(text);
+    let expected = Variants::gather(own);
     assert!(actual.is_ok() && expected.is_ok());
     if let (Ok(actual), Ok(expected)) = (actual, expected) {
         let at = Geometry { base: 0, len: crate::low_u32(text.len()), holes: &holes };

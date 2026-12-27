@@ -29,7 +29,7 @@ const CLONE_IN_LOOP: u8 = 0;
 /// Fused single-pass entry point called from `Pass::on_word` on `W_CLONE` when
 /// `tok.in_loop() && !tok.in_attr()`.
 #[inline]
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some(tok) = view.tok(i) else { return };
     if tok.after_dot() && view.punct(i + 1, b'(') && view.punct(i + 2, b')') {
         if !is_locally_allowed(view, i, "clone_in_loop") {
@@ -109,11 +109,10 @@ mod tests {
                 == [("clone-in-loop", "core::clone::Clone::clone")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(xs: &[String]) { for x in xs { let _ = x.clone(); } }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("borrowing `&T`"), "msg: {}", msg.as_str());
         assert!(msg.as_str().contains("bstd::cap::Soa<C>"), "msg: {}", msg.as_str());

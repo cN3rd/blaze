@@ -1,9 +1,7 @@
 //! Directory reads that silently omit entries can give distinct trees the same digest.
 //! Imports come from the enclosing scope. Other evidence belongs to just one function.
 
-use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
 use super::func_scan::{find_stmt_semi, skip_let_type_to_eq};
 use super::scope_track::is_locally_allowed;
@@ -73,13 +71,13 @@ fn mentions_digest(v: &View<'_, '_>, mut at: usize, body: usize, end: usize) -> 
     false
 }
 
-pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some((_, _, body, end)) = find_fn_parts(v, i) else { return };
     if !v.scope.has_digest_context && !mentions_digest(v, i + 1, body, end) {
         return;
     }
-    { let alloc = sink.alloc;
-        scan(v, sink, body, end, alloc);
+    {
+        scan(v, sink, body, end);
     }
 }
 
@@ -97,7 +95,7 @@ enum Update {
     Assign(Source),
 }
 
-fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, alloc: Alloc<'_>) {
+fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_>, body: usize, end: usize) {
     let mut locals = Locals::with_hasher(foldhash::fast::FixedState::default());
     let mut pending: Vec<(usize, &'u str, Update)> = Vec::new();
     let mut undo: Vec<(usize, &'u str, Option<Source>)> = Vec::new();
@@ -118,7 +116,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                 if let Some((_, name, update)) = pending.pop() {
                     match update {
                         Update::Bind(source) => {
-                            let Some(previous) = sink.record(locals.reserve_and_insert(name, source)) else { break };
+                            let Some(previous) = sink.record(crate::try_map_insert(&mut locals, name, source)) else { break };
                             let block = blocks.last().copied().unwrap_or(body);
                             undo.push((block, name, previous));
                         }
@@ -137,7 +135,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                     while undo.last().is_some_and(|&(scope, _, _)| scope == block) {
                         let Some((_, name, previous)) = undo.pop() else { break };
                         if let Some(source) = previous {
-                            let Some(_shadow) = sink.record(locals.reserve_and_insert(name, source)) else { break 'scan };
+                            let Some(_shadow) = sink.record(crate::try_map_insert(&mut locals, name, source)) else { break 'scan };
                         } else {
                             locals.remove(name);
                         }
@@ -218,7 +216,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
     drop(locals);
 }
 
-fn report(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, from: usize, to: usize, kind: u8) {
+fn report(v: &View<'_, '_>, sink: &mut Sink<'_>, from: usize, to: usize, kind: u8) {
     if !is_locally_allowed(v, from, RULE.lint) {
         sink.report(v.span(from, to), kind);
     }
@@ -247,7 +245,7 @@ fn piped_read(v: &View<'_, '_>, at: usize) -> bool {
         && super::scope_track::piped_path(v, at)
 }
 
-fn check_read(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize, close: usize) {
+fn check_read(v: &View<'_, '_>, sink: &mut Sink<'_>, at: usize, close: usize) {
     let mut next = close + 1;
     if empty_method(v, next, "ok") && !surfaces_failure(v, next + 4) {
         report(v, sink, next + 1, next + 1, 1);

@@ -4,9 +4,7 @@
 
 use core::cell::Cell;
 
-use blaze_own::Alloc;
-use blaze_own::cap::{BTreeMap, Vec};
-
+use std::collections::BTreeMap;
 use crate::engine::{Cand, K, Plan};
 use crate::loop_tokens::parse_uint_lit;
 use crate::rules::{self, View};
@@ -42,10 +40,10 @@ impl<'u> Stream<'u> {
         rules::Stream::enabled(set) || set.runs(Rule::EagerOkOrConstruct) || set.runs(Rule::LargeResultErr)
     }
 
-    pub(crate) fn new(saw: u64, active: Option<&RuleSet>, alloc: Alloc<'_>) -> Self {
+    pub(crate) fn new(saw: u64, active: Option<&RuleSet>) -> Self {
         Self {
             // A result-only walk needs no module finding buckets.
-            modules: if active.is_some_and(rules::Stream::enabled) { Some(rules::Stream::new(saw, alloc)) } else { None },
+            modules: if active.is_some_and(rules::Stream::enabled) { Some(rules::Stream::new(saw)) } else { None },
             scopes: Vec::new(),
             definitions: BTreeMap::new(),
             errors: Vec::new(),
@@ -64,10 +62,9 @@ impl<'u> Stream<'u> {
 
     pub(crate) fn token(
         &mut self, set: &RuleSet, v: &View<'u, '_>, cands: &mut Vec<Cand>, i: usize, in_use: bool,
-        alloc: Alloc<'_>,
     ) -> Result<(), LintError> {
         if let Some(modules) = &mut self.modules {
-            modules.token(set, v, cands, i, in_use, alloc)?;
+            modules.token(set, v, cands, i, in_use)?;
         }
         if !set.runs(Rule::LargeResultErr) && !set.runs(Rule::EagerOkOrConstruct) {
             return Ok(());
@@ -127,12 +124,12 @@ impl<'u> Stream<'u> {
         Ok(())
     }
 
-    pub(crate) fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
+    pub(crate) fn finish(self, cands: &mut Vec<Cand>) -> Result<(), LintError> {
         drop(self.scopes);
         drop(self.definitions);
         drop(self.errors);
         if let Some(modules) = self.modules {
-            modules.finish(cands, alloc)?;
+            modules.finish(cands)?;
         }
         Ok(())
     }
@@ -510,7 +507,7 @@ fn cached_layouts_respect_depth_in_either_declaration_order() {
     for (before, after) in [(shallow, ""), ("", shallow)] {
         // Outer -> Big -> array -> u8 takes four visits. Try one short and an exact fit.
         for remaining in [3, 4] {
-            let mut text = blaze_own::FixedString::<1024>::new();
+            let mut text = arrayvec::ArrayString::<1024>::new();
             assert!(text.write_str("struct Big([u8; 65]); struct Outer(Big); ").is_ok());
             assert!(text.write_str(before).is_ok());
             assert!(text.write_str("enum DeepErr { A(").is_ok());

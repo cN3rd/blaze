@@ -2,7 +2,6 @@
 //! Edits that overlap are refused, never merged or dropped: two fixes that touch one byte are a
 //! choice for a person.
 
-use blaze_own::cap::{String, Vec};
 
 use crate::{Findings, Span};
 
@@ -73,7 +72,7 @@ fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> {
 /// `text` with the first fix of every finding of `findings` made: the result `blaze check --fix`
 /// writes when every finding's first fix is chosen.
 /// Free the returned string with the same allocator.
-pub fn apply_all(text: &str, findings: &Findings<'_>) -> Result<String, FixError> {
+pub fn apply_all(text: &str, findings: &Findings) -> Result<String, FixError> {
     {
         let mut edits = Vec::new();
         for finding in findings.list.iter() {

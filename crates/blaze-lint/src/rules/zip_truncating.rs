@@ -69,7 +69,7 @@ const OPTION_PRODUCERS: [&str; 8] = ["get", "get_mut", "ok", "first", "last", "n
 
 /// Fused single-pass entry point for method and pipe calls to `zip`.
 #[inline]
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     if i == 0 || !view.punct(i + 1, b'(') {
         return;
     }
@@ -307,11 +307,10 @@ mod tests {
                 == [("zip-truncating", ".zip(b.iter())")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(a: &[u32], b: &[u32]) { for (x, y) in a.iter().zip(b.iter()) {} }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("zip_exact"), "msg: {}", msg.as_str());

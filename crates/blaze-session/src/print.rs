@@ -207,7 +207,7 @@ pub(crate) fn area_of(finding: &Print<'_>) -> Area {
 /// its bytes from that start (the finding's own `start..end`, or its token place's bytes today:
 /// [`Place::Tokens`]), `grammar` the file's outline when it is Rust, `read` the text's digest.
 #[expect(clippy::too_many_arguments, reason = "one finding's facts, each a different one")]
-fn placed_in<'f>(path: &'f str, text: &str, read: blaze_ids::ContentId, grammar: Option<&blaze_zir::file_items::Outline>, place: u32, range: (u32, u32), message: &'f [u8], finding: &Print<'_>, frame: &'f Frame, scratch: &Frame) -> Result<Listed<'f>, CliError> {
+fn placed_in<'f>(path: &'f str, text: &str, read: blaze_ids::ContentId, grammar: Option<&blaze_zir::file_items::Outline>, place: u32, range: (u32, u32), message: &'f [u8], finding: &Print<'_>, frame: &'f Frame) -> Result<Listed<'f>, CliError> {
     let area = area_of(finding);
     let code = code_of(area, finding.rule);
     let len = u32::try_from(text.len()).map_err(|_| CliError::Text { what: "finding source exceeds 32-bit offsets" })?;
@@ -225,7 +225,7 @@ fn placed_in<'f>(path: &'f str, text: &str, read: blaze_ids::ContentId, grammar:
             })
         }
         (Area::Cli, rule) => match crate::lints::rule_of(rule) {
-            Some(lint) => crate::lints::fix_at(lint, text, start, end, frame, scratch).map_err(|why| {
+            Some(lint) => crate::lints::fix_at(lint, text, start, end, frame).map_err(|why| {
                 let (path, cut) = path_shown(path);
                 CliError::Draw(DrawError::LintFix { path, cut, start, why })
             })?,
@@ -738,7 +738,7 @@ pub(crate) fn place_listed<'f>(root: &Path, prints: &[Print<'_>], wanted: &[Want
                     }
                 };
                 into[i] = match place {
-                    Some((place, range)) => placed_in(path, text, read, grammar.as_ref(), place, range, wanted[i].words, &prints[i], frame, one)?,
+                    Some((place, range)) => placed_in(path, text, read, grammar.as_ref(), place, range, wanted[i].words, &prints[i], frame)?,
                     None => unplaced(wanted[i].words, &prints[i], no_text, one)?,
                 };
                 held.saw(file, one, (file_at, line_at), text.len());

@@ -19,7 +19,7 @@ pub(crate) const RULE: Module = Module {
     ],
 };
 
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some(ident) = view.path_ident(i) else {
         return;
     };

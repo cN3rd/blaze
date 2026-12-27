@@ -36,7 +36,6 @@ fn stacked_attributes_stop_at_their_own_target() {
 #[test]
 fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
     let depth = 2048u32;
-    let heap = blaze_own::testing::heap().alloc();
     { 
         for (prefix, open, middle, close, suffix) in [
             ("fn f() { ", "{", "x", "}", " }"),
@@ -62,9 +61,9 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
                 source.push_str(close);
             }
             source.push_str(suffix);
-            let mut out = Findings::new_in(heap);
+            let mut out = Findings::new();
             let unit = Unit { text: source.as_str(), holes: &[], scope: FILE };
-            let result = lint(&RuleSet::ALL, &unit, heap, &mut out);
+            let result = lint(&RuleSet::ALL, &unit, &mut out);
             assert!(result.is_ok_and(|done| done.tokens >= depth), "deep {open}");
             assert!(out.list.iter().all(|f| {
                 let span = f.range;
@@ -73,7 +72,7 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
             if open == "{" {
                 // The file-wide enum pass has its own explicit nesting limit.
                 source.push_str(" enum E { A, B, C }");
-                assert!(matches!(blaze_lint::Variants::gather(source.as_str(), heap),
+                assert!(matches!(blaze_lint::Variants::gather(source.as_str()),
                     Err(blaze_lint::LintError::Capped { what: "bracket nesting in one file", .. })));
             }
             drop(source);
@@ -90,19 +89,17 @@ fn linted<T>(result: Result<T, blaze_lint::LintError>) -> T {
 }
 
 fn expect(rule: Rule, text: &str, count: usize) {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    linted(lint(&RuleSet::only(&[rule]), &unit, alloc, &mut out));
+    linted(lint(&RuleSet::only(&[rule]), &unit, &mut out));
     assert_eq!(out.list.len(), count, "{rule:?} in {text}");
     assert!(out.list.iter().all(|f| f.rule() == rule && !f.range.of(text).is_empty()));
 }
 
 fn blaze_spans(rule: Rule, text: &str, expected: &[&str]) {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let unit = Unit { text, holes: &[], scope: FILE };
-    linted(lint(&RuleSet::only(&[rule]), &unit, alloc, &mut out));
+    linted(lint(&RuleSet::only(&[rule]), &unit, &mut out));
     assert_eq!(out.list.len(), expected.len(), "{rule:?} in {text}");
     for (hit, &span) in out.list.iter().zip(expected) {
         assert_eq!(hit.rule(), rule);
@@ -346,7 +343,6 @@ fn third_word_subsets_preserve_cost_and_absolute_spans_across_item_holes() -> Re
     let Some(at) = text.find("fn emit") else { panic!("missing emit function in fixture") };
     let start = u32::try_from(at)?;
     let hole = Span::new(start, u32::try_from(text.len())? - 2);
-    let alloc = blaze_own::testing::heap().alloc();
     for subset in 1u8..8 {
         let mut rules = RuleSet::only(&[]);
         for (i, rule) in RULES.into_iter().enumerate() {
@@ -354,15 +350,15 @@ fn third_word_subsets_preserve_cost_and_absolute_spans_across_item_holes() -> Re
                 rules = rules.with(rule);
             }
         }
-        let mut whole = Findings::new_in(alloc);
+        let mut whole = Findings::new();
         let unit = Unit { text, holes: &[], scope: FILE };
-        let pass = linted(lint(&rules, &unit, alloc, &mut whole));
-        let mut split = Findings::new_in(alloc);
+        let pass = linted(lint(&rules, &unit, &mut whole));
+        let mut split = Findings::new();
         let parent = Unit { text, holes: &[hole], scope: FILE };
-        let root = linted(lint(&rules, &parent, alloc, &mut split));
+        let root = linted(lint(&rules, &parent, &mut split));
         assert!(split.list.is_empty());
         let child = Unit { text: hole.of(text), holes: &[], scope: root.children[0] };
-        linted(lint(&rules, &child, alloc, &mut split));
+        linted(lint(&rules, &child, &mut split));
         assert_eq!(u32::try_from(whole.list.len())?, subset.count_ones());
         assert_eq!(split.list.len(), whole.list.len());
         for (i, rule) in RULES.into_iter().enumerate() {

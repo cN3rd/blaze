@@ -11,10 +11,8 @@
 //! `#[allow(blaze::dyn_dispatch_in_hot_loop)]` / `#[expect(blaze::dyn_dispatch_in_hot_loop)]` /
 //! `#![allow(blaze::dyn_dispatch_in_hot_loop)]`.
 
-use blaze_own::hash_tables::ReservedMap as _;
 use crate::engine::K;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use crate::rules::scope_track::is_locally_allowed;
@@ -71,12 +69,12 @@ impl<'u> Stream<'u> {
         Self { frames: Vec::new(), loops: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.frames);
         drop(self.loops);
     }
 
-    pub(crate) fn token(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn token(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_>, i: usize) {
         while self.frames.last().is_some_and(|frame| i >= frame.close) {
             self.frames.pop();
         }
@@ -117,9 +115,9 @@ impl<'u> Stream<'u> {
                                     && frame.vars.get(..frame.vars_len)
                                         .is_some_and(|vars| iter_uses_dyn_var(view, i + 3, open, vars))
                                 {
-                                    { let alloc = sink.alloc;
+                                    {
                                         let bounds = (open, close.min(frame.close));
-                                        let Some(_previous) = sink.record(self.loops.reserve_and_insert(key, bounds)) else { return };
+                                        let Some(_previous) = sink.record(crate::try_map_insert(&mut self.loops, key, bounds)) else { return };
                                     }
                                 }
                             }
@@ -392,11 +390,10 @@ mod tests {
                 == [("dyn-in-gpu-shader", "dyn Vertex")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn run(xs: &[u32], f: &dyn Fn(u32)) { for &x in xs { f(x); } }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("`match`"), "msg: {}", msg.as_str());

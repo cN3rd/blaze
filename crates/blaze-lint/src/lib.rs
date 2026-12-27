@@ -43,7 +43,6 @@
 // `#![blaze::spelling_table = ".."]` on rules/path_by_spelling.rs: the module rules' file marks.
 // #![deny(blaze::std_use)]
 
-use blaze_own::cap::VecCompat;
 mod allowed;
 mod autofix;
 pub mod complexity_lint;
@@ -72,8 +71,6 @@ mod wave1_tests;
 #[cfg(test)]
 mod wave2_tests;
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 use std::vec::Vec;
 
 pub use allowed::{
@@ -1391,7 +1388,7 @@ impl Template {
 }
 
 /// One argument of a message: a range of the item's text, an integer (a table row), or text
-/// from outside the item (a name the file declares elsewhere), a run of [`FindingColumns::text`].
+/// from outside the item (a name the file declares elsewhere), a run of [`Findings::text`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Arg {
     Span(Span),
@@ -1404,9 +1401,9 @@ pub enum Arg {
 pub struct Finding {
     pub template: Template,
     pub range: Span,
-    /// Its message's arguments, in [`FindingColumns::args`].
+    /// Its message's arguments, in [`Findings::args`].
     pub args: Run,
-    /// Its fixes, in [`FindingColumns::fixes`]; empty when no mechanical fix is correct.
+    /// Its fixes, in [`Findings::fixes`]; empty when no mechanical fix is correct.
     pub fixes: Run,
 }
 
@@ -1417,61 +1414,21 @@ impl Finding {
     }
 }
 
-/// One way to fix a finding: its edits, in [`FindingColumns::edits`], applied together.
+/// One way to fix a finding: its edits, in [`Findings::edits`], applied together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Fix {
     pub edits: Run,
 }
 
-/// One edit: the item-relative `range` replaced by the bytes `text` names in [`FindingColumns::text`].
+/// One edit: the item-relative `range` replaced by the bytes `text` names in [`Findings::text`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Edit {
     pub range: Span,
     pub text: Run,
 }
 
-/// The findings of one or more items, as columns in the caller's allocator: what a finding
-/// record holds.
-pub type Findings<'a> = LintOutput<'a, FindingColumns>;
-
-/// Read-only access to a result whose buffers share one teardown capability.
-/// Only the producer may grow the buffers, using the same allocator that releases them.
-pub struct LintOutput<'a, T>((T, Alloc<'a>));
-
-impl<'a, T> LintOutput<'a, T> {
-    fn keep_std(value: T, alloc: Alloc<'a>) -> Self {
-        fn release<T>((value, _alloc): (T, Alloc<'_>)) {
-            drop(value);
-        }
-        Self((value, alloc))
-    }
-    fn keep( value: T, alloc: Alloc<'a>) -> Self
-    {
-        fn release<T>( (value, alloc): (T, Alloc<'_>)) {
-            drop(value);
-        }
-        let release: for<'b> fn((T, Alloc<'b>)) = release::<T>;
-        Self((value, alloc))
-    }
-
-    fn columns_mut( &mut self) -> &mut T {
-        &mut self.0.0
-    }
-
-    fn allocator(&self) -> Alloc<'a> {
-        self.0.1
-    }
-}
-
-impl<T> core::ops::Deref for LintOutput<'_, T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        &self.0.0
-    }
-}
-
-pub struct FindingColumns {
+/// The findings of one or more items, as the columns of a finding record.
+pub struct Findings {
     pub list: Vec<Finding>,
     pub args: Vec<Arg>,
     pub fixes: Vec<Fix>,
@@ -1479,25 +1436,24 @@ pub struct FindingColumns {
     pub text: Vec<u8>,
 }
 
-impl<'a> Findings<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Findings<'a> {
-        Self::keep(FindingColumns {
+impl Findings {
+    pub const fn new() -> Self {
+        Self {
             list: Vec::new(),
             args: Vec::new(),
             fixes: Vec::new(),
             edits: Vec::new(),
             text: Vec::new(),
-        }, alloc)
+        }
     }
 
     /// Empties every column, keeping their memory.
     pub fn clear(&mut self) {
-        let columns = self.columns_mut();
-        columns.list.clear();
-        columns.args.clear();
-        columns.fixes.clear();
-        columns.edits.clear();
-        columns.text.clear();
+        self.list.clear();
+        self.args.clear();
+        self.fixes.clear();
+        self.edits.clear();
+        self.text.clear();
     }
 
     /// As with text runs, invalid column ranges select no entries.
@@ -1529,10 +1485,10 @@ impl<'a> Findings<'a> {
     }
 }
 
-impl FindingColumns {
+impl Findings {
     fn push_edit(&mut self, range: Span, text: &str) -> Result<(), LintError> {
         let from = count(self.text.len())?;
-        self.text.try_extend_from_slice(text.as_bytes())?;
+        crate::try_extend_from_slice(&mut self.text, text.as_bytes())?;
         let to = count(self.text.len())?;
         self.edits.push(Edit { range, text: Run { from, to } });
         Ok(())
@@ -2516,11 +2472,11 @@ impl Cost {
 }
 
 /// What a pass gives besides its findings.
-pub struct Linted<'a> {
-    /// The findings it pushed, in [`FindingColumns::list`].
+pub struct Linted {
+    /// The findings it pushed, in [`Findings::list`].
     pub findings: Run,
     /// Each hole's scope, in order: the scope its child item is linted in.
-    pub children: LintOutput<'a, Vec<Scope>>,
+    pub children: Vec<Scope>,
     /// The test code the item's last byte is in (an out-of-line `mod m;` declared in test
     /// code makes `m`'s file test code).
     pub test_at_end: TestBits,
@@ -2532,10 +2488,12 @@ pub struct Linted<'a> {
 }
 
 /// Why a unit could not be linted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LintError {
     /// The allocator refused a lint buffer or its requested capacity.
-    Refused(blaze_own::AllocFailure),
+    Refused(std::collections::TryReserveError),
+    /// The allocator refused a lint hash table or its requested capacity.
+    TableRefused(hashbrown::TryReserveError),
     /// The text is longer than a `u32` counts.
     TooLong { len: usize },
     /// A hole is out of order, overlaps the one before, ends past the text, or splits a
@@ -2558,16 +2516,53 @@ pub enum LintError {
     NoFact { rule: Rule },
 }
 
-impl From<blaze_own::AllocFailure> for LintError {
-    fn from(why: blaze_own::AllocFailure) -> Self {
+impl From<std::collections::TryReserveError> for LintError {
+    fn from(why: std::collections::TryReserveError) -> Self {
         Self::Refused(why)
     }
 }
 
-impl<T> From<blaze_own::Refused<T>> for LintError {
-    fn from(refused: blaze_own::Refused<T>) -> Self {
-        Self::Refused(refused.why)
+impl From<hashbrown::TryReserveError> for LintError {
+    fn from(why: hashbrown::TryReserveError) -> Self {
+        Self::TableRefused(why)
     }
+}
+
+fn try_map_insert<K: Eq + core::hash::Hash, V, S: core::hash::BuildHasher>(
+    map: &mut hashbrown::HashMap<K, V, S>,
+    key: K,
+    value: V,
+) -> Result<Option<V>, hashbrown::TryReserveError> {
+    if !map.contains_key(&key) {
+        map.try_reserve(1)?;
+    }
+    Ok(map.insert(key, value))
+}
+
+fn try_set_insert<T: Eq + core::hash::Hash, S: core::hash::BuildHasher>(
+    set: &mut hashbrown::HashSet<T, S>,
+    value: T,
+) -> Result<bool, hashbrown::TryReserveError> {
+    if set.contains(&value) {
+        return Ok(false);
+    }
+    set.try_reserve(1)?;
+    Ok(set.insert(value))
+}
+
+fn try_vec<T>(capacity: usize) -> Result<Vec<T>, std::collections::TryReserveError> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(capacity)?;
+    Ok(values)
+}
+
+fn try_extend_from_slice<T: Clone>(
+    out: &mut Vec<T>,
+    values: &[T],
+) -> Result<(), std::collections::TryReserveError> {
+    out.try_reserve(values.len())?;
+    out.extend_from_slice(values);
+    Ok(())
 }
 
 #[inline]
@@ -2581,44 +2576,42 @@ fn count(n: usize) -> Result<u32, LintError> {
 /// Lints one item that is its whole file (a test's text, a one-item file): [`lint_in`] with the
 /// file's [`Variants`] gathered from `unit.text` itself, when `variant-count` runs. A driver
 /// linting the units of a larger file calls [`lint_in`] with the file's fact, gathered once.
-pub fn lint<'a>(rules: &RuleSet, unit: &Unit<'_>, alloc: Alloc<'a>, out: &mut Findings<'a>) -> Result<Linted<'a>, LintError> {
+pub fn lint(rules: &RuleSet, unit: &Unit<'_>, out: &mut Findings) -> Result<Linted, LintError> {
     let variants = match rules.runs(Rule::VariantCount) {
-        true => Variants::gather(unit.text, alloc)?,
-        false => Variants::new_in(alloc),
+        true => Variants::gather(unit.text)?,
+        false => Variants::new(),
     };
-    lint_in(rules, unit, &variants, 0, alloc, out)
+    lint_in(rules, unit, &variants, 0, out)
 }
 
 /// Lints one item of a file using reusable [`Scratch`] buffers, leaving child scopes in
 /// `scratch.children()` without copying them.
-pub(crate) fn lint_in_scratch<'a>(
+pub(crate) fn lint_in_scratch(
     rules: &RuleSet,
     unit: &Unit<'_>,
-    variants: &Variants<'_>,
+    variants: &Variants,
     base: u32,
-    scratch: &mut Scratch<'a>,
-    out: &mut Findings<'a>,
+    scratch: &mut Scratch,
+    out: &mut Findings,
 ) -> Result<engine::PassDone, LintError> {
-    let alloc = scratch.alloc;
     let mut done = {
-        engine::run_with(rules, unit, scratch, out, alloc)?
+        engine::run_with(rules, unit, scratch, out)?
     };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
     Ok(done)
 }
 
-pub(crate) fn lint_in_scratch_with_wave1<'a>(
+pub(crate) fn lint_in_scratch_with_wave1(
     rules: &RuleSet,
     unit: &Unit<'_>,
-    variants: &Variants<'_>,
+    variants: &Variants,
     base: u32,
-    scratch: &mut Scratch<'a>,
-    out: &mut Findings<'a>,
-    wave1: &mut wave1::Stream<'_, '_>,
+    scratch: &mut Scratch,
+    out: &mut Findings,
+    wave1: &mut wave1::Stream<'_>,
 ) -> Result<engine::PassDone, LintError> {
-    let alloc = scratch.alloc;
     let mut done = {
-        engine::run_with_wave1(rules, unit, scratch, out, wave1, alloc)?
+        engine::run_with_wave1(rules, unit, scratch, out, wave1)?
     };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
     Ok(done)
@@ -2627,9 +2620,9 @@ pub(crate) fn lint_in_scratch_with_wave1<'a>(
 fn finish_scratch(
     rules: &RuleSet,
     unit: &Unit<'_>,
-    variants: &Variants<'_>,
+    variants: &Variants,
     base: u32,
-    out: &mut Findings<'_>,
+    out: &mut Findings,
     done: &mut engine::PassDone,
 ) -> Result<(), LintError> {
     if rules.runs(Rule::VariantCount) {
@@ -2641,22 +2634,23 @@ fn finish_scratch(
     Ok(())
 }
 
-fn copy_children<'a>(scratch: &Scratch<'a>) -> Result<LintOutput<'a, Vec<Scope>>, LintError> {
-    { 
-        Ok(LintOutput::keep_std(blaze_own::cap::try_to_vec(scratch.children())?, scratch.alloc))
-    }
+fn copy_children(scratch: &Scratch) -> Result<Vec<Scope>, LintError> {
+    let children = scratch.children();
+    let mut copy = try_vec(children.len())?;
+    copy.extend_from_slice(children);
+    Ok(copy)
 }
 
 /// Lints one item of a file reusing `scratch`'s work buffers across calls: every rule of `rules`
 /// in one pass over the tokens of `unit`'s own bytes, findings pushed onto `out`.
-pub fn lint_in_with<'a>(
+pub fn lint_in_with(
     rules: &RuleSet,
     unit: &Unit<'_>,
-    variants: &Variants<'_>,
+    variants: &Variants,
     base: u32,
-    scratch: &mut Scratch<'a>,
-    out: &mut Findings<'a>,
-) -> Result<Linted<'a>, LintError> {
+    scratch: &mut Scratch,
+    out: &mut Findings,
+) -> Result<Linted, LintError> {
     let done = lint_in_scratch(rules, unit, variants, base, scratch, out)?;
     let children = copy_children(scratch)?;
     Ok(Linted { findings: done.findings, children, test_at_end: done.test_at_end, cost: done.cost, tokens: done.tokens })
@@ -2666,32 +2660,30 @@ pub fn lint_in_with<'a>(
 /// bytes, findings pushed onto `out`, scratch in `alloc` (freed on return); no recursion, no
 /// allocation per token. `variant-count` reads `variants`, the fact of the file `unit` is the
 /// range from `base` of ([`Variants::gather`]); its findings follow the pass's.
-pub fn lint_in<'a>(
+pub fn lint_in(
     rules: &RuleSet,
     unit: &Unit<'_>,
-    variants: &Variants<'_>,
+    variants: &Variants,
     base: u32,
-    alloc: Alloc<'a>,
-    out: &mut Findings<'a>,
-) -> Result<Linted<'a>, LintError> {
-    let mut scratch = Scratch::new_in(alloc);
+    out: &mut Findings,
+) -> Result<Linted, LintError> {
+    let mut scratch = Scratch::new();
     lint_in_with(rules, unit, variants, base, &mut scratch, out)
 }
 
 /// Lints one unit of a file as its OWN text ([`Units::own`]) reusing `scratch`'s work buffers
 /// across calls.
-pub fn lint_own_with<'a>(
+pub fn lint_own_with(
     rules: &RuleSet,
-    own: &OwnUnit<'_>,
+    own: &OwnUnit,
     scope: Scope,
     at: Geometry<'_>,
     variants: Option<VariantsView<'_>>,
-    scratch: &mut Scratch<'a>,
-    out: &mut Findings<'a>,
-) -> Result<Linted<'a>, LintError> {
-    let alloc = scratch.alloc;
+    scratch: &mut Scratch,
+    out: &mut Findings,
+) -> Result<Linted, LintError> {
     let mut done = {
-        engine::run_with(rules, &own.unit(scope), scratch, out, alloc)?
+        engine::run_with(rules, &own.unit(scope), scratch, out)?
     };
     if rules.runs(Rule::VariantCount) {
         let variants = variants.ok_or(LintError::NoFact { rule: Rule::VariantCount })?;
@@ -2710,31 +2702,29 @@ pub fn lint_own_with<'a>(
 /// length is in any of them (rule 71); a printer gives them back ([`real_range`]). `variants` is
 /// the file's fact, which a driver gathers (a whole-file lex) only when `variant-count` runs: a
 /// set that runs it with none given is refused ([`LintError::NoFact`]), never linted without.
-pub fn lint_own_in<'a>(
+pub fn lint_own_in(
     rules: &RuleSet,
-    own: &OwnUnit<'_>,
+    own: &OwnUnit,
     scope: Scope,
     at: Geometry<'_>,
     variants: Option<VariantsView<'_>>,
-    alloc: Alloc<'a>,
-    out: &mut Findings<'a>,
-) -> Result<Linted<'a>, LintError> {
-    let mut scratch = Scratch::new_in(alloc);
+    out: &mut Findings,
+) -> Result<Linted, LintError> {
+    let mut scratch = Scratch::new();
     lint_own_with(rules, own, scope, at, variants, &mut scratch, out)
 }
 
 /// Runs [`Rule::UnusedImport`] over top-level `use` statements in `full_text` (a whole file),
 /// pushing findings and mechanical fixes into `out`. Separate from [`lint`] because top-level
 /// `use` statements are their own outline items whose references live in sibling items.
-pub fn lint_file_imports<'a>(
+pub fn lint_file_imports(
     full_text: &str,
     scope: Scope,
-    alloc: Alloc<'a>,
-    out: &mut Findings<'a>,
+    out: &mut Findings,
 ) -> Result<Run, LintError> {
-    let mut scratch = Scratch::new_in(alloc);
+    let mut scratch = Scratch::new();
     let done = {
-        engine::run_file_imports(full_text, scope, &mut scratch, out, alloc)?
+        engine::run_file_imports(full_text, scope, &mut scratch, out)?
     };
     Ok(done.findings)
 }
@@ -2742,19 +2732,18 @@ pub fn lint_file_imports<'a>(
 /// Runs [`Rule::UnusedImport`] over top-level `use` statements in `full_text` and appends those
 /// whose range lies inside `base..end` (a leaf `use` unit with no holes) into `out`, subtracting
 /// `base` so every finding/arg span is unit-relative.
-pub fn unused_imports_for_range<'a>(
+pub fn unused_imports_for_range(
     full_text: &str,
     scope: Scope,
     base: u32,
     end: u32,
-    alloc: Alloc<'a>,
-    out: &mut Findings<'a>,
-    linted: &mut Linted<'a>,
+    out: &mut Findings,
+    linted: &mut Linted,
 ) -> Result<(), LintError> {
-    let mut scratch = Scratch::new_in(alloc);
-    let mut temp = Findings::new_in(alloc);
+    let mut scratch = Scratch::new();
+    let mut temp = Findings::new();
     let done = {
-        engine::run_file_imports(full_text, scope, &mut scratch, &mut temp, alloc)?
+        engine::run_file_imports(full_text, scope, &mut scratch, &mut temp)?
     };
     linted.cost.add_all(&done.cost);
     let map_span = |s: Span| -> Option<Span> {
@@ -2764,7 +2753,6 @@ pub fn unused_imports_for_range<'a>(
         Some(Span::new(s.start - base, s.end - base))
     };
     { 
-        let out = out.columns_mut();
         for finding in temp.list.iter() {
             let Some(range) = map_span(finding.range) else { continue };
             let args_from = count(out.args.len())?;
@@ -2778,7 +2766,7 @@ pub fn unused_imports_for_range<'a>(
                     Arg::Int(v) => out.args.push(Arg::Int(v)),
                     Arg::Text(run) => {
                         let from = count(out.text.len())?;
-                        out.text.try_extend_from_slice(temp.text_in(run).as_bytes())?;
+                        crate::try_extend_from_slice(&mut out.text, temp.text_in(run).as_bytes())?;
                         let to = count(out.text.len())?;
                         out.args.push(Arg::Text(Run { from, to }));
                     }
@@ -2816,5 +2804,5 @@ pub fn unused_imports_for_range<'a>(
 /// The tokens of a whole text, counted: what the floor of a lint pass over it is (one lex). The
 /// example times it beside [`lint`].
 pub fn lex_floor(text: &str) -> usize {
-    blaze_lex::tokenize(text, blaze_lex::FrontmatterAllowed::No, blaze_lex::Cpu::BASELINE).count()
+    rustc_lexer::tokenize(text, rustc_lexer::FrontmatterAllowed::No).count()
 }

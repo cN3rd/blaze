@@ -2,7 +2,6 @@
 //! Only direct scans classify a helper. Calling another helper never does.
 
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, find_loop_body_open, func_scan, path_end, scope_track};
@@ -82,7 +81,7 @@ impl<'u> Stream<'u> {
         }
     }
 
-    fn record_type(&mut self, name: &'u str, ty: &'u str, right: usize, alloc: Alloc<'_>) {
+    fn record_type(&mut self, name: &'u str, ty: &'u str, right: usize) {
         if let Some(&id) = self.active.last() {
             let end = self.bodies[id].end.min(right);
             let key = (self.bodies[id].function, name);
@@ -95,7 +94,7 @@ impl<'u> Stream<'u> {
         }
     }
 
-    pub(crate) fn token(&mut self, v: &View<'u, '_>, i: usize, alloc: Alloc<'_>) {
+    pub(crate) fn token(&mut self, v: &View<'u, '_>, i: usize) {
         while self.shadowed.last().is_some_and(|&(end, _, _)| end < i) {
             let Some((_, key, previous)) = self.shadowed.pop() else { break };
             if let Some(ty) = previous {
@@ -193,7 +192,7 @@ impl<'u> Stream<'u> {
                             });
                         }
                         if let Some(kind) = (eq + 1..=ty).find(|&k| indexed(v.str_at(k))) {
-                            self.record_type(local, v.str_at(kind), right, alloc);
+                            self.record_type(local, v.str_at(kind), right);
                         }
                     }
                 }
@@ -207,7 +206,7 @@ impl<'u> Stream<'u> {
                     ty += usize::from(v.is_ident(ty, "mut"));
                 }
                 if let Some((part, _)) = path_end(v, ty) {
-                    self.record_type(name, v.str_at(part), right, alloc);
+                    self.record_type(name, v.str_at(part), right);
                 }
             }
             if func_scan::is_for_loop_start(v, i) || v.is_ident(i, "while") || v.is_ident(i, "loop") {
@@ -357,7 +356,7 @@ impl<'u> Stream<'u> {
         !excluded_receiver(recv, ty.copied())
     }
 
-    pub(crate) fn finish(mut self, sink: &mut Sink<'_, '_>, alloc: Alloc<'_>) {
+    pub(crate) fn finish(mut self, sink: &mut Sink<'_>) {
         for &(id, owner, field) in self.fields.iter() {
             let ty = owner.and_then(|ty| self.field_types.get(&(ty, field))).copied();
             if !excluded_receiver(field, ty) {

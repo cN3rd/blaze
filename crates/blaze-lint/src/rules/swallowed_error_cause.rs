@@ -4,7 +4,6 @@
 use super::discarded_error::in_match_of_not_an_error;
 use super::lossy_map_err::Bindings;
 use super::{Kind, Module, View};
-use blaze_own::Alloc;
 use crate::engine::K;
 use crate::{Rule, Template, TestBits};
 
@@ -29,7 +28,6 @@ pub(crate) const RULE: Module = Module {
 
 pub(crate) fn err_arm<'u>(
     v: &View<'u, '_>, i: usize, brace: Option<usize>, bindings: &mut Bindings<'u>,
-    alloc: Alloc<'_>,
 ) {
     if !v.punct(i + 1, b'(') {
         return;
@@ -68,7 +66,7 @@ pub(crate) fn err_arm<'u>(
     if returns && matches!(v.kind(close + 1), Some(K::P(b';' | b',' | b'}')))
         || !returns && is_arm_value(v, body, close + 1)
     {
-        bindings.track(v, binding..binding + 1, v.span(i, pattern_end), Template::SwallowedErrorCause, 1, at + 2, close, alloc);
+        bindings.track(v, binding..binding + 1, v.span(i, pattern_end), Template::SwallowedErrorCause, 1, at + 2, close);
     }
 }
 

@@ -25,7 +25,7 @@ pub(crate) const RULE: Module = Module {
 };
 
 /// The stream dispatches on the name after a dot or pipe, outside macros and attributes.
-pub(crate) fn check_at(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let unchecked = {  comparator(v, i) };
     if unchecked.is_some() && !scope_track::is_locally_allowed(v, i, RULE.lint) {
         sink.report(v.span(i, i), 0);

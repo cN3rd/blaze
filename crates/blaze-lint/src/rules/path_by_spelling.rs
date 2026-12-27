@@ -78,13 +78,13 @@ const KEYWORDS: [&str; 58] = [
 
 /// Fused single-pass entry point for `==` / `!=` comparisons.
 #[inline]
-pub(crate) fn check_eq(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_eq(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     comparison(view, sink, i);
 }
 
 /// Fused single-pass entry point for spelling keywords and string-test methods.
 #[inline]
-pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, word_id: u16, class: u64) {
+pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16, class: u64) {
     match word_id {
         W_MATCHES if view.punct(i + 1, b'!') && view.punct(i + 2, b'(') => matches_call(view, sink, i + 2),
         W_MATCH => match_arms(view, sink, i),
@@ -95,7 +95,7 @@ pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize,
 }
 
 /// `a == b` / `a != b` with the operator's first token at `op`.
-fn comparison(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, op: usize) {
+fn comparison(view: &View<'_, '_>, sink: &mut Sink<'_>, op: usize) {
     // Not the tail of a longer operator (`<==` is no Rust; a `=` before is another operator).
     if op > 0 && view.touching(op - 1) && matches!(view.kind(op - 1), Some(crate::engine::K::P(b'=' | b'!' | b'<' | b'>'))) {
         return;
@@ -114,7 +114,7 @@ fn comparison(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, op: usize) {
 }
 
 /// `matches!(<expr>, <patterns>)`, `open` its `(`.
-fn matches_call(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, open: usize) {
+fn matches_call(view: &View<'_, '_>, sink: &mut Sink<'_>, open: usize) {
     let Some(close) = view.closing(open) else { return };
     let Some(comma) = top_level(view, open + 1, close, b',') else { return };
     if comma == 0 || !names_a_name(view, comma - 1, open + 1) {
@@ -124,7 +124,7 @@ fn matches_call(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, open: usize) {
 }
 
 /// Read the name from the same scrutinee whose arms string-dispatch would inspect.
-fn match_arms(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) {
+fn match_arms(view: &View<'_, '_>, sink: &mut Sink<'_>, at: usize) {
     let Some((j, last)) = super::string_dispatch::match_head(view, at) else { return };
     let floor = if last < at { 0 } else { at + 1 };
     if !names_a_name(view, last, floor)
@@ -153,7 +153,7 @@ fn match_arms(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) {
 }
 
 /// Each literal pattern among `from..to` (a `matches!`'s patterns), at the top level.
-fn literal_patterns(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, from: usize, to: usize) {
+fn literal_patterns(view: &View<'_, '_>, sink: &mut Sink<'_>, from: usize, to: usize) {
     let mut k = from;
     // Bounded: each turn moves `k` forward; a bracket jumps to its close.
     while k < to {
@@ -181,7 +181,7 @@ fn pattern_end(view: &View<'_, '_>, at: usize) -> bool {
 }
 
 /// `.<method>("lit")`, `at` the method's name.
-fn method(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) {
+fn method(view: &View<'_, '_>, sink: &mut Sink<'_>, at: usize) {
     if !view.punct(at + 1, b'(') || !spelled(view, at + 2) || !view.punct(at + 3, b')') {
         return;
     }
@@ -194,7 +194,7 @@ fn method(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) {
 
 /// `const NAME: <type with [ and str> = <init>;` holding an identifier-like literal, `at` the
 /// `const` or `static`.
-fn table(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) {
+fn table(view: &View<'_, '_>, sink: &mut Sink<'_>, at: usize) {
     let name = at + 1;
     if view.ident(name).is_none() || !view.punct(name + 1, b':') || view.punct(name + 2, b':') {
         return;

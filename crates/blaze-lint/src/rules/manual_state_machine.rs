@@ -36,7 +36,7 @@ pub(crate) const RULE: Module = Module {
 const MANUAL_STATE_ENUM: u8 = 0;
 const MANUAL_STATE_MATCH: u8 = 1;
 
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, skip_until: &mut usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, skip_until: &mut usize) {
     let Some(tok) = view.tok(i) else { return };
     if i < *skip_until || !view.scope.sans_io || tok.in_attr() || tok.after_colons() {
         return;

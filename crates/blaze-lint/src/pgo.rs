@@ -3,10 +3,8 @@
 //!
 //! Pure, deterministic, `#![no_std]`, zero `unsafe`, explicit-allocator only.
 
-use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::Alloc;
-use blaze_own::cap::{BTreeSet, Vec};
-
+use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
+use std::collections::BTreeSet;
 use crate::{Findings, Level, Levels, Rule, Span};
 
 /// Canonical 64-bit hash of a function symbol or item path, deterministic across runs and hosts.
@@ -259,7 +257,7 @@ pub struct RankedFinding {
 /// Split arbitrary overlapping input spans into disjoint runs once. The shortest
 /// active function wins, with original input order breaking ties. No source-order
 /// assumption on the functions or findings. O(F log F) build, O(log F) per query.
-fn function_runs(spans: &[FnSpan], alloc: Alloc<'_>) -> Vec<FnSpan> {
+fn function_runs(spans: &[FnSpan]) -> Vec<FnSpan> {
     if spans.iter().all(|sp| sp.range.start < sp.range.end)
         && spans.windows(2).all(|pair| pair[0].range.end <= pair[1].range.start)
     {
@@ -306,15 +304,14 @@ fn enclosing_fn(runs: &[FnSpan], pos: u32) -> Option<FnSpan> {
 /// suppressed findings, and returns them sorted by priority:
 /// `(Error before Advice, heat DESC, is_perf DESC, share_ppm DESC, range.start ASC, index ASC)`.
 pub fn rank_findings(
-    findings: &Findings<'_>,
+    findings: &Findings,
     base_levels: &Levels,
     fn_spans: &[FnSpan],
     hints: &PgoHints,
     policy: PgoPolicy,
-    alloc: Alloc<'_>,
 ) -> Vec<RankedFinding> {
     let mut out = Vec::with_capacity(findings.list.len());
-    let runs = function_runs(fn_spans, alloc);
+    let runs = function_runs(fn_spans);
     for (idx, f) in findings.list.iter().enumerate() {
         let rule = f.rule();
         let base = base_levels.of(rule);
@@ -636,10 +633,9 @@ pub fn suggest_from_pgo(
     fn_spans: &[FnSpan],
     hints: &PgoHints,
     min_heat: Heat,
-    alloc: Alloc<'_>,
 ) -> Vec<PgoAdvice> {
     let mut out = Vec::new();
-    let runs = function_runs(fn_spans, alloc);
+    let runs = function_runs(fn_spans);
     let mut pos = 0u32;
     let mut brace_depth = 0u32;
     let mut loop_depths = Vec::<u32>::new();
@@ -662,7 +658,7 @@ pub fn suggest_from_pgo(
     let file_max_ppm = hints.max_share_ppm();
     let file_max_heat = Heat::from_ppm(file_max_ppm);
 
-    for tok in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for tok in tokenize(text, FrontmatterAllowed::No) {
         let start = pos;
         // Span coordinates cannot describe tokens beyond the u32 address space.
         let Some(end) = pos.checked_add(tok.len) else { break };
@@ -838,13 +834,11 @@ pub fn suggest_from_pgo(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, suggest_from_pgo};
     use crate::Span;
 
     #[test]
     fn shortest_enclosing_function_with_input_order_ties() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let runs = function_runs(&[
                 FnSpan { range: Span::new(5, 10), symbol_hash: 1 },
@@ -853,8 +847,7 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
                 FnSpan { range: Span::new(6, 7), symbol_hash: 4 },
                 FnSpan { range: Span::new(3, 2), symbol_hash: 5 },
                 FnSpan { range: Span::new(12, 13), symbol_hash: 6 },
-            ],
-            alloc);
+            ]);
             for (pos, expected) in [
                 (11, None), (1, Some(3)), (5, Some(1)), (3, Some(2)),
                 (6, Some(4)), (7, Some(1)), (10, Some(3)), (12, Some(6)),
@@ -869,10 +862,9 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
     fn trait_implementation_is_not_a_loop() -> Result<(), crate::LintError> {
         let src = "impl Trait for T { fn f() { xs.clear(); for Pair { x } in pairs { ys.clear(); } } }";
         let spans = [FnSpan::for_symbol(Span::new(0, crate::count(src.len())?), "f")];
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)]);
-            let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot, alloc);
+            let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot);
             assert_eq!(advice.len(), 1);
             assert_eq!(advice.first().map(|a| a.kind), Some(super::AdviceKind::UseGenMapForHotClear));
             assert_eq!(advice.first().map(|a| crate::index(a.range.start)), src.rfind("clear"));
@@ -886,10 +878,9 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
     fn call_ranges_start_at_identifier_across_utf8_trivia() -> Result<(), crate::LintError> {
         let src = "fn f() { xs.binary_search/*é1234567890*/(k); Vec::r#new (); }";
         let spans = [FnSpan::for_symbol(Span::new(0, crate::count(src.len())?), "f")];
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)]);
-            let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot, alloc);
+            let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot);
             assert_eq!(advice.len(), 2);
             assert_eq!(advice[0].range.of(src), "binary_search/*é1234567890*/(");
             assert_eq!(advice[1].range.of(src), "r#new (");

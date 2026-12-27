@@ -104,7 +104,7 @@ struct LoopMatch<'u> {
 /// Fused single-pass entry point called from `Pass::on_word` on `W_FOR | W_WHILE` when
 /// `(self.saw & SAW_LEN) != 0 && !t.in_attr()`.
 #[inline]
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, word_id: u16) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16) {
     let matched = if word_id == W_FOR && super::func_scan::is_for_loop_start(view, i) {
         match_for_len_loop(view, i)
     } else if word_id == W_WHILE {
@@ -754,7 +754,7 @@ mod tests {
     fn deeply_shadowed_indices_only_belong_to_the_inner_loop() {
         use core::fmt::Write;
 
-        let mut text = blaze_own::FixedString::<16384>::new();
+        let mut text = arrayvec::ArrayString::<16384>::new();
         assert!(text.write_str("fn f() {").is_ok());
         for _ in 0..512 {
             assert!(text.write_str("for i in 0..xs.len() {").is_ok());
@@ -859,7 +859,6 @@ mod tests {
         assert!(found(R, win_minus, FILE) == [("indexed-window-loop", "for i in 0..xs.len() - 1")]);
 
         // Verify diagnostic messages name the exact replacements.
-        let alloc = blaze_own::testing::heap().alloc();
         let only = RuleSet::only(&[R]);
         for (src, needles) in [
             (
@@ -877,9 +876,9 @@ mod tests {
             ),
             (win_src, [".windows(2)", "bounds checks"].as_slice()),
         ] {
-            let mut out = Findings::new_in(alloc);
+            let mut out = Findings::new();
             assert!(
-                lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok()
+                lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok()
             );
             assert_eq!(out.list.len(), 1, "expected 1 finding for {src}");
             let msg = message(&only, src, &out, &out.list[0]);

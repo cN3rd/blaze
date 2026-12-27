@@ -135,20 +135,17 @@ pub(crate) fn fix_at<'f>(
     start: u32,
     end: u32,
     frame: &'f blaze_mem::Frame,
-    scratch: &blaze_mem::Frame,
 ) -> Result<Option<crate::fix::Change<'f>>, blaze_lint::LintError> {
     if !matches!(rule, Rule::UnusedImport | Rule::UnusedMut | Rule::Renamed | Rule::VariantCount) {
         return Ok(None);
     }
-    let erased = blaze_own::Erased::new(scratch);
-    let alloc = erased.handle();
-    let mut findings = Findings::new_in(alloc);
+    let mut findings = Findings::new();
     let scope = Scope::file(TestBits::NONE, false, false);
     if rule == Rule::UnusedImport {
-        blaze_lint::lint_file_imports(text, scope, alloc, &mut findings)?;
+        blaze_lint::lint_file_imports(text, scope, &mut findings)?;
     }
     let only = RuleSet::only(&[rule]);
-    blaze_lint::lint(&only, &blaze_lint::Unit { text, holes: &[], scope }, alloc, &mut findings)?;
+    blaze_lint::lint(&only, &blaze_lint::Unit { text, holes: &[], scope }, &mut findings)?;
     let want = Span::new(start, end);
     let Some(finding) = findings.list.iter().find(|f| f.range == want) else { return Ok(None) };
     let Some(fix) = findings.fixes_of(finding).first() else { return Ok(None) };

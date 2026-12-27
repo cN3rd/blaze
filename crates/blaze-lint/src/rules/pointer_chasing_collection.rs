@@ -52,7 +52,7 @@ const VEC_CONTAINERS: [&str; 5] = [
 
 /// Fused single-pass entry point called from `Pass::on_word` on `W_LINKED_LIST | W_BOX` when `!t.in_attr()`.
 #[inline]
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, word_id: u16) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16) {
     let Some(tok) = view.tok(i) else { return };
     if tok.after_dot() || tok.is_decl_name() {
         return;
@@ -189,11 +189,10 @@ mod tests {
                 == [("vec-box-dyn", "Vec::<Box<dyn Fn()>>")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "struct S { h: Vec<Box<dyn Handler>> }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("NEON"), "msg: {}", msg.as_str());
         assert!(msg.as_str().contains("Soa<T>"), "msg: {}", msg.as_str());

@@ -28,7 +28,7 @@ pub(crate) const RULE: Module = Module {
 
 const MANUAL_WIRE_CODEC: u8 = 0;
 
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     if !view.marked(WIRE_CODEC_IMPL)
         && !view.marked(HOST_GLUE)
         && view.tok(i).is_some_and(|tok| !tok.in_attr() && !tok.after_dot())
@@ -84,11 +84,10 @@ mod tests {
             ) == [("manual-wire-codec", "u64::from_be_bytes")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn p(b: [u8; 2]) -> u16 { u16::from_be_bytes(b) }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("#[repr(wire(v1))]"), "msg: {}", msg.as_str());

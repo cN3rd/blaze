@@ -36,7 +36,7 @@ const MACROS: [&str; 4] = ["assert_eq", "assert_ne", "debug_assert_eq", "debug_a
 
 /// Fused single-pass entry point called from `Pass::on_word` for `WC_MOD_CORE_ASSERT`.
 #[inline]
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     if !view.punct(i + 1, b'!') {
         return;
     }

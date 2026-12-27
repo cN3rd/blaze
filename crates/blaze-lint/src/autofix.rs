@@ -10,10 +10,7 @@
 //! - [`Rule::UnusedMut`] (`blaze::unused_mut`): detects `let mut x = ...;` and `fn f(mut x: T)`
 //!   bindings that are never mutated in their scope and emits a mechanical fix removing `mut `.
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::cap::{BTreeMap, BTreeSet, Vec};
-
+use std::collections::{BTreeMap, BTreeSet};
 use crate::engine::{Cand, K, Pass, Plan, Tok};
 use crate::loop_tokens::{is_double_colon, is_ident, is_pipe, is_punct, match_delim, text_slice, tok_str};
 use crate::sequences::{W_AS, W_IF, W_LET, W_MATCH, W_MUT, W_PUB, W_REF, W_ROOT, W_STD_VEC, W_TYPE, W_USE, W_VEC, W_WHILE};
@@ -156,7 +153,7 @@ impl<'u> Imports<'u> {
         }
     }
 
-    pub(crate) fn free(self, alloc: Alloc<'_>) {
+    pub(crate) fn free(self) {
         drop(self.completed);
         drop(self.references);
         if let Some(aliases) = self.aliases {
@@ -379,10 +376,7 @@ pub(crate) struct Mutations<'u> {
 }
 
 impl<'u> Mutations<'u> {
-    pub(crate) fn new(
-        view: &crate::rules::View<'u, '_>, refused: &mut Option<AllocFailure>,
-        alloc: Alloc<'_>,
-    ) -> Self {
+    pub(crate) fn new(view: &crate::rules::View<'u, '_>) -> Self {
         let (text, toks, matches) = (view.text, view.toks, view.match_pos);
         let mut facts = Self { writes: BTreeMap::new(), bindings: BTreeMap::new() };
         let mut stack = Vec::new();
@@ -463,7 +457,7 @@ impl<'u> Mutations<'u> {
         facts
     }
 
-    pub(crate) fn free(self, alloc: Alloc<'_>) {
+    pub(crate) fn free(self) {
         drop(self.writes);
         drop(self.bindings);
     }
@@ -482,19 +476,19 @@ impl<'u> Mutations<'u> {
     }
 }
 
-impl<'u, 's, 'a> Pass<'u, 's, 'a> {
+impl<'u, 's> Pass<'u, 's> {
     fn import_text(&mut self, pieces: &[&str]) -> Option<Run> {
         match crate::rules::buffered_text(self.fix_buf, pieces) {
             Ok(run) => run,
             Err(why) => {
-                self.refused.get_or_insert(why);
+                self.refused.get_or_insert(why.into());
                 None
             }
         }
     }
 
     /// Rule [`Rule::IoRef`]: flags borrowed `&Io` / `&mut Io` / `&bstd::io::Io` outside tests.
-    pub(crate) fn io_ref_event(&mut self, i: usize, tok: Tok, state: &mut IoRefs, alloc: Alloc<'_>) {
+    pub(crate) fn io_ref_event(&mut self, i: usize, tok: Tok, state: &mut IoRefs) {
             if tok.k == K::Ident && self.toks.get(i + 1).is_some_and(|t| is_ident(self.text, *t, "Io"))
                 && matches!(tok_str(self.text, tok), "struct" | "enum" | "trait" | "type")
             {
@@ -579,22 +573,22 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                                 state.bare.push(span);
                             }
                         } else {
-                            self.emit_io_ref(span, alloc);
+                            self.emit_io_ref(span);
                         }
                     }
                 }
             }
     }
 
-    fn emit_io_ref(&mut self, range: Span, _alloc: Alloc<'_>) {
+    fn emit_io_ref(&mut self, range: Span) {
         self.cost.add(Rule::IoRef);
         self.push_cand(Cand { template: Template::IoRef, range, arg: None, plan: Plan::None });
     }
 
-    pub(crate) fn finish_io_refs(&mut self, state: IoRefs, alloc: Alloc<'_>) {
+    pub(crate) fn finish_io_refs(&mut self, state: IoRefs) {
         if !state.local_io {
             for &range in state.bare.iter() {
-                self.emit_io_ref(range, alloc);
+                self.emit_io_ref(range);
             }
         }
         state.free();
@@ -606,7 +600,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         tok: Tok,
         scope_open: Option<usize>,
         state: &mut Imports<'u>,
-        alloc: Alloc<'_>,
     ) {
         if tok.k == K::Hole {
             state.last_hole = Some(i);
@@ -808,9 +801,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    pub(crate) fn finish_imports(&mut self, mut state: Imports<'u>, alloc: Alloc<'_>) {
+    pub(crate) fn finish_imports(&mut self, mut state: Imports<'u>) {
         self.close_import_scope(self.toks.len(), &mut state);
-        state.free(alloc);
+        state.free();
     }
 
     fn finish_use_tree(&mut self, tree: UseTree, refs: &Imports<'u>) {
@@ -965,7 +958,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Fused single-pass check for [`Rule::UnusedMut`] Case 1 (`let mut <ident> ...;`) at `i`,
     /// called directly from `Pass::on_word` when `!self.frames.is_empty()`.
-    pub(crate) fn check_unused_mut_let_at(&mut self, i: usize, mutations: &Mutations<'u>, _alloc: Alloc<'_>) {
+    pub(crate) fn check_unused_mut_let_at(&mut self, i: usize, mutations: &Mutations<'u>) {
         if conditional_let(self.toks, i) {
             return;
         }
@@ -999,7 +992,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Fused single-pass check for [`Rule::UnusedMut`] Case 2 (`fn f(mut x: T) { ... }`) at `i`,
     /// called directly from `Pass::on_word` on `W_FN` when `SAW_MUT` is set.
-    pub(crate) fn check_unused_mut_fn_at(&mut self, i: usize, mutations: &Mutations<'u>, _alloc: Alloc<'_>) {
+    pub(crate) fn check_unused_mut_fn_at(&mut self, i: usize, mutations: &Mutations<'u>) {
         if has_leading_attr(self.text, self.toks, self.match_pos, i, &["allow", "expect"]) {
             return;
         }
@@ -1061,7 +1054,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Fused single-pass check for [`Rule::HeapLeak`] at `i` (called on `W_LEAK` inside `Pass::on_word`).
     #[inline]
-    pub(crate) fn check_heap_leak_at(&mut self, i: usize, tok: Tok, _alloc: Alloc<'_>) {
+    pub(crate) fn check_heap_leak_at(&mut self, i: usize, tok: Tok) {
         if tok.in_comptime() || tok.in_attr() || i == 0 {
             return;
         }
@@ -1089,7 +1082,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    pub(crate) fn parallel_vecs_event(&mut self, i: usize, tok: Tok, state: &mut ParallelVecs, alloc: Alloc<'_>) {
+    pub(crate) fn parallel_vecs_event(&mut self, i: usize, tok: Tok, state: &mut ParallelVecs) {
         if i >= state.attr_end {
             if let Some(end) = attr_end(self.toks, self.match_pos, i, tok) {
                 state.attr_end = end;
@@ -1098,14 +1091,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if i < state.attr_end {
             return;
         }
-        self.vec_field_event(i, tok, state, alloc);
+        self.vec_field_event(i, tok, state);
         if let Some(stmt) = &mut state.local {
             match tok.k {
                 K::P(b';') if stmt.depth == 0 => {
                     let is_vec = stmt.typed_vec || stmt.is_vec;
                     let start = stmt.start;
                     state.local = None;
-                    self.vec_run_entry(&mut state.local_run, is_vec, start, tok.end, alloc);
+                    self.vec_run_entry(&mut state.local_run, is_vec, start, tok.end);
                 }
                 K::P(b'(' | b'[' | b'{') => stmt.depth += 1,
                 K::P(b')' | b']' | b'}') if stmt.depth > 0 => stmt.depth -= 1,
@@ -1129,16 +1122,16 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         } else if tok.word() == W_LET {
             state.local = Some(VecLocal { start: tok.start, typed_vec: false, is_vec: false, depth: 0 });
         } else {
-            self.finish_vec_run(&mut state.local_run, alloc);
+            self.finish_vec_run(&mut state.local_run);
         }
     }
 
-    fn vec_field_event(&mut self, i: usize, tok: Tok, state: &mut ParallelVecs, alloc: Alloc<'_>)
+    fn vec_field_event(&mut self, i: usize, tok: Tok, state: &mut ParallelVecs)
 {
         if let Some(mut body) = state.body.take() {
             if body.field.is_none() {
                 if is_punct(tok, b'}') {
-                    self.finish_vec_run(&mut body.run, alloc);
+                    self.finish_vec_run(&mut body.run);
                     return;
                 } else {
                     let mut name = i;
@@ -1171,10 +1164,10 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 match tok.k {
                     K::P(b',' | b'}') if field.depth == 0 && field.angle == 0 => {
                         let end = if is_punct(tok, b',') { tok.end } else { field.end };
-                        self.vec_run_entry(&mut body.run, field.vec, field.start, end, alloc);
+                        self.vec_run_entry(&mut body.run, field.vec, field.start, end);
                         body.field = None;
                         if is_punct(tok, b'}') {
-                            self.finish_vec_run(&mut body.run, alloc);
+                            self.finish_vec_run(&mut body.run);
                         } else {
                             state.body = Some(body);
                         }
@@ -1205,7 +1198,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    fn vec_run_entry(&mut self, run: &mut VecRun, is_vec: bool, start: u32, end: u32, alloc: Alloc<'_>) {
+    fn vec_run_entry(&mut self, run: &mut VecRun, is_vec: bool, start: u32, end: u32) {
         if is_vec {
             if run.count == 0 {
                 run.start = start;
@@ -1213,11 +1206,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             run.end = end;
             run.count += 1;
         } else {
-            self.finish_vec_run(run, alloc);
+            self.finish_vec_run(run);
         }
     }
 
-    fn finish_vec_run(&mut self, run: &mut VecRun, _alloc: Alloc<'_>) {
+    fn finish_vec_run(&mut self, run: &mut VecRun) {
         if run.count >= 3 {
             self.cost.add(Rule::ParallelVecs);
             self.push_cand(Cand {
@@ -1230,13 +1223,13 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         run.count = 0;
     }
 
-    pub(crate) fn finish_parallel_vecs(&mut self, mut state: ParallelVecs, alloc: Alloc<'_>) {
-        self.finish_vec_run(&mut state.local_run, alloc);
+    pub(crate) fn finish_parallel_vecs(&mut self, mut state: ParallelVecs) {
+        self.finish_vec_run(&mut state.local_run);
         if let Some(mut body) = state.body {
             if let Some(field) = body.field {
-                self.vec_run_entry(&mut body.run, field.vec, field.start, field.end, alloc);
+                self.vec_run_entry(&mut body.run, field.vec, field.start, field.end);
             }
-            self.finish_vec_run(&mut body.run, alloc);
+            self.finish_vec_run(&mut body.run);
         }
     }
 }
@@ -1296,7 +1289,6 @@ fn prefix_patterns_preserve_required_mutability() {
 #[test]
 fn import_dependencies_include_traits_and_anonymous_groups() {
     use crate::rules::tests::FILE;
-    let alloc = blaze_own::testing::heap().alloc();
     for src in [
         "use blaze_text::{Put, Writes}; fn f<P: Put>(out: &mut P) { out.str(\"test\"); }",
         "use tr::Ext as ext; fn f(x: T) { x.method::<T>(); }",
@@ -1309,8 +1301,8 @@ fn import_dependencies_include_traits_and_anonymous_groups() {
         "use crate::m as mm; use {mm::T}; fn f(_: T) {}",
         "use crate::m as mm; use {a::{A, B}, {mm::T}}; fn f(_: T) {}",
     ] {
-        let mut out = crate::Findings::new_in(alloc);
-        assert!(crate::lint_file_imports(src, FILE, alloc, &mut out).is_ok());
+        let mut out = crate::Findings::new();
+        assert!(crate::lint_file_imports(src, FILE, &mut out).is_ok());
         assert!(out.list.is_empty(), "{src}");
     }
     for src in [
@@ -1318,8 +1310,8 @@ fn import_dependencies_include_traits_and_anonymous_groups() {
         "use core::mem::size_of; use core::num::NonZeroU32 as n; fn f() { n::new(1); }",
         "use tr::{Ext as ext, size_of}; fn f(x: T) { x.method(); }",
     ] {
-        let mut out = crate::Findings::new_in(alloc);
-        assert!(crate::lint_file_imports(src, FILE, alloc, &mut out).is_ok());
+        let mut out = crate::Findings::new();
+        assert!(crate::lint_file_imports(src, FILE, &mut out).is_ok());
         assert_eq!(out.list.len(), 1, "{src}");
         assert_eq!(out.list.first().map(|f| f.range.of(src)), Some("size_of"));
     }
@@ -1368,10 +1360,9 @@ fn leak_only_on_runtime_calls_including_pipe_targets() {
 #[test]
 fn qualified_reflect_is_not_a_use_of_the_imported_attribute() {
     use crate::rules::tests::FILE;
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = crate::Findings::new_in(alloc);
+    let mut out = crate::Findings::new();
     let src = "use tools::{reflect, Serialize}; #[blaze::reflect] #[derive(Serialize)] struct S;";
-    assert!(crate::lint_file_imports(src, FILE, alloc, &mut out).is_ok());
+    assert!(crate::lint_file_imports(src, FILE, &mut out).is_ok());
     assert_eq!(out.list.len(), 1);
     assert_eq!(out.list.first().map(|f| f.range.of(src)), Some("reflect"));
 }

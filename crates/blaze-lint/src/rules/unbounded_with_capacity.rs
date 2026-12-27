@@ -3,7 +3,6 @@
 //! a read in its arguments is not itself evidence of an unchecked count.
 
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use super::discarded_error::callee;
@@ -324,15 +323,15 @@ fn guard<'u>(v: &View<'u, '_>, i: usize, scope: usize, counts: &Counts<'u>) -> O
     Some((from, until, key))
 }
 
-pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some((_, _, body, end)) = find_fn_parts(v, i) else { return };
     let mut at = body + 1;
     while at < end {
         if let Some(last) = nested_item_end(v, at).or_else(|| macro_input_end(v, at)) {
             at = last + 1;
         } else if matches!(v.path_ident(at), Some("with_capacity" | "reserve" | "reserve_exact")) {
-            { let alloc = sink.alloc;
-                scan(v, sink, body, end, alloc);
+            {
+                scan(v, sink, body, end);
             }
             return;
         } else {
@@ -341,7 +340,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
     }
 }
 
-fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, alloc: Alloc<'_>) {
+fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_>, body: usize, end: usize) {
     let mut counts = Counts::with_hasher(foldhash::fast::FixedState::default());
     let mut shadows: Vec<(usize, Place<'u>, Option<bool>)> = Vec::new();
     // A binding takes effect after its initializer, a guard after the

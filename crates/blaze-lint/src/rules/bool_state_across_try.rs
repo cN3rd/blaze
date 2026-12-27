@@ -1,10 +1,8 @@
 //! Pair literal writes to the same field in the same block. A nested block can
 //! propagate an error out of the method, but cannot supply its parent's reset.
 
-use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use hashbrown::TryReserveError;
 use std::vec::Vec;
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, nested_item_end, scope_track::is_locally_allowed};
@@ -94,8 +92,8 @@ fn async_end(v: &View<'_, '_>, j: usize) -> Option<usize> {
 // Handlers are visited in reverse call order, but each body in source order.
 // Credit only direct resets that cannot be bypassed by an earlier exit. A
 // later write in the same handler can invalidate that credit, even in a branch.
-fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, guards: &mut Guards<'u>, alloc: Alloc<'_>)
-    -> Result<(), AllocFailure>
+fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, guards: &mut Guards<'u>)
+    -> Result<(), TryReserveError>
 {
     let Some(end) = closure_end(v, pipe, limit) else { return Ok(()) };
     let mut j = pipe + 1;
@@ -129,7 +127,7 @@ fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, g
         } else if v.is_ident(j, "return") || v.punct(j, b'?') {
             may_exit = true;
         } else if let Some(field) = assigned_field(v, j) {
-            guards.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            guards.try_reserve(1)?;
             let guard = guards.entry(field).or_default();
             let value = literal_value(v, j + 4, end).map(|(value, _)| value);
             let direct = j == start || matches!(v.kind(j - 1), Some(K::P(b';' | b'}') | K::Hole));
@@ -140,8 +138,8 @@ fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, g
     Ok(())
 }
 
-fn count_guards<'u>(v: &View<'u, '_>, mut at: usize, site: usize, guards: &mut Guards<'u>, alloc: Alloc<'_>)
-    -> Result<(), AllocFailure>
+fn count_guards<'u>(v: &View<'u, '_>, mut at: usize, site: usize, guards: &mut Guards<'u>)
+    -> Result<(), TryReserveError>
 {
     // Follow error handlers through calls that preserve an error. Stop at
     // any unrelated call, even if another argument has a matching reset.
@@ -159,7 +157,7 @@ fn count_guards<'u>(v: &View<'u, '_>, mut at: usize, site: usize, guards: &mut G
             break;
         }
         let Some((operator, pipe)) = super::lossy_map_err::handler_start(v, open - 1) else { break };
-        count_handler(v, pipe, at - 1, site, guards, alloc)?;
+        count_handler(v, pipe, at - 1, site, guards)?;
         at = operator;
     }
     Ok(())
@@ -174,7 +172,7 @@ struct Write {
     report: bool,
 }
 
-pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some((params, params_end, body, end)) = find_fn_parts(v, i) else { return };
     let typed = v.is_ident(params + 1, "self") && v.punct(params + 2, b':');
     let borrow = if typed { params + 3 } else { params + 1 };
@@ -185,7 +183,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         return;
     }
 
-    { let alloc = sink.alloc;
+    {
         let mut blocks = Vec::new();
         let mut writes: Vec<Write> = Vec::new();
         let mut latest: Map<(usize, &str), usize, foldhash::fast::FixedState> = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -215,8 +213,8 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                 && matches!(v.kind(j - 1), Some(K::Ident | K::Raw | K::Int | K::P(b')' | b']' | b'}' | b'?')))
             {
                 sites += 1;
-                if let Err(why) = count_guards(v, j, sites, &mut guards, alloc) {
-                    sink.refused.get_or_insert(why);
+                if let Err(why) = count_guards(v, j, sites, &mut guards) {
+                    sink.refused.get_or_insert(why.into());
                     break;
                 }
             } else if (matches!(v.kind(j - 1), Some(K::P(b'{' | b'}' | b';') | K::Hole)) || v.toks[j - 1].in_attr())
@@ -233,7 +231,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                     j += 1;
                     continue;
                 };
-                let Some(mut previous) = sink.record(latest.reserve_and_insert((block, field), writes.len())) else { break };
+                let Some(mut previous) = sink.record(crate::try_map_insert(&mut latest, (block, field), writes.len())) else { break };
                 let unguarded_for = |reset: bool| sites - guards.get(field).map_or(0, |g| g.counts[usize::from(reset)]);
                 if previous.is_some_and(|index| writes[index].value != value) {
                     let now = unguarded_for(value);

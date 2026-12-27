@@ -59,7 +59,7 @@ pub(crate) fn is_magic_number_token(k: K, raw: &str) -> bool {
 
 /// Fused single-pass entry point called on `K::Lit` tokens when `!view.scope.in_fmt_impl`.
 #[inline]
-pub(crate) fn check_hex_lit(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_hex_lit(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some(tok) = view.tok(i) else { return };
     if tok.end.saturating_sub(tok.start) >= 18
         && string_or_bytes_content(view.str_at(i)).is_some_and(|s| s.eq_ignore_ascii_case("0123456789abcdef"))
@@ -71,7 +71,7 @@ pub(crate) fn check_hex_lit(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usi
 /// Fused single-pass entry point called on `fn` when `!in_fmt_impl && SAW_LIT`.
 /// Returns `Some(close + 1)` to skip nested functions inside the checked body.
 #[inline]
-pub(crate) fn check_fn_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, j: usize) -> Option<usize> {
+pub(crate) fn check_fn_at(view: &View<'_, '_>, sink: &mut Sink<'_>, j: usize) -> Option<usize> {
     let (_, _, open, close) = crate::rules::find_fn_parts(view, j)?;
     check_fn_body(view, sink, open + 1, close);
     Some(close + 1)
@@ -79,7 +79,7 @@ pub(crate) fn check_fn_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, j: usize
 
 /// Checks one function body (`from..to`) for hand-rolled JSON control-character escapes and
 /// byte-size / duration unit formatters.
-fn check_fn_body(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, from: usize, to: usize) {
+fn check_fn_body(view: &View<'_, '_>, sink: &mut Sink<'_>, from: usize, to: usize) {
     let mut json_escape_span: Option<Span> = None;
     let mut has_ctrl_check = false;
 

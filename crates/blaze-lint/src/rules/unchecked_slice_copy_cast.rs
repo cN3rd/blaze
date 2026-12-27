@@ -2,7 +2,6 @@
 //! reinterpretation as well as the bound: typed containers also build slices.
 
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use super::discarded_error::callee;
@@ -45,7 +44,6 @@ fn after_group(v: &View<'_, '_>, i: usize) -> Option<usize> {
 /// nor T: Trait<Pod> supplies a proof for T.
 fn predicates<'u>(
     v: &View<'u, '_>, mut i: usize, end: usize, params: &mut Params<'u>, declarations: bool,
-    alloc: Alloc<'_>,
 ) {
     while i < end {
         if v.punct(i, b'#') && v.punct(i + 1, b'[') {
@@ -105,7 +103,7 @@ fn second_type_arg(v: &View<'_, '_>, mut i: usize, end: usize) -> Option<usize> 
 }
 
 /// The engine places this same mask in the live scope and each child unit.
-pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize, alloc: Alloc<'_>) -> u32 {
+pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize) -> u32 {
     if !v.punct(i + 1, b'<') {
         return 0;
     }
@@ -114,9 +112,9 @@ pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize, alloc: A
         return 0;
     }
     let mut params = Params::with_hasher(foldhash::fast::FixedState::default());
-    predicates(v, i + 2, close, &mut params, true, alloc);
+    predicates(v, i + 2, close, &mut params, true);
     if let Some(at) = (close + 1..body).find(|&j| v.is_ident(j, "where")) {
-        predicates(v, at + 1, body, &mut params, false, alloc);
+        predicates(v, at + 1, body, &mut params, false);
     }
     let mut mask = 0u32;
     for (&name, bounds) in params.iter() {
@@ -130,14 +128,14 @@ pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize, alloc: A
     mask
 }
 
-pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some((open, close, body, end)) = find_fn_parts(v, i) else { return };
     let where_at = (close + 1..body).find(|&j| v.is_ident(j, "where")).unwrap_or(body);
     let mut inherited = v.scope.impl_copy_params;
     if inherited == 0 && !(i + 2..open).chain(where_at..body).any(|j| v.path_ident(j) == Some("Copy")) {
         return;
     }
-    { let alloc = sink.alloc;
+    {
         let mut params = Params::with_hasher(foldhash::fast::FixedState::default());
         while inherited != 0 {
             let bit = crate::index(inherited.trailing_zeros());
@@ -146,9 +144,9 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
             inherited &= inherited - 1;
         }
         if v.punct(i + 2, b'<') {
-            predicates(v, i + 3, open - 1, &mut params, true, alloc);
+            predicates(v, i + 3, open - 1, &mut params, true);
         }
-        predicates(v, where_at + 1, body, &mut params, false, alloc);
+        predicates(v, where_at + 1, body, &mut params, false);
         let output_end = (close + 3..where_at)
             .find(|&j| matches!(v.ident(j), Some("using" | "requires" | "ensures" | "decreases")))
             .unwrap_or(where_at);
@@ -157,7 +155,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         } else {
             Destination::Other
         };
-        scan(v, sink, body, end, &params, inferred, alloc);
+        scan(v, sink, body, end, &params, inferred);
         drop(params);
     }
 }
@@ -359,8 +357,7 @@ fn payload_type(v: &View<'_, '_>, start: usize, end: usize, params: &Params<'_>,
 }
 
 fn scan<'u>(
-    v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, params: &Params<'u>, inferred: Destination,
-    alloc: Alloc<'_>,
+    v: &View<'u, '_>, sink: &mut Sink<'_>, body: usize, end: usize, params: &Params<'u>, inferred: Destination,
 ) {
     let mut locals = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut shadows: Vec<(usize, &'u str, Option<Pointer>)> = Vec::new();
@@ -640,7 +637,7 @@ mod tests {
 
         let depth = 4096usize;
         for closes in [depth, 0] {
-            let mut src = blaze_own::FixedString::<32768>::new();
+            let mut src = arrayvec::ArrayString::<32768>::new();
             for _ in 0..depth {
                 assert!(src.write_str("impl<").is_ok());
             }
@@ -658,7 +655,7 @@ mod tests {
     fn comma_separated_impl_headers_stop_at_the_next_generic_impl() {
         use core::fmt::Write;
 
-        let mut src = blaze_own::FixedString::<32768>::new();
+        let mut src = arrayvec::ArrayString::<32768>::new();
         for _ in 0..3500 {
             assert!(src.write_str("impl<T>, ").is_ok());
         }

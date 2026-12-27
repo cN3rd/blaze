@@ -44,7 +44,7 @@ const TEMP_VEC_BETWEEN_LOOPS: u8 = 0;
 
 pub(super) fn check_first_loop(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     vecs: &[Binding<'_, VecInitializer>],
     block_depth: usize,
     fn_depth: usize,
@@ -155,11 +155,10 @@ mod tests {
             ) == [("temp-vec-between-loops", "let mut tmp = vec![];")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(xs: &[u32]) { let mut tmp = Vec::new(); for &x in xs { tmp.push(x); } for y in tmp { emit(y); } }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("lazy iterator pipeline"), "msg: {}", msg.as_str());

@@ -1,7 +1,6 @@
 //! An ELF symbol's initial underscore is part of its identity.
 
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
 use super::{K, Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, scope_track};
 use crate::allowed::{ALLOW_SYMBOL_STRIP, SYMBOL_CONTEXT};
@@ -60,7 +59,7 @@ impl<'u> Context<'u> {
         }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.blocks);
         drop(self.pending);
         drop(self.bindings);
@@ -73,7 +72,7 @@ impl<'u> Context<'u> {
         else { 0 }
     }
 
-    pub(crate) fn observe(&mut self, v: &View<'u, '_>, i: usize, alloc: Alloc<'_>) {
+    pub(crate) fn observe(&mut self, v: &View<'u, '_>, i: usize) {
         while self.pending.last().is_some_and(|&(start, _)| start <= i) {
             if let Some((_, end)) = self.pending.pop() {
                 self.gated_end = self.gated_end.max(end);
@@ -512,7 +511,7 @@ fn underscore(lit: &str) -> bool {
 }
 
 impl Context<'_> {
-    pub(crate) fn check_at(&self, v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn check_at(&self, v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         let bits = v.scope.statics | self.bits(i);
         if bits & ALLOW_SYMBOL_STRIP != 0 || i < 2 {
             return;

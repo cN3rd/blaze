@@ -35,7 +35,7 @@ const COMPILE_IN_LOOP: u8 = 0;
 /// Fused single-pass entry point called from `Pass::on_word` on `WC_MOD_COMPILE_PAT` when
 /// `tok.in_loop() && !tok.in_attr()`.
 #[inline]
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some(tok) = view.tok(i) else { return };
     if tok.after_dot() || tok.is_decl_name() {
         return;
@@ -114,11 +114,10 @@ mod tests {
                 == [("compile-in-loop", "AhoCorasick::new")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(xs: &[&str]) { for _ in xs { let _ = Regex::new(\"[0-9]+\"); } }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("hoist"), "msg: {}", msg.as_str());

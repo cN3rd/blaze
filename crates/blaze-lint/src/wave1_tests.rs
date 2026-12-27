@@ -1,6 +1,4 @@
 use blaze_lint_defs::{Level, LintId, LintSet, group};
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 use std::vec::Vec;
 
 use crate::wave1::Stream;
@@ -18,16 +16,15 @@ fn check(name: &str, positive: &str, negative: &[&str]) {
     let id = lint.id();
     let active = ActiveLintMask::from_set(&LintSet::of(&[id]));
     assert!(!active.is_empty(), "{name}");
-    let alloc = blaze_own::testing::heap().alloc();
     let mut syntax = Vec::new();
-    let mut findings = Findings::new_in(alloc);
+    let mut findings = Findings::new();
     for (text, expected) in core::iter::once((positive, 1))
         .chain(negative.iter().map(|&text| (text, 0)))
     {
         syntax.clear();
         let unit = Unit { text, holes: &[], scope: FILE };
         if let Err(error) = lint_with_wave1(
-            &RuleSet::only(&[]), &unit, Wave1Options { active }, alloc, &mut findings, &mut syntax,
+            &RuleSet::only(&[]), &unit, Wave1Options { active }, &mut findings, &mut syntax,
         ) {
             panic!("{name} on {text:?} failed: {error:?}");
         }
@@ -355,7 +352,7 @@ fn cognitive_complexity_tracks_the_body_after_using_and_both_match_forms() {
 fn both_waves_walk_deep_matches_and_attributes_once() -> Result<(), crate::LintError> {
     use core::fmt::Write;
 
-    let mut source = blaze_own::FixedString::<16384>::new();
+    let mut source = arrayvec::ArrayString::<16384>::new();
     assert!(source.write_str("#[a").is_ok());
     for _ in 0..512 {
         assert!(source.write_str("(").is_ok());
@@ -373,13 +370,12 @@ fn both_waves_walk_deep_matches_and_attributes_once() -> Result<(), crate::LintE
     }
     assert!(source.write_str("}").is_ok());
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = Scratch::new_in(alloc);
-    let mut findings = Findings::new_in(alloc);
+    let mut scratch = Scratch::new();
+    let mut findings = Findings::new();
     let mut syntax = Vec::new();
     let unit = Unit { text: source.as_str(), holes: &[], scope: FILE };
-    let variants = Variants::new_in(alloc);
-    let mut stream = Stream::new(ActiveLintMask::ALL, true, &mut syntax, alloc);
+    let variants = Variants::new();
+    let mut stream = Stream::new(ActiveLintMask::ALL, true, &mut syntax);
     let done = crate::lint_in_scratch_with_wave1(
         &RuleSet::only(&[]), &unit, &variants, 0, &mut scratch, &mut findings, &mut stream,
     )?;
@@ -397,15 +393,14 @@ fn precision_includes_values_that_round_down_to_f32_max() {
 
 #[test]
 fn all_lints_share_the_walk() -> Result<(), crate::LintError> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = Scratch::new_in(alloc);
-    let mut findings = Findings::new_in(alloc);
+    let mut scratch = Scratch::new();
+    let mut findings = Findings::new();
     let mut syntax = Vec::new();
     let text = "fn Child() {} fn demo() { while true { todo!(); } println!(\"{}\", x.to_string()); }";
     let holes = [Span::new(0, crate::count("fn Child() {}".len())?)];
     let unit = Unit { text, holes: &holes, scope: FILE };
-    let variants = Variants::new_in(alloc);
-    let mut stream = Stream::new(ActiveLintMask::ALL, true, &mut syntax, alloc);
+    let variants = Variants::new();
+    let mut stream = Stream::new(ActiveLintMask::ALL, true, &mut syntax);
     let done = crate::lint_in_scratch_with_wave1(
         &RuleSet::ALL, &unit, &variants, 0, &mut scratch, &mut findings, &mut stream,
     )?;
@@ -422,13 +417,12 @@ fn all_lints_share_the_walk() -> Result<(), crate::LintError> {
 
 #[test]
 fn empty_mask_runs_no_handlers() -> Result<(), crate::LintError> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut scratch = Scratch::new_in(alloc);
-    let mut findings = Findings::new_in(alloc);
+    let mut scratch = Scratch::new();
+    let mut findings = Findings::new();
     let mut syntax = Vec::new();
     let unit = Unit { text: "fn F() { while true { todo!(); } }", holes: &[], scope: FILE };
-    let variants = Variants::new_in(alloc);
-    let mut stream = Stream::new(ActiveLintMask::EMPTY, true, &mut syntax, alloc);
+    let variants = Variants::new();
+    let mut stream = Stream::new(ActiveLintMask::EMPTY, true, &mut syntax);
     let done = crate::lint_in_scratch_with_wave1(
         &RuleSet::ALL, &unit, &variants, 0, &mut scratch, &mut findings, &mut stream,
     )?;

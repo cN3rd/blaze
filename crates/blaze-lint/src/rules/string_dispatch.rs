@@ -37,7 +37,7 @@ const MIN_STRING_ARMS: u32 = 5;
 /// Fused single-pass entry point called from `Pass::on_word` on `impl` / `fn` / `match` when
 /// `SAW_MATCH && SAW_LIT && !SPELLING_TABLE`. Returns `Some(close + 1)` to skip exempt bodies.
 #[inline]
-pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, word_id: u16) -> Option<usize> {
+pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16) -> Option<usize> {
     match word_id {
         W_IMPL => {
             if let Some((open, true)) = scan_impl_header(view, i + 1) {
@@ -132,7 +132,7 @@ pub(super) fn match_head(view: &View<'_, '_>, at: usize) -> Option<(usize, usize
     None
 }
 
-fn check_match(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) {
+fn check_match(view: &View<'_, '_>, sink: &mut Sink<'_>, at: usize) {
     let Some((open, _)) = match_head(view, at) else { return };
     let Some(close) = view.closing(open) else { return };
 

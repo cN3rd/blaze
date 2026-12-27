@@ -71,7 +71,7 @@ impl<'u> FloatParam<'u> {
 
 pub(super) fn check_for_loop(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     accs: &[Binding<'_, ()>],
     fn_depth: usize,
     for_idx: usize,
@@ -323,11 +323,10 @@ mod tests {
             ) == [("manual-fold-reduce", "for &x in xs")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn sum(xs: &[u64]) -> u64 { let mut acc = 0; for &x in xs { acc += x; } acc }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains(".iter().fold("), "msg: {}", msg.as_str());
@@ -335,14 +334,13 @@ mod tests {
 
     #[test]
     fn signed_saturation_requires_an_ordered_fold() {
-        let alloc = blaze_own::testing::heap().alloc();
         let only = RuleSet::only(&[R]);
         for text in [
             "fn f(xs: &[i8]) { let mut a = 0i8; for &x in xs { a = a.saturating_add(x); } }",
             "fn f(xs: &[i8]) { let mut a = 1i8; for &x in xs { if x != 0 { a = a.saturating_mul(x); } } }",
         ] {
-            let mut out = Findings::new_in(alloc);
-            assert!(lint(&only, &Unit { text, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+            let mut out = Findings::new();
+            assert!(lint(&only, &Unit { text, holes: &[], scope: FILE }, &mut out).is_ok());
             let [finding] = out.list.as_slice() else { panic!("expected one fold for {text}") };
             let msg = message(&only, text, &out, finding);
             assert!(msg.as_str().contains(".iter().fold("));

@@ -1,7 +1,6 @@
 //! A transmute cannot make the storage behind a borrow live for the whole program.
 
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
 use super::scope_track::{is_locally_allowed, matching_angle_close};
 use super::{K, Kind, Module, Sink, View, func_scan};
@@ -259,24 +258,24 @@ impl<'u> Stream<'u> {
         Self { names: Vec::new(), active: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), functions: Vec::new(), indexed_root: false }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.names);
         drop(self.active);
         drop(self.functions);
     }
 
-    fn bind(&mut self, end: usize, name: &'u str, origin: Origin<'u>, alloc: Alloc<'_>) {
+    fn bind(&mut self, end: usize, name: &'u str, origin: Origin<'u>) {
         let previous = self.active.insert(name, self.names.len());
         self.names.push(Binding { end, name, origin, previous });
     }
 
     /// Item names are visible before their declaration. Visit just direct
     /// children of each scope, jumping nested delimiters in constant time.
-    fn declarations(&mut self, v: &View<'u, '_>, mut at: usize, end: usize, alloc: Alloc<'_>) {
+    fn declarations(&mut self, v: &View<'u, '_>, mut at: usize, end: usize) {
         let first = self.names.len();
         while at < end {
             if v.is_ident(at, "fn") && v.path_ident(at + 1) == Some("transmute") {
-                self.bind(end, "transmute", Origin::Other, alloc);
+                self.bind(end, "transmute", Origin::Other);
             } else if v.is_ident(at, "use") {
                 let start = at + 1;
                 let root = start + 2 * usize::from(v.colons(start));
@@ -312,7 +311,7 @@ impl<'u> Stream<'u> {
                                 Some("transmute") => via.map_or(Origin::Other, Origin::FromModule),
                                 Some(_) | None => Origin::Other,
                             };
-                            self.bind(end, name, origin, alloc);
+                            self.bind(end, name, origin);
                         }
                     }
                     if !grouped {
@@ -338,9 +337,9 @@ impl<'u> Stream<'u> {
         }
     }
 
-    pub(crate) fn candidate(&mut self, v: &View<'u, '_>, i: usize, alloc: Alloc<'_>) -> bool {
+    pub(crate) fn candidate(&mut self, v: &View<'u, '_>, i: usize) -> bool {
         if !self.indexed_root {
-            self.declarations(v, 0, v.len(), alloc);
+            self.declarations(v, 0, v.len());
             self.indexed_root = true;
         }
         let Some(tok) = v.tok(i) else { return false };
@@ -349,7 +348,7 @@ impl<'u> Stream<'u> {
         }
         if v.punct(i, b'{') {
             if let Some(end) = v.closing(i) {
-                self.declarations(v, i + 1, end, alloc);
+                self.declarations(v, i + 1, end);
             }
         }
         if v.punct(i, b'}') {
@@ -386,13 +385,13 @@ impl<'u> Stream<'u> {
         matches!(binding.origin, Origin::Transmute)
     }
 
-    pub(crate) fn check_at(&self, v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn check_at(&self, v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         let function = self.functions.last().copied().filter(|f| i > f.body);
         check_call(v, sink, i, function);
     }
 }
 
-fn check_call(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, function: Option<Function>) {
+fn check_call(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, function: Option<Function>) {
     let Some(mut start) = call_start(v, i) else { return };
     let mut next = i + 1;
     let mut src = None;

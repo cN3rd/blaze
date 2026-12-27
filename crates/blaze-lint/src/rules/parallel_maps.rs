@@ -12,7 +12,7 @@
 //!
 //! Exempt in test code (`TestBits::ANY`).
 
-use blaze_fnv::{FNV64_OFFSET, Fnv1a64};
+use core::hash::Hasher;
 
 use crate::engine::K;
 use crate::rules::scope_track::matching_angle_close;
@@ -86,7 +86,7 @@ const TRANSPARENT_WRAPPERS: &[&str] = &[
 
 /// Fused single-pass entry point called on `struct` when `SAW_MAP_SET` is set.
 #[inline]
-pub(crate) fn check_struct_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) -> Option<usize> {
+pub(crate) fn check_struct_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) -> Option<usize> {
     let (span, open, close, braced) = scan_struct_header(view, i)?;
     let mut collector = TypeGroupCollector::new();
     for_each_struct_field_type(view, open, close, braced, |ty_from, ty_to| {
@@ -102,7 +102,7 @@ pub(crate) fn check_struct_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: u
 
 /// Fused single-pass entry point called on `fn` when `SAW_MAP_SET` is set.
 #[inline]
-pub(crate) fn check_fn_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) -> Option<usize> {
+pub(crate) fn check_fn_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) -> Option<usize> {
     let (span, open, close) = scan_fn_params_header(view, i)?;
     let mut collector = TypeGroupCollector::new();
     for_each_fn_param_type(view, open, close, |ty_from, ty_to| {
@@ -547,19 +547,20 @@ impl<'v, 'u, 't> NormIter<'v, 'u, 't> {
 }
 
 fn hash_normalized_type(view: &View<'_, '_>, from: usize, to: usize) -> u64 {
-    let mut h = Fnv1a64::from_state(FNV64_OFFSET);
+    let mut h = fnv::FnvHasher::default();
     let mut it = NormIter::new(view, from, to);
     while let Some(tok) = it.next_tok() {
         match tok {
             NormTok::Lifetime => {
-                h = h.byte(0xfe);
+                h.write_u8(0xfe);
             }
             NormTok::Concrete(_, s) => {
-                h = h.bytes(s.as_bytes()).byte(0xff);
+                h.write(s.as_bytes());
+                h.write_u8(0xff);
             }
         }
     }
-    h.get()
+    h.finish()
 }
 
 fn normalized_types_eq(view: &View<'_, '_>, a: (usize, usize), b: (usize, usize)) -> bool {

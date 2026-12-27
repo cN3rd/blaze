@@ -16,9 +16,7 @@
 //! Respects `#[allow(blaze::linear_in_loop)]`, `#[expect(blaze::linear_in_loop)]`, and inner
 //! `#![allow(blaze::linear_in_loop)]` / `#![expect(blaze::linear_in_loop)]` attributes.
 
-use blaze_own::Alloc;
-use blaze_own::cap::{BTreeMap, Vec};
-
+use std::collections::BTreeMap;
 use crate::complexity_lint::ComplexityConfig;
 use crate::engine::{Cand, K, Pass, Plan, Tok};
 use crate::loop_tokens::{
@@ -161,7 +159,7 @@ impl<'u> LinearMethods<'u> {
         Self { functions: Vec::new(), evidence: BTreeMap::new() }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.functions);
         drop(self.evidence);
     }
@@ -214,13 +212,13 @@ fn binding_kind(text: &str, toks: &[Tok], match_pos: &[u32], k: usize) -> Option
     (closure || bound).then_some(LocalKind::Other)
 }
 
-impl<'u, 's, 'a> Pass<'u, 's, 'a> {
+impl<'u, 's> Pass<'u, 's> {
     /// Rule [`Rule::LinearInLoop`] (`blaze::linear_in_loop`): flags `O(N)` collection shifts and
     /// linear scans executed inside `for`, `while`, or `loop` bodies.
     ///
     /// Uses lex-time `TF_IN_LOOP` / `TF_AFTER_DOT` / `TF_IN_ATTR` flags + O(1) `match_pos` +
     /// shared `is_locally_allowed` so non-method / non-loop tokens take a single bit test.
-    pub(crate) fn linear_method_event(&mut self, i: usize, tok: Tok, state: &mut LinearMethods<'u>, alloc: Alloc<'_>)
+    pub(crate) fn linear_method_event(&mut self, i: usize, tok: Tok, state: &mut LinearMethods<'u>)
     -> Result<(), LintError> {
         match tok.k {
             K::Ident if tok.word() == W_FN && !tok.after_dot() && !tok.in_attr() => {

@@ -14,11 +14,10 @@
 //!
 //! Pure, deterministic, `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::Alloc;
+use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::collections::BTreeMap;
 use std::vec::Vec;
-use crate::{LintOutput, Span};
+use crate::{Span};
 
 /// One extracted function item with its alpha-normalized BLAKE3 fingerprint and 5-gram shingles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,7 +147,7 @@ fn lex(text: &str) -> Vec<Tok> {
     // A large comment may produce no tokens at all.
     let mut toks = Vec::with_capacity((text.len() / 5 + 8).min(64 * 1024));
     let mut pos = 0;
-    for t in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for t in tokenize(text, FrontmatterAllowed::No) {
         let start = pos;
         pos += t.len;
         if !matches!(t.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
@@ -316,10 +315,10 @@ fn mix64(mut x: u64) -> u64 {
 /// least `min_tokens` non-trivia body tokens.
 /// For input larger than `u32::MAX` bytes, only complete functions in the
 /// longest UTF-8 prefix fitting that byte limit are fingerprinted.
-pub fn fingerprint_file<'a>(file_id: u32, text: &str, min_tokens: u32, alloc: Alloc<'a>) -> LintOutput<'a, Vec<FnFingerprint>> {
+pub fn fingerprint_file(file_id: u32, text: &str, min_tokens: u32) -> Vec<FnFingerprint> {
     {
-        let mut out = LintOutput::keep_std(Vec::new(), alloc);
-        fingerprint_file_into(file_id, text, min_tokens, out.columns_mut(), alloc);
+        let mut out = Vec::new();
+        fingerprint_file_into(file_id, text, min_tokens, &mut out);
         out
     }
 }
@@ -329,7 +328,6 @@ fn fingerprint_file_into(
     text: &str,
     min_tokens: u32,
     out: &mut Vec<FnFingerprint>,
-    alloc: Alloc<'_>,
 ) {
     let toks = lex(text);
     let mut locals = Vec::new();
@@ -472,12 +470,12 @@ fn fingerprint_file_into(
 
 /// Finds exact alpha-equivalent clones and near-duplicate functions (`>= 87.5%` MinHash overlap)
 /// across a slice of [`FnFingerprint`]s, returning findings sorted by wasted tokens descending.
-pub fn find_duplicates<'a>(fingerprints: &[FnFingerprint], alloc: Alloc<'a>) -> LintOutput<'a, Vec<DuplicateFinding>> {
+pub fn find_duplicates(fingerprints: &[FnFingerprint]) -> Vec<DuplicateFinding> {
     {
         // scripts/dups returns this buffer directly to its caller.
-        let mut out = LintOutput::keep_std(Vec::new(), alloc);
-        find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding));
-        out.columns_mut().sort_unstable_by(|a, b| {
+        let mut out = Vec::new();
+        find_duplicates_into(fingerprints, |finding| out.push(finding));
+        out.sort_unstable_by(|a, b| {
             b.wasted_tokens
                 .cmp(&a.wasted_tokens)
                 .then_with(|| a.kind.cmp(&b.kind))
@@ -706,9 +704,8 @@ fn span_limit_keeps_complete_functions_and_health_findings() {
     assert_eq!(source_prefix(src, u32::MAX), src);
     let prefix = source_prefix(src, end + 1);
     assert_eq!(prefix, first);
-    let alloc = blaze_own::testing::heap().alloc();
     {
-        let fps = fingerprint_file(0, prefix, 1, alloc);
+        let fps = fingerprint_file(0, prefix, 1);
         assert_eq!(fps.len(), 1);
         assert_eq!(fps[0].range.of(src), first);
         let health = analyze_health(prefix, HealthLimits::DEFAULT);
@@ -721,10 +718,9 @@ fn span_limit_keeps_complete_functions_and_health_findings() {
 
 #[test]
 fn braced_using_is_not_the_function_body() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let src = "pub comptime fn f(x: T) -> type using { io: Io } { x.match { A => U, B => V } }";
-        let fps = fingerprint_file(0, src, 1, alloc);
+        let fps = fingerprint_file(0, src, 1);
         assert_eq!(fps.first().map(|fp| fp.range.of(src)), src.strip_prefix("pub comptime "));
         let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT });
         assert_eq!(health.len(), 1);
@@ -735,7 +731,6 @@ fn braced_using_is_not_the_function_body() {
 
 #[test]
 fn signature_comparisons_leave_the_function_body_visible() {
-    let alloc = blaze_own::testing::heap().alloc();
     for src in [
         "fn f(len: usize) requires len > 0 { if ready() { work(); } }",
         "fn f(i: usize, len: usize) requires i < len { if ready() { work(); } }",
@@ -744,7 +739,7 @@ fn signature_comparisons_leave_the_function_body_visible() {
         "fn f() -> types::using { if ready() { a() } else { b() } }",
         "fn f() / {block} { if ready() { work(); } }",
     ] {
-        let fps = fingerprint_file(0, src, 1, alloc);
+        let fps = fingerprint_file(0, src, 1);
         assert_eq!(fps.first().map(|fp| fp.range.of(src)), Some(src));
         let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT });
         assert_eq!(health.first().map(|f| f.metric), Some(1));
@@ -754,7 +749,6 @@ fn signature_comparisons_leave_the_function_body_visible() {
 
 #[test]
 fn deep_functions_and_truncated_headers_have_bounded_walks() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut src = std::string::String::new();
         for _ in 0..2048 {
@@ -776,12 +770,12 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
             src.push_str("ref mut ");
         }
         src.push_str("x = value; use_it(x); }");
-        assert_eq!(fingerprint_file(0, src.as_str(), 1, alloc).len(), 1);
+        assert_eq!(fingerprint_file(0, src.as_str(), 1).len(), 1);
         src.truncate(0);
         for _ in 0..2048 {
             src.push_str("fn f<");
         }
-        assert!(fingerprint_file(0, src.as_str(), 1, alloc).is_empty());
+        assert!(fingerprint_file(0, src.as_str(), 1).is_empty());
         let health = analyze_health(src.as_str(), HealthLimits::DEFAULT);
         assert!(health.is_empty());
         drop(health);
@@ -791,7 +785,6 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
 
 #[test]
 fn shared_minima_alone_do_not_make_near_clones() {
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut fps = Vec::new();
         for id in 0u32..2048 {
@@ -802,7 +795,7 @@ fn shared_minima_alone_do_not_make_near_clones() {
                 minhash: [1, 2, h, h + 1, h + 2, h + 3, h + 4, h + 5], shingle_count: 8,
             });
         }
-        assert!(find_duplicates(&fps, alloc).is_empty());
+        assert!(find_duplicates(&fps).is_empty());
         drop(fps);
     }
 }

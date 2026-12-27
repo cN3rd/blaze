@@ -2,7 +2,6 @@
 //! and delimiter links from the shared lex. Unresolved syntax is left to later lint passes.
 
 use blaze_lint_defs::{Level, LintId, LintSet};
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use crate::sequences::{byte_index, word_index};
@@ -234,22 +233,20 @@ pub struct SyntaxFinding {
 
 /// Lint one unit with Blaze rules and the selected canonical syntax checks from both waves.
 /// Canonical findings use a separate sink so existing Blaze finding records retain their format.
-/// Supply an empty new vector or one grown with this same allocator.
-pub fn lint_with_wave1<'a>(
+pub fn lint_with_wave1(
     rules: &RuleSet,
     unit: &Unit<'_>,
     options: Wave1Options,
-    alloc: Alloc<'a>,
-    out: &mut Findings<'a>,
+    out: &mut Findings,
     syntax: &mut Vec<SyntaxFinding>,
-) -> Result<Linted<'a>, LintError> {
+) -> Result<Linted, LintError> {
     let variants = if rules.runs(Rule::VariantCount) {
-        Variants::gather(unit.text, alloc)?
+        Variants::gather(unit.text)?
     } else {
-        Variants::new_in(alloc)
+        Variants::new()
     };
-    let mut scratch = Scratch::new_in(alloc);
-    let mut stream = Stream::new(options.active, unit.holes.is_empty(), syntax, alloc);
+    let mut scratch = Scratch::new();
+    let mut stream = Stream::new(options.active, unit.holes.is_empty(), syntax);
     let done = crate::lint_in_scratch_with_wave1(
         rules, unit, &variants, 0, &mut scratch, out, &mut stream,
     )?;
@@ -347,8 +344,8 @@ enum MacroBody {
     Debug,
 }
 
-pub(crate) struct Stream<'o, 'a> {
-    wave2_state: Option<crate::wave2::State<'a>>,
+pub(crate) struct Stream<'o> {
+    wave2_state: Option<crate::wave2::State>,
     pub(crate) cap_types: u16,
     pub(crate) active: ActiveLintMask,
     out: Option<&'o mut Vec<SyntaxFinding>>,
@@ -361,7 +358,7 @@ pub(crate) struct Stream<'o, 'a> {
     impl_end: usize,
     pending_function: Option<usize>,
     function: Option<Function>,
-    enclosing_functions: Option<crate::LintOutput<'a, Vec<Function>>>,
+    enclosing_functions: Option<Vec<Function>>,
     parameters: Parameters,
     range_loop: Option<RangeLoop>,
     #[cfg(test)]
@@ -390,7 +387,7 @@ struct RangeLoop {
     reported: bool,
 }
 
-impl<'o, 'a> Stream<'o, 'a> {
+impl<'o> Stream<'o> {
     pub(crate) const fn disabled() -> Self {
         Self {
             wave2_state: None,
@@ -414,14 +411,14 @@ impl<'o, 'a> Stream<'o, 'a> {
         }
     }
 
-    pub(crate) fn new(active: ActiveLintMask, complete: bool, out: &'o mut Vec<SyntaxFinding>, alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new(active: ActiveLintMask, complete: bool, out: &'o mut Vec<SyntaxFinding>) -> Self {
         let wave2_state = if complete {
-            crate::wave2::State::new(active.1, alloc)
+            crate::wave2::State::new(active.1)
         } else {
             None
         };
         let enclosing_functions = (active.0 & bit(Check::CognitiveComplexity) != 0)
-            .then(|| crate::LintOutput::keep_std(Vec::new(), alloc));
+            .then(|| Vec::new());
         Self { active, wave2_state, enclosing_functions, out: Some(out), ..Self::disabled() }
     }
 
@@ -456,7 +453,7 @@ impl<'o, 'a> Stream<'o, 'a> {
                     self.pending_function = None;
                     if let Some(outer) = self.function.take() {
                         { 
-                            stack.columns_mut().push(outer);
+                            stack.push(outer);
                         }
                     }
                     self.function = Some(Function { start, end, score: 0, control_end: 0 });
@@ -465,7 +462,7 @@ impl<'o, 'a> Stream<'o, 'a> {
             // Empty bodies open and close on the same visit. A local function
             // must not consume the enclosing function's score or nesting.
             if self.function.as_ref().is_some_and(|f| i == f.end) {
-                self.function = stack.columns_mut().pop();
+                self.function = stack.pop();
             }
         }
         let in_macro = i < self.macro_end;
@@ -635,7 +632,7 @@ impl<'t> Tokens<'t> {
     }
 }
 
-impl Stream<'_, '_> {
+impl Stream<'_> {
     fn check(
         &mut self,
         check: Check,
@@ -985,7 +982,7 @@ impl Parameters {
     }
 }
 
-impl Stream<'_, '_> {
+impl Stream<'_> {
     fn mutated_bound(&mut self, v: Tokens<'_>, i: usize) -> Option<Span> {
         if v.is(i, "for") {
             if self.range_loop.as_ref().is_some_and(|r| i < r.end)

@@ -11,7 +11,6 @@
 //!
 //! Strictly item-local (`whole == split`), `#![no_std]`, `#![forbid(unsafe_code)]`, zero `as` casts.
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use crate::rules::thread_bound_cache::struct_body_open;
@@ -67,12 +66,12 @@ impl Stream {
         Self { ctors: Vec::new(), fields: Vec::new() }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.ctors);
         drop(self.fields);
     }
 
-    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         while self.ctors.last().is_some_and(|frame| i >= frame.close) {
             self.ctors.pop();
         }
@@ -141,7 +140,7 @@ fn local_adt_end(view: &View<'_, '_>, mut i: usize, limit: usize) -> usize {
     limit
 }
 
-fn check_ctor(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, limit: usize) {
+fn check_ctor(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, limit: usize) {
     let mut open = i + 1;
     if open + 2 < limit && view.colons(open) && view.punct(open + 2, b'<') {
         let Some(close) = matching_angle_close(view, open + 2) else { return };
@@ -184,7 +183,7 @@ fn is_verified_proof_type(ident: &str) -> bool {
 /// Checks outer attributes immediately preceding `struct` at `struct_idx` for
 /// `#[blaze::verified_by(...)]`; if present, validates the attribute arguments and checks that
 /// no struct field is `pub`.
-fn checked_fields(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, struct_idx: usize) -> Option<(usize, usize)> {
+fn checked_fields(view: &View<'_, '_>, sink: &mut Sink<'_>, struct_idx: usize) -> Option<(usize, usize)> {
     let mut p = struct_idx;
     // Walk back past visibility (`pub`, `pub(...)`).
     if p > 0 {

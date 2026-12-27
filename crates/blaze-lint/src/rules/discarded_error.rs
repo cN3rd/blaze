@@ -130,7 +130,7 @@ const MOST_SCRUTINEE: usize = 64;
 /// Fused single-pass entry point called from `Pass::on_word` for words with `WC_MOD_DISCARDED`.
 #[inline]
 pub(crate) fn check_word(
-    v: &View<'_, '_>, i: usize, word_id: u16, brace: Option<usize>, ignored_fallible: bool, sink: &mut Sink<'_, '_>,
+    v: &View<'_, '_>, i: usize, word_id: u16, brace: Option<usize>, ignored_fallible: bool, sink: &mut Sink<'_>,
 ) {
     match word_id {
         W_OK => ok(v, i, ignored_fallible, sink),
@@ -294,7 +294,7 @@ pub(super) fn unary_result_call(v: &View<'_, '_>, i: usize) -> Option<(usize, us
 }
 
 /// `.ok()`, not then `.ok_or(`/`.ok_or_else(`, on a receiver that is not a non-error call.
-fn ok(v: &View<'_, '_>, i: usize, ignored_fallible: bool, sink: &mut Sink<'_, '_>) {
+fn ok(v: &View<'_, '_>, i: usize, ignored_fallible: bool, sink: &mut Sink<'_>) {
     let Some((start, last)) = unary_result_call(v, i) else { return };
     if v.punct(last + 1, b'.') && matches!(v.ident(last + 2), Some("ok_or" | "ok_or_else")) {
         return;
@@ -365,7 +365,7 @@ pub(super) fn statement_end(v: &View<'_, '_>, from: usize) -> Option<usize> {
 
 /// The expression from `from` to the statement's `;` drops a call's value: it ends in `)`, not
 /// in `?`, and is not a non-error call.
-fn report_dropped_call(v: &View<'_, '_>, start: usize, from: usize, ignored_fallible: bool, sink: &mut Sink<'_, '_>) {
+fn report_dropped_call(v: &View<'_, '_>, start: usize, from: usize, ignored_fallible: bool, sink: &mut Sink<'_>) {
     let Some(end) = statement_end(v, from) else { return };
     let last = end.saturating_sub(1);
     if last < from || not_an_error(v, last) {
@@ -388,14 +388,14 @@ pub(super) fn assigns(v: &View<'_, '_>, at: usize) -> bool {
 }
 
 /// `let _ = <call>;`.
-fn let_underscore(v: &View<'_, '_>, i: usize, ignored_fallible: bool, sink: &mut Sink<'_, '_>) {
+fn let_underscore(v: &View<'_, '_>, i: usize, ignored_fallible: bool, sink: &mut Sink<'_>) {
     if v.is_ident(i + 1, "_") && assigns(v, i + 2) {
         report_dropped_call(v, i, i + 3, ignored_fallible, sink);
     }
 }
 
 /// `_ = <call>;` at the start of a statement.
-fn bare_underscore(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_, '_>) {
+fn bare_underscore(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_>) {
     let starts = i == 0 || matches!(v.kind(i - 1), Some(K::P(b';' | b'{' | b'}')));
     if starts && assigns(v, i + 1) {
         report_dropped_call(v, i, i + 2, false, sink);
@@ -403,7 +403,7 @@ fn bare_underscore(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_, '_>) {
 }
 
 /// `.unwrap_or_else(|_| ..)` and its two kin, whose body neither stops nor is an error.
-fn closure_wildcard(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_, '_>) {
+fn closure_wildcard(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_>) {
     let Some((operator, pipe)) = super::lossy_map_err::handler_start(v, i) else { return };
     if !v.punct(pipe, b'|') || !v.is_ident(pipe + 1, "_") || !v.punct(pipe + 2, b'|') || stops_or_errs(v, pipe + 3) {
         return;
@@ -440,7 +440,7 @@ fn names_not_an_error(v: &View<'_, '_>, mut scrutinee: usize, end: usize) -> boo
 
 /// A pattern `Err(_)`, `Err(..)` or `Err(_name)`: followed by `=>`, `|`, `if` (a guard) or the
 /// `=` of an `if let`/`let .. else`.
-fn err_wildcard(v: &View<'_, '_>, i: usize, brace: Option<usize>, sink: &mut Sink<'_, '_>) {
+fn err_wildcard(v: &View<'_, '_>, i: usize, brace: Option<usize>, sink: &mut Sink<'_>) {
     if !v.punct(i + 1, b'(') {
         return;
     }
@@ -469,7 +469,7 @@ fn err_wildcard(v: &View<'_, '_>, i: usize, brace: Option<usize>, sink: &mut Sin
 }
 
 /// `if let Ok(..) = <expr> { .. }` with no `else`.
-fn if_let_ok(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_, '_>) {
+fn if_let_ok(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_>) {
     if !(v.is_ident(i + 1, "let") && v.is_ident(i + 2, "Ok") && v.punct(i + 3, b'(')) {
         return;
     }
@@ -498,7 +498,7 @@ fn if_let_ok(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_, '_>) {
 }
 
 /// `.is_ok();` / `.is_err();`.
-fn is_ok_statement(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_, '_>) {
+fn is_ok_statement(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_>) {
     if i > 0 && v.punct(i - 1, b'.') && v.punct(i + 1, b'(') && v.punct(i + 2, b')') && v.punct(i + 3, b';') {
         if i >= 2 && not_an_error(v, i - 2) {
             return;
@@ -508,7 +508,7 @@ fn is_ok_statement(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_, '_>) {
 }
 
 /// `try_from(..)` and kin, then `.unwrap_or(`, `.unwrap_or_default()` or `.map_or(`.
-fn conversion(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_, '_>) {
+fn conversion(v: &View<'_, '_>, i: usize, sink: &mut Sink<'_>) {
     // `parse::<T>(`: the call's `(` after the turbofish.
     let mut open = i + 1;
     if v.colons(open) && v.punct(open + 2, b'<') {
@@ -588,11 +588,10 @@ mod tests {
     #[test]
     fn ignored_outer_call_does_not_own_argument_errors() {
         use crate::{Findings, RuleSet, Unit, lint};
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let rules = RuleSet::only(&[R, Rule::IgnoredFallibleResult]);
         let text = "fn f() { let _ = (tx.send(r.ok())); let _ = ((s.ok())); }";
-        assert!(lint(&rules, &Unit { text, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        assert!(lint(&rules, &Unit { text, holes: &[], scope: FILE }, &mut out).is_ok());
         assert_eq!(out.list.len(), 3);
         assert_eq!(out.list.iter().filter(|f| f.template.rule() == R && f.range.of(text) == ".ok()").count(), 1);
     }

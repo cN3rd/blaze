@@ -21,10 +21,8 @@
 //!
 //! Pure, deterministic, `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap as Map;
-use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_own::Alloc;
+use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::vec::Vec;
@@ -253,8 +251,8 @@ pub fn parse_max_complexity_attr(body: &str) -> Option<ComplexityClass> {
 
 /// Analyzes `text` using [`ComplexityConfig::DEFAULT`].
 /// Free the returned vector with the same `using alloc: Alloc<'_>` capability.
-pub fn analyze_complexity(text: &str, alloc: Alloc<'_>) -> Vec<ComplexityFinding> {
-    analyze_complexity_with(text, ComplexityConfig::DEFAULT, alloc)
+pub fn analyze_complexity(text: &str) -> Vec<ComplexityFinding> {
+    analyze_complexity_with(text, ComplexityConfig::DEFAULT)
 }
 
 /// Engine integration hook invoked from `Pass::walk` when any of [`Rule::COMPLEXITY_DENY`] runs.
@@ -266,7 +264,6 @@ pub(crate) fn run_for_pass(
     rules: &RuleSet,
     cost: &mut Cost,
     cands: &mut Vec<Cand>,
-    alloc: Alloc<'_>,
 ) {
     // Fast-path gate: if the item has no loop keyword and no `max_complexity` identifier,
     // none of the three checks can possibly fire — zero allocations.
@@ -318,7 +315,7 @@ pub(crate) fn run_for_pass(
     // A declared bound may depend on a callee declared inside a child.
     // Only that check needs discovery across holes. Loop checks are local.
     let read_callees = has_contract && rules.runs(Rule::MaxComplexityAttr);
-    let findings = analyze_unit(text, ComplexityConfig::DEFAULT, &hole_spans, read_callees, alloc);
+    let findings = analyze_unit(text, ComplexityConfig::DEFAULT, &hole_spans, read_callees);
     let mut holes = hole_spans.as_slice();
     let mut fi = 0usize;
     // Bounded: one iteration per finding emitted.
@@ -356,7 +353,6 @@ fn inside_child(holes: &mut &[Span], pos: u32) -> bool {
 fn outlined_complexity_keeps_parent_offsets_and_child_contracts() {
     use crate::{Findings, Scope, TestBits, Unit, lint};
 
-    let alloc = blaze_own::testing::heap().alloc();
     for (text, child, template, tail) in [
         (
             "fn f(xs: &[u8]) { fn g() { /* complexity-proof: β */ } loop { xs.contains(&x); } }",
@@ -383,8 +379,8 @@ fn outlined_complexity_keeps_parent_offsets_and_child_contracts() {
         };
         let holes = [Span::new(start, end)];
         let unit = Unit { text, holes: &holes, scope: Scope::file(TestBits::NONE, false, false) };
-        let mut out = Findings::new_in(alloc);
-        if let Err(error) = lint(&RuleSet::only(&Rule::COMPLEXITY_DENY), &unit, alloc, &mut out) {
+        let mut out = Findings::new();
+        if let Err(error) = lint(&RuleSet::only(&Rule::COMPLEXITY_DENY), &unit, &mut out) {
             panic!("lint failed for {text}: {error:?}");
         }
         assert_eq!(out.list.len(), 1, "{text}");
@@ -410,9 +406,8 @@ fn private_grandchild_contract_does_not_shadow_parent_callee() {
     };
     let holes = [Span::new(start, end)];
     let unit = Unit { text, holes: &holes, scope: Scope::file(TestBits::NONE, false, false) };
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = Findings::new_in(alloc);
-    if let Err(error) = lint(&RuleSet::only(&[Rule::MaxComplexityAttr]), &unit, alloc, &mut out) {
+    let mut out = Findings::new();
+    if let Err(error) = lint(&RuleSet::only(&[Rule::MaxComplexityAttr]), &unit, &mut out) {
         panic!("lint failed: {error:?}");
     }
     assert!(out.list.is_empty());
@@ -528,12 +523,12 @@ impl Locals<'_> {
         self.active.get(name).copied()
     }
 
-    fn push(&mut self, mut var: LocalVar, alloc: Alloc<'_>) {
+    fn push(&mut self, mut var: LocalVar) {
         var.previous = self.active.insert(text_slice(self.text, var.name_span), self.stack.len());
         self.stack.push(var);
     }
 
-    fn leave(&mut self, depth: u32, alloc: Alloc<'_>) {
+    fn leave(&mut self, depth: u32) {
         while self.stack.last().is_some_and(|v| v.scope_depth >= depth) {
             let Some(var) = self.stack.pop() else { break };
             let name = text_slice(self.text, var.name_span);
@@ -624,9 +619,8 @@ fn is_zero_int_tok(text: &str, tok: Tok) -> bool {
 pub fn analyze_complexity_with(
     text: &str,
     config: ComplexityConfig,
-    alloc: Alloc<'_>,
 ) -> Vec<ComplexityFinding> {
-    analyze_unit(text, config, &[], false, alloc)
+    analyze_unit(text, config, &[], false)
 }
 
 /// An outlined local function contributes its attributes and name to the
@@ -636,7 +630,7 @@ fn child_declarations(text: &str, hole: Span, line: u32, toks: &mut Vec<Tok>) {
     let mut pos = hole.start;
     let mut depth = 0usize;
     let mut after_fn = false;
-    for raw in tokenize(hole.of(text), FrontmatterAllowed::No, Cpu::BASELINE) {
+    for raw in tokenize(hole.of(text), FrontmatterAllowed::No) {
         let start = pos;
         pos += raw.len;
         let kind = raw.kind;
@@ -666,7 +660,6 @@ fn analyze_unit(
     config: ComplexityConfig,
     holes: &[Span],
     read_callees: bool,
-    alloc: Alloc<'_>,
 ) -> Vec<ComplexityFinding> {
     let mut out = Vec::<ComplexityFinding>::new();
     let Ok(end) = u32::try_from(text.len()) else { return out };
@@ -684,7 +677,7 @@ fn analyze_unit(
         let mut pos = from;
         let mut pending_proof = false;
         let run = Span::new(from, hole.start).of(text);
-        for raw in tokenize(run, FrontmatterAllowed::No, Cpu::BASELINE) {
+        for raw in tokenize(run, FrontmatterAllowed::No) {
             let start = pos;
             pos += raw.len;
             let tok_line = line;
@@ -818,7 +811,6 @@ fn analyze_unit(
             fns[fi],
             config,
             &mut out,
-            alloc,
         );
         fi += 1;
     }
@@ -1205,7 +1197,6 @@ fn analyze_function(
     item: FnItem<'_>,
     config: ComplexityConfig,
     out: &mut Vec<ComplexityFinding>,
-    alloc: Alloc<'_>,
 ) {
     let sig_start = usize::try_from(item.sig_start).expect("signature offset fits usize");
     let body_open = usize::try_from(item.body_open).expect("body offset fits usize");
@@ -1219,7 +1210,6 @@ fn analyze_function(
     let mut reservations = Vec::<(u32, usize)>::new();
     parse_fn_signature(
         text, toks, match_pos, sig_start, body_open, config, &mut locals, &mut using_stack,
-        alloc,
     );
 
     let mut brace_depth = 1u32;
@@ -1262,13 +1252,13 @@ fn analyze_function(
         }
 
         if check_pushes && non_const_loop_depth != 0 {
-            pushes.token(text, toks, match_pos, i, branches, alloc);
+            pushes.token(text, toks, match_pos, i, branches);
         }
         match tok.kind() {
             K::P(b'{') => {
                 brace_depth = brace_depth.saturating_add(1);
                 if let Some((_, binding)) = conditional_binding.filter(|(open, _)| *open == i) {
-                    locals.push(binding, alloc);
+                    locals.push(binding);
                     conditional_binding = None;
                 }
                 if let Some((header_span, is_small_const, header_proof)) =
@@ -1276,7 +1266,7 @@ fn analyze_function(
                 {
                     pending_loop = None;
                     if let Some(binding) = pending_binding.take() {
-                        locals.push(binding, alloc);
+                        locals.push(binding);
                     }
                     let body_first_proof =
                         toks.get(i + 1).is_some_and(|next| next.proof_before);
@@ -1343,7 +1333,7 @@ fn analyze_function(
                     if check_pushes && !top.is_small_const {
                         let parent = loops.last().and_then(|frame| frame.repeating)
                             .and_then(|idx| loops.get(idx)).map(|frame| frame.body_open);
-                        pushes.leave(top, parent, item, out, alloc);
+                        pushes.leave(top, parent, item, out);
                     }
                 }
                 if using_stack.last().is_some_and(|u| u.brace_depth == brace_depth) {
@@ -1354,19 +1344,19 @@ fn analyze_function(
                         locals.stack[idx].reserved_at = None;
                     }
                 }
-                locals.leave(brace_depth, alloc);
+                locals.leave(brace_depth);
                 brace_depth = brace_depth.saturating_sub(1);
                 if let Some(bound) = length_fact_after_block(
                     text, toks, match_pos, i, brace_depth, config.small_const_loop_bound, &locals,
                 ) {
-                    locals.push(bound, alloc);
+                    locals.push(bound);
                 }
             }
             K::P(b';') => {
                 if let Some(bound) = asserted_size(
                     text, toks, match_pos, i, brace_depth, config.small_const_loop_bound, &locals,
                 ) {
-                    locals.push(bound, alloc);
+                    locals.push(bound);
                 }
                 // A semicolon inside the iterator (e.g. [x; N]) is part of the for header.
                 if pending_loop.is_some_and(|(header, _, _)| tok.start >= header.end) {
@@ -1398,7 +1388,7 @@ fn analyze_function(
                         } else {
                             LocalKind::Other
                         };
-                        locals.push(LocalVar::new(toks[i + 1], i, brace_depth, kind), alloc);
+                        locals.push(LocalVar::new(toks[i + 1], i, brace_depth, kind));
                     }
                     "let" if matches!(tok_str(text, toks[i - 1]), "if" | "while") => {
                         // A conditional binding is invisible in its initializer and after its block.
@@ -1419,14 +1409,12 @@ fn analyze_function(
                     "let" => {
                         parse_let_binding(
                             text, toks, match_pos, i, body_close, brace_depth, config, &mut locals,
-                            alloc,
                         );
                     }
                     "region" if i + 1 < body_close && toks[i + 1].kind == TokenKind::Ident => {
                         locals.push(LocalVar::new(
                             toks[i + 1], i, brace_depth, LocalKind::Bump(tok.start),
-                        ),
-                        alloc);
+                        ));
                     }
                     "with" if i + 3 < body_close
                         && is_ident(text, toks[i + 1], "alloc")
@@ -1507,7 +1495,6 @@ fn analyze_function(
                         &mut reservations,
                         &mut pushes.seen,
                         out,
-                        alloc,
                     );
                 }
 
@@ -1537,7 +1524,7 @@ fn analyze_function(
     }
 
     drop(reservations);
-    pushes.free(alloc);
+    pushes.free();
     drop(loops);
     drop(using_stack);
     drop(locals.stack);
@@ -1607,7 +1594,6 @@ fn parse_fn_signature(
     config: ComplexityConfig,
     locals: &mut Locals<'_>,
     using_stack: &mut Vec<UsingAllocFrame>,
-    alloc: Alloc<'_>,
 ) {
     if at < body_open && toks[at].kind == TokenKind::Lt {
         at = skip_angle_group(toks, at, body_open);
@@ -1645,7 +1631,7 @@ fn parse_fn_signature(
                     using_stack.push(UsingAllocFrame { brace_depth: 0, group_id });
                 }
                 if kind != LocalKind::Other {
-                    locals.push(LocalVar::new(toks[at], at, 0, kind), alloc);
+                    locals.push(LocalVar::new(toks[at], at, 0, kind));
                 }
             }
             at = comma + 1;
@@ -1902,7 +1888,6 @@ fn parse_let_binding(
     brace_depth: u32,
     config: ComplexityConfig,
     locals: &mut Locals<'_>,
-    alloc: Alloc<'_>,
 ) {
     let mut at = let_idx + 1;
     if at < body_close && is_ident(text, toks[at], "mut") {
@@ -2012,7 +1997,7 @@ fn parse_let_binding(
     if var.kind != LocalKind::Other
         || locals.lookup(tok_str(text, name)).is_some()
     {
-        locals.push(var, alloc);
+        locals.push(var);
     }
 }
 
@@ -2380,7 +2365,6 @@ fn handle_method_call(
     reservations: &mut Vec<(u32, usize)>,
     loop_pushes: &mut PushPaths,
     out: &mut Vec<ComplexityFinding>,
-    alloc: Alloc<'_>,
 ) {
     let method = tok_str(text, toks[method_idx]);
     let reserve = matches!(method, "reserve" | "reserve_exact" | "try_reserve" | "try_reserve_exact" | "reserve_in");
@@ -2445,7 +2429,7 @@ fn handle_method_call(
             Growth::Ambient => ambient,
         };
         if let Some(group) = group.filter(|_| item.suppress_mask & SUPPRESS_INTERLEAVED == 0) {
-            loop_pushes.record(group, lv.decl_tok, alloc);
+            loop_pushes.record(group, lv.decl_tok);
         }
     }
     if !quadratic || item.suppress_mask & SUPPRESS_QUADRATIC != 0 {
@@ -2582,7 +2566,7 @@ impl PushPaths {
         self.groups.range((group, 0)..=(group, usize::MAX)).map(|(&(_, var), _)| var)
     }
 
-    fn record(&mut self, group: u32, var: usize, alloc: Alloc<'_>) {
+    fn record(&mut self, group: u32, var: usize) {
         let _previous = self.groups.insert((group, var), ());
         if self.receivers(group).nth(1).is_some() {
             let _was_new = self.interleaved.insert(group);
@@ -2592,7 +2576,7 @@ impl PushPaths {
 
     // Both joins commute. Fold the smaller set of (declaration, allocator)
     // pairs into the larger to bound total moves by O(pushes log pushes).
-    fn merge(&mut self, mut other: Self, join: Join, alloc: Alloc<'_>) {
+    fn merge(&mut self, mut other: Self, join: Join) {
         if self.declarations.len() < other.declarations.len() {
             core::mem::swap(self, &mut other);
         }
@@ -2612,10 +2596,10 @@ impl PushPaths {
         for &group in other.interleaved.iter() {
             let _was_new = self.interleaved.insert(group);
         }
-        other.free(alloc);
+        other.free();
     }
 
-    fn retire(&mut self, parent_open: usize, alloc: Alloc<'_>) {
+    fn retire(&mut self, parent_open: usize) {
         while let Some(&(var, group)) = self.declarations.last() {
             if var < parent_open {
                 break;
@@ -2625,7 +2609,7 @@ impl PushPaths {
         }
     }
 
-    fn free(self, alloc: Alloc<'_>) {
+    fn free(self) {
         drop(self.groups);
         drop(self.declarations);
         drop(self.interleaved);
@@ -2699,7 +2683,6 @@ impl PushWalk {
         match_pos: &[u32],
         i: usize,
         ends: &mut Vec<(usize, usize)>,
-        alloc: Alloc<'_>,
     ) {
         let is_match = is_ident(text, toks[i], "match");
         let has_else = toks[i].kind == TokenKind::OpenBrace
@@ -2732,13 +2715,13 @@ impl PushWalk {
                 && toks.get(i + 1).is_some_and(|t| t.kind == TokenKind::Gt);
             if fork.split == Some(i) || (fork.split.is_none() && arrow) {
                 let arm = core::mem::replace(&mut self.seen, PushPaths::new());
-                fork.arms.merge(arm, Join::Alternatives, alloc);
+                fork.arms.merge(arm, Join::Alternatives);
             }
         }
         while self.forks.len() > floor && self.forks.last().is_some_and(|fork| fork.end == i) {
             if let Some(fork) = self.forks.pop() {
-                self.seen.merge(fork.arms, Join::Alternatives, alloc);
-                self.seen.merge(fork.before, Join::Sequence, alloc);
+                self.seen.merge(fork.arms, Join::Alternatives);
+                self.seen.merge(fork.before, Join::Sequence);
             }
         }
     }
@@ -2749,14 +2732,13 @@ impl PushWalk {
         parent: Option<usize>,
         item: FnItem<'_>,
         out: &mut Vec<ComplexityFinding>,
-        alloc: Alloc<'_>,
     ) {
         let Some((before, floor)) = self.outer.pop() else { return };
         // Malformed, overlapping delimiters cannot prove mutual exclusion.
         while self.forks.len() > floor {
             if let Some(fork) = self.forks.pop() {
-                self.seen.merge(fork.arms, Join::Sequence, alloc);
-                self.seen.merge(fork.before, Join::Sequence, alloc);
+                self.seen.merge(fork.arms, Join::Sequence);
+                self.seen.merge(fork.before, Join::Sequence);
             }
         }
         let mut child = core::mem::replace(&mut self.seen, before);
@@ -2780,24 +2762,24 @@ impl PushWalk {
             }
         }
         if let Some(open) = parent {
-            child.retire(open, alloc);
-            self.seen.merge(child, Join::Sequence, alloc);
+            child.retire(open);
+            self.seen.merge(child, Join::Sequence);
         } else {
-            child.free(alloc);
+            child.free();
         }
     }
 
-    fn free(mut self, alloc: Alloc<'_>) {
+    fn free(mut self) {
         while let Some((paths, _)) = self.outer.pop() {
-            paths.free(alloc);
+            paths.free();
         }
         while let Some(fork) = self.forks.pop() {
-            fork.before.free(alloc);
-            fork.arms.free(alloc);
+            fork.before.free();
+            fork.arms.free();
         }
         drop(self.outer);
         drop(self.forks);
-        self.seen.free(alloc);
+        self.seen.free();
     }
 }
 
@@ -3022,7 +3004,6 @@ fn check_callee_complexity(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 
     use super::{
         ComplexityClass, ComplexityConfig, ComplexityFinding, ComplexityLintKind,
@@ -3033,9 +3014,8 @@ mod tests {
     use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Span, Step, TestBits, Unit, lint, show_message};
 
     fn run(src: &str) -> Rows<ComplexityFinding> {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let found = analyze_complexity(src, alloc);
+            let found = analyze_complexity(src);
             let out = Rows::from_iter(found.iter().copied());
             drop(found);
             out
@@ -3110,7 +3090,7 @@ mod tests {
     #[test]
     fn nested_and_incomplete_turbofish_do_not_hide_later_calls() {
         use core::fmt::Write as _;
-        let mut src = blaze_own::FixedString::<32768>::new();
+        let mut src = arrayvec::ArrayString::<32768>::new();
         assert!(src.write_str("#[blaze::max_complexity(O(1))] fn fast() { ").is_ok());
         for _ in 0..2048 {
             assert!(src.write_str("X::<").is_ok());
@@ -3813,9 +3793,8 @@ mod tests {
             for x in 0..=18446744073709551615u64 { ys.remove(0); }
             for x in xs { [0; 3].iter().find(pred); [0; 3].contains(x); [0; 2].contains(x); }
         }";
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let findings = analyze_complexity_with(src, ComplexityConfig { small_const_loop_bound: 2 }, alloc);
+            let findings = analyze_complexity_with(src, ComplexityConfig { small_const_loop_bound: 2 });
             assert_eq!(findings.len(), 3);
             drop(findings);
         }
@@ -3861,7 +3840,6 @@ mod tests {
     #[test]
     fn linear_advice_triggers_for_each_new_method_in_isolation() {
         let rules = RuleSet::only(&[Rule::LinearInLoop]);
-        let alloc = blaze_own::testing::heap().alloc();
         for (text, expected) in [
             ("fn f() { loop { ys.try_insert_shift(0, x); } }", 1),
             ("fn f() { loop { ys.iter().rev().rfind(pred); } }", 1),
@@ -3882,9 +3860,9 @@ mod tests {
                 loop { xs.insert(0, x); }
             }", 0),
         ] {
-            let mut out = Findings::new_in(alloc);
+            let mut out = Findings::new();
             let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
-            if let Err(error) = lint(&rules, &unit, alloc, &mut out) {
+            if let Err(error) = lint(&rules, &unit, &mut out) {
                 panic!("lint failed for {text}: {error:?}");
             }
             assert_eq!(out.list.len(), expected, "{text}");
@@ -4152,11 +4130,10 @@ mod tests {
             let mut c = Vec::new(); let mut d = Vec::new();
             with alloc = Alloc::of(frame) { for &x in xs { c.push(x); d.push(x); } }
         }";
-        let alloc = blaze_own::testing::heap().alloc();
         let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
         for rule in [Rule::QuadraticLoopOp, Rule::InterleavedBumpVecPush] {
-            let mut out = Findings::new_in(alloc);
-            if let Err(error) = lint(&RuleSet::only(&[rule]), &unit, alloc, &mut out) {
+            let mut out = Findings::new();
+            if let Err(error) = lint(&RuleSet::only(&[rule]), &unit, &mut out) {
                 panic!("lint failed for {rule:?}: {error:?}");
             }
             assert_eq!(out.list.len(), 1, "{rule:?}");
@@ -4196,17 +4173,16 @@ mod tests {
             "#[blaze::max_complexity(O(1))]\n",
             "fn boot(s: &mut Store) { s.map_all_for_maintenance(); }\n",
         );
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let unit = Unit { text: src, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
         let rules = RuleSet::only(&Rule::COMPLEXITY_DENY);
-        if let Err(error) = lint(&rules, &unit, alloc, &mut out) {
+        if let Err(error) = lint(&rules, &unit, &mut out) {
             panic!("lint failed: {error:?}");
         }
         assert_eq!(out.list.len(), 1);
         assert_eq!(out.list[0].rule(), Rule::MaxComplexityAttr);
-        let mut msg = blaze_own::FixedString::<2048>::new();
-        show_message(&rules, src, &out, &out.list[0], &mut msg);
+        let mut msg = arrayvec::ArrayString::<2048>::new();
+        show_message(&rules, src, &out, &out.list[0], &mut msg).unwrap();
         assert!(msg.as_str().contains("max_complexity"), "unexpected message: {}", msg.as_str());
     }
 }

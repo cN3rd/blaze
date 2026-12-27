@@ -48,7 +48,7 @@ const MANUAL_FILTER_MAP_PUSH: u8 = 1;
 
 pub(super) fn check_for_loop(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     vecs: &[Binding<'_, VecInitializer>],
     block_depth: usize,
     fn_depth: usize,
@@ -197,11 +197,10 @@ mod tests {
             ) == [("manual-map-push", "for &x in xs")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(xs: &[u32]) -> Vec<u32> { let mut out = Vec::new(); for &x in xs { out.push(x * 2); } out }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains(".extend_from_iter("), "msg: {}", msg.as_str());

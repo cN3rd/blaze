@@ -5,7 +5,6 @@
 //!
 //! Strictly item-local (`whole == split`), `#![no_std]`, `#![forbid(unsafe_code)]`, zero `as` casts.
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use crate::engine::K;
@@ -46,11 +45,11 @@ impl Stream {
         Self { signatures: Vec::new() }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.signatures);
     }
 
-    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         if !view.scope.sans_io {
             return;
         }
@@ -101,7 +100,7 @@ fn params_open(view: &View<'_, '_>, fn_idx: usize) -> Option<usize> {
 
 /// Checks if a single parameter slice is `alloc: &[mut|uniq] <A|Alloc|BrandedAlloc...>` or
 /// `clock: &[mut|uniq] <C|Clock...>`.
-fn check_one_param(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, from: usize, to: usize) {
+fn check_one_param(view: &View<'_, '_>, sink: &mut Sink<'_>, from: usize, to: usize) {
     let mut cur = from;
     while cur < to && matches!(view.ident(cur), Some("mut" | "ref")) {
         cur += 1;
@@ -172,7 +171,7 @@ mod tests {
     fn nested_signatures_restore_the_outer_parameter_cursor() {
         use core::fmt::Write;
 
-        let mut text = blaze_own::FixedString::<32768>::new();
+        let mut text = arrayvec::ArrayString::<32768>::new();
         for _ in 0..512 {
             assert!(text.write_str("fn f(x: [u8; { ").is_ok());
         }

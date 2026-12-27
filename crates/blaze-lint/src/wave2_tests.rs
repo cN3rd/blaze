@@ -1,6 +1,4 @@
 use blaze_lint_defs::LintSet;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
 use std::vec::Vec;
 
 use crate::{
@@ -28,9 +26,8 @@ fn check(name: &str, positive: &str, negative: &[&str]) {
     let disabled = ActiveLintMask::from_set(&selected);
     assert!(disabled.is_empty());
 
-    let alloc = blaze_own::testing::heap().alloc();
     let mut syntax = Vec::new();
-    let mut findings = Findings::new_in(alloc);
+    let mut findings = Findings::new();
     for (text, active, expected) in [(positive, active, 1), (positive, disabled, 0)]
         .into_iter()
         .chain(negative.iter().map(|&text| (text, active, 0)))
@@ -38,7 +35,7 @@ fn check(name: &str, positive: &str, negative: &[&str]) {
         syntax.clear();
         let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
         if let Err(error) = lint_with_wave1(
-            &RuleSet::only(&[]), &unit, Wave1Options { active }, alloc, &mut findings, &mut syntax,
+            &RuleSet::only(&[]), &unit, Wave1Options { active }, &mut findings, &mut syntax,
         ) {
             panic!("{name} on {text:?} failed: {error:?}");
         }
@@ -58,7 +55,7 @@ fn check(name: &str, positive: &str, negative: &[&str]) {
     let unit = Unit { text: positive, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
     let active = ActiveLintMask::from_set(&selected);
     if let Err(error) = lint_with_wave1(
-        &RuleSet::only(&[]), &unit, Wave1Options { active }, alloc, &mut findings, &mut syntax,
+        &RuleSet::only(&[]), &unit, Wave1Options { active }, &mut findings, &mut syntax,
     ) {
         panic!("disabled {name} on {positive:?} failed: {error:?}");
     }

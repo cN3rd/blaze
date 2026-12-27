@@ -6,7 +6,6 @@
 //! Strictly `#![no_std]`, `#![forbid(unsafe_code)]`, zero heap allocation, zero `as` casts,
 //! bounded scans only, `whole == split` safe.
 
-use blaze_own::Alloc;
 
 use super::{
     StreamFindings, impure_combinator_capture as capture, manual_any_all_find as any_all_find,
@@ -138,7 +137,6 @@ impl<'u> Stream<'u> {
         i: usize,
         rules: &RuleSet,
         cands: &mut StreamFindings,
-        alloc: Alloc<'_>,
     ) {
         if !rules.runs_any(RULES) {
             return;
@@ -149,7 +147,7 @@ impl<'u> Stream<'u> {
         }
         let bare_word = !tok.after_dot() && !tok.after_colons();
         if rules.runs(Rule::ManualOptionResultCombinator) {
-            let mut sink = cands.sink::<{ Template::ManualOptionResultCombinator.id() }>(alloc);
+            let mut sink = cands.sink::<{ Template::ManualOptionResultCombinator.id() }>();
             self.const_context.token(view, &mut sink, i, tok, bare_word);
         }
         if !rules.runs_any(BINDING_RULES) {
@@ -180,7 +178,7 @@ impl<'u> Stream<'u> {
                 && (tok.after_dot() || super::scope_track::piped_path(view, i)) =>
             {
                 if let Some(close) = view.closing(i + 1) {
-                    let mut sink = cands.sink::<{ Template::ImpureCombinatorCapture.id() }>(alloc);
+                    let mut sink = cands.sink::<{ Template::ImpureCombinatorCapture.id() }>();
                     capture::check_combinator_call(view, &mut sink, self.muts.rows(), self.fn_depth, i, i + 1, close);
                 }
             }
@@ -203,7 +201,7 @@ impl<'u> Stream<'u> {
                 }
                 W_LET => self.on_let(view, i, rules),
                 W_FOR if rules.runs_any(LOOP_RULES) && is_for_loop_start(view, i) => {
-                    self.on_for(view, i, rules, cands, alloc);
+                    self.on_for(view, i, rules, cands);
                 }
                 _ => {}
             },
@@ -263,7 +261,7 @@ impl<'u> Stream<'u> {
         }
     }
 
-    fn on_for(&self, view: &View<'u, '_>, i: usize, rules: &RuleSet, cands: &mut StreamFindings, alloc: Alloc<'_>) {
+    fn on_for(&self, view: &View<'u, '_>, i: usize, rules: &RuleSet, cands: &mut StreamFindings) {
         let flags = self.flags.rows();
         let vecs = self.vecs.rows();
         let accs = self.accs.rows();
@@ -277,7 +275,7 @@ impl<'u> Stream<'u> {
             return;
         }
         if !vecs.is_empty() && rules.runs(Rule::TempVecBetweenLoops) {
-            let mut sink = cands.sink::<{ Template::TempVecBetweenLoops.id() }>(alloc);
+            let mut sink = cands.sink::<{ Template::TempVecBetweenLoops.id() }>();
             temp_vec::check_first_loop(view, &mut sink, vecs, self.block_depth, self.fn_depth, i, open, close);
         }
         if (flags.is_empty() && accs.is_empty() && !rules.runs(Rule::ManualMapFilterPush))
@@ -286,15 +284,15 @@ impl<'u> Stream<'u> {
             return;
         }
         if !flags.is_empty() {
-            let mut sink = cands.sink::<{ Template::ManualAnyAllFind.id() }>(alloc);
+            let mut sink = cands.sink::<{ Template::ManualAnyAllFind.id() }>();
             any_all_find::check_for_loop(view, &mut sink, flags, self.fn_depth, i, open, close);
         }
         if !vecs.is_empty() && rules.runs(Rule::ManualMapFilterPush) {
-            let mut sink = cands.sink::<{ Template::ManualMapFilterPush.id() }>(alloc);
+            let mut sink = cands.sink::<{ Template::ManualMapFilterPush.id() }>();
             map_push::check_for_loop(view, &mut sink, vecs, self.block_depth, self.fn_depth, i, open, close);
         }
         if !accs.is_empty() {
-            let mut sink = cands.sink::<{ Template::ManualFoldReduce.id() }>(alloc);
+            let mut sink = cands.sink::<{ Template::ManualFoldReduce.id() }>();
             fold::check_for_loop(view, &mut sink, accs, self.fn_depth, i, open, close);
         }
     }
@@ -949,10 +947,9 @@ mod tests {
     use crate::{Findings, Rule, RuleSet, Unit, lint};
 
     fn rules_fired(rules: &[Rule], text: &str) -> Rows<Rule> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let unit = Unit { text, holes: &[], scope: FILE };
-        assert!(lint(&RuleSet::only(rules), &unit, alloc, &mut out).is_ok());
+        assert!(lint(&RuleSet::only(rules), &unit, &mut out).is_ok());
         Rows::from_iter(out.list.iter().map(|f| f.template.rule()))
     }
 
@@ -960,7 +957,7 @@ mod tests {
     fn incomplete_bindings_and_nested_indices_leave_later_loops_visible() {
         use core::fmt::Write;
 
-        let mut src = blaze_own::FixedString::<32768>::new();
+        let mut src = arrayvec::ArrayString::<32768>::new();
         assert!(src.write_str("fn f() {").is_ok());
         for prefix in ["let mut x = ", "let mut x: "] {
             for _ in 0..1024 {

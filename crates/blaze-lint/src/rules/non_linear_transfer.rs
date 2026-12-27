@@ -27,7 +27,7 @@ pub(crate) const RULE: Module = Module {
 
 const NON_LINEAR_TRANSFER: u8 = 0;
 
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some(tok) = view.tok(i) else { return };
     if !tok.in_attr()
         && !tok.after_dot()

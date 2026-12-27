@@ -188,7 +188,7 @@ fn complement(view: &View<'_, '_>, expr: Range<usize>) -> Option<Range<usize>> {
     Some(peel(view, operand..expr.end))
 }
 
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     if view.tok(i).is_some_and(|t| t.in_attr()) || i == 0 || view.punct(i - 1, b'&') {
         return;
     }

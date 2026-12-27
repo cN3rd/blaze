@@ -12,7 +12,6 @@
 //! - test code (`TestBits::ANY`) and `#[allow(blaze::sequential_float_accum)]` /
 //!   `#[expect(blaze::sequential_float_accum)]` / `#![allow(blaze::sequential_float_accum)]`.
 
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use crate::engine::K;
@@ -106,11 +105,11 @@ impl<'u> Stream<'u> {
         }
     }
 
-    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+    pub(crate) fn finish(self) {
         drop(self.loops);
     }
 
-    fn start_loop(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    fn start_loop(&mut self, view: &View<'u, '_>, i: usize) {
         if self.accs_len == 0 || self.loops.len() >= MAX_LOOP_DEPTH {
             return;
         }
@@ -137,7 +136,7 @@ impl<'u> Stream<'u> {
         }
     }
 
-    fn observe_loops(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    fn observe_loops(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_>, i: usize) {
         while self.loops.last().is_some_and(|entry| i >= entry.close) {
             let Some(entry) = self.loops.pop() else { break };
             for reduction in &entry.reductions[..entry.len] {
@@ -198,7 +197,7 @@ impl<'u> Stream<'u> {
         }
     }
 
-    pub(crate) fn token(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn token(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_>, i: usize) {
         let Some(tok) = view.tok(i) else { return };
         if tok.in_attr() {
             return;
@@ -293,8 +292,8 @@ impl<'u> Stream<'u> {
                         }
                     }
                 }
-                "for" if is_for_loop_start(view, i) => self.start_loop(view, sink, i),
-                "while" if !tok.in_comptime() => self.start_loop(view, sink, i),
+                "for" if is_for_loop_start(view, i) => self.start_loop(view, i),
+                "while" if !tok.in_comptime() => self.start_loop(view, i),
                 _ => {}
             },
             K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
@@ -352,16 +351,15 @@ mod tests {
     #[test]
     fn nested_hits_remain_unique_after_many_sibling_loops() {
         use core::fmt::Write;
-        let mut text = blaze_own::FixedString::<4096>::new();
+        let mut text = arrayvec::ArrayString::<4096>::new();
         assert!(text.write_str("fn run() { let mut x = 0.0; ").is_ok());
         for _ in 0..65 {
             assert!(text.write_str("for y in ys { for z in zs { x += z; } } ").is_ok());
         }
         assert!(text.write_str("}").is_ok());
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Findings::new_in(alloc);
+        let mut out = Findings::new();
         let unit = Unit { text: text.as_str(), holes: &[], scope: FILE };
-        assert!(lint(&RuleSet::only(&[R]), &unit, alloc, &mut out).is_ok());
+        assert!(lint(&RuleSet::only(&[R]), &unit, &mut out).is_ok());
         assert_eq!(out.list.len(), 65);
         assert!(out.list.iter().zip(out.list.iter().skip(1)).all(|(a, b)| a.range.start < b.range.start));
     }
@@ -369,7 +367,7 @@ mod tests {
     #[test]
     fn repeated_nested_loops_keep_the_outer_reduction_and_dyn_binding() {
         use core::fmt::Write;
-        let mut text = blaze_own::FixedString::<16384>::new();
+        let mut text = arrayvec::ArrayString::<16384>::new();
         assert!(text.write_str("fn run(fs: &[&dyn Fn(u32)]) { let mut x = 0.0; ").is_ok());
         for _ in 0..512 {
             assert!(text.write_str("for f in fs { ").is_ok());
@@ -410,11 +408,10 @@ mod tests {
                 == [("sequential-float-accum", "s +=")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn sum(xs: &[f32]) -> f32 { let mut acc = 0.0; for &x in xs { acc += x; } acc }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("IEEE-754"), "msg: {}", msg.as_str());

@@ -144,7 +144,7 @@ fn after_unary_call(view: &View<'_, '_>, args: usize, pipe: bool) -> Option<usiz
 
 /// Fused single-pass entry point for method and pipe calls to `collect`.
 #[inline]
-pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     if i == 0 || view.tok(i).is_some_and(|tok| tok.in_comptime()) {
         return;
     }
@@ -203,7 +203,7 @@ pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
 /// `Vec` binding whose sole subsequent use in its enclosing block is linear iteration.
 fn check_let_binding(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     dot: usize,
     turbo_range: Option<(usize, usize)>,
     semi_idx: usize,
@@ -734,11 +734,10 @@ mod tests {
                 == [("collect-then-iter", ".collect().iter()")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(xs: &[u32]) { let _ = xs.iter().collect::<Vec<_>>().into_iter(); }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("stream_fusion"), "msg: {}", msg.as_str());

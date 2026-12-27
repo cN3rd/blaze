@@ -33,13 +33,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let held = fs::read(path)?;
     let text = core::str::from_utf8(&held)?;
-    let alloc = blaze_own::Heap::process().alloc();
-    let zir = lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE, alloc)
+    let zir = lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE)
         .map_err(|error| format!("lint_speed: {path}: {error:?}"))?;
     let view = zir.view();
-    let units = Units::plan_zir(view, alloc).map_err(|error| format!("lint_speed: {path}: {error:?}"))?;
+    let units = Units::plan_zir(view).map_err(|error| format!("lint_speed: {path}: {error:?}"))?;
     let file = Scope::file(TestBits::NONE, false, false);
-    let mut found = Findings::new_in(alloc);
+    let mut found = Findings::new();
     let mut scopes = Vec::new();
 
     // Bounded: `times` turns.
@@ -55,10 +54,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Bounded: `times` turns, each one pass per unit.
     for _ in 0..times {
         found.clear();
-        if let Err(error) = units.lint_all_zir(&RuleSet::ALL, black_box(view), file, alloc, &mut found, &mut scopes, |_| {}) {
+        if let Err(error) = units.lint_all_zir(&RuleSet::ALL, black_box(view), file, &mut found, &mut scopes, |_| {}) {
             return Err(format!("lint_speed: {path}: {error:?}").into());
         }
-        if let Err(error) = lint_file_imports(text, file, alloc, &mut found) {
+        if let Err(error) = lint_file_imports(text, file, &mut found) {
             return Err(format!("lint_speed: {path}: imports: {error:?}").into());
         }
         findings = found.list.len();

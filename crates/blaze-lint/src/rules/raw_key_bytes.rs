@@ -103,7 +103,7 @@ impl Stream {
         }
     }
 
-    pub(crate) fn token(&mut self, v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+    pub(crate) fn token(&mut self, v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         let Some(tok) = v.tok(i) else { return };
         if tok.k != K::P(b'(') {
             self.call_pending = None;

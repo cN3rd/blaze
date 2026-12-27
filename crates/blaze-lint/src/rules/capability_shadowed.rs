@@ -83,7 +83,7 @@ impl<'u> Names<'u> {
 /// Fused single-pass entry point called from `Pass::on_word` on `fn`.
 /// Returns `Some(body_close + 1)` to skip nested functions inside the checked body.
 #[inline]
-pub(crate) fn check_fn_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) -> Option<usize> {
+pub(crate) fn check_fn_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) -> Option<usize> {
     let (params_open, params_close, body_open, body_close) = find_fn_parts(view, i)?;
     let mut generics = Names::new();
     if view.punct(i + 2, b'<') {
@@ -137,7 +137,7 @@ pub(crate) fn check_fn_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize
 }
 
 /// The bindings of the body `from..to`, each checked against `caps`.
-fn body<'u>(view: &View<'u, '_>, sink: &mut Sink<'_, '_>, from: usize, to: usize, caps: &mut Names<'u>, generics: &Names<'u>) {
+fn body<'u>(view: &View<'u, '_>, sink: &mut Sink<'_>, from: usize, to: usize, caps: &mut Names<'u>, generics: &Names<'u>) {
     let mut j = from;
     // Signature capabilities live at depth zero. Local names are appended
     // in lexical order and expire when their enclosing block closes.
@@ -192,7 +192,7 @@ fn body<'u>(view: &View<'u, '_>, sink: &mut Sink<'_, '_>, from: usize, to: usize
 }
 
 /// `let <pattern> [: T] [= init] ..`, `at` the `let`.
-fn let_binding<'u>(view: &View<'u, '_>, sink: &mut Sink<'_, '_>, at: usize, to: usize, caps: &mut Names<'u>, generics: &Names<'u>) {
+fn let_binding<'u>(view: &View<'u, '_>, sink: &mut Sink<'_>, at: usize, to: usize, caps: &mut Names<'u>, generics: &Names<'u>) {
     let to = to.min(at.saturating_add(super::MAX_HEADER_STEPS));
     // The pattern ends at the first top-level `:` (not `::`), `=` (not `==`/`=>`), `;` or `else`.
     let mut k = at + 1;
@@ -244,7 +244,7 @@ fn let_binding<'u>(view: &View<'u, '_>, sink: &mut Sink<'_, '_>, at: usize, to: 
 }
 
 /// `match <scrutinee> { <pattern> [if ..] => <body>, .. }`, `at` the `match`.
-fn arms(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize, to: usize, caps: &Names<'_>) {
+fn arms(view: &View<'_, '_>, sink: &mut Sink<'_>, at: usize, to: usize, caps: &Names<'_>) {
     each_arm(view, at, to, |start, end, _body_end| {
         each_binding(view, start, end, |b, _| report_if(view, sink, caps, b, ARM));
     });
@@ -347,7 +347,7 @@ pub(crate) fn each_arm_at_open(view: &View<'_, '_>, open: usize, mut visit: impl
     }
 }
 
-fn report_if(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, caps: &Names<'_>, at: usize, kind: u8) {
+fn report_if(view: &View<'_, '_>, sink: &mut Sink<'_>, caps: &Names<'_>, at: usize, kind: u8) {
     if view.path_ident(at).is_some_and(|name| caps.has(name)) {
         sink.report(view.span(at, at), kind);
     }

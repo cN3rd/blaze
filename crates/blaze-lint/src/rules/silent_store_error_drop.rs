@@ -4,7 +4,6 @@
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, path_end};
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use std::vec::Vec;
 use crate::engine::K;
 use crate::loop_tokens::is_map_or_set_type_name;
@@ -54,7 +53,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    pub(crate) fn free(self, alloc: Alloc<'_>) {
+    pub(crate) fn free(self) {
         drop(self.active);
         drop(self.restore);
         drop(self.scopes);
@@ -63,7 +62,7 @@ impl<'u> Bindings<'u> {
         drop(self.declarations);
     }
 
-    fn advance(&mut self, v: &View<'u, '_>, through: usize, alloc: Alloc<'_>) {
+    fn advance(&mut self, v: &View<'u, '_>, through: usize) {
         while self.next <= through && self.next < v.len() {
             let at = self.next;
             self.next += 1;
@@ -302,10 +301,9 @@ impl<'u> Bindings<'u> {
     }
 
     pub(crate) fn check_word(
-        &mut self, v: &View<'u, '_>, i: usize, brace: Option<usize>, sink: &mut Sink<'_, '_>,
-        alloc: Alloc<'_>,
+        &mut self, v: &View<'u, '_>, i: usize, brace: Option<usize>, sink: &mut Sink<'_>,
     ) {
-        self.advance(v, i, alloc);
+        self.advance(v, i);
         match v.path_ident(i) {
             Some("ok") => {
                 if let Some((start, last)) = super::discarded_error::unary_result_call(v, i) {

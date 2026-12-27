@@ -64,7 +64,7 @@ pub(super) enum InitKind {
 
 pub(super) fn check_for_loop(
     view: &View<'_, '_>,
-    sink: &mut Sink<'_, '_>,
+    sink: &mut Sink<'_>,
     vars: &[Binding<'_, InitKind>],
     fn_depth: usize,
     for_idx: usize,
@@ -320,11 +320,10 @@ mod tests {
             ) == [("manual-find", "for s in xs")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(xs: &[u32]) -> bool { let mut found = false; for &x in xs { if x == 0 { found = true; break; } } found }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         assert!(out.list.len() == 1);
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains(".iter().any("), "msg: {}", msg.as_str());

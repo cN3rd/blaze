@@ -95,7 +95,7 @@ impl Stream {
         Self { marked_trait: Trait::Search, root_next: 0 }
     }
 
-    pub(crate) fn token(&mut self, v: &View<'_, '_>, sink: &mut Sink<'_, '_>, cands: &mut Vec<Cand>, i: usize) {
+    pub(crate) fn token(&mut self, v: &View<'_, '_>, sink: &mut Sink<'_>, cands: &mut Vec<Cand>, i: usize) {
         let Some(token) = v.tok(i) else { return };
         if v.scope.query && i >= self.root_next {
             match token.k {
@@ -120,7 +120,7 @@ impl Stream {
             Trait::Body { close, next } if i >= *next => match token.k {
                 K::P(b'{' | b'(' | b'[') => *next = v.closing(i).map_or(*close, |end| end + 1),
                 K::Ident if token.word() == W_FN => {
-                    let mut trait_sink = Sink { refused: sink.refused, cands, template: Template::QueryOption, alloc: sink.alloc };
+                    let mut trait_sink = Sink { refused: sink.refused, cands, template: Template::QueryOption };
                     fact(v, i, &mut trait_sink);
                 }
                 K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
@@ -169,7 +169,7 @@ fn is_query_attr(v: &View<'_, '_>, open: usize, close: usize) -> bool {
 }
 
 /// The fn whose keyword is at `f`: its return type, reported by its shape.
-fn fact(v: &View<'_, '_>, f: usize, sink: &mut Sink<'_, '_>) {
+fn fact(v: &View<'_, '_>, f: usize, sink: &mut Sink<'_>) {
     let Some((from, to)) = return_type(v, f) else { return };
     let Some(kind) = shape(v, from, to) else { return };
     sink.report(v.span(from, to), kind);
@@ -308,8 +308,7 @@ mod tests {
     fn the_trait_mark_reaches_its_fns_through_the_scope() {
         use crate::{Findings, RuleSet, Span, Unit, lint};
         let children = |text: &str| {
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut out = Findings::new_in(alloc);
+            let mut out = Findings::new();
             let method = "fn a(&self) -> bool;";
             let Some(at) = text.find(method) else { panic!("missing {method} in {text}") };
             let (Ok(first), Ok(end)) = (u32::try_from(at), u32::try_from(at + method.len())) else {
@@ -317,7 +316,7 @@ mod tests {
             };
             let holes = [Span::new(first, end)];
             let unit = Unit { text, holes: &holes, scope: FILE };
-            match lint(&RuleSet::only(&[R]), &unit, alloc, &mut out) {
+            match lint(&RuleSet::only(&[R]), &unit, &mut out) {
                 Ok(linted) => crate::rules::tests::Rows::from_iter(linted.children.iter().map(|child| child.query)),
                 Err(error) => panic!("lint refused {text:?}: {error:?}"),
             }

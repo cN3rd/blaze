@@ -2,7 +2,6 @@
 //! both an emission context and a concrete collection binding in that function.
 
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
 use std::vec::Vec;
 
 use super::func_scan::{find_for_in_kw, find_stmt_semi, skip_let_type_to_eq};
@@ -130,7 +129,7 @@ fn receiver(v: &View<'_, '_>, mut at: usize, mut body: usize) -> Option<usize> {
     (at == body).then_some(name)
 }
 
-pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
+pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some(name) = v.path_ident(i + 1) else { return };
     if !name.split('_').any(|part| matches!(part, "emit" | "codegen")) {
         return;
@@ -140,21 +139,20 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
     for_each_fn_param_type(v, open, close, |start, limit| {
         if let Some(id) = start.checked_sub(2).and_then(|at| v.path_ident(at)) {
             if typed(v, start, limit) {
-                { let alloc = sink.alloc;
+                {
                     maps.insert(id);
                 }
             }
         }
     });
-    { let alloc = sink.alloc;
-        scan(v, sink, body, end, &mut maps, alloc);
+    {
+        scan(v, sink, body, end, &mut maps);
         drop(maps);
     }
 }
 
 fn scan<'u>(
-    v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, maps: &mut Set<&'u str, foldhash::fast::FixedState>,
-    alloc: Alloc<'_>,
+    v: &View<'u, '_>, sink: &mut Sink<'_>, body: usize, end: usize, maps: &mut Set<&'u str, foldhash::fast::FixedState>,
 ) {
     // Restore only names whose membership changes. Each binding pushes at
     // most one undo record, independent of the number of loops in the block.

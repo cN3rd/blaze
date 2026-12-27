@@ -83,7 +83,7 @@ const BORROWING_MACROS: [&str; 13] = [
 /// `tok.in_loop() && !tok.in_attr()`.
 #[inline]
 pub(crate) fn check_at(
-    view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, word_id: u16, capability: bool,
+    view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16, capability: bool,
     block_close: Option<usize>,
 ) {
     let Some(tok) = view.tok(i) else { return };
@@ -599,11 +599,10 @@ mod tests {
             [("alloc-ctor", "bstd::cap::Set::<u8>::with_capacity")]
         );
 
-        let alloc = blaze_own::testing::heap().alloc();
         let src = "fn f(xs: &[u32]) { for _ in xs { let _ = Vec::new(); } }";
         let only = RuleSet::only(&[R]);
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, alloc, &mut out).is_ok());
+        let mut out = Findings::new();
+        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains(".clear()"), "msg: {}", msg.as_str());
         assert!(msg.as_str().contains("region"), "msg: {}", msg.as_str());
