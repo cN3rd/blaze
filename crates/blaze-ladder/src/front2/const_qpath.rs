@@ -639,7 +639,7 @@ pub(crate) fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
     self_ty: Option<QSelf>,
     text: &str,
     alloc: Alloc<'a>,
-    mut edits: Option<&mut blaze_own::cap::Vec<super::anon::TextEdit>>,
+    mut edits: Option<&mut std::vec::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String>, Stop<'h>> {
     let mut out = String::new();
     let mut copied = 0usize;

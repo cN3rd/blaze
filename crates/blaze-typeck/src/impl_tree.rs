@@ -4,7 +4,6 @@
 //! It is owned by the FactCache row whose ordered columns it indexes. It
 //! never reads a header, changes a read witness or outlives those columns.
 
-use blaze_own::cap::CompactVec;
 use crate::error::{CheckError, table_alloc};
 use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;

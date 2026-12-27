@@ -1,6 +1,6 @@
 //! Cold AArch64 instruction selection from verified lowering or verified LIR.
 
-use blaze_own::cap::Vec;
+use std::vec::Vec;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
