@@ -60,18 +60,17 @@
 //! once its cleanup has run) times one
 //! index search.
 
-use blaze_own::cap::VecCompat;
-use core::fmt;
 use core::alloc::Allocator;
+use core::fmt;
+use std::alloc::Global;
 
 use blaze_core::{Driver, FileName, Mapping};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
-use blaze_own::DropWith;
-use blaze_own::Share;
-use std::vec::Vec;
+
 use blaze_ids::ContentId;
-use blaze_int::Int;
+use std::vec::Vec;
+
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
 use blaze_keyed::store::{ENTRY, Generation, HEADER, SegmentProof, StoreError};
 
@@ -265,7 +264,7 @@ impl LazyOutcome {
                 errno: err.raw_os_error().unwrap_or(0),
             }),
         };
-        let verified = match Verified::from_row(Unverified::new(*seg, file.share(), map), boot)? {
+        let verified = match Verified::from_row(Unverified::new(*seg, file.clone(), map), boot)? {
             Ok(verified) => verified,
             Err(it) => match kind {
                 ProofKind::Recorded => return Err(StoreError::Changed {
@@ -281,7 +280,7 @@ impl LazyOutcome {
                 },
             },
         };
-        Ok(Self::Mapped { map: verified.mapping().share(), proof: verified.proof(generation) })
+        Ok(Self::Mapped { map: verified.mapping().clone(), proof: verified.proof(generation) })
     }
 }
 
@@ -346,14 +345,19 @@ struct Listed {
 }
 
 impl Listed {
-    fn mapped<P: Allocator + Clone + core::alloc::AllocatorClone>(plain: &Plain<P>, manifest_row: usize, at: usize, generation: Generation) -> Result<Self, SnapshotError> {
+    fn mapped<P: Allocator + Clone + core::alloc::AllocatorClone>(
+        plain: &Plain<P>,
+        manifest_row: usize,
+        at: usize,
+        generation: Generation,
+    ) -> Result<Self, SnapshotError> {
         let verified = plain.try_mapped_at(at).ok_or(SnapshotError::NotWhole { generation: generation.0 })?;
         let seg = *verified.seg();
         Ok(Self {
             manifest_row,
             seg,
             backing: ListedBacking::Mapped {
-                map: verified.mapping().share(),
+                map: verified.mapping().clone(),
                 proof: verified.proof(generation),
             },
             sidecar: plain.sidecar_ref_for(&seg),
@@ -393,13 +397,19 @@ impl Listed {
         let Some(row) = row else {
             return Ok(None);
         };
-        let invalid = |what, at| SnapshotError::LazyMap {
+        let invalid = |what, at| {            SnapshotError::LazyMap {
             segment: self.seg.id,
             generation: proof.generation().0,
             why: StoreError::Layout { segment: proof.segment(), what, at },
+        }
         };
-        let offset = row.checked_mul(ENTRY).ok_or_else(|| invalid("snapshot row offset overflow", self.seg.index_at))?;
-        let at = self.seg.index_at.checked_add(offset.widen_to::<u64>())
+        let offset = row
+            .checked_mul(ENTRY)
+            .ok_or_else(|| invalid("snapshot row offset overflow", self.seg.index_at))?;
+        let at = self
+            .seg
+            .index_at
+            .checked_add((offset as u64))
             .ok_or_else(|| invalid("snapshot entry offset overflow", self.seg.index_at))?;
         let bytes = run.get(offset..).ok_or_else(|| invalid("snapshot row outside index", at))?;
         let entry = Entry::decode(bytes).map_err(|what| invalid(what, at))?;
@@ -408,8 +418,8 @@ impl Listed {
         let Ok(start) = usize::try_from(entry.at) else {
             return Err(invalid("snapshot record offset exceeds address space", entry.at));
         };
-        let end = start.checked_add(entry.len.widen_to::<usize>()).ok_or_else(outside)?;
-        if start < HEADER || end.widen_to::<u64>() > self.seg.index_at {
+        let end = start.checked_add((entry.len as usize)).ok_or_else(outside)?;
+        if start < HEADER || (end as u64) > self.seg.index_at {
             return Err(outside());
         }
         let bytes = file.get(start..end).ok_or_else(outside)?;
@@ -478,19 +488,13 @@ pub struct Snapshot<A: Allocator> {
     arena: Option<ArenaView>,
 }
 
-impl<A: Allocator> Drop for Snapshot<A> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.listed, Vec::new()));
-    }
-}
-
 struct SnapshotExtent {
     at: usize,
     loc: ExtentLoc,
     checked: bool,
 }
 
-type SnapshotExtents = Map<[u8; 32], SnapshotExtent, BuildKeyHasher, blaze_mem::Kept>;
+type SnapshotExtents = Map<[u8; 32], SnapshotExtent, BuildKeyHasher, Global>;
 
 /// Translate generation-bound locations to this snapshot's namespace-filtered order.
 /// The temporary join uses full digests, never the file name's 64-bit prefix.
@@ -521,14 +525,18 @@ fn snapshot_extents<P: Allocator + Clone + core::alloc::AllocatorClone>(plain: &
 // the kind a pool's caller hands it.
 const _: fn() = || {
     fn send_sync<T: Send + Sync>() {}
-    send_sync::<Snapshot<blaze_mem::Kept>>();
+    send_sync::<Snapshot<Global>>();
 };
 
 impl<A: Allocator> Snapshot<A> {
     /// The snapshot of `plain`'s generation as it stands: every mapped, proved local segment of
     /// each namespace it reads, in probe order, each mapping cloned (no byte copied). `plain`
     /// must be whole ([`Plain::whole`]); the plant [`SnapshotPlant::SkipsMapAll`] takes it anyway.
-    pub(crate) fn of<P: Allocator + Clone + core::alloc::AllocatorClone>(plain: &Plain<P>, alloc: A, plant: SnapshotPlant) -> Result<Snapshot<A>, SnapshotError> {
+    pub(crate) fn of<P: Allocator + Clone + core::alloc::AllocatorClone>(
+        plain: &Plain<P>,
+        alloc: A,
+        plant: SnapshotPlant,
+    ) -> Result<Snapshot<A>, SnapshotError> {
         snapshot_ready(plain)?;
         let generation = plain.generation();
         if !plain.whole() && !plant.skips_map_all() {
@@ -541,9 +549,11 @@ impl<A: Allocator> Snapshot<A> {
         }
         let branded = Generation(generation);
         let sidecar_mapped = plain.sidecar_shared_mapped();
-        let (listed, extents) = { 
+        let (listed, extents) = {
             let mut listed = Vec::new();
-            listed.try_reserve_exact(segments).map_err(|why| SnapshotError::allocation(segments, why))?;
+            listed
+                .try_reserve_exact(segments)
+                .map_err(|why| SnapshotError::allocation(segments, why))?;
             for &space in reads {
                 for (manifest_row, at) in in_space(plain, space) {
                     let Some(at) = at else {
@@ -612,9 +622,11 @@ impl<A: Allocator> Snapshot<A> {
         let branded = Generation(generation);
         let boot = plain.current_boot();
         let sidecar_mapped = plain.sidecar_shared_mapped();
-        let (listed, extents) = { 
+        let (listed, extents) = {
             let mut listed = Vec::new();
-            listed.try_reserve_exact(segments).map_err(|why| SnapshotError::allocation(segments, why))?;
+            listed
+                .try_reserve_exact(segments)
+                .map_err(|why| SnapshotError::allocation(segments, why))?;
             for &space in reads {
                 for (manifest_row, at) in plain.staged_rows_in(space) {
                     listed.push(Listed::mapped(plain, manifest_row, at, branded)?);
@@ -817,7 +829,6 @@ impl<A: Allocator> Snapshot<A> {
     pub fn mapped_segments(&self) -> usize {
         self.listed.iter().filter(|row| row.backing.is_mapped()).count()
     }
-
 }
 
 /// The indexes (in `plain`'s maps) of the staged and committed segments of `space`, in the

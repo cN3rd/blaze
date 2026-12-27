@@ -21,10 +21,10 @@ use crate::{Key, must_err, must_ok, must_some};
 
 const TAG: Tag = Tag(1);
 
-fn cfg(n: u64, root: &blaze_mem::Frame) -> PlainConfig<&blaze_mem::Frame> {
-    let mut writes = Vec::new();
+fn cfg(n: u64, root: &std::alloc::Global) -> PlainConfig<&std::alloc::Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "a name"),
@@ -55,8 +55,11 @@ fn big(n: u32) -> Vec<u8> {
 }
 
 /// Three committed segments (keys 0..10, 10..30, 30..60) and a lazy store over them, in a Lent.
-fn lent(seed: u64, plant: LentPlant, root: &blaze_mem::Frame) -> Lent<Sim, &blaze_mem::Frame> {
-    let mut w = must_ok(Driven::with(Sim::new(seed, Faults::default()), Path::new("/sim"), cfg(0, root), root), "the writer opens");
+fn lent(seed: u64, plant: LentPlant, root: &std::alloc::Global) -> Lent<Sim, &std::alloc::Global> {
+    let mut w = must_ok(
+        Driven::with(Sim::new(seed, Faults::default()), Path::new("/sim"), cfg(0, root), root),
+        "the writer opens",
+    );
     for range in [0..10u32, 10..30, 30..60] {
         for n in range {
             must_ok(w.put(key(n), Namespace::LOCAL, TAG, &value(n)), "write test value");
@@ -68,7 +71,7 @@ fn lent(seed: u64, plant: LentPlant, root: &blaze_mem::Frame) -> Lent<Sim, &blaz
 }
 
 /// The address of `n`'s bytes as `lent` lends them now.
-fn address(lent: &Lent<Sim, &blaze_mem::Frame>, k: &Key) -> usize {
+fn address(lent: &Lent<Sim, &std::alloc::Global>, k: &Key) -> usize {
     must_some(must_ok(lent.get(k), "read held key"), "held").bytes.as_ptr().addr()
 }
 
@@ -132,10 +135,25 @@ fn equal_bytes_under_one_key_are_kept_and_other_bytes_refused_by_offset() {
     }
     let mut other = value(5);
     other[3] ^= 1;
-    let refused = must_err(lent.put(&key(5), Namespace::LOCAL, TAG, &other), "other bytes under a committed key were kept");
-    let LentError::TwoValues { two, .. } = refused else { panic!("not a two-values refusal: {refused}") };
-    assert_eq!((two.len, two.held_len, two.held, two.differs_at), (Some(blaze_int::Cast::<usize, u64>::widen(other.len())), blaze_int::Cast::<usize, u64>::widen(value(5).len()), Holder::Committed, Some(3)), "{refused}");
-    let words = std::format!("a committed record of kind {} and {} bytes, and a put of kind {} and {} bytes, first differing at byte 3", TAG.0, value(5).len(), TAG.0, other.len());
+    let refused = must_err(
+        lent.put(&key(5), Namespace::LOCAL, TAG, &other),
+        "other bytes under a committed key were kept",
+    );
+    let LentError::TwoValues { two, .. } = refused else {
+        panic!("not a two-values refusal: {refused}")
+    };
+    assert_eq!(
+        (two.len, two.held_len, two.held, two.differs_at),
+        (Some(other.len() as u64), value(5).len() as u64, Holder::Committed, Some(3)),
+        "{refused}"
+    );
+    let words = std::format!(
+        "a committed record of kind {} and {} bytes, and a put of kind {} and {} bytes, first differing at byte 3",
+        TAG.0,
+        value(5).len(),
+        TAG.0,
+        other.len()
+    );
     assert!(refused.to_string().contains(words.as_str()), "{refused}");
     // This command's own put: once written, the same bytes again are the same value.
     assert!(matches!(must_ok(lent.put(&key(1000), Namespace::LOCAL, TAG, &value(1000)), "a fresh own put refused"), Put::Written));
@@ -172,7 +190,7 @@ fn a_put_of_parts_is_the_put_of_their_concatenation() {
         let (head, tail) = other.split_at(at);
         let refused = must_err(lent.put_parts(&key(n), Namespace::LOCAL, TAG, &[head, tail]), "other parts under a held key were kept");
         let LentError::TwoValues { two, .. } = refused else { panic!("not a two-values refusal: {refused}") };
-        assert_eq!(two.differs_at, Some(blaze_int::Cast::<usize, u64>::widen(whole.len()) - 1), "{refused}");
+        assert_eq!(two.differs_at, Some(whole.len() as u64 - 1), "{refused}");
     }
     // A committed key: parts of its bytes are the same value (the commit's segment).
     let whole = value(7);
@@ -240,8 +258,17 @@ fn a_commit_frees_every_put_no_get_lent() {
     }
 }
 
-fn reached_cfg(n: u64, cap_bytes: u64, root: &blaze_mem::Frame) -> PlainConfig<&blaze_mem::Frame> {
-    PlainConfig { cap_bytes, nonce: 900 + n, liveness: super::super::Liveness::Reached, ..cfg(n, root) }
+fn reached_cfg(
+    n: u64,
+    cap_bytes: u64,
+    root: &std::alloc::Global,
+) -> PlainConfig<&std::alloc::Global> {
+    PlainConfig {
+        cap_bytes,
+        nonce: 900 + n,
+        liveness: super::super::Liveness::Reached,
+        ..cfg(n, root)
+    }
 }
 
 /// O(1) `renew_root` refreshes TTL without probing/re-hashing held names, preserves held names
@@ -483,8 +510,8 @@ mod batch_crc_and_presorted_tests {
     use blaze_core::sim::{Faults, Sim};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
-    use blaze_mem::Kept;
-    use blaze_own::Alloc;
+    use std::alloc::Global;
+
     use std::vec::Vec;
 
     use super::Path;
@@ -502,7 +529,11 @@ mod batch_crc_and_presorted_tests {
         Key(ContentId::of(tag, &n.to_le_bytes()))
     }
 
-    fn open_lent<'f>(sim: Sim, nonce: u64, alloc: &'f blaze_mem::Frame) -> Lent<Sim, &'f blaze_mem::Frame> {
+    fn open_lent<'f>(
+        sim: Sim,
+        nonce: u64,
+        alloc: &'f std::alloc::Global,
+    ) -> Lent<Sim, &'f std::alloc::Global> {
         let settings = Settings::default();
         let cfg = PlainConfig {
             dir: must_some(FileName::new("plain"), "dir"),
@@ -518,7 +549,7 @@ mod batch_crc_and_presorted_tests {
             lock_step: LockStep::Backoff,
         };
         let driven = must_ok(Driven::with(sim, Path::new("/"), cfg, alloc), "open driven");
-        Lent::with_visibility(driven, alloc, Visibility::InArena { shared: Kept(blaze_mem::Tag::Store) })
+        Lent::with_visibility(driven, alloc, Visibility::InArena { shared: Global })
     }
 
     #[test]
@@ -528,7 +559,7 @@ mod batch_crc_and_presorted_tests {
         let fast_lent = open_lent(Sim::new(101, Faults::default()), 1001, &frame);
 
         let index_tag = ReservedTag::Index.tag();
-        { 
+        {
             // Keep all index bytes in one allocation and borrow only after the last append.
             let mut packed = Vec::new();
             let mut indexes = Vec::with_capacity(48);
@@ -611,7 +642,7 @@ mod batch_crc_and_presorted_tests {
         let shuffled = ShuffledPar::from_seed(4, 123);
 
         // Cold store fast path (zero committed segments): 64 records in one batch.
-        { 
+        {
             let mut payloads = Vec::with_capacity(64 * 127);
             let mut records = Vec::with_capacity(64);
             for i in 0..64u32 {

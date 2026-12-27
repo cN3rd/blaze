@@ -16,7 +16,6 @@
 //! - an open or a commit that breaks on its own is [`Bottomed::Broke`], naming why; a refused put
 //!   is [`Bottomed::Put`], its typed error.
 
-use blaze_own::cap::VecCompat;
 use std::{alloc::System, collections::BTreeMap, fmt, path::Path, time::Duration};
 
 use blaze_core::{
@@ -26,12 +25,10 @@ use blaze_core::{
 };
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::Erased;
+
 use std::vec::Vec as OwnedVec;
-use blaze_own::cap;
-use blaze_sim::{Broken, Config, Tape, check, controls};
+
+use blaze_sim::{Broken, Config, Tape, check};
 
 use super::{
     Liveness,
@@ -94,7 +91,7 @@ impl Rig for OverDir<Sim> {
     }
 }
 
-type Block = OverBlock<Sim, System, BottomPlant>;
+type Block = OverBlock<Sim, System>;
 
 fn device() -> FileName {
     must_some(FileName::new("bottom/device"), "a plain name")
@@ -119,9 +116,9 @@ fn key(n: u32) -> Key {
     Key(ContentId::of("bottom test key", &n.to_le_bytes()))
 }
 
-fn value(n: u32) -> cap::Vec<u8> {
+fn value(n: u32) -> Vec<u8> {
     let len = 1 + ((n as usize) * 37) % 700;
-    let mut bytes = cap::Vec::with_capacity(len);
+    let mut bytes = Vec::with_capacity(len);
     bytes.extend((0..len).map(|i| (n as usize).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
     bytes
 }
@@ -129,9 +126,9 @@ fn value(n: u32) -> cap::Vec<u8> {
 fn cfg(opens: u64) -> PlainConfig<System> {
     let mut machine = PlainConfig::empty_machine(System);
     machine.insert(b"/sim");
-    let mut writes = Vec::new();
+    let mut writes = Vec::new_in(System);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(System);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "a plain name"),
@@ -161,12 +158,12 @@ struct Round {
 #[derive(Debug)]
 struct Plan {
     seed: u64,
-    rounds: cap::Vec<Round>,
+    rounds: Vec<Round>,
 }
 
 fn plan(tape: &Tape, cuts: bool) -> Plan {
     let seed = tape.next_u64("sim seed");
-    let mut rounds = cap::Vec::with_capacity(6);
+    let mut rounds = Vec::with_capacity(6);
     for _ in 0..1 + tape.below(6, "rounds") {
         rounds.push(Round {
             puts: 1 + must_ok(u32::try_from(tape.below(5, "puts")), "put count fits in u32"),
@@ -217,7 +214,11 @@ fn store<R: Rig>( bottom: R, opens: u64) -> Result<Driven<R, System>, Broken<Bot
 
 /// A power cut: the store and the bottom let go of, the simulation crashed, both opened again,
 /// and the head the new open read judged against the last two generations.
-fn crash<R: Rig>( open: Driven<R, System>, plant: BottomPlant, opens: &mut u64) -> Result<Driven<R, System>, Broken<Bottomed>> {
+fn crash<R: Rig>(
+    open: Driven<R, System>,
+    plant: BottomPlant,
+    opens: &mut u64,
+) -> Result<Driven<R, System>, Broken<Bottomed>> {
     let bottom = open.into_driver();
     let heads = bottom.heads();
     let mut sim = bottom.into_inner();
@@ -232,7 +233,7 @@ fn crash<R: Rig>( open: Driven<R, System>, plant: BottomPlant, opens: &mut u64) 
     store(bottom, *opens)
 }
 
-struct Readback(cap::Vec<Option<cap::Vec<u8>>>);
+struct Readback(Vec<Option<Vec<u8>>>);
 
 /// The programme on `R`: what each judging read saw, for the differential check.
 fn run<R: Rig>(plan: &Plan, plant: BottomPlant) -> Result<Readback, Broken<Bottomed>> {
@@ -274,7 +275,7 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant) -> Result<Readback, Broken<Botto
         }
         judge(&mut store, &ledger)?;
     }
-    let mut seen = Readback(cap::Vec::with_capacity((ledger.next as usize) + 1));
+    let mut seen = Readback(Vec::with_capacity((ledger.next as usize) + 1));
     for n in 0..=ledger.next {
         let found = store.get(&key(n)).map_err(|e| broke("a read", e))?;
         let bytes = match found {
@@ -287,7 +288,7 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant) -> Result<Readback, Broken<Botto
 }
 
 fn crash_case<R: Rig>(tape: &Tape) -> Result<(), Broken<Bottomed>> {
-    { 
+    {
         let plan = plan(tape, true);
         let _seen = run::<R>(&plan, BottomPlant::None)?;
         Ok(())
@@ -312,8 +313,6 @@ blaze_sim::kind_test! {
     /// With no power cut the two bottoms read the same records with the same bytes.
     simulation fn both_bottoms_read_the_same() {
         check(Config::cases(100), |tape: &Tape| {
-            let owner = Erased::new(System);
-            { let alloc = owner.handle();
                 let plan = plan(tape, false);
                 let folders = run::<OverDir<Sim>>(&plan, BottomPlant::None)?;
                 let device = run::<Block>(&plan, BottomPlant::None)?;
@@ -322,23 +321,44 @@ blaze_sim::kind_test! {
                 }
                 for (key, (a, b)) in folders.0.iter().zip(device.0.iter()).enumerate() {
                     if a.as_deref() != b.as_deref() {
-                        let left = a.as_ref().map(cap::Vec::len);
-                        let right = b.as_ref().map(cap::Vec::len);
+                        let left = a.as_ref().map(Vec::len);
+                        let right = b.as_ref().map(Vec::len);
                         return Err(Broken::Harness(format!("key {key}: the folders read {left:?}, the device {right:?}")));
                     }
                 }
                 Ok(())
-            }
         });
     }
 }
 
-blaze_sim::plants! {
-    impl BottomPlant breaks Bottomed {
-        None,
-        BothSlotsInOneStep => Bottomed::Head { .. } | Bottomed::Lost { .. } | Bottomed::Broke { .. } | Bottomed::Put { .. },
-        FreedBeforeFlip => Bottomed::Lost { .. } | Bottomed::Differs { .. } | Bottomed::Broke { .. } | Bottomed::Put { .. },
-        FreeMapTrusted => Bottomed::Lost { .. } | Bottomed::Differs { .. } | Bottomed::Broke { .. } | Bottomed::Put { .. },
+impl BottomPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::BothSlotsInOneStep, Self::FreedBeforeFlip, Self::FreeMapTrusted]);
+
+    fn catches(self, error: &Bottomed) -> bool {
+        match self {
+            Self::None => false,
+            Self::BothSlotsInOneStep => matches!(
+                error,
+                Bottomed::Head { .. }
+                    | Bottomed::Lost { .. }
+                    | Bottomed::Broke { .. }
+                    | Bottomed::Put { .. }
+            ),
+            Self::FreedBeforeFlip => matches!(
+                error,
+                Bottomed::Lost { .. }
+                    | Bottomed::Differs { .. }
+                    | Bottomed::Broke { .. }
+                    | Bottomed::Put { .. }
+            ),
+            Self::FreeMapTrusted => matches!(
+                error,
+                Bottomed::Lost { .. }
+                    | Bottomed::Differs { .. }
+                    | Bottomed::Broke { .. }
+                    | Bottomed::Put { .. }
+            ),
+        }
     }
 }
 
@@ -355,7 +375,7 @@ blaze_sim::kind_test! {
     /// stored map, one flip behind, is behind by nothing an open can hand out again
     /// (`FreeMapTrusted`).
     simulation fn every_bottom_plant_is_caught() {
-        controls(Config::cases(300), stepped);
+        crate::check_fault_oracle(Config::cases(300), BottomPlant::CASES, stepped, BottomPlant::catches);
     }
 }
 
@@ -424,7 +444,7 @@ impl Driver for Cutter {
     }
 }
 
-type Stepped = OverBlock<Cutter, System, BottomPlant>;
+type Stepped = OverBlock<Cutter, System>;
 
 fn open_stepped(sim: Sim, plant: BottomPlant) -> Result<Stepped, Broken<Bottomed>> {
     match OverBlock::open(Cutter { sim, left: None, cut: false }, device(), Limits::SIMULATED, System, plant) {
@@ -584,7 +604,7 @@ fn the_simulated_limits_hold_what_the_cases_draw() {
         for (r, round) in rounds.enumerate() {
             for n in 0..round.puts {
                 let n = must_ok(u32::try_from(r), "round fits in u32") * 5 + n;
-                { 
+                {
                     let bytes = value(n);
                     must_ok(store.put(key(n), Namespace::LOCAL, TAG, &bytes), "a put");
                 }
@@ -718,7 +738,7 @@ impl Driver for FlipProbe {
     }
 }
 
-fn drive_one(bottom: &mut OverBlock<FlipProbe, System, BottomPlant>, effect: Effect, tag: EffectTag) -> Done {
+fn drive_one(bottom: &mut OverBlock<FlipProbe, System>, effect: Effect, tag: EffectTag) -> Done {
     let mut effects = vec![effect];
     bottom.submit(&mut effects);
     let mut out = Vec::new();

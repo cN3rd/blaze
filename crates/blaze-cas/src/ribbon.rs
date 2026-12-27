@@ -2,10 +2,10 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_int::{Int, Narrowed};
-use blaze_own::AllocFailure;
-use std::vec::Vec;
 use core::alloc::Allocator;
+use std::collections::TryReserveError as AllocFailure;
+use std::num::TryFromIntError as Narrowed;
+use std::vec::Vec;
 
 const HEADER: usize = 5;
 // Reject both bare widths and the first pairwise mixer (0x80).
@@ -34,11 +34,7 @@ pub struct RibbonFilter<A: Allocator> {
     width: usize,
 }
 
-impl<A: Allocator> Drop for RibbonFilter<A> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.bytes, Vec::new()));
-    }
-}
+
 
 #[derive(Clone, Copy)]
 pub struct RibbonFilterRef<'a> {
@@ -53,7 +49,7 @@ fn band(key: &[u8; 32], starts: usize) -> (usize, u128) {
     let [position, low, high] = crate::index_words(key, BAND_SEED);
     let row = (u128::from(high) << 64) | u128::from(low) | 1;
     // The high product is bounded by starts, which fits usize.
-    (((u128::from(position) * starts.widen_to::<u128>()) >> 64).saturate::<usize>(), row)
+    (usize::try_from(((u128::from(position) * (starts as u128)) >> 64)).unwrap_or(usize::MAX), row)
 }
 
 // The wider band reduces the chance that a nonmember's equation is in the
@@ -67,9 +63,9 @@ fn band_starts(n: usize) -> Option<usize> {
 }
 
 fn layout(count: usize, width: Width) -> Option<(u32, usize, usize)> {
-    let starts = match band_starts(count)?.narrow::<u32>() {
+    let starts = match u32::try_from(band_starts(count)?) {
         Ok(starts) => starts,
-        Err(Narrowed { .. }) => return None,
+        Err(_) => return None,
     };
     let slots = blocks(starts as usize).checked_mul(64)?;
     let len = HEADER.checked_add((slots / 8).checked_mul(usize::from(width.bits()))?)?;
@@ -125,11 +121,14 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
     /// Dependent equations reduce to zero and require no special case or retry.
     pub fn build(keys: &[[u8; 32]], width: Width, alloc: A) -> Option<Self> {
         let starts = band_starts(keys.len())?;
-        let bytes = { 
+        let bytes = {
             Self::build_in(keys, width, |len| {
-                match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) {
+                match {
+                    let mut values = Vec::new();
+                    values.try_reserve(len).map(|()| values)
+                } {
                     Ok(bytes) => Some(bytes),
-                    Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
+                    Err(_) => None,
                 }
             })?
         };
@@ -141,7 +140,7 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
     pub(crate) fn build_in(
         keys: &[[u8; 32]],
         width: Width,
-        begin: impl FnOnce(usize) -> Option<Vec<u8>>
+        begin: impl FnOnce(usize) -> Option<Vec<u8>>,
     ) -> Option<Vec<u8>> {
         let (starts, slots, len) = layout(keys.len(), width)?;
         let mut frame = begin(len)?;
@@ -151,9 +150,16 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
         frame.push(BAND_TAG | width.bits());
         frame.resize(end, 0);
         let planes = frame.get_mut(prefix + HEADER..end)?;
-        let mut pivots = match blaze_own::cap::try_from_elem(0u128, slots) {
+        let mut pivots = match {
+            let mut values = Vec::new();
+            values.try_reserve(slots).map(|()| values)
+        }
+        .map(|mut values| {
+            values.resize(slots, 0u128);
+            values
+        }) {
             Ok(pivots) => pivots,
-            Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
+            Err(_) => return None,
         };
         for key in keys {
             let (mut slot, mut row) = band(key, starts as usize);
@@ -200,7 +206,7 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
 fn parity(planes: &[u8], width: usize, slot: usize, row: u128, bit: usize) -> Option<u32> {
     let shift = slot % 64;
     let mut at = (slot / 64 * width + bit) * 8;
-    let mut mask = row.truncate_to::<u64>() << shift;
+    let mut mask = (row as u64) << shift;
     let mut rest = row >> (64 - shift);
     let mut matched = 0;
     loop {
@@ -209,7 +215,7 @@ fn parity(planes: &[u8], width: usize, slot: usize, row: u128, bit: usize) -> Op
         if rest == 0 {
             break;
         }
-        mask = rest.truncate_to::<u64>();
+        mask = (rest as u64);
         rest >>= 64;
         at += width * 8;
     }

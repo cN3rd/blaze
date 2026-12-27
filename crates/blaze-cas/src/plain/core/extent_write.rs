@@ -5,7 +5,7 @@
 use core::alloc::Allocator;
 
 use blaze_core::FileName;
-use blaze_int::Int;
+
 use blaze_keyed::{kind::Namespace, store::StoreError};
 
 use super::{Change, CommitScope, EffectList, Liveness, Plain, PutError, ReadySegment, RootEdit, Segment, Serial, SidecarBuilder, Width};
@@ -28,7 +28,11 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     }
 
     pub(in crate::plain) fn check_extent_write(
-        &self, seg: &Segment, key: Key, prefix: &[u8], payload: &[u8],
+        &self,
+        seg: &Segment,
+        key: Key,
+        prefix: &[u8],
+        payload: &[u8],
     ) -> Result<(), ExtentError> {
         if self.dropped.contains(&seg.id)
             || self.by_id.get(&seg.id).is_some_and(|&i| self.maps.get(i).map(|m| m.seg().digest) != Some(seg.digest))
@@ -44,7 +48,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             boundary.extend_from_slice(payload.get(..payload.len().min(overlap)).ok_or(ExtentError::LengthOverflow)?);
             let parts = [(0, prefix), (start, boundary.as_slice()), (prefix.len(), payload)];
             let first = parts.into_iter().filter_map(|(base, part)| {
-                self.machine_at(part).map(|(at, needle)| (base.widen_to::<u64>() + at, needle))
+                self.machine_at(part).map(|(at, needle)| ((base as u64) + at, needle))
             }).min();
             if let Some((at, needle)) = first {
                 return Err(PutError::Machine { key, namespace: seg.namespace, at, needle }.into_store(EXTENT_TAG).into());
@@ -56,7 +60,13 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     /// Only the locked flip may install the private inode. As with a payload flush,
     /// the lease covers this generation until the caller roots or releases it.
     pub(in crate::plain) fn publish_extent(
-        &mut self, mut seg: Segment, key: Key, loc: ExtentLoc, temp: FileName, started_ns: u64, effects: &mut EffectList,
+        &mut self,
+        mut seg: Segment,
+        key: Key,
+        loc: ExtentLoc,
+        temp: FileName,
+        started_ns: u64,
+        effects: &mut EffectList,
     ) {
         seg.boot = self.cfg.boot;
         self.put_path.segments_written += 1;
@@ -67,7 +77,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
 
         self.reset_commit();
         self.direct_extent = Some((key, loc));
-        { 
+        {
             if self.cfg.reads.contains(&seg.namespace) {
                 self.committed_in_commit.push((seg.namespace, key.0));
             }

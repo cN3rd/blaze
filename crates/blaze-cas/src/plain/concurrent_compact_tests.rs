@@ -13,7 +13,7 @@
 //! - concurrent [`Plain::root_through_union`] writers on the same root never silently drop
 //!   each other's indexes.
 //!
-//! Planted-bug controls (`CasPlant`, caught independently by the oracle via `blaze_sim::controls`):
+//! Planted-bug controls (`CasPlant`, caught independently by the oracle):
 //! - [`CasPlant::CompactSkipsRootsCheck`]: skips checking `m.roots` reachability changes in
 //!   `apply_slice` under `Compact` / folded slices (caught via concurrent fate-group rescue /
 //!   root re-attachment while GC is streaming);
@@ -37,7 +37,6 @@ use blaze_keyed::{
     kind::{Namespace, Tag, TagReach, reach_of},
     store::StoreError,
 };
-use blaze_mem::Frame;
 use blaze_sim::{Broken, Config as SimConfig, Tape};
 
 use super::{
@@ -81,10 +80,10 @@ fn payload_of(id: u32) -> std::vec::Vec<u8> {
     out
 }
 
-fn cfg<'f>(n: u64, boot: u64, durable: bool, root: &'f Frame) -> PlainConfig<&'f Frame> {
-    let mut writes = Vec::new();
+fn cfg<'f>(n: u64, boot: u64, durable: bool, root: &'f Global) -> PlainConfig<&'f Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(),
@@ -101,22 +100,46 @@ fn cfg<'f>(n: u64, boot: u64, durable: bool, root: &'f Frame) -> PlainConfig<&'f
     }
 }
 
-blaze_sim::plants! {
-    /// Planted-bug controls for concurrent compaction, stale-root commits, and `young` protection.
-    enum CasPlant breaks CasBroken {
-        None,
-        /// (a) Skips checking `m.roots` reachability changes in `apply_slice` under `Compact`.
-        CompactSkipsRootsCheck => CasBroken::DanglingRoot { .. }
-            | CasBroken::DanglingIndex { .. }
-            | CasBroken::DanglingRecord { .. }
-            | CasBroken::Store { why: StoreError::RootGone { .. } | StoreError::IndexGone { .. }, .. },
-        /// (b) Trusts stale open-time `prior_roots` in commit validation instead of on-disk `m.roots`.
-        StalePriorRootsInReused => CasBroken::DanglingRoot { .. }
-            | CasBroken::DanglingIndex { .. }
-            | CasBroken::DanglingRecord { .. }
-            | CasBroken::Store { why: StoreError::RootGone { .. } | StoreError::IndexGone { .. }, .. },
-        /// (c) Forces `prune = true` on `plan_tiered` merges and skips `young` (`WINDOW = 16`).
-        ReachedIgnoresYoung => CasBroken::YoungRecordPruned { .. },
+/// Planted-bug controls for concurrent compaction, stale-root commits, and `young` protection.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CasPlant {
+    None,
+    /// (a) Skips checking `m.roots` reachability changes in `apply_slice` under `Compact`.
+    CompactSkipsRootsCheck,
+    /// (b) Trusts stale open-time `prior_roots` in commit validation instead of on-disk `m.roots`.
+    StalePriorRootsInReused,
+    /// (c) Forces `prune = true` on `plan_tiered` merges and skips `young` (`WINDOW = 16`).
+    ReachedIgnoresYoung,
+}
+
+impl CasPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::CompactSkipsRootsCheck, Self::StalePriorRootsInReused, Self::ReachedIgnoresYoung]);
+
+    fn catches(self, error: &CasBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::CompactSkipsRootsCheck => matches!(
+                error,
+                CasBroken::DanglingRoot { .. }
+                    | CasBroken::DanglingIndex { .. }
+                    | CasBroken::DanglingRecord { .. }
+                    | CasBroken::Store {
+                        why: StoreError::RootGone { .. } | StoreError::IndexGone { .. },
+                        ..
+                    }
+            ),
+            Self::StalePriorRootsInReused => matches!(
+                error,
+                CasBroken::DanglingRoot { .. }
+                    | CasBroken::DanglingIndex { .. }
+                    | CasBroken::DanglingRecord { .. }
+                    | CasBroken::Store {
+                        why: StoreError::RootGone { .. } | StoreError::IndexGone { .. },
+                        ..
+                    }
+            ),
+            Self::ReachedIgnoresYoung => matches!(error, CasBroken::YoungRecordPruned { .. }),
+        }
     }
 }
 
@@ -131,7 +154,7 @@ impl CasPlant {
     }
 }
 
-/// What broke the concurrency invariant (typed for `blaze_sim::controls`).
+/// What broke the concurrency invariant.
 #[derive(Debug)]
 enum CasBroken {
     /// An unexpired root in the active manifest names a missing root record.
@@ -191,7 +214,12 @@ fn broke(fault: CasBroken) -> Broken<CasBroken> {
 }
 
 /// Drives a single `Plain` store on `sim` until it settles (`ready()` or `broken()`).
-fn settle_one(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, doing: &'static str) -> SimResult<()> {
+fn settle_one(
+    sim: &mut Sim,
+    store: &mut Plain<&Global>,
+    effects: &mut Vec<Effect>,
+    doing: &'static str,
+) -> SimResult<()> {
     let mut done: Vec<Completion> = Vec::new();
     for _ in 0..200_000u32 {
         if !effects.is_empty() {
@@ -217,7 +245,12 @@ fn settle_one(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect
 
 /// Steps a single `Plain` store for at most `max_completions` completions (stopping early if it
 /// becomes ready/broken or reaches `stop_at_lock`, where the next effect is `Effect::Lock`).
-fn step_until_before_lock(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, doing: &'static str) -> SimResult<bool> {
+fn step_until_before_lock(
+    sim: &mut Sim,
+    store: &mut Plain<&Global>,
+    effects: &mut Vec<Effect>,
+    doing: &'static str,
+) -> SimResult<bool> {
     let mut done: Vec<Completion> = Vec::new();
     for _ in 0..50_000u32 {
         if effects.iter().any(|e| matches!(e, Effect::Lock { .. })) {
@@ -244,7 +277,14 @@ fn step_until_before_lock(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mu
     Err(broke(CasBroken::Stalled { doing, phase: store.what() }))
 }
 
-fn open_proc<'f>(sim: &mut Sim, next_id: &mut u64, boot: u64, durable: bool, plant: Plant, root: &'f Frame) -> SimResult<Plain<&'f Frame>> {
+fn open_proc<'f>(
+    sim: &mut Sim,
+    next_id: &mut u64,
+    boot: u64,
+    durable: bool,
+    plant: Plant,
+    root: &'f Global,
+) -> SimResult<Plain<&'f Global>> {
     let n = *next_id;
     *next_id += 1;
     let mut store = Plain::planted(cfg(n, boot, durable, root), root, plant);
@@ -255,7 +295,7 @@ fn open_proc<'f>(sim: &mut Sim, next_id: &mut u64, boot: u64, durable: bool, pla
     Ok(store)
 }
 
-fn commit_proc(sim: &mut Sim, store: &mut Plain<&Frame>, doing: &'static str) -> SimResult<()> {
+fn commit_proc(sim: &mut Sim, store: &mut Plain<&Global>, doing: &'static str) -> SimResult<()> {
     let mut effects = Vec::new();
     let wall = sim.wall_ns();
     if let Err(why) = store.commit(&[], wall, &mut effects) {
@@ -269,7 +309,11 @@ fn commit_proc(sim: &mut Sim, store: &mut Plain<&Frame>, doing: &'static str) ->
     }
 }
 
-fn put_record(store: &mut Plain<&Frame>, id: u32, model: &mut std::collections::BTreeMap<[u8; 32], u32>) -> SimResult<Key> {
+fn put_record(
+    store: &mut Plain<&Global>,
+    id: u32,
+    model: &mut std::collections::BTreeMap<[u8; 32], u32>,
+) -> SimResult<Key> {
     let k = key_of(id);
     model.insert(k.0.0, id);
     if store.get(&k).is_none() {
@@ -290,7 +334,7 @@ fn verify_manifest_oracle(
     boot: u64,
     model: &std::collections::BTreeMap<[u8; 32], u32>,
     step: &'static str,
-    root: &Frame,
+    root: &Global,
 ) -> SimResult<()> {
     let reader = open_proc(sim, next_id, boot, false, Plant::None, root)?;
     let now = sim.wall_ns();
@@ -361,7 +405,7 @@ fn run_f929ac3c_forensic(
     writer_plant: Plant,
     gc_plant: Plant,
     age_past_window: bool,
-    root: &Frame,
+    root: &Global,
 ) -> SimResult<()> {
     let mut sim = Sim::new(0x1873, Faults::default());
     let mut next_id = 1u64;
@@ -704,7 +748,7 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
             // Independently catches `CasPlant::ReachedIgnoresYoung` (even with Fix 1 & Fix 2 on).
             3 => {
                 let mut young_recs: std::vec::Vec<(u32, u64)> = std::vec::Vec::new();
-                for _ in 0..=(blaze_int::Cast::<usize, u32>::narrow_or_stop(TIER_SEGMENTS_MOST)) {
+                for _ in 0..=(u32::try_from(TIER_SEGMENTS_MOST).expect("integer must fit")) {
                     let id = next_rec;
                     next_rec += 1;
                     let mut s = open_proc(&mut sim, &mut next_id, boot, durable, plant, &root)?;
@@ -872,5 +916,5 @@ fn concurrent_writers_compaction_and_crashes_keep_every_rooted_record() {
 /// (c) `ReachedIgnoresYoung`.
 #[test]
 fn the_oracle_catches_every_concurrent_compact_plant() {
-    blaze_sim::controls(SimConfig::cases(256), history);
+    crate::check_fault_oracle(SimConfig::cases(256), CasPlant::CASES, history, CasPlant::catches);
 }

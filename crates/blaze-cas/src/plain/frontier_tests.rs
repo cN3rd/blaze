@@ -1,18 +1,24 @@
 use std::path::Path;
 
-use blaze_core::{FileName, sim::{Faults, Sim}};
+use blaze_core::{
+    FileName,
+    sim::{Faults, Sim},
+};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
-use blaze_mem::{Kept, Tag as MemTag};
+use std::alloc::Global;
 
-use super::{Driven, Lent, Liveness, LockStep, PlainConfig, TAGS, core::TIER_SEGMENTS_MOST, sidecar_tests::assert_persisted_accel};
+use super::{
+    Driven, Lent, Liveness, LockStep, PlainConfig, TAGS, core::TIER_SEGMENTS_MOST,
+    sidecar_tests::assert_persisted_accel,
+};
 use crate::{Key, lthash::LtHash, must_ok, must_some};
 
 fn key(n: u32) -> Key {
     Key(ContentId::of("plain frontier test key", &n.to_le_bytes()))
 }
 
-fn config(process: u64, boot: u64, alloc: Kept) -> PlainConfig<Kept> {
+fn config(process: u64, boot: u64, alloc: Global) -> PlainConfig<Global> {
     let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
     PlainConfig {
@@ -32,8 +38,16 @@ fn config(process: u64, boot: u64, alloc: Kept) -> PlainConfig<Kept> {
 
 #[test]
 fn re_pgm_serves_sealed_sorted_segment_lookups() {
-    let alloc = Kept(MemTag::Store);
-    let mut store = must_ok(Driven::with(Sim::new(37, Faults::default()), Path::new("/sim"), config(0, 1, alloc), alloc), "open writer");
+    let alloc = Global;
+    let mut store = must_ok(
+        Driven::with(
+            Sim::new(37, Faults::default()),
+            Path::new("/sim"),
+            config(0, 1, alloc),
+            alloc,
+        ),
+        "open writer",
+    );
     for n in 0..128u32 {
         must_ok(store.put(key(n), Namespace::LOCAL, Tag(1), &n.to_le_bytes()), "put record");
     }
@@ -65,8 +79,16 @@ fn re_pgm_serves_sealed_sorted_segment_lookups() {
 
 #[test]
 fn large_sealed_segment_persists_ptrhash_with_zero_cold_rebuild() {
-    let alloc = Kept(MemTag::Store);
-    let mut store = must_ok(Driven::with(Sim::new(37, Faults::default()), Path::new("/sim"), config(0, 1, alloc), alloc), "open writer");
+    let alloc = Global;
+    let mut store = must_ok(
+        Driven::with(
+            Sim::new(37, Faults::default()),
+            Path::new("/sim"),
+            config(0, 1, alloc),
+            alloc,
+        ),
+        "open writer",
+    );
     let count = 16_500u32;
     for n in 0..count {
         must_ok(store.put(key(n), Namespace::LOCAL, Tag(1), &n.to_le_bytes()), "put record");
@@ -102,8 +124,16 @@ fn large_sealed_segment_persists_ptrhash_with_zero_cold_rebuild() {
 
 #[test]
 fn lthash_ribbon_ptrhash_track_and_probe_a_sealed_segment() {
-    let alloc = Kept(MemTag::Store);
-    let mut store = must_ok(Driven::with(Sim::new(37, Faults::default()), Path::new("/sim"), config(0, 1, alloc), alloc), "open writer");
+    let alloc = Global;
+    let mut store = must_ok(
+        Driven::with(
+            Sim::new(37, Faults::default()),
+            Path::new("/sim"),
+            config(0, 1, alloc),
+            alloc,
+        ),
+        "open writer",
+    );
     let mut expected = LtHash::zero();
     assert_eq!(store.core().segment_set_checksum(), expected.checksum());
     for batch in 0..2u32 {
@@ -136,9 +166,12 @@ fn lthash_ribbon_ptrhash_track_and_probe_a_sealed_segment() {
     assert_eq!(probes.cold_rebuilds, 0);
 
     store.disable_auto_merge();
-    for batch in 0..blaze_int::Cast::<usize, u32>::narrow_or_stop(TIER_SEGMENTS_MOST) {
+    for batch in 0..u32::try_from(TIER_SEGMENTS_MOST).expect("integer must fit") {
         let n = 5000 + batch;
-        must_ok(store.put(key(n), Namespace::LOCAL, Tag(1), &n.to_le_bytes()), "put another segment");
+        must_ok(
+            store.put(key(n), Namespace::LOCAL, Tag(1), &n.to_le_bytes()),
+            "put another segment",
+        );
         must_ok(store.commit_with(&[]), "commit another segment");
     }
     let before = store.core().segments();

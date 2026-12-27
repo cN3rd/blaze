@@ -18,7 +18,6 @@
 //! root's: its indexes live, what they hold not) fails the first claim: the program's records
 //! are swept while the root that reaches them lives.
 
-use blaze_own::cap::VecCompat;
 use std::{alloc::Global, time::Duration};
 
 use blaze_core::{
@@ -31,9 +30,6 @@ use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag},
     store::{ENTRY, FOOTER, HEADER},
 };
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::cap;
 
 use super::{
     core::{GRACE_NS, LEASE_NS, Liveness, Plain, PlainConfig, Plant, ROOT_LIFE_NS, TAGS},
@@ -60,10 +56,10 @@ fn dir() -> FileName {
     must_some(FileName::new("plain"), "store directory")
 }
 
-fn cfg(n: u64, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new();
+fn cfg(n: u64, root: &Global) -> PlainConfig<&Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(),
@@ -112,11 +108,11 @@ pub(super) struct World<'f> {
     pub(super) sim: Sim,
     pub(super) next: u64,
     pub(super) plant: Plant,
-    pub(super) root: &'f Frame,
+    pub(super) root: &'f Global,
 }
 
 /// A process's store, its tables in the test's frame.
-pub(super) type Store<'f> = Plain<&'f Frame>;
+pub(super) type Store<'f> = Plain<&'f Global>;
 
 impl<'f> World<'f> {
     /// A process's store, opened whole on the head as it is now.
@@ -192,17 +188,20 @@ impl<'f> World<'f> {
 }
 
 /// Which of `records` do not read back with their own bytes in a fresh reader.
-fn unreadable(w: &mut World<'_>, records: impl Iterator<Item = u32>) -> Result<cap::Vec<u32>, String> {
+fn unreadable(w: &mut World<'_>, records: impl Iterator<Item = u32>) -> Result<Vec<u32>, String> {
     let r = w.open(Plant::None)?;
-    let mut found = cap::Vec::new();
+    let mut found = Vec::new();
     found.extend(records.filter(|&n| r.get(&key(n)).map(|it| it.bytes.to_vec()) != Some(value(n))));
     Ok(found)
 }
 
 /// Which of `records` still read in a fresh reader.
-pub(super) fn readable(w: &mut World<'_>, records: impl Iterator<Item = u32>) -> Result<cap::Vec<u32>, String> {
+pub(super) fn readable(
+    w: &mut World<'_>,
+    records: impl Iterator<Item = u32>,
+) -> Result<Vec<u32>, String> {
     let r = w.open(Plant::None)?;
-    let mut found = cap::Vec::new();
+    let mut found = Vec::new();
     found.extend(records.filter(|&n| r.get(&key(n)).is_some()));
     Ok(found)
 }
@@ -224,17 +223,17 @@ fn live_bytes(w: &mut World<'_>, records: impl Iterator<Item = u32>, extra: &[Ke
 }
 
 /// What the history showed: each claim broken, in words. Empty: every claim held.
-fn history(plant: Plant, root: &Frame) -> Result<cap::Vec<String>, String> {
+fn history(plant: Plant, root: &Global) -> Result<Vec<String>, String> {
     let mut w = World { sim: Sim::new(41, Faults::default()), next: 0, plant, root };
-    let mut problems = cap::Vec::new();
+    let mut problems = Vec::new();
     // 1. The program's records, their index named by two roots of two lives; a plain root's
     // few; and dead records, all in one segment.
-    let mut puts = cap::Vec::new();
+    let mut puts = Vec::new();
     puts.extend(program().chain(plain()).chain(dead()));
     puts.sort_unstable();
-    let mut named = cap::Vec::with_capacity((PROGRAM as usize));
+    let mut named = Vec::with_capacity((PROGRAM as usize));
     named.extend(program().map(key));
-    let mut direct = cap::Vec::with_capacity((PLAIN as usize));
+    let mut direct = Vec::with_capacity((PLAIN as usize));
     direct.extend(plain().map(key));
     let mut index = None;
     w.command(
@@ -263,7 +262,7 @@ fn history(plant: Plant, root: &Frame) -> Result<cap::Vec<String>, String> {
     }
     // 2. Garbage commands, each folding a slice; the clock past every lease and grace.
     for g in 0..GARBAGE {
-        let mut garbage = cap::Vec::with_capacity(32);
+        let mut garbage = Vec::with_capacity(32);
         garbage.extend(GARBAGE_FROM + g * 32..GARBAGE_FROM + (g + 1) * 32);
         w.command(&garbage, |_| Ok(()), true)?;
         w.sim.advance(MINUTE);
@@ -327,7 +326,7 @@ fn history(plant: Plant, root: &Frame) -> Result<cap::Vec<String>, String> {
 #[test]
 fn an_indexed_root_keeps_what_its_indexes_hold() {
     let root = test_root();
-    { 
+    {
         let problems = must_ok(history(Plant::None, &root), "run indexed root history");
         assert!(problems.is_empty(), "{:?}", problems.as_slice());
         std::println!("indexed roots: {PROGRAM} records through one index kept by 2 roots; {DEAD} dead swept; expiry lets go");
@@ -340,9 +339,14 @@ fn an_indexed_root_keeps_what_its_indexes_hold() {
 #[test]
 fn reach_that_does_not_follow_an_index_is_caught() {
     let root = test_root();
-    { 
-        let problems = must_ok(history(Plant::IndexNotFollowed, &root), "run history with unfollowed index");
-        assert!(problems.iter().any(|it| it.contains("a live root reaches do not read back")), "the planted reach was not caught: {:?}", problems.as_slice());
+    {
+        let problems =
+            must_ok(history(Plant::IndexNotFollowed, &root), "run history with unfollowed index");
+        assert!(
+            problems.iter().any(|it| it.contains("a live root reaches do not read back")),
+            "the planted reach was not caught: {:?}",
+            problems.as_slice()
+        );
         std::println!("indexed roots control: the index not followed: {}", problems[0]);
     }
 }

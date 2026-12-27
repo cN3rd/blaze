@@ -24,7 +24,6 @@
 //! cleanup flipping under the lock on its own (`Plant::SliceFlipsAlone`), and a commit that
 //! flips without carrying what was swept under it (`Plant::CarrySkipped`).
 
-use blaze_own::cap::VecCompat;
 use std::{
     alloc::Global,
     collections::{BTreeMap, BTreeSet},
@@ -41,11 +40,6 @@ use blaze_keyed::{
     kind::{Namespace, Tag},
     store::{ENTRY, FOOTER, HEADER, StoreError},
 };
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::cap;
-use blaze_own::replace_linear;
 
 use super::{
     core::{GRACE_NS, LEASE_NS, Liveness, Plain, PlainConfig, Plant, ROOT_LIFE_NS, TAGS},
@@ -66,10 +60,10 @@ fn dir() -> FileName {
     must_some(FileName::new("plain"), "a name")
 }
 
-fn cfg(n: u64, boot: u64, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new();
+fn cfg(n: u64, boot: u64, root: &Global) -> PlainConfig<&Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(),
@@ -133,7 +127,7 @@ enum Step {
 }
 
 /// A process's store, its tables in the history's frame.
-type Store<'f> = Plain<&'f Frame>;
+type Store<'f> = Plain<&'f Global>;
 
 struct Proc<'f, 'j> {
     store: Store<'f>,
@@ -144,7 +138,7 @@ struct Proc<'f, 'j> {
 
 struct World<'f> {
     /// The frame every process's store keeps its tables in, made by the test (or per cut).
-    root: &'f Frame,
+    root: &'f Global,
     sim: Sim,
     boot: u64,
     next: u64,
@@ -162,7 +156,7 @@ struct World<'f> {
     /// (`Plain::carried`): the reach point of the carry.
     carried: u64,
     /// Every other refusal or break, by what it was.
-    errors: cap::Vec<String>,
+    errors: Vec<String>,
     /// Completions seen: where a cut is.
     seen: u64,
     /// The nonce of the command that died holding its lease.
@@ -170,7 +164,7 @@ struct World<'f> {
 }
 
 impl<'f> World<'f> {
-    fn new(seed: u64, plant: Plant, root: &'f Frame) -> World<'f> {
+    fn new(seed: u64, plant: Plant, root: &'f Global) -> World<'f> {
         World {
             root,
             sim: Sim::new(seed, Faults::default()),
@@ -182,7 +176,7 @@ impl<'f> World<'f> {
             slices: 0,
             swept_under: 0,
             carried: 0,
-            errors: cap::Vec::new(),
+            errors: Vec::new(),
             seen: 0,
             dead: None,
         }
@@ -227,7 +221,7 @@ fn next_step(w: &mut World<'_>, p: &mut Proc<'_, '_>) {
                     (&[][..], Some(("unlink", ROOT_LIFE_NS, false)))
                 }
             };
-            let mut named = cap::Vec::with_capacity(records.len());
+            let mut named = Vec::with_capacity(records.len());
             for &n in records {
                 let k = key(n);
                 w.model.insert(k, n);
@@ -285,7 +279,7 @@ fn next_step(w: &mut World<'_>, p: &mut Proc<'_, '_>) {
 fn wave(w: &mut World<'_>, jobs: &[Job], cut: Option<u64>) -> bool {
     // process() takes consecutive ids, and cfg() assigns each a TAGS-wide range.
     let first_range = w.next + 1;
-    let mut procs = cap::Vec::with_capacity(jobs.len());
+    let mut procs = Vec::with_capacity(jobs.len());
     for job in jobs {
         let (store, effects, nonce) = w.process(w.plant);
         if matches!(job, Job::Dies { .. }) {
@@ -397,7 +391,7 @@ fn rooted(w: &World<'_>, r: &Store<'_>) ->Result<BTreeSet<Key>, String> {
 }
 
 /// The oracle's first claim: what does not read back of what an unexpired root names.
-fn unreadable(w: &mut World<'_>, out: &mut cap::Vec<String>) {
+fn unreadable(w: &mut World<'_>, out: &mut Vec<String>) {
     let r = match reader(w) {
         Ok(r) => r,
         Err(why) => return out.push(why),
@@ -441,12 +435,12 @@ fn bytes(w: &mut World<'_>) ->Result<(u64, u64, u64), String> {
 
 /// What a history showed.
 struct Outcome {
-    problems: cap::Vec<String>,
+    problems: Vec<String>,
     waits_on_cleanup: u32,
     slices: u32,
     swept_under: u32,
     carried: u64,
-    errors: cap::Vec<String>,
+    errors: Vec<String>,
     /// The dead holder's lease, still named after it expired.
     dead_lease_left: bool,
     /// Of the dead holder's records: read back while its lease lived, and after it expired.
@@ -468,17 +462,26 @@ fn dead_records() -> Vec<u32> {
 }
 
 /// `commands` commands of checkouts, `per_wave` at a time, every one folding a slice.
-fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame) -> Outcome {
+fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Global) -> Outcome {
     let mut w = World::new(seed, plant, root);
     let mut rng = Rng(seed);
-    let mut versions = [[0u32; (SLOTS as usize)]; blaze_int::Cast::<u64, usize>::narrow_or_stop(CHECKOUTS)];
-    let mut problems = cap::Vec::new();
+    let mut versions = [[0u32; SLOTS as usize]; CHECKOUTS as usize];
+    let mut problems = Vec::new();
     let short = (8_000_000..8_000_010).collect();
-    wave(&mut w, &[Job::Answer { root: "short".to_owned(), records: short, life_ns: 30 * 60 * 1_000_000_000, fold: false }], None);
+    wave(
+        &mut w,
+        &[Job::Answer {
+            root: "short".to_owned(),
+            records: short,
+            life_ns: 30 * 60 * 1_000_000_000,
+            fold: false,
+        }],
+        None,
+    );
     let mut dead_kept = (0, 0);
     let (mut ran, mut waves) = (0u32, 0u32);
     while ran < commands {
-        let mut jobs = cap::Vec::with_capacity((per_wave as usize) + 1);
+        let mut jobs = Vec::with_capacity((per_wave as usize) + 1);
         for _ in 0..per_wave {
             let c = rng.below(CHECKOUTS);
             let checkout = &mut versions[must_ok(usize::try_from(c), "checkout fits in usize")];
@@ -531,7 +534,18 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame) 
             (0, 0, 0)
         }
     };
-    Outcome { problems, waits_on_cleanup: w.waits_on_cleanup, slices: w.slices, swept_under: w.swept_under, carried: w.carried, errors: core::mem::replace(&mut w.errors, cap::Vec::new()), dead_lease_left, dead_kept, short_root_left, disk }
+    Outcome {
+        problems,
+        waits_on_cleanup: w.waits_on_cleanup,
+        slices: w.slices,
+        swept_under: w.swept_under,
+        carried: w.carried,
+        errors: core::mem::replace(&mut w.errors, Vec::new()),
+        dead_lease_left,
+        dead_kept,
+        short_root_left,
+        disk,
+    }
 }
 
 /// The invariant: concurrent commands folding cleanup slices without a lock keep every record reached by an unexpired root, never wait on cleanup, expire dead holders' leases, and keep segment bytes bounded.
@@ -541,7 +555,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame) 
 #[test]
 fn a_thousand_commands_keep_what_roots_reach_wait_on_no_cleanup_and_hold_twice_the_live_bytes() {
     let root = test_root();
-    { 
+    {
         let out = history(1, Plant::None, 1000, 3, &root);
         assert!(out.errors.is_empty(), "{:?}", out.errors.as_slice());
         assert!(out.problems.is_empty(), "{:?}", out.problems.as_slice());
@@ -572,7 +586,7 @@ fn a_thousand_commands_keep_what_roots_reach_wait_on_no_cleanup_and_hold_twice_t
 #[test]
 fn the_oracle_catches_a_skipped_root_a_lease_that_never_expires_and_cleanup_under_the_lock() {
     let root = test_root();
-    { 
+    {
         let out = history(2, Plant::ReachSkipsRoot, 240, 3, &root);
         assert!(out.caught(), "the planted reach that skips a root went unseen");
         println!("cleanup, planted ReachSkipsRoot: caught ({} unreadable, {} errors)", out.problems.len(), out.errors.len());
@@ -591,7 +605,7 @@ fn the_oracle_catches_a_skipped_root_a_lease_that_never_expires_and_cleanup_unde
 #[test]
 fn a_commit_a_slice_lands_under_carries_its_records_forward_and_a_skipped_carry_is_caught() {
     let root = test_root();
-    { 
+    {
         let out = history(5, Plant::None, 600, 4, &root);
         assert!(out.errors.is_empty(), "{:?}", out.errors.as_slice());
         assert!(out.problems.is_empty(), "{:?}", out.problems.as_slice());
@@ -603,12 +617,12 @@ fn a_commit_a_slice_lands_under_carries_its_records_forward_and_a_skipped_carry_
 
 /// Twelve commands of two checkouts that each change half their records, then a wave of two
 /// folding commands cut at completion `at` (`None`: not cut).
-fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Frame) -> (cap::Vec<String>, bool) {
+fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Global) -> (Vec<String>, bool) {
     let mut w = World::new(17, plant, root);
     let mut rng = Rng(17);
     let mut versions = [[0u32; (SLOTS as usize)]; 2];
-    fn jobs_of(rng: &mut Rng, versions: &mut [[u32; (SLOTS as usize)]; 2], fold: bool) -> cap::Vec<Job> {
-        let mut jobs = cap::Vec::with_capacity(2);
+    fn jobs_of(rng: &mut Rng, versions: &mut [[u32; (SLOTS as usize)]; 2], fold: bool) -> Vec<Job> {
+        let mut jobs = Vec::with_capacity(2);
         for (c, checkout) in (0..2u64).zip(versions.iter_mut()) {
             for slot in 0..(SLOTS as usize) {
                 if rng.below(2) == 0 {
@@ -635,7 +649,7 @@ fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Frame) -> (cap
     } else {
         w.sim.processes_died();
     }
-    let mut problems = cap::Vec::new();
+    let mut problems = Vec::new();
     unreadable(&mut w, &mut problems);
     problems.extend_from_slice(w.errors.as_slice());
     (problems, cut)
@@ -649,7 +663,7 @@ fn torn(plant: Plant) -> (u32, u32) {
     for power in [false, true] {
         for at in 0..2_000u64 {
             let root = test_root();
-            let cut = { 
+            let cut = {
                 let (problems, cut) = cut_history(plant, Some(at), power, &root);
                 if !problems.is_empty() {
                     bad += 1;
@@ -670,7 +684,7 @@ fn torn(plant: Plant) -> (u32, u32) {
 #[test]
 fn every_cut_of_a_folded_slice_keeps_what_roots_reach_and_an_early_unlink_is_caught() {
     let root = test_root();
-    { 
+    {
         let (problems, _) = cut_history(Plant::None, None, false, &root);
         assert!(problems.is_empty(), "the uncut history: {:?}", problems.as_slice());
     }

@@ -3,8 +3,8 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_int::{Int, Narrowed};
-use blaze_own::AllocFailure;
+use std::collections::TryReserveError as AllocFailure;
+use std::num::TryFromIntError as Narrowed;
 use std::vec::Vec;
 
 const SCALE: u32 = 12;
@@ -29,7 +29,7 @@ fn frequencies(input: &[u8]) -> [u32; 256] {
             *count += 1;
         }
     }
-    let present = counts.iter().filter(|&&count| count != 0).count().widen_to::<u128>();
+    let present = (counts.iter().filter(|&&count| count != 0).count() as u128);
     let budget = u128::from(TOTAL) - present;
     let mut prefix = 0u128;
     let mut previous = 0;
@@ -39,7 +39,7 @@ fn frequencies(input: &[u8]) -> [u32; 256] {
         }
         prefix += u128::from(count);
         // prefix <= input.len(), so the quotient cannot exceed TOTAL.
-        let apportioned = (prefix * budget / input.len().widen_to::<u128>()).saturate::<u32>();
+        let apportioned = u32::try_from((prefix * budget / (input.len() as u128))).unwrap_or(u32::MAX);
         let frequency = 1 + apportioned - previous;
         previous = apportioned;
         frequency
@@ -65,15 +65,20 @@ pub fn encode(input: &[u8]) -> Result<Vec<u8>, Error> {
     let frequencies = frequencies(input);
     let present = frequencies.iter().filter(|&&frequency| frequency != 0).count();
     let header = if present == 1 { 3 } else { 2 + present * 3 + LANES * 4 };
-    let mut out = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(header) {
+    let mut out = match {
+        let mut values = Vec::new();
+        values.try_reserve(header).map(|()| values)
+    } {
         Ok(out) => out,
         Err(error) => return Err(Error::Allocation(error.into())),
     };
-    out.extend_from_slice(&present.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes());
-    for (symbol, &frequency) in (0..=u8::MAX).zip(frequencies.iter()).filter(|&(_, &frequency)| frequency != 0) {
+    out.extend_from_slice(&u16::try_from(present).map_err(Error::Narrow)?.to_le_bytes());
+    for (symbol, &frequency) in
+        (0..=u8::MAX).zip(frequencies.iter()).filter(|&(_, &frequency)| frequency != 0)
+    {
         out.push(symbol);
         if present > 1 {
-            out.extend_from_slice(&frequency.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes());
+            out.extend_from_slice(&u16::try_from(frequency).map_err(Error::Narrow)?.to_le_bytes());
         }
     }
     if present == 1 {
@@ -99,13 +104,13 @@ pub fn encode(input: &[u8]) -> Result<Vec<u8>, Error> {
                 len += 2;
                 *state >>= 16;
             }
-            let quotient = ((u64::from(*state) * reciprocal) >> 32).narrow::<u32>().map_err(Error::Narrow)?;
+            let quotient = u32::try_from(((u64::from(*state) * reciprocal) >> 32)).map_err(Error::Narrow)?;
             let remainder = *state - quotient * frequency;
             let correction = u32::from(remainder >= frequency);
             *state = ((quotient + correction) << SCALE) + remainder - correction * frequency + start;
         }
         let emitted = words.get(..len).ok_or(Error::State)?;
-        out.try_reserve(emitted.len()).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+        out.try_reserve(emitted.len()).map_err(Error::Allocation)?;
         out.extend_from_slice(emitted);
     }
     out.get_mut(header..).ok_or(Error::Length)?.reverse();
@@ -198,15 +203,15 @@ pub fn decode(input: &[u8], output: &mut [u8]) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use super::{Error, TOTAL, decode, encode, frequencies};
+
+    use super::{Error, TOTAL, decode, encode, frequencies};
     use crate::must_ok;
-    use blaze_own::Erased;
-    use std::vec::Vec;
+
     use blaze_sim::Config;
+    use std::vec::Vec;
 
     fn round_trip(input: &[u8]) -> usize {
-        { 
+        {
             let encoded = must_ok(encode(input), "encode rANS input");
             let model = frequencies(input);
             assert_eq!(model.iter().sum::<u32>(), if input.is_empty() { 0 } else { TOTAL });
@@ -222,7 +227,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
 
     #[test]
     fn rans_round_trips_short_constant_and_seeded_inputs() {
-        { 
+        {
             for len in [0, 1, 2, 3, 4, 5, 15, 16, 17, 255, 256, 257, 4095, 4096, 4097] {
                 let constant = Vec::from_iter(core::iter::repeat_n(255, len));
                 assert_eq!(round_trip(&constant), if len == 0 { 0 } else { 3 });
@@ -253,7 +258,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
         blaze_sim::check(Config::cases(128), |tape| {
             let len = must_ok(usize::try_from(tape.below(1025, "rANS input length")), "input length");
             let alphabet = 1 + tape.below(256, "rANS alphabet size");
-            { 
+            {
                 let mut input = Vec::with_capacity(len);
                 input.extend((0..len)
                     .map(|_| must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")));
@@ -264,7 +269,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
 
     #[test]
     fn rans_compresses_structured_record_columns() {
-        { 
+        {
             let mut input = Vec::new();
             for row in 0..4096u32 {
                 for field in [row % 13, row, row / 4, 0, 0, 0, 0, 0] {
@@ -279,7 +284,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
 
     #[test]
     fn rans_rejects_bad_models_states_and_stream_lengths() {
-        { 
+        {
             let mut input = Vec::with_capacity(1025);
             input.extend((0..7u8).cycle().take(1025));
             let encoded = must_ok(encode(&input), "encode rANS input");

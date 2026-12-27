@@ -213,6 +213,12 @@ mod aligned_tests;
 #[cfg(test)]
 mod arena_tests;
 #[cfg(test)]
+mod beside_tests;
+#[cfg(test)]
+mod bottom_tests;
+#[cfg(test)]
+mod budget_tests;
+#[cfg(test)]
 mod cleanup_tests;
 #[cfg(test)]
 mod concurrent_compact_tests;
@@ -222,14 +228,6 @@ mod enospc_gc_tests;
 mod frontier_tests;
 #[cfg(test)]
 mod index_tests;
-#[cfg(test)]
-mod beside_tests;
-#[cfg(test)]
-mod sidecar_tests;
-#[cfg(test)]
-mod bottom_tests;
-#[cfg(test)]
-mod budget_tests;
 #[cfg(test)]
 mod lazy_tests;
 #[cfg(test)]
@@ -248,15 +246,14 @@ mod segment_cap_recovery_tests;
 #[cfg(test)]
 mod segment_resurrect_tests;
 #[cfg(test)]
+mod sidecar_tests;
+#[cfg(test)]
 mod tests;
 
-/// A test's allocator: a frame the test makes at its top and owns, handed down to every helper
-/// that builds the test's world (rule 75: no test reaches for the process's heap). Its blocks
-/// come from blaze-mem's own regions and go back when the frame drops, after everything made in
-/// it; a bump frame frees nothing before that, which no test's assertion reads.
+/// A test's allocator, handed down to helpers building its world.
 #[cfg(test)]
-pub(crate) fn test_root() -> blaze_mem::Frame {
-    crate::must_ok(blaze_mem::Frame::new(blaze_mem::Tag::Store), "a test's frame")
+pub(crate) fn test_root() -> std::alloc::Global {
+    std::alloc::Global
 }
 
 /// Convert a test error into its oracle's text finding.

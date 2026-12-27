@@ -19,7 +19,6 @@ use blaze_keyed::{
     kind::{Namespace, Tag},
     store::StoreError,
 };
-use blaze_mem::Frame;
 
 use super::{
     core::{LockStep, LockWaited, Plain, PlainConfig, TAGS},
@@ -34,10 +33,10 @@ const BOUND_NS: u64 = 60_000_000_000;
 /// Both strategies of the seam (rule 78): every simulated test below runs under each.
 const STEPS: [LockStep; 2] = [LockStep::Backoff, LockStep::Fixed];
 
-fn cfg(nonce: u64, lock_step: LockStep, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new();
+fn cfg(nonce: u64, lock_step: LockStep, root: &Global) -> PlainConfig<&Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "a name"),
@@ -59,7 +58,7 @@ fn flip_file() -> FileName {
 }
 
 /// Runs `store` until nothing of it is in flight, or `polls` polls; whether it settled.
-fn drive(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, polls: u32) -> bool {
+fn drive(sim: &mut Sim, store: &mut Plain<&Global>, effects: &mut Vec<Effect>, polls: u32) -> bool {
     let mut done = Vec::new();
     for _ in 0..polls {
         sim.submit(effects);
@@ -77,7 +76,12 @@ fn drive(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, po
 
 /// An opened store with one record put, its commit asked while another process holds the flip
 /// lock.
-fn committing_under_a_held_lock<'f>(sim: &mut Sim, nonce: u64, lock_step: LockStep, root: &'f Frame) -> (Plain<&'f Frame>, Vec<Effect>) {
+fn committing_under_a_held_lock<'f>(
+    sim: &mut Sim,
+    nonce: u64,
+    lock_step: LockStep,
+    root: &'f Global,
+) -> (Plain<&'f Global>, Vec<Effect>) {
     let mut store = Plain::new(cfg(nonce, lock_step, root), root);
     let mut effects = Vec::new();
     // A commit lays out against a whole store (core.rs `commit_records`): the eager open.

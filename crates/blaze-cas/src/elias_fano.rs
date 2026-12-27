@@ -17,10 +17,10 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_int::{Int, Narrowed};
-use blaze_own::AllocFailure;
-use std::vec::Vec;
 use core::alloc::Allocator;
+use std::collections::TryReserveError as AllocFailure;
+use std::num::TryFromIntError as Narrowed;
+use std::vec::Vec;
 
 const MAGIC: &[u8; 8] = b"BEF128\x01\0";
 const HEADER: usize = 16;
@@ -29,10 +29,12 @@ const BLOCK: usize = 128;
 const UNIFORM: u64 = 1 << 63;
 
 /// Encoding errors and reasons a byte image cannot be borrowed safely.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     /// Input decreased at this index. Equal adjacent values are supported.
-    Unsorted { index: usize },
+    Unsorted {
+        index: usize,
+    },
     /// A count or encoded size cannot be represented on this host.
     TooLarge,
     /// The caller's allocator refused the output buffer.
@@ -51,12 +53,6 @@ pub struct EliasFano<A: Allocator> {
     bytes: Vec<u8>,
     alloc: A,
     len: usize,
-}
-
-impl<A: Allocator> Drop for EliasFano<A> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.bytes, Vec::new()));
-    }
 }
 
 /// Proof that the borrowed image is structurally valid and nondecreasing.
@@ -84,11 +80,13 @@ impl Layout {
     fn new(span: u64, n: usize, uniform: bool) -> Option<Self> {
         let Ok(count) = u8::try_from(n) else { return None };
         if span == 0 || uniform {
-            let stride = if uniform { span / (n - 1).widen_to::<u64>() } else { 0 };
+            let stride = if uniform { span / ((n - 1) as u64) } else { 0 };
             return Some(Self { stride, high_bits: 0, count, width: 0 });
         }
-        let quotient = span / n.widen_to::<u64>();
-        let Ok(width) = u8::try_from(63u32.saturating_sub(quotient.leading_zeros())) else { return None };
+        let quotient = span / (n as u64);
+        let Ok(width) = u8::try_from(63u32.saturating_sub(quotient.leading_zeros())) else {
+            return None;
+        };
         let Ok(high) = u16::try_from(span >> width) else { return None };
         let high_bits = high.checked_add(u16::from(count))?;
         Some(Self { stride: 0, high_bits, count, width })
@@ -108,10 +106,10 @@ impl Layout {
 }
 
 fn uniform_stride(span: u64, n: usize) -> Option<u64> {
-    if span == 0 || n < 3 || span % (n - 1).widen_to::<u64>() != 0 {
+    if span == 0 || n < 3 || span % ((n - 1) as u64) != 0 {
         return None;
     }
-    Some(span / (n - 1).widen_to::<u64>())
+    Some(span / ((n - 1) as u64))
 }
 
 fn block_layout<T: Copy + Into<u64>>(block: &[T]) -> Result<(u64, u64, Layout), Error> {
@@ -154,7 +152,7 @@ fn low_at(bytes: &[u8], width: usize, index: usize) -> Option<u64> {
     word.get_mut(..size)?.copy_from_slice(bytes.get(start..start + size)?);
     let field = (u128::from_le_bytes(word) >> (bit % 8)) & ((1u128 << width) - 1);
     // The mask retains at most 63 bits.
-    Some(field.saturate::<u64>())
+    Some(u64::try_from(field).unwrap_or(u64::MAX))
 }
 
 fn write_low(bytes: &mut [u8], width: usize, index: usize, value: u64) -> Result<(), Error> {
@@ -211,7 +209,7 @@ impl<A: Allocator> EliasFano<A> {
     }
 
     fn encode_values<T: Copy + Into<u64>>(values: &[T], alloc: A) -> Result<Self, Error> {
-        let count = values.len().widen_to::<u64>();
+        let count = (values.len() as u64);
         for (i, (&a, &b)) in values.iter().zip(values.iter().skip(1)).enumerate() {
             if a.into() > b.into() {
                 return Err(Error::Unsorted { index: i + 1 });
@@ -223,11 +221,18 @@ impl<A: Allocator> EliasFano<A> {
             size = size.checked_add(block_layout(block)?.2.bytes()).ok_or(Error::TooLarge)?;
         }
         // Vec cannot hold a buffer exceeding isize::MAX even on a 64-bit host.
-        if isize::try_from(size).is_err() || size.widen_to::<u128>() >= u128::from(UNIFORM) {
+        if isize::try_from(size).is_err() || (size as u128) >= u128::from(UNIFORM) {
             return Err(Error::TooLarge);
         }
-        let bytes = { 
-            match blaze_own::cap::try_from_elem(0u8, size) {
+        let bytes = {
+            match {
+                let mut values = Vec::new();
+                values.try_reserve(size).map(|()| values)
+            }
+            .map(|mut values| {
+                values.resize(size, 0u8);
+                values
+            }) {
                 Ok(bytes) => bytes,
                 Err(error) => return Err(Error::Allocation(error)),
             }
@@ -242,14 +247,14 @@ impl<A: Allocator> EliasFano<A> {
             let entry = HEADER + b * DIRECTORY;
             bytes.get_mut(entry..entry + 8).ok_or(Error::InvalidLayout)?.copy_from_slice(&base.to_le_bytes());
             bytes.get_mut(entry + 8..entry + 16).ok_or(Error::InvalidLayout)?.copy_from_slice(&last.to_le_bytes());
-            let offset = (cursor - payload).widen_to::<u64>() | (u64::from(layout.stride != 0) * UNIFORM);
+            let offset = ((cursor - payload) as u64) | (u64::from(layout.stride != 0) * UNIFORM);
             bytes.get_mut(entry + 16..entry + DIRECTORY).ok_or(Error::InvalidLayout)?.copy_from_slice(&offset.to_le_bytes());
             if layout.high_bits != 0 {
                 let (low, high) = bytes.get_mut(cursor..cursor + layout.bytes()).ok_or(Error::InvalidLayout)?.split_at_mut(layout.low_bytes());
                 for (i, value) in block.iter().enumerate() {
                     let delta = (*value).into() - base;
                     write_low(low, usize::from(layout.width), i, delta)?;
-                    let bit = (delta >> layout.width).narrow::<usize>().map_err(Error::Narrow)? + i;
+                    let bit = usize::try_from((delta >> layout.width)).map_err(Error::Narrow)? + i;
                     *high.get_mut(bit / 8).ok_or(Error::InvalidLayout)? |= 1 << (bit % 8);
                 }
             }
@@ -284,11 +289,11 @@ impl BlockView<'_> {
             return None;
         }
         if self.high.is_empty() {
-            return self.base.checked_add(self.layout.stride.checked_mul(index.widen_to::<u64>())?);
+            return self.base.checked_add(self.layout.stride.checked_mul((index as u64))?);
         }
         let upper = select_high(self.high, index)?.checked_sub(index)?;
         let width = usize::from(self.layout.width);
-        self.base.checked_add(((upper.widen_to::<u64>()) << width) | low_at(self.low, width, index)?)
+        self.base.checked_add(((upper as u64) << width) | low_at(self.low, width, index)?)
     }
 
     fn validate(&self, last: u64) -> Result<(), Error> {
@@ -315,12 +320,12 @@ impl BlockView<'_> {
                 let upper = position - rank;
                 // Hostile high bits may exceed u64 after shifting. Validate in
                 // u128 before narrowing or adding the base, never wrapping.
-                let delta = ((upper.widen_to::<u128>()) << width)
+                let delta = (((upper as u128)) << width)
                     | u128::from(low_at(self.low, width, rank).ok_or(Error::InvalidLayout)?);
                 if delta > span || delta < previous || (rank == 0 && delta != 0) {
                     return Err(Error::InvalidValues);
                 }
-                uniform &= stride.is_some_and(|step| delta == u128::from(step) * rank.widen_to::<u128>());
+                uniform &= stride.is_some_and(|step| delta == u128::from(step) * (rank as u128));
                 previous = delta;
                 rank += 1;
                 word &= word - 1;
@@ -340,7 +345,8 @@ impl<'a> EliasFanoView<'a> {
         if bytes.len() < HEADER || crate::prefix::<8>(bytes) != Some(MAGIC) {
             return Err(Error::InvalidHeader);
         }
-        let len = (read_u64(bytes, 8).ok_or(Error::InvalidHeader)?).narrow::<usize>().map_err(Error::Narrow)?;
+        let len = usize::try_from((read_u64(bytes, 8).ok_or(Error::InvalidHeader)?))
+            .map_err(Error::Narrow)?;
         let payload = directory_end(len)?;
         if payload > bytes.len() {
             return Err(Error::InvalidLayout);
@@ -353,7 +359,7 @@ impl<'a> EliasFanoView<'a> {
             let last = read_u64(bytes, entry + 8).ok_or(Error::InvalidLayout)?;
             let offset = read_u64(bytes, entry + 16).ok_or(Error::InvalidLayout)?;
             let uniform = offset & UNIFORM != 0;
-            let offset = (offset & !UNIFORM).narrow::<usize>().map_err(Error::Narrow)?;
+            let offset = usize::try_from((offset & !UNIFORM)).map_err(Error::Narrow)?;
             let span = last.checked_sub(base).ok_or(Error::InvalidValues)?;
             if b != 0 && base < previous {
                 return Err(Error::InvalidValues);
@@ -404,11 +410,12 @@ impl<'a> EliasFanoView<'a> {
         let payload = HEADER + crate::ceil_ratio(self.len, BLOCK) * DIRECTORY;
         let offset = read_u64(self.bytes, entry + 16)?;
         let layout = Layout::new(span, count, offset & UNIFORM != 0)?;
-        let start = match (offset & !UNIFORM).narrow::<usize>() {
+        let start = match usize::try_from((offset & !UNIFORM)) {
             Ok(relative) => payload.checked_add(relative)?,
-            Err(Narrowed { .. }) => return None,
+            Err(_) => return None,
         };
-        let (low, high) = self.bytes.get(start..start.checked_add(layout.bytes())?)?.split_at(layout.low_bytes());
+        let (low, high) =
+            self.bytes.get(start..start.checked_add(layout.bytes())?)?.split_at(layout.low_bytes());
         Some(BlockView { base, layout, low, high })
     }
 
@@ -456,12 +463,12 @@ impl<'a> EliasFanoView<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory_end};
+
+    use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory_end};
     use crate::{must_ok, must_some};
-    use blaze_own::Erased;
-    use std::vec::Vec;
+
     use blaze_sim::Config;
+    use std::vec::Vec;
 
     fn elias_fano_oracle(values: &[u64], view: EliasFanoView<'_>) {
         assert_eq!(view.len(), values.len());
@@ -545,8 +552,9 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
     fn elias_fano_alignment_units_under_five_bits_and_outlier_is_local() {
         let alloc = crate::plain::test_root();
         let mut offset = 1u64 << 35;
-        let erased = Erased::new(&alloc);
-        { let alloc = erased.handle();
+        let erased = &alloc;
+        {
+            let alloc = erased.clone();
             let mut units = Vec::with_capacity(8193);
             for i in 0..8192u64 {
                 offset += i % 4 + 1;
@@ -574,8 +582,9 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
     #[test]
     fn elias_fano_dense_nonuniform_offsets_use_under_four_bits_per_entry() {
         let alloc = crate::plain::test_root();
-        let erased = Erased::new(&alloc);
-        { let alloc = erased.handle();
+        let erased = &alloc;
+        {
+            let alloc = erased.clone();
             let mut units = Vec::with_capacity(8192);
             units.extend((0..8192u64).map(|i| (1u64 << 35) + i + i / 4));
             let encoded = must_ok(EliasFano::encode(&units, &alloc), "encode offsets");
@@ -604,7 +613,7 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
 
         // An mmap subrange need not be word-aligned. Borrow it as bytes, with
         // neither a copy nor a native-endian/aligned integer cast in the view.
-        { 
+        {
             let mut unaligned = Vec::with_capacity(encoded.as_bytes().len() + 1);
             unaligned.push(0xff);
             unaligned.extend_from_slice(encoded.as_bytes());
@@ -617,13 +626,14 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
     #[test]
     fn elias_fano_malformed_layout_values_and_truncations() {
         let alloc = crate::plain::test_root();
-        let erased = Erased::new(&alloc);
+        let erased = &alloc;
         let values: [u64; 129] = core::array::from_fn(|i| (i as u64) * 3);
         let encoded = must_ok(EliasFano::encode(&values, &alloc), "encode offsets");
         for end in 0..encoded.as_bytes().len() {
             assert!(EliasFanoView::new(&encoded.as_bytes()[..end]).is_err());
         }
-        { let alloc = erased.handle();
+        {
+            let alloc = erased.clone();
             let mut bytes = <[_]>::to_vec(encoded.as_bytes());
             bytes.push(0);
             assert!(matches!(EliasFanoView::new(&bytes), Err(Error::InvalidLayout)));
@@ -683,10 +693,10 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
     #[test]
     fn elias_fano_malformed_mutation_property_accepts_only_canonical_images() {
         let alloc = crate::plain::test_root();
-        let erased = Erased::new(&alloc);
+        let erased = &alloc;
         let values: [u64; BLOCK + 1] = core::array::from_fn(|i| (i as u64) * 5);
         let encoded = must_ok(EliasFano::encode(&values, &alloc), "encode offsets");
-        { 
+        {
             let mut extended = <[_]>::to_vec(encoded.as_bytes());
             extended[8] ^= 2;
             let view = must_ok(EliasFanoView::new(&extended), "validate offsets");
@@ -695,7 +705,8 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
         }
 
         blaze_sim::check(Config::cases(128), |tape| {
-            { let alloc = erased.handle();
+            {
+                let alloc = erased.clone();
                 let mut bytes = <[_]>::to_vec(encoded.as_bytes());
                 let len = (bytes.len() as u64);
                 let at = must_ok(usize::try_from(tape.below(len, "elias_fano corrupt byte")), "byte index");

@@ -30,9 +30,6 @@ use blaze_machine::{
     CancelAction, CancelReason, EdgeKind, GraphEdge, HandleOp, HandleSlot, Machine, MachineGraph,
     StateId, StateNode, Stopped, Turn,
 };
-use blaze_int::Int;
-use blaze_own::Share;
-use blaze_own::planted::{NoPlant, Planted, Plants};
 
 use crate::Key;
 
@@ -48,8 +45,6 @@ pub enum CasPublishPlant {
     /// closing the open linear `File` handle (caught by `DriverHandler::finish_task`).
     SkipCloseOnError,
 }
-
-impl Plants for CasPublishPlant {}
 
 /// Options for constructing [`CasRecordPublishMachine`] (`#[blaze::args]`, rule 83).
 // #[blaze::args]
@@ -196,19 +191,19 @@ fn cleanup_unexpected_answer<'io, 'a>(answer: FsAnswer<'io, 'a, '_>) -> Option<F
 
 /// Explicit typestate sans-IO machine publishing one content-addressed CAS record durably over
 /// [`FsRequest`].
-pub struct CasRecordPublishMachine<'io, 'a, P: Planted<CasPublishPlant> = NoPlant> {
+pub struct CasRecordPublishMachine<'io, 'a> {
     dir: Dir<'io, ReadWrite>,
     key: Key,
     bytes: u64,
     state: State<'io, 'a>,
-    plant: P,
+    plant: CasPublishPlant,
 }
 
-impl<'io, 'a> CasRecordPublishMachine<'io, 'a, NoPlant> {
+impl<'io, 'a> CasRecordPublishMachine<'io, 'a> {
     /// Creates a production [`CasRecordPublishMachine`] with zero planted bugs.
     #[inline]
     pub fn new(opts: CasPublishOpts<'io, 'a>) -> Self {
-        let bytes = opts.record_buf.len().widen_to::<u64>();
+        let bytes = (opts.record_buf.len() as u64);
         Self {
             dir: opts.dir,
             key: opts.key,
@@ -218,16 +213,16 @@ impl<'io, 'a> CasRecordPublishMachine<'io, 'a, NoPlant> {
                 final_name: opts.final_name,
                 record_buf: opts.record_buf,
             },
-            plant: NoPlant,
+            plant: CasPublishPlant::None,
         }
     }
 }
 
-impl<'io, 'a, P: Planted<CasPublishPlant>> CasRecordPublishMachine<'io, 'a, P> {
+impl<'io, 'a> CasRecordPublishMachine<'io, 'a> {
     /// Creates a [`CasRecordPublishMachine`] carrying a planted-bug seam for DST controls.
     #[inline]
-    pub fn with_plant(opts: CasPublishOpts<'io, 'a>, plant: P) -> Self {
-        let bytes = opts.record_buf.len().widen_to::<u64>();
+    pub fn with_plant(opts: CasPublishOpts<'io, 'a>, plant: CasPublishPlant) -> Self {
+        let bytes = (opts.record_buf.len() as u64);
         Self {
             dir: opts.dir,
             key: opts.key,
@@ -242,7 +237,7 @@ impl<'io, 'a, P: Planted<CasPublishPlant>> CasRecordPublishMachine<'io, 'a, P> {
     }
 }
 
-impl<'io, 'a, P: Planted<CasPublishPlant>> Machine<()> for CasRecordPublishMachine<'io, 'a, P> {
+impl<'io, 'a> Machine<()> for CasRecordPublishMachine<'io, 'a> {
     type Req = FsRequest<'io, 'a>;
     type Out = CasPublished;
     type Err = CasPublishError;
@@ -268,7 +263,7 @@ impl<'io, 'a, P: Planted<CasPublishPlant>> Machine<()> for CasRecordPublishMachi
                     };
                 }
                 let req = dir.open_write(OpenOpts {
-                    path: tmp.share(),
+                    path: tmp.clone(),
                     create: true,
                     truncate: true,
                 });
@@ -365,7 +360,7 @@ impl<'io, 'a, P: Planted<CasPublishPlant>> Machine<()> for CasRecordPublishMachi
             }
             (State::Writing { tmp, final_name, file }, FsAnswer::Written(Ok(buf))) => {
                 buf.release();
-                if plant.has(CasPublishPlant::SkipFlushBeforeRename) {
+                if plant == CasPublishPlant::SkipFlushBeforeRename {
                     Turn::Ask {
                         request: FsRequest::Close(file.close()),
                         next: Self {
@@ -373,7 +368,7 @@ impl<'io, 'a, P: Planted<CasPublishPlant>> Machine<()> for CasRecordPublishMachi
                             key,
                             bytes,
                             state: State::ClosingBeforeRename {
-                                tmp: tmp.share(),
+                                tmp: tmp.clone(),
                                 final_name,
                                 from: RenameFrom::Unsynced(tmp),
                             },
@@ -395,7 +390,7 @@ impl<'io, 'a, P: Planted<CasPublishPlant>> Machine<()> for CasRecordPublishMachi
             }
             (State::Writing { file, .. }, FsAnswer::Written(Err(buf_err))) => {
                 buf_err.buf.release();
-                if plant.has(CasPublishPlant::SkipCloseOnError) {
+                if plant == CasPublishPlant::SkipCloseOnError {
                     abandon_file_for_planted_bug(file);
                     Turn::Fail(CasPublishError::Fs(buf_err.error))
                 } else {
@@ -429,7 +424,7 @@ impl<'io, 'a, P: Planted<CasPublishPlant>> Machine<()> for CasRecordPublishMachi
                 }
             }
             (State::Flushing { .. }, FsAnswer::Flushed(Err((file, err)))) => {
-                if plant.has(CasPublishPlant::SkipCloseOnError) {
+                if plant == CasPublishPlant::SkipCloseOnError {
                     abandon_file_for_planted_bug(file);
                     Turn::Fail(CasPublishError::Fs(err))
                 } else {
@@ -875,14 +870,12 @@ mod tests {
     use blaze_core::handle::{ExitKind, TaskId};
     use blaze_core::request::{DmaBuf, DriverHandlerError, FsError, SimHandler};
     use blaze_core::sim::{Faults, Sim};
+    use blaze_core::with_brand;
     use blaze_ids::Hasher;
     use blaze_machine::{
         CancelAction, DriveError, DriveOpts, GraceBudget, Machine, Stopped, drive, emit_lean,
         verify_graph,
     };
-    use blaze_own::FixedString;
-    use blaze_own::testing::heap;
-    use blaze_own::with_brand;
 
     use super::{
         CasPublishError, CasPublishOpts, CasPublishPlant, CasPublished, CasRecordPublishMachine,
@@ -895,9 +888,9 @@ mod tests {
         let graph = cas_publish_graph();
         assert_eq!(verify_graph(&graph), Ok(()));
 
-        let mut lean = FixedString::<8192>::new();
+        let mut lean = String::new();
         assert_eq!(emit_lean(&graph, &mut lean), Ok(()));
-        let text = must_ok(lean.text(), "Lean output fits in 8192 bytes");
+        let text = lean.as_str();
         assert!(text.contains("namespace CasRecordPublish"), "missing namespace:\n{text}");
         assert!(text.contains("inductive State where"), "missing State:\n{text}");
         assert!(
@@ -914,20 +907,18 @@ mod tests {
 
     #[test]
     fn cas_publish_preserves_the_destination_and_unopened_files() {
-        let h = heap();
-        let alloc = h.alloc();
         let key = Key(Hasher::new("cas name test").update(b"new").finish());
         let file = must_some(FileName::new("record"), "valid record path");
         let mut sim = Sim::new(12, Faults::default());
         sim.change(&file, b"old");
         with_brand(|brand| {
-            let mut handler = SimHandler::new(&mut sim, TaskId(1), brand, alloc);
+            let mut handler = SimHandler::new(&mut sim, TaskId(1), brand);
             let machine = CasRecordPublishMachine::new(CasPublishOpts {
                 dir: handler.root(),
                 key,
                 tmp: file.clone(),
                 final_name: file.clone(),
-                record_buf: DmaBuf::from_slice_in(b"new", alloc),
+                record_buf: DmaBuf::from_slice_in(b"new"),
             });
             let result = drive(&mut handler, &mut (), machine, DriveOpts { max_steps: 16 });
             assert!(matches!(result, Err(DriveError::Machine(CasPublishError::UnexpectedState(_)))));
@@ -939,9 +930,9 @@ mod tests {
                 state: super::State::Opening {
                     tmp: file.clone(),
                     final_name: must_some(FileName::new("other"), "valid record path"),
-                    record_buf: DmaBuf::from_slice_in(b"new", alloc),
+                    record_buf: DmaBuf::from_slice_in(b"new"),
                 },
-                plant: super::NoPlant,
+                plant: super::CasPublishPlant::None,
             };
             let cancelled = waiting.on_cancel(Stopped::cancelled(GraceBudget::DEFAULT), &mut ());
             match cancelled {
@@ -956,7 +947,7 @@ mod tests {
                 key,
                 tmp,
                 final_name: file.clone(),
-                record_buf: DmaBuf::from_slice_in(b"new", alloc),
+                record_buf: DmaBuf::from_slice_in(b"new"),
             });
             let result = drive(&mut handler, &mut (), machine, DriveOpts { max_steps: 16 });
             assert!(matches!(result, Err(DriveError::Machine(CasPublishError::Fs(FsError::Io { .. })))));
@@ -967,19 +958,17 @@ mod tests {
 
     #[test]
     fn cas_publish_nested_record_syncs_its_parents() {
-        let h = heap();
-        let alloc = h.alloc();
         let key = Key(Hasher::new("cas nested test").update(b"new").finish());
         let file = must_some(FileName::new("cas/segments/record"), "valid record path");
         let mut sim = Sim::new(13, Faults::default());
         with_brand(|brand| {
-            let mut handler = SimHandler::new(&mut sim, TaskId(1), brand, alloc);
+            let mut handler = SimHandler::new(&mut sim, TaskId(1), brand);
             let machine = CasRecordPublishMachine::new(CasPublishOpts {
                 dir: handler.root(),
                 key,
                 tmp: must_some(FileName::new("cas/segments/record.tmp"), "valid record path"),
                 final_name: file.clone(),
-                record_buf: DmaBuf::from_slice_in(b"new", alloc),
+                record_buf: DmaBuf::from_slice_in(b"new"),
             });
             let result = drive(&mut handler, &mut (), machine, DriveOpts { max_steps: 1 });
             assert_eq!(result, Ok(CasPublished { key, bytes: 3 }));
@@ -991,9 +980,6 @@ mod tests {
 
     #[test]
     fn cas_publish_machine_commits_durably_over_sim_handler_with_zero_leaks() {
-        let h = heap();
-        let alloc = h.alloc();
-
         // Multi-sector payload (2048 bytes = 4 sectors) so an unflushed crash tears visibly.
         let payload: [u8; 2048] = core::array::from_fn(|i| {
             let [byte, ..] = (i.wrapping_mul(37) ^ 0xA5).to_le_bytes();
@@ -1005,9 +991,9 @@ mod tests {
 
         let mut sim = Sim::new(42, Faults::default());
         with_brand(|brand| {
-            let mut handler = SimHandler::new(&mut sim, TaskId(1), brand, alloc);
+            let mut handler = SimHandler::new(&mut sim, TaskId(1), brand);
             let root = handler.root();
-            let record_buf = DmaBuf::from_slice_in(payload.as_slice(), alloc);
+            let record_buf = DmaBuf::from_slice_in(payload.as_slice());
             let machine = CasRecordPublishMachine::new(CasPublishOpts {
                 dir: root,
                 key,
@@ -1016,7 +1002,7 @@ mod tests {
                 record_buf,
             });
             let outcome = drive(&mut handler, &mut (), machine, DriveOpts { max_steps: 16 });
-            assert_eq!(outcome, Ok(CasPublished { key, bytes: blaze_int::Cast::<usize, u64>::widen(payload.len()) }));
+            assert_eq!(outcome, Ok(CasPublished { key, bytes: payload.len() as u64 }));
             assert_eq!(handler.finish_task(ExitKind::Normal), Ok(0));
         });
 
@@ -1031,9 +1017,9 @@ mod tests {
         for seed in 0u64..32 {
             let mut planted_sim = Sim::new(seed, Faults::default());
             with_brand(|brand| {
-                let mut handler = SimHandler::new(&mut planted_sim, TaskId(2), brand, alloc);
+                let mut handler = SimHandler::new(&mut planted_sim, TaskId(2), brand);
                 let root = handler.root();
-                let record_buf = DmaBuf::from_slice_in(payload.as_slice(), alloc);
+                let record_buf = DmaBuf::from_slice_in(payload.as_slice());
                 let machine = CasRecordPublishMachine::with_plant(
                     CasPublishOpts {
                         dir: root,
@@ -1045,7 +1031,7 @@ mod tests {
                     CasPublishPlant::SkipFlushBeforeRename,
                 );
                 let outcome = drive(&mut handler, &mut (), machine, DriveOpts { max_steps: 16 });
-                assert_eq!(outcome, Ok(CasPublished { key, bytes: blaze_int::Cast::<usize, u64>::widen(payload.len()) }));
+                assert_eq!(outcome, Ok(CasPublished { key, bytes: payload.len() as u64 }));
                 assert_eq!(handler.finish_task(ExitKind::Normal), Ok(0));
             });
             planted_sim.crash();
@@ -1062,9 +1048,6 @@ mod tests {
 
     #[test]
     fn cas_publish_machine_closes_handle_on_fault_and_planted_control_triggers_leak_error() {
-        let h = heap();
-        let alloc = h.alloc();
-
         let payload = [0x5Au8; 1024];
         let key = Key(Hasher::new("cas fault test").update(&payload).finish());
         let tmp = must_some(FileName::new("seg-fault.tmp"), "valid tmp name");
@@ -1076,9 +1059,9 @@ mod tests {
         let mut sim = Sim::new(7, Faults::default());
         sim.fill(tmp.clone(), 0);
         with_brand(|brand| {
-            let mut handler = SimHandler::new(&mut sim, TaskId(10), brand, alloc);
+            let mut handler = SimHandler::new(&mut sim, TaskId(10), brand);
             let root = handler.root();
-            let record_buf = DmaBuf::from_slice_in(&payload, alloc);
+            let record_buf = DmaBuf::from_slice_in(&payload);
             let machine = CasRecordPublishMachine::with_plant(
                 CasPublishOpts {
                     dir: root,
@@ -1102,9 +1085,9 @@ mod tests {
         let mut planted_sim = Sim::new(7, Faults::default());
         planted_sim.fill(tmp.clone(), 0);
         with_brand(|brand| {
-            let mut handler = SimHandler::new(&mut planted_sim, TaskId(11), brand, alloc);
+            let mut handler = SimHandler::new(&mut planted_sim, TaskId(11), brand);
             let root = handler.root();
-            let record_buf = DmaBuf::from_slice_in(&payload, alloc);
+            let record_buf = DmaBuf::from_slice_in(&payload);
             let machine = CasRecordPublishMachine::with_plant(
                 CasPublishOpts {
                     dir: root,

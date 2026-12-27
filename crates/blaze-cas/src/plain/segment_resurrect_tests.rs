@@ -29,7 +29,6 @@ use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag},
     store::StoreError,
 };
-use blaze_mem::Frame;
 use blaze_sim::{Broken, Config as SimConfig, Tape};
 
 use super::{
@@ -90,10 +89,17 @@ fn payload_of(id: u32, len: usize) -> std::vec::Vec<u8> {
     out
 }
 
-fn cfg<'f>(d: &str, n: u64, boot: u64, durable: bool, liveness: Liveness, root: &'f Frame) -> PlainConfig<&'f Frame> {
-    let mut writes = Vec::new();
+fn cfg<'f>(
+    d: &str,
+    n: u64,
+    boot: u64,
+    durable: bool,
+    liveness: Liveness,
+    root: &'f Global,
+) -> PlainConfig<&'f Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(d),
@@ -110,15 +116,27 @@ fn cfg<'f>(d: &str, n: u64, boot: u64, durable: bool, liveness: Liveness, root: 
     }
 }
 
-blaze_sim::plants! {
-    /// Planted-bug control for `already_named` TOCTOU resurrection.
-    enum ResurrectPlant breaks ResurrectBroken {
-        None,
-        /// Restores pre-fix blind push of `already_named` segments in `build` & `named_copy`.
-        AlreadyNamedResurrects => ResurrectBroken::ReaderOpenFailed { .. }
-            | ResurrectBroken::MissingRecord { .. }
-            | ResurrectBroken::CorruptRecord { .. }
-            | ResurrectBroken::MissingSegmentOnDisk { .. },
+/// Planted-bug control for `already_named` TOCTOU resurrection.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ResurrectPlant {
+    None,
+    AlreadyNamedResurrects,
+}
+
+impl ResurrectPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::AlreadyNamedResurrects]);
+
+    fn catches(self, error: &ResurrectBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::AlreadyNamedResurrects => matches!(
+                error,
+                ResurrectBroken::ReaderOpenFailed { .. }
+                    | ResurrectBroken::MissingRecord { .. }
+                    | ResurrectBroken::CorruptRecord { .. }
+                    | ResurrectBroken::MissingSegmentOnDisk { .. }
+            ),
+        }
     }
 }
 
@@ -161,7 +179,12 @@ fn renaming(effects: &[Effect], canonical: &FileName) -> bool {
     effects.iter().any(|eff| matches!(eff, Effect::RenameUnsynced { to, .. } if to == canonical))
 }
 
-fn settle_r(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut Vec<Effect>, doing: &'static str) -> ResurrectResult<()> {
+fn settle_r(
+    sim: &mut Sim,
+    store: &mut Plain<&Global>,
+    effects: &mut Vec<Effect>,
+    doing: &'static str,
+) -> ResurrectResult<()> {
     let mut done: Vec<Completion> = Vec::new();
     for _ in 0..200_000u32 {
         if !effects.is_empty() {
@@ -193,8 +216,8 @@ fn open_r<'f>(
     durable: bool,
     liveness: Liveness,
     plant: Plant,
-    root: &'f Frame,
-) -> ResurrectResult<Plain<&'f Frame>> {
+    root: &'f Global,
+) -> ResurrectResult<Plain<&'f Global>> {
     let n = *next_id;
     *next_id += 1;
     let mut store = Plain::planted(cfg(d, n, boot, durable, liveness, root), root, plant);
@@ -205,7 +228,12 @@ fn open_r<'f>(
     Ok(store)
 }
 
-fn commit_batch_r(sim: &mut Sim, store: &mut Plain<&Frame>, batches: &[&Batch], doing: &'static str) -> ResurrectResult<Option<u64>> {
+fn commit_batch_r(
+    sim: &mut Sim,
+    store: &mut Plain<&Global>,
+    batches: &[&Batch],
+    doing: &'static str,
+) -> ResurrectResult<Option<u64>> {
     let mut effects = Vec::new();
     let wall = sim.wall_ns();
     if let Err(why) = store.commit(batches, wall, &mut effects) {
@@ -219,11 +247,23 @@ fn commit_batch_r(sim: &mut Sim, store: &mut Plain<&Frame>, batches: &[&Batch], 
     }
 }
 
-fn commit_r(sim: &mut Sim, store: &mut Plain<&Frame>, doing: &'static str) -> ResurrectResult<Option<u64>> {
+fn commit_r(
+    sim: &mut Sim,
+    store: &mut Plain<&Global>,
+    doing: &'static str,
+) -> ResurrectResult<Option<u64>> {
     commit_batch_r(sim, store, &[], doing)
 }
 
-fn compact_all_r(sim: &mut Sim, d: &str, next_id: &mut u64, boot: u64, durable: bool, liveness: Liveness, root: &Frame) -> ResurrectResult<()> {
+fn compact_all_r(
+    sim: &mut Sim,
+    d: &str,
+    next_id: &mut u64,
+    boot: u64,
+    durable: bool,
+    liveness: Liveness,
+    root: &Global,
+) -> ResurrectResult<()> {
     let mut gc = open_r(sim, d, next_id, boot, durable, liveness, Plant::None, root)?;
     for _ in 0..8u32 {
         let mut effects = Vec::new();
@@ -253,7 +293,7 @@ fn verify_reader_oracle(
     expected: &[(Key, std::vec::Vec<u8>)],
     is_pointer: bool,
     step: &'static str,
-    root: &Frame,
+    root: &Global,
 ) -> ResurrectResult<()> {
     let n = *next_id;
     *next_id += 1;
@@ -443,7 +483,7 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             proc_a.set_stream_commits(stream_commits);
 
             // Add enough tier-0 segments so Process B merges and retires `seg-X`, then unlink past `GRACE_NS`.
-            for i in 0..blaze_int::Cast::<usize, u32>::narrow_or_stop(TIER_SEGMENTS_MOST) {
+            for i in 0..u32::try_from(TIER_SEGMENTS_MOST).expect("integer must fit") {
                 let mut w = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
                 w.put(key_of(600 + i), Namespace::LOCAL, TAG, &payload_of(600 + i, 64))
                     .map_err(|e| broke_r(ResurrectBroken::Store { doing: "put fill", why: e.into_store(TAG) }))?;
@@ -581,7 +621,7 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             // Now B commits `TIER_SEGMENTS_MOST` (`4`) tiny tier-0 segments and merges tier 0 under
             // `small_tiers` (`<= 2048 B`), retiring `seg_same4` WITHOUT touching tier-1 `seg_sparse4`!
             let mut keep_expected = std::vec![(k_same, p_same)];
-            for i in 0..blaze_int::Cast::<usize, u32>::narrow_or_stop(TIER_SEGMENTS_MOST) {
+            for i in 0..u32::try_from(TIER_SEGMENTS_MOST).expect("integer must fit") {
                 let mut wt = open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
                 let kt = key_of(6000 + i);
                 let pt = payload_of(6000 + i, 64);
@@ -660,19 +700,31 @@ fn already_named_never_resurrects_unlinked_segment() {
 /// (the pre-fix blind push of `already_named` segments into `m.segments`).
 #[test]
 fn the_oracle_catches_already_named_resurrection() {
-    blaze_sim::controls(SimConfig::cases(48), resurrect_history);
+    crate::check_fault_oracle(SimConfig::cases(48), ResurrectPlant::CASES, resurrect_history, ResurrectPlant::catches);
 }
 
 // ---- DST 2: Atomic temp-file + rename for large (> SMALL_SEGMENT_COALESCE_BYTES) segment writes ----
 
-blaze_sim::plants! {
-    /// Planted-bug control for direct canonical `seg-<id>` writes on large segments.
-    enum LargeWritePlant breaks LargeWriteBroken {
-        None,
-        /// Restores pre-fix direct `Truncate` + `WriteAt` on canonical `seg-<id>` in `start_write_par`.
-        DirectCanonicalWrite => LargeWriteBroken::CanonicalExistsBeforeRename { .. }
-            | LargeWriteBroken::PartialOrZeroCanonicalSegment { .. }
-            | LargeWriteBroken::CorruptCanonicalSegment { .. },
+/// Planted-bug control for direct canonical `seg-<id>` writes on large segments.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LargeWritePlant {
+    None,
+    DirectCanonicalWrite,
+}
+
+impl LargeWritePlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::DirectCanonicalWrite]);
+
+    fn catches(self, error: &LargeWriteBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::DirectCanonicalWrite => matches!(
+                error,
+                LargeWriteBroken::CanonicalExistsBeforeRename { .. }
+                    | LargeWriteBroken::PartialOrZeroCanonicalSegment { .. }
+                    | LargeWriteBroken::CorruptCanonicalSegment { .. }
+            ),
+        }
     }
 }
 
@@ -995,35 +1047,52 @@ fn large_segment_crash_never_leaves_partial_canonical_segment() {
 /// (the pre-fix direct `Truncate` + `WriteAt` on canonical `seg-<id>`).
 #[test]
 fn the_oracle_catches_direct_canonical_segment_write() {
-    blaze_sim::controls(SimConfig::cases(96), large_write_history);
+    crate::check_fault_oracle(SimConfig::cases(96), LargeWritePlant::CASES, large_write_history, LargeWritePlant::catches);
 }
 
 // ---- DST 3: Rematerialization crashes/sync-failures & Unsynced staged rename barrier ----
 
-blaze_sim::plants! {
-    /// Planted-bug controls for rematerialization ordering (`SkipDataSync`, `DirectCanonicalWrite`)
-    /// and `CommitDurability::Unsynced` replacement renames (`UnsyncedRenameSkipsBarrier`).
-    enum RematPlant breaks RematBroken {
-        None,
-        /// Omits `Effect::Barrier` on staged rematerialization temp files before `RenameUnsynced` / flip.
-        SkipDataSync => RematBroken::ReaderOpenFailed { .. }
-            | RematBroken::LostReported { .. }
-            | RematBroken::PartialOrZeroCanonicalSegment { .. }
-            | RematBroken::CorruptCanonicalSegment { .. }
-            | RematBroken::MissingRecord { .. }
-            | RematBroken::CorruptRecord { .. },
-        /// Writes rematerialized segment directly to canonical `seg-<id>` without staging temp + rename.
-        DirectCanonicalWrite => RematBroken::CanonicalExistsBeforeRename { .. }
-            | RematBroken::PartialOrZeroCanonicalSegment { .. }
-            | RematBroken::CorruptCanonicalSegment { .. },
-        /// Allows `CommitDurability::Unsynced` `named_copy` to skip `Effect::Barrier` before
-        /// `RenameUnsynced` onto an existing durable canonical `seg-<id>`.
-        UnsyncedRenameSkipsBarrier => RematBroken::ReaderOpenFailed { .. }
-            | RematBroken::LostReported { .. }
-            | RematBroken::PartialOrZeroCanonicalSegment { .. }
-            | RematBroken::CorruptCanonicalSegment { .. }
-            | RematBroken::MissingRecord { .. }
-            | RematBroken::CorruptRecord { .. },
+/// Planted-bug controls for rematerialization ordering (`SkipDataSync`, `DirectCanonicalWrite`)
+/// and `CommitDurability::Unsynced` replacement renames (`UnsyncedRenameSkipsBarrier`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RematPlant {
+    None,
+    SkipDataSync,
+    DirectCanonicalWrite,
+    UnsyncedRenameSkipsBarrier,
+}
+
+impl RematPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::SkipDataSync, Self::DirectCanonicalWrite, Self::UnsyncedRenameSkipsBarrier]);
+
+    fn catches(self, error: &RematBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::SkipDataSync => matches!(
+                error,
+                RematBroken::ReaderOpenFailed { .. }
+                    | RematBroken::LostReported { .. }
+                    | RematBroken::PartialOrZeroCanonicalSegment { .. }
+                    | RematBroken::CorruptCanonicalSegment { .. }
+                    | RematBroken::MissingRecord { .. }
+                    | RematBroken::CorruptRecord { .. }
+            ),
+            Self::DirectCanonicalWrite => matches!(
+                error,
+                RematBroken::CanonicalExistsBeforeRename { .. }
+                    | RematBroken::PartialOrZeroCanonicalSegment { .. }
+                    | RematBroken::CorruptCanonicalSegment { .. }
+            ),
+            Self::UnsyncedRenameSkipsBarrier => matches!(
+                error,
+                RematBroken::ReaderOpenFailed { .. }
+                    | RematBroken::LostReported { .. }
+                    | RematBroken::PartialOrZeroCanonicalSegment { .. }
+                    | RematBroken::CorruptCanonicalSegment { .. }
+                    | RematBroken::MissingRecord { .. }
+                    | RematBroken::CorruptRecord { .. }
+            ),
+        }
     }
 }
 
@@ -1123,7 +1192,7 @@ fn open_and_check_durable_oracle(
     must_exist: &[(Key, std::vec::Vec<u8>)],
     if_root_present: Option<(&str, &[(Key, std::vec::Vec<u8>)])>,
     step: &'static str,
-    root: &Frame,
+    root: &Global,
 ) -> RematResult<()> {
     let n = *next_id;
     *next_id += 1;
@@ -1601,5 +1670,5 @@ fn rematerialize_and_unsynced_rename_survive_crashes_and_sync_failures() {
 /// `Plant::DirectCanonicalWrite`, and `Plant::UnsyncedRenameSkipsBarrier`.
 #[test]
 fn the_oracle_catches_rematerialize_and_unsynced_rename_ordering_bugs() {
-    blaze_sim::controls(SimConfig::cases(96), remat_and_unsynced_rename_history);
+    crate::check_fault_oracle(SimConfig::cases(96), RematPlant::CASES, remat_and_unsynced_rename_history, RematPlant::catches);
 }

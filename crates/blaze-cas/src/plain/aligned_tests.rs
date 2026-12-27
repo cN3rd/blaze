@@ -13,7 +13,7 @@ use blaze_core::sim::{Faults, Sim};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use blaze_keyed::store::{RowRefused, StoreError};
-use blaze_mem::Frame;
+use std::alloc::Global;
 
 use super::{
     core::Plant,
@@ -25,7 +25,7 @@ use super::{
 use crate::{Key, must_err, must_ok, must_some};
 
 /// A process's store, its arena in the run's frame.
-type Store<'f> = Lent<Sim, &'f Frame>;
+type Store<'f> = Lent<Sim, &'f Global>;
 
 const TAG: Tag = Tag(1);
 
@@ -39,12 +39,15 @@ fn value(n: u32) -> Vec<u8> {
     (0..1 + (n as usize) % 97).map(|i| (n as usize).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]).collect()
 }
 
-fn process(sim: Sim, n: u64, core: Plant, root: &Frame) -> Store<'_> {
+fn process(sim: Sim, n: u64, core: Plant, root: &Global) -> Store<'_> {
     process_planted(sim, n, core, LentPlant::None, root)
 }
 
-fn process_planted(sim: Sim, n: u64, core: Plant, lent: LentPlant, root: &Frame) -> Store<'_> {
-    let store = must_ok(Driven::planted(sim, Path::new("/sim"), durable_local(n, 1100, root), root, core), "the store opens");
+fn process_planted(sim: Sim, n: u64, core: Plant, lent: LentPlant, root: &Global) -> Store<'_> {
+    let store = must_ok(
+        Driven::planted(sim, Path::new("/sim"), durable_local(n, 1100, root), root, core),
+        "the store opens",
+    );
     Lent::planted(store, root, lent)
 }
 

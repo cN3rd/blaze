@@ -10,18 +10,23 @@ use blaze_core::{
 };
 use blaze_ids::{
     ContentId,
-    extent::{ExtentKind, ExtentManifestMode, ExtentRef, MANIFEST_MAGIC, ManifestRole, STORE_EXTENT_ALIGNMENT, UnifiedExtentManifest},
+    extent::{
+        ExtentKind, ExtentManifestMode, ExtentRef, MANIFEST_MAGIC, ManifestRole,
+        STORE_EXTENT_ALIGNMENT, UnifiedExtentManifest,
+    },
 };
 use blaze_keyed::exec::RecordRef;
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::Share;
-use blaze_own::cap;
+use std::alloc::Global;
 
 use super::{
     Driven, Entry, HEADER, Lent, Namespace, Segment, Tag, check_segment, check_segment_par,
-    extent::{EXTENT_ENVELOPE_HEAD_LEN, ExtentError, ExtentFamily, ExtentLoc, ExtentSpec, record_len, seal_segment_in_place, segment_len},
-    lazy_tests::cfg, par::ShuffledPar, seal_segment, test_root,
+    extent::{
+        EXTENT_ENVELOPE_HEAD_LEN, ExtentError, ExtentFamily, ExtentLoc, ExtentSpec, record_len,
+        seal_segment_in_place, segment_len,
+    },
+    lazy_tests::cfg,
+    par::ShuffledPar,
+    seal_segment, test_root,
 };
 use crate::{Key, must_ok, must_some};
 
@@ -39,7 +44,7 @@ fn spec(family: ExtentFamily, bytes: &[u8]) -> ExtentSpec {
     }
 }
 
-fn open(sim: Sim, process: u64, boot: u64, root: &Frame) -> Driven<Sim, &Frame> {
+fn open(sim: Sim, process: u64, boot: u64, root: &Global) -> Driven<Sim, &Global> {
     must_ok(Driven::with(sim, Path::new("/sim"), cfg(process, boot, root), root), "open")
 }
 
@@ -139,8 +144,8 @@ fn mixed_tier_merge_keeps_extents_together_and_aligned() {
     let ordinary = Key(ContentId([18; 32]));
     must_ok(w.put(ordinary, NS, Tag(1), b"ordinary"), "put ordinary record");
     must_ok(w.commit_with(&[]), "commit records");
-    { 
-        let mut keys = cap::Vec::new();
+    {
+        let mut keys = Vec::new();
         for n in [0usize, 1, 15, 16, 16_383, 16_384, 16_385] {
             let bytes = vec![0x44; n];
             let s = spec(ExtentFamily::CodeRecord, &bytes);
@@ -347,7 +352,7 @@ impl Driver for Watched<'_> {
                         assert!(!self.sim.exists(file), "reused another writer's private file");
                         // A prior boot could have left a longer file at this name.
                         self.sim.change(file, &vec![0xa5; 8 * PAGE]);
-                        self.private = Some(file.share());
+                        self.private = Some(file.clone());
                     }
                 } else if let Effect::Allocate { file, len, .. } = effect {
                     if file.as_str().contains("/stage-") {
@@ -397,9 +402,12 @@ impl Driver for Watched<'_> {
         }
         effects.retain(|effect| {
             if let Effect::MapWrite { file, tag, .. } = effect {
-                self.private = Some(file.share());
+                self.private = Some(file.clone());
                 if self.refuse {
-                    self.refused = Some(Completion { tag: *tag, done: Done::Failed(IoError("MapWrite unsupported".into())) });
+                    self.refused = Some(Completion {
+                        tag: *tag,
+                        done: Done::Failed(IoError("MapWrite unsupported".into())),
+                    });
                     return false;
                 }
             }

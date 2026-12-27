@@ -16,9 +16,7 @@ use blaze_core::{
 };
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::cap;
+use std::alloc::Global;
 
 use super::{
     core::{PlainConfig, TAGS},
@@ -29,15 +27,15 @@ use super::{
 use crate::{Key, must_ok, must_some};
 
 /// A process's store, its arena in the run's frame.
-type Store<'f> = Lent<Sim, &'f Frame>;
+type Store<'f> = Lent<Sim, &'f Global>;
 
 const TAG: Tag = Tag(1);
 const ROOT: &str = "last";
 
-pub(super) fn durable_local(n: u64, nonce_base: u64, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new();
+pub(super) fn durable_local(n: u64, nonce_base: u64, root: &Global) -> PlainConfig<&Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "a name"),
@@ -70,14 +68,21 @@ fn model(k: &Key) -> Option<Vec<u8>> {
     (0..200u32).find(|n| key(*n) == *k).map(value)
 }
 
-fn process(sim: Sim, n: u64, plant: LentPlant, root: &Frame) -> Store<'_> {
-    Lent::planted(must_ok(Driven::with(sim, Path::new("/sim"), durable_local(n, 900, root), root), "the store opens"), root, plant)
+fn process(sim: Sim, n: u64, plant: LentPlant, root: &Global) -> Store<'_> {
+    Lent::planted(
+        must_ok(
+            Driven::with(sim, Path::new("/sim"), durable_local(n, 900, root), root),
+            "the store opens",
+        ),
+        root,
+        plant,
+    )
 }
 
 /// One command: the records of `range` put, the root `last` set to name them, one commit.
 fn command(lent: &Store<'_>, range: core::ops::Range<u32>) -> Result<(), super::lent::LentError> {
-    { 
-        let mut keys = cap::Vec::new();
+    {
+        let mut keys = Vec::new();
         for n in range {
             lent.put(&key(n), Namespace::LOCAL, TAG, &value(n))?;
             keys.push(key(n));
@@ -156,8 +161,8 @@ fn one_edit_commits_only_the_new_leaf_index_and_root() {
         for (slot, index) in indexes.iter_mut().enumerate() {
             let start = must_ok(u32::try_from(slot), "slot") * width;
             let count = if slot == 0 { 1 } else { width };
-            { 
-                let mut keys = cap::Vec::with_capacity((count as usize));
+            {
+                let mut keys = Vec::with_capacity((count as usize));
                 for n in start..start + count {
                     must_ok(store.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put leaf");
                     keys.push(key(n));

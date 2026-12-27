@@ -34,13 +34,10 @@ use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag, TagReach, reach_of},
     store::{HEADER, RowRefused, StoreError},
 };
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::Share;
-use blaze_own::cap;
+
 use blaze_sim::{
-    Broken, Config as SimConfig, PointId, SimLimits, StorageFault,
-    StorageFaultPoint, StorageFaultState, StorageFaultSwarm, StorageFaultTarget, Tape, TearGranularity,
+    Broken, Config as SimConfig, PointId, SimLimits, StorageFault, StorageFaultPoint,
+    StorageFaultState, StorageFaultSwarm, StorageFaultTarget, Tape, TearGranularity,
 };
 
 use super::{
@@ -99,10 +96,10 @@ fn payload_of(id: u32, len: usize) -> std::vec::Vec<u8> {
     out
 }
 
-fn cfg<'f>(d: &str, n: u64, boot: u64, durable: bool, root: &'f Frame) -> PlainConfig<&'f Frame> {
-    let mut writes = Vec::new();
+fn cfg<'f>(d: &str, n: u64, boot: u64, durable: bool, root: &'f Global) -> PlainConfig<&'f Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: dir(d),
@@ -150,11 +147,29 @@ impl fmt::Display for CapBroken {
     }
 }
 
-blaze_sim::plants! {
-    enum CapPlant breaks CapBroken {
-        None,
-        CommitNoSplit => CapBroken::Store { why: StoreError::Shape { why: RowRefused::TooLong { .. }, .. }, .. }
-            | CapBroken::Store { why: StoreError::Row { why: RowRefused::TooLong { .. }, .. }, .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CapPlant {
+    None,
+    CommitNoSplit,
+}
+
+impl CapPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::CommitNoSplit]);
+
+    fn catches(self, error: &CapBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::CommitNoSplit => matches!(
+                error,
+                CapBroken::Store {
+                    why: StoreError::Shape { why: RowRefused::TooLong { .. }, .. },
+                    ..
+                } | CapBroken::Store {
+                    why: StoreError::Row { why: RowRefused::TooLong { .. }, .. },
+                    ..
+                }
+            ),
+        }
     }
 }
 
@@ -201,45 +216,101 @@ impl fmt::Display for RecoveryBroken {
     }
 }
 
-blaze_sim::plants! {
-    enum RecoveryPlant breaks RecoveryBroken {
-        None,
-        PoisonOnDanglingRoot => RecoveryBroken::Store {
-            why: StoreError::RootGone { .. } | StoreError::IndexGone { .. },
-            ..
-        } | RecoveryBroken::DanglingRootStillPresent { .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RecoveryPlant {
+    None,
+    PoisonOnDanglingRoot,
+}
+
+impl RecoveryPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::PoisonOnDanglingRoot]);
+
+    fn catches(self, error: &RecoveryBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::PoisonOnDanglingRoot => matches!(
+                error,
+                RecoveryBroken::Store {
+                    why: StoreError::RootGone { .. } | StoreError::IndexGone { .. },
+                    ..
+                } | RecoveryBroken::DanglingRootStillPresent { .. }
+            ),
+        }
     }
 }
 
-blaze_sim::plants! {
-    enum GcRecoveryPlant breaks RecoveryBroken {
-        None,
-        KeepLostRoot => RecoveryBroken::DanglingRootStillPresent { .. },
-        SkipRetainedChild => RecoveryBroken::RecordMismatch { id: 4, .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum GcRecoveryPlant {
+    None,
+    KeepLostRoot,
+    SkipRetainedChild,
+}
+
+impl GcRecoveryPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::KeepLostRoot, Self::SkipRetainedChild]);
+
+    fn catches(self, error: &RecoveryBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::KeepLostRoot => matches!(error, RecoveryBroken::DanglingRootStillPresent { .. }),
+            Self::SkipRetainedChild => {
+                matches!(error, RecoveryBroken::RecordMismatch { id: 4, .. })
+            }
+        }
     }
 }
 
-blaze_sim::plants! {
-    enum MissingLeafRecheckPlant breaks RecoveryBroken {
-        None,
-        AcceptMissingLeaf => RecoveryBroken::MissingLeafPublished,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum MissingLeafRecheckPlant {
+    None,
+    AcceptMissingLeaf,
+}
+
+impl MissingLeafRecheckPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::AcceptMissingLeaf]);
+
+    fn catches(self, error: &RecoveryBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::AcceptMissingLeaf => matches!(error, RecoveryBroken::MissingLeafPublished),
+        }
     }
 }
 
-blaze_sim::plants! {
-    enum CommitKeysRecheckPlant breaks RecoveryBroken {
-        None,
-        IgnoreCommitKeys => RecoveryBroken::Store {
-            why: StoreError::SweptUnder { segment: 0, .. },
-            ..
-        },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CommitKeysRecheckPlant {
+    None,
+    IgnoreCommitKeys,
+}
+
+impl CommitKeysRecheckPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::IgnoreCommitKeys]);
+
+    fn catches(self, error: &RecoveryBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::IgnoreCommitKeys => matches!(
+                error,
+                RecoveryBroken::Store { why: StoreError::SweptUnder { segment: 0, .. }, .. }
+            ),
+        }
     }
 }
 
-blaze_sim::plants! {
-    enum PhaseReliedPlant breaks RecoveryBroken {
-        None,
-        DropReliedReads => RecoveryBroken::RecordMismatch { .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PhaseReliedPlant {
+    None,
+    DropReliedReads,
+}
+
+impl PhaseReliedPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::DropReliedReads]);
+
+    fn catches(self, error: &RecoveryBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::DropReliedReads => matches!(error, RecoveryBroken::RecordMismatch { .. }),
+        }
     }
 }
 
@@ -279,10 +350,23 @@ fn bad_history(what: &'static str) -> Broken<RecoveryBroken> {
 }
 
 fn recover_gc<'f>(
-    sim: &mut Sim, d: &str, proc: u64, boot: u64, plant: Plant, cap: u64, frame: &'f Frame,
-) -> RecoveryResult<Plain<&'f Frame>> {
+    sim: &mut Sim,
+    d: &str,
+    proc: u64,
+    boot: u64,
+    plant: Plant,
+    cap: u64,
+    frame: &'f Global,
+) -> RecoveryResult<Plain<&'f Global>> {
     let tiers = Tiers::capped(128, cap, TierPlant::None);
-    let mut store = Plain::tiered(cfg(d, proc, boot, true, frame), frame, plant, tiers, MERGE_BUFFER, INDEX_CHUNK);
+    let mut store = Plain::tiered(
+        cfg(d, proc, boot, true, frame),
+        frame,
+        plant,
+        tiers,
+        MERGE_BUFFER,
+        INDEX_CHUNK,
+    );
     let mut fx = Vec::new();
     store.open_whole(&mut fx);
     settle(sim, &mut store, &mut fx, "GC recover open", recovery_error, bad_history)?;
@@ -292,7 +376,7 @@ fn recover_gc<'f>(
 
 fn run_gc_until(
     sim: &mut Sim,
-    store: &mut Plain<&Frame>,
+    store: &mut Plain<&Global>,
     fx: &mut EffectList,
     at: impl Fn(&Effect) -> bool,
 ) -> RecoveryResult<()> {
@@ -301,7 +385,7 @@ fn run_gc_until(
 
 fn run_until_with(
     sim: &mut Sim,
-    store: &mut Plain<&Frame>,
+    store: &mut Plain<&Global>,
     fx: &mut EffectList,
     batches: &[&Batch],
     records: &[LentRecord<'_>],
@@ -338,7 +422,7 @@ fn recovery_fault(
 
 enum GcFaultTarget<'a, 'f> {
     Segment { sim: &'a mut Sim, file: &'a FileName },
-    PausedCommit { sim: &'a mut Sim, later: &'a mut Plain<&'f Frame> },
+    PausedCommit { sim: &'a mut Sim, later: &'a mut Plain<&'f Global> },
     GcFlip { sim: &'a mut Sim, effects: &'a mut Vec<Effect> },
     Head { sim: &'a mut Sim, file: &'a FileName, prior: &'a [u8] },
 }
@@ -431,7 +515,7 @@ impl GcRecoveryOracle {
         *slot = Some((name, key));
     }
 
-    fn check(&self, store: &Plain<&Frame>, step: &'static str) -> RecoveryResult<()> {
+    fn check(&self, store: &Plain<&Global>, step: &'static str) -> RecoveryResult<()> {
         // Inspect the manifest itself so even an expired damaged/evicted root is rejected.
         let roots = store.roots();
         for (name, key) in &roots {
@@ -483,14 +567,14 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
     let swarm = StorageFaultSwarm::draw(tape);
     let d = "gc-recovery";
     let key = |id| key_of("gc recovery payload", id);
-    let put = |store: &mut Plain<&Frame>, id, len| {
-        store.put(key(id), Namespace::LOCAL, TAG, &payload_of(id, len))
+    let put = |store: &mut Plain<&Global>, id, len| {
+        store
+            .put(key(id), Namespace::LOCAL, TAG, &payload_of(id, len))
             .map_err(|why| recovery_error("GC recover put", why.into_store(TAG)))?;
         Ok::<(), Broken<RecoveryBroken>>(())
     };
-    let keep = |store: &mut Plain<&Frame>, name, keys: &[Key]| {
-        store.root(name, keys)
-            .map_err(|why| recovery_error("GC recover root", why))?;
+    let keep = |store: &mut Plain<&Global>, name, keys: &[Key]| {
+        store.root(name, keys).map_err(|why| recovery_error("GC recover root", why))?;
         store.release_lease();
         Ok::<(), Broken<RecoveryBroken>>(())
     };
@@ -507,7 +591,7 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
         return Err(bad_history("cold commit did not roll over at the hostile cap"));
     }
     tape.reach(GcRecoveryPoint::Rollover);
-    let head = cold.head_file().share();
+    let head = cold.head_file().clone();
     let early_head = sim.contents(&head);
     let mut cold_oracle = GcRecoveryOracle::default();
     for id in 0..4 {
@@ -715,7 +799,7 @@ fn eof_gc_recovers_after_storage_faults_and_concurrent_commits() {
 
 #[test]
 fn eof_gc_oracle_catches_segment_loss_and_index_following_plants() {
-    blaze_sim::controls(SimConfig::cases(4), run_gc_recovery);
+    crate::check_fault_oracle(SimConfig::cases(4), GcRecoveryPlant::CASES, run_gc_recovery, GcRecoveryPlant::catches);
 }
 
 fn settle<E, A: core::alloc::Allocator + Clone + core::alloc::AllocatorClone>(
@@ -768,8 +852,8 @@ fn open_capped<'f>(
     durable: bool,
     plant: Plant,
     streamed: bool,
-    root: &'f Frame,
-) -> Result<Plain<&'f Frame>, Broken<CapBroken>> {
+    root: &'f Global,
+) -> Result<Plain<&'f Global>, Broken<CapBroken>> {
     let n = *next_id;
     *next_id += 1;
     let mut store = Plain::tiered(cfg(d, n, boot, durable, root), root, plant, CAPPED_TIERS, MERGE_BUFFER, INDEX_CHUNK);
@@ -790,7 +874,7 @@ fn open_capped<'f>(
 
 fn commit_capped(
     sim: &mut Sim,
-    store: &mut Plain<&Frame>,
+    store: &mut Plain<&Global>,
     batches: &[&Batch],
     doing: &'static str,
 ) -> Result<Vec<u64>, Broken<CapBroken>> {
@@ -817,7 +901,7 @@ fn commit_capped(
 fn verify_all_segments_under_cap(
     sim: &Sim,
     d: &str,
-    store: &Plain<&Frame>,
+    store: &Plain<&Global>,
 ) -> Result<(), Broken<CapBroken>> {
     for seg in store.named_rows() {
         let len = seg.file_len();
@@ -848,10 +932,10 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     // 1. Oversized streamed commit (`LayoutSink::Borrowed`): ~160 KiB under a 64 KiB cap -> rotates
     //    into >= 3 segments atomically in one generation.
     let mut expected_streamed: std::vec::Vec<(u32, std::vec::Vec<u8>)> = std::vec::Vec::new();
-    { 
+    {
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, plant, true, &root)?;
         let count = tape.int_in(18..=24u32, "streamed records");
-        let mut keys = cap::Vec::with_capacity((count as usize));
+        let mut keys = Vec::with_capacity((count as usize));
         for i in 0..count {
             let k = key_of("cap streamed", i);
             let v = payload_of(i, 8 << 10);
@@ -877,11 +961,11 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     // 2. Oversized non-streamed batch commit (`LayoutSink::Owned`): ~144 KiB via external Batch ->
     //    rotates into >= 2 segments atomically.
     let mut expected_laid: std::vec::Vec<(u32, std::vec::Vec<u8>)> = std::vec::Vec::new();
-    { 
+    {
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, plant, false, &root)?;
         let mut batch = Batch::new(Namespace::LOCAL);
         let count = tape.int_in(16..=20u32, "laid records");
-        let mut keys = cap::Vec::with_capacity((count as usize));
+        let mut keys = Vec::with_capacity((count as usize));
         for i in 1000..1000 + count {
             let k = key_of("cap laid", i);
             let v = payload_of(i, 8 << 10);
@@ -910,9 +994,10 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     //    them, drop `carry.root` in another writer, run GC to sweep their segments, then commit
     //    `stale` -> `carry()` MUST split the carried records across >= 2 segments <= CAP!
     let mut carry_expected: std::vec::Vec<(u32, std::vec::Vec<u8>)> = std::vec::Vec::new();
-    { 
-        let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, Plant::None, true, &root)?;
-        let mut keys = cap::Vec::with_capacity(12);
+    {
+        let mut s =
+            open_capped(&mut sim, d, &mut next_id, boot, durable, Plant::None, true, &root)?;
+        let mut keys = Vec::with_capacity(12);
         for i in 2000..2012u32 {
             let k = key_of("cap carry", i);
             let v = payload_of(i, 8 << 10);
@@ -1028,8 +1113,8 @@ fn open_rec<'f>(
     boot: u64,
     durable: bool,
     plant: Plant,
-    root: &'f Frame,
-) -> Result<Plain<&'f Frame>, Broken<RecoveryBroken>> {
+    root: &'f Global,
+) -> Result<Plain<&'f Global>, Broken<RecoveryBroken>> {
     let n = *next_id;
     *next_id += 1;
     let mut store = Plain::planted(cfg(d, n, boot, durable, root), root, plant);
@@ -1049,7 +1134,7 @@ fn open_rec<'f>(
 
 fn commit_rec(
     sim: &mut Sim,
-    store: &mut Plain<&Frame>,
+    store: &mut Plain<&Global>,
     doing: &'static str,
 ) -> Result<Vec<u64>, Broken<RecoveryBroken>> {
     let mut fx = Vec::new();
@@ -1073,7 +1158,7 @@ fn commit_rec(
 }
 
 fn assert_no_dangling_roots(
-    store: &Plain<&Frame>,
+    store: &Plain<&Global>,
     step: &'static str,
 ) -> Result<(), Broken<RecoveryBroken>> {
     for (name, rk) in store.roots() {
@@ -1458,7 +1543,7 @@ fn segment_cap_rotation_handles_oversized_commits_and_carry() {
 /// single-segment refusal at `segment_most()`).
 #[test]
 fn the_oracle_catches_commit_no_split_plant() {
-    blaze_sim::controls(SimConfig::cases(16), run_cap_history);
+    crate::check_fault_oracle(SimConfig::cases(16), CapPlant::CASES, run_cap_history, CapPlant::catches);
 }
 
 /// The invariant: missing index/root segments never poison the store: segment loss on open/scrub
@@ -1475,7 +1560,7 @@ fn missing_index_segment_recovers_cleanly_without_poisoning_store() {
 /// (the pre-fix store poisoning with `RootGone`/`IndexGone`).
 #[test]
 fn the_oracle_catches_poison_on_dangling_root_plant() {
-    blaze_sim::controls(SimConfig::cases(16), run_recovery_history);
+    crate::check_fault_oracle(SimConfig::cases(16), RecoveryPlant::CASES, run_recovery_history, RecoveryPlant::catches);
 }
 
 fn run_leaf_recheck(tape: &Tape, plant: Plant, land_leaf: bool) -> RecoveryResult<()> {
@@ -1610,25 +1695,40 @@ fn missing_leaf_recheck_refuses_concurrent_root_replacement_and_removal() {
 
 #[test]
 fn the_oracle_catches_missing_leaf_recheck_falling_through() {
-    blaze_sim::controls(SimConfig::cases(4), run_missing_leaf_recheck);
+    crate::check_fault_oracle(SimConfig::cases(4), MissingLeafRecheckPlant::CASES, run_missing_leaf_recheck, MissingLeafRecheckPlant::catches);
 }
 
-blaze_sim::plants! {
-    enum LandedLeafPlant breaks RecoveryBroken {
-        None,
-        SkipCarryProbe => RecoveryBroken::LandedLeafRefused,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LandedLeafPlant {
+    None,
+    SkipCarryProbe,
+}
+
+impl LandedLeafPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::SkipCarryProbe]);
+
+    fn catches(self, error: &RecoveryBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::SkipCarryProbe => matches!(error, RecoveryBroken::LandedLeafRefused),
+        }
     }
 }
 
 #[test]
 fn root_recheck_maps_a_leaf_landed_after_commit_started() {
-    blaze_sim::controls(SimConfig::cases(4), |tape, control: LandedLeafPlant| {
+    crate::check_fault_oracle(
+        SimConfig::cases(4),
+        LandedLeafPlant::CASES,
+        |tape, control: LandedLeafPlant| {
         let plant = match control {
             LandedLeafPlant::None => Plant::None,
             LandedLeafPlant::SkipCarryProbe => Plant::SkipCarryProbe,
         };
         run_leaf_recheck(tape, plant, true)
-    });
+    },
+        LandedLeafPlant::catches,
+    );
 }
 
 fn run_commit_keys_recheck(tape: &Tape, control: CommitKeysRecheckPlant) -> RecoveryResult<()> {
@@ -1784,7 +1884,7 @@ fn lent_record_and_batch_commits_survive_concurrent_root_edits_without_segment_z
 /// (the pre-fix `b152fef0c` bug producing `StoreError::SweptUnder { segment: 0 }`).
 #[test]
 fn the_oracle_catches_recheck_ignoring_commit_keys() {
-    blaze_sim::controls(SimConfig::cases(6), run_commit_keys_recheck);
+    crate::check_fault_oracle(SimConfig::cases(6), CommitKeysRecheckPlant::CASES, run_commit_keys_recheck, CommitKeysRecheckPlant::catches);
 }
 
 struct DeadPid(u32);
@@ -1981,7 +2081,7 @@ fn phase_commit_carries_relied_cratescope_and_owned_child_across_concurrent_gc()
 /// (the pre-fix bug where `CrateScope` / owned child records vanish after a phase commit).
 #[test]
 fn the_oracle_catches_phase_commit_dropping_relied_reads() {
-    blaze_sim::controls(SimConfig::cases(6), run_phase_commit_relied_cratescope);
+    crate::check_fault_oracle(SimConfig::cases(6), PhaseReliedPlant::CASES, run_phase_commit_relied_cratescope, PhaseReliedPlant::catches);
 }
 
 #[derive(Debug)]
@@ -2017,11 +2117,24 @@ impl fmt::Display for HostileFaultBroken {
     }
 }
 
-blaze_sim::plants! {
-    enum HostileFaultPlant breaks HostileFaultBroken {
-        None,
-        PullIgnoresBroken => HostileFaultBroken::TornPullAdopted,
-        TrustUnverifiedBoot => HostileFaultBroken::CorruptSegmentServed { .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum HostileFaultPlant {
+    None,
+    PullIgnoresBroken,
+    TrustUnverifiedBoot,
+}
+
+impl HostileFaultPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::PullIgnoresBroken, Self::TrustUnverifiedBoot]);
+
+    fn catches(self, error: &HostileFaultBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::PullIgnoresBroken => matches!(error, HostileFaultBroken::TornPullAdopted),
+            Self::TrustUnverifiedBoot => {
+                matches!(error, HostileFaultBroken::CorruptSegmentServed { .. })
+            }
+        }
     }
 }
 
@@ -2291,16 +2404,31 @@ fn run_hostile_proof_and_fault_dst(
     let mut sim = Sim::new(seed.wrapping_add(1), Faults::default());
     let d = "hostile-proof";
     let key = |id| key_of("hostile proof key", id);
-    let open_plain = |sim: &mut Sim, proc: u64, boot: u64, durable: bool, plant: Plant| -> Result<Plain<&Frame>, Broken<HostileFaultBroken>> {
+    let open_plain = |sim: &mut Sim,
+                      proc: u64,
+                      boot: u64,
+                      durable: bool,
+                      plant: Plant|
+     -> Result<Plain<&Global>, Broken<HostileFaultBroken>> {
         let tiers = Tiers::capped(128, cap, TierPlant::None);
-        let mut s = Plain::tiered(cfg(d, proc, boot, durable, &frame), &frame, plant, tiers, MERGE_BUFFER, INDEX_CHUNK);
+        let mut s = Plain::tiered(
+            cfg(d, proc, boot, durable, &frame),
+            &frame,
+            plant,
+            tiers,
+            MERGE_BUFFER,
+            INDEX_CHUNK,
+        );
         let mut fx = Vec::new();
         s.open_whole(&mut fx);
         settle(sim, &mut s, &mut fx, "hostile open", hostile_err, hostile_bad)?;
         s.handed();
         Ok(s)
     };
-    let commit_plain = |sim: &mut Sim, store: &mut Plain<&Frame>, doing: &'static str| -> Result<Vec<u64>, Broken<HostileFaultBroken>> {
+    let commit_plain = |sim: &mut Sim,
+                        store: &mut Plain<&Global>,
+                        doing: &'static str|
+     -> Result<Vec<u64>, Broken<HostileFaultBroken>> {
         let mut fx = Vec::new();
         let wall = sim.wall_ns();
         store.commit(&[], wall, &mut fx).map_err(|why| hostile_err(doing, why))?;
@@ -2541,5 +2669,5 @@ fn hostile_cap_storage_fault_proof_and_eviction_recovery() {
 /// `Done::Broken` adoption) and `TrustUnverifiedBoot` (serving unverified earlier-boot bytes).
 #[test]
 fn the_oracle_catches_hostile_storage_fault_plants() {
-    blaze_sim::controls(SimConfig::cases(4), run_hostile_proof_and_fault_dst);
+    crate::check_fault_oracle(SimConfig::cases(4), HostileFaultPlant::CASES, run_hostile_proof_and_fault_dst, HostileFaultPlant::catches);
 }

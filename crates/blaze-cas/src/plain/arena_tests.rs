@@ -40,12 +40,12 @@ use blaze_keyed::{
     kind::{Namespace, Tag},
     store::{Put, StoreError},
 };
-use blaze_mem::{Frame, Kept};
 use blaze_sim::{Broken, Config as SimConfig, Tape};
+use std::alloc::Global;
 
 use super::{
     ArenaMemError, Visibility,
-    arena::ArenaCaps,
+    arena::{Arena, ArenaCaps},
     core::{Liveness, PlainConfig, Plant, TAGS},
     driven::{Cut, Driven},
     lent::{Lent, LentError, LentPlant, NotInPlace},
@@ -54,11 +54,33 @@ use super::{
 };
 use crate::{Key, must_ok, must_some};
 
-type Store<'f> = Lent<Sim, &'f Frame>;
+type Store<'f> = Lent<Sim, &'f Global>;
 
 const TAG: Tag = Tag(1);
 const KEYS: u32 = 40;
 const READERS: usize = 3;
+
+#[test]
+fn concurrent_appends_publish_distinct_records() {
+    const BYTES: usize = 64 * 1024;
+    let arena =
+        Arena::with_caps(ArenaCaps { blocks: 2 * (BYTES / 16), records: 1, runs: 1 }).unwrap();
+    let first = vec![0x12; BYTES];
+    let second = vec![0x34; BYTES];
+    let ready = std::sync::Barrier::new(2);
+    let append = |data: &[u8]| {
+        ready.wait();
+        arena.append(&[data], data.len()).unwrap()
+    };
+    let (a, b) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| append(&first));
+        let second = scope.spawn(|| append(&second));
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_ne!(a, b);
+    assert_eq!(arena.bytes(u32::MAX, a, BYTES as u32), Some(first.as_slice()));
+    assert_eq!(arena.bytes(u32::MAX, b, BYTES as u32), Some(second.as_slice()));
+}
 
 /// Where a read that broke the invariant was made.
 #[derive(Clone, Copy, Debug)]
@@ -184,16 +206,27 @@ fn oracle(broken: ArenaBroken) -> Broke {
     Broken::Oracle(broken)
 }
 
-blaze_sim::plants! {
-    /// The bugs of [`SnapshotPlant`] an `InArena` view can have (the others are
-    /// snapshot_tests.rs's: an arena history does not trip them, and [`blaze_sim::controls`]
-    /// runs every plant of the enum it is given).
-    enum ArenaPlant breaks ArenaBroken {
-        None,
-        /// [`SnapshotPlant::SeesLater`].
-        SeesLater => ArenaBroken::Later { .. },
-        /// [`SnapshotPlant::ShortWatermark`].
-        ShortWatermark => ArenaBroken::Unpublished { .. },
+/// The bugs of [`SnapshotPlant`] an `InArena` view can have (the others are
+/// snapshot_tests.rs's: an arena history does not trip them, and the planted check
+/// runs every plant of the enum it is given).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ArenaPlant {
+    None,
+    /// [`SnapshotPlant::SeesLater`].
+    SeesLater,
+    /// [`SnapshotPlant::ShortWatermark`].
+    ShortWatermark,
+}
+
+impl ArenaPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::SeesLater, Self::ShortWatermark]);
+
+    fn catches(self, error: &ArenaBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::SeesLater => matches!(error, ArenaBroken::Later { .. }),
+            Self::ShortWatermark => matches!(error, ArenaBroken::Unpublished { .. }),
+        }
     }
 }
 
@@ -215,12 +248,12 @@ const REACH: &[&str] = &[
     "a cut commit was resolved",
 ];
 
-const IN_ARENA: Visibility = Visibility::InArena { shared: Kept(blaze_mem::Tag::Store) };
+const IN_ARENA: Visibility = Visibility::InArena { shared: Global };
 
-fn cfg(process: u64, boot: u64, root: &Frame, durable: bool) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new();
+fn cfg(process: u64, boot: u64, root: &Global, durable: bool) -> PlainConfig<&Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "valid store directory"),
@@ -249,11 +282,24 @@ fn value(n: u32) -> Vec<u8> {
     bytes
 }
 
-fn open(sim: Sim, process: u64, boot: u64, root: &Frame, visibility: Visibility) -> Result<Store<'_>, Broke> {
+fn open(
+    sim: Sim,
+    process: u64,
+    boot: u64,
+    root: &Global,
+    visibility: Visibility,
+) -> Result<Store<'_>, Broke> {
     open_durable(sim, process, boot, root, visibility, true)
 }
 
-fn open_durable(sim: Sim, process: u64, boot: u64, root: &Frame, visibility: Visibility, durable: bool) -> Result<Store<'_>, Broke> {
+fn open_durable(
+    sim: Sim,
+    process: u64,
+    boot: u64,
+    root: &Global,
+    visibility: Visibility,
+    durable: bool,
+) -> Result<Store<'_>, Broke> {
     let store = match Driven::with(sim, Path::new("/sim"), cfg(process, boot, root, durable), root) {
         Ok(store) => store,
         Err(why) => return Err(oracle(ArenaBroken::Open { process, why })),
@@ -261,7 +307,14 @@ fn open_durable(sim: Sim, process: u64, boot: u64, root: &Frame, visibility: Vis
     Ok(Lent::with_visibility(store, root, visibility))
 }
 
-fn open_chained(sim: Sim, process: u64, boot: u64, root: &Frame, caps: ArenaCaps, plant: LentPlant) -> Result<Store<'_>, Broke> {
+fn open_chained(
+    sim: Sim,
+    process: u64,
+    boot: u64,
+    root: &Global,
+    caps: ArenaCaps,
+    plant: LentPlant,
+) -> Result<Store<'_>, Broke> {
     let store = match Driven::with(sim, Path::new("/sim"), cfg(process, boot, root, true), root) {
         Ok(store) => store,
         Err(why) => return Err(oracle(ArenaBroken::Open { process, why })),
@@ -294,7 +347,7 @@ fn op(tape: &Tape) -> Op {
 }
 
 struct Reader<'f> {
-    snapshot: Snapshot<&'f Frame>,
+    snapshot: Snapshot<&'f Global>,
     /// Every key put (committed or not) when it was taken.
     seen: BTreeSet<u32>,
 }
@@ -327,7 +380,12 @@ fn sweep(tape: &Tape, reader: &Reader<'_>, put: &BTreeSet<u32>, committed: &BTre
 
 /// Through the `Lent`: every key put reads its bytes (an uncommitted one in place, from the
 /// shared arena), every other key is absent.
-fn through_lent(tape: &Tape, lent: &Store<'_>, put: &BTreeSet<u32>, committed: &BTreeSet<u32>) -> Result<(), Broke> {
+fn through_lent(
+    tape: &Tape,
+    lent: &Store<'_>,
+    put: &BTreeSet<u32>,
+    committed: &BTreeSet<u32>,
+) -> Result<(), Broke> {
     for n in 0..=KEYS {
         let got = lent.get(&key(n)).map_err(|why| refused("a read", Some(n), why))?;
         match got {
@@ -354,15 +412,21 @@ fn through_lent(tape: &Tape, lent: &Store<'_>, put: &BTreeSet<u32>, committed: &
     Ok(())
 }
 
-fn take<'f>(lent: &Store<'f>, plant: SnapshotPlant) -> Result<Snapshot<&'f Frame>, Broke> {
+fn take<'f>(lent: &Store<'f>, plant: SnapshotPlant) -> Result<Snapshot<&'f Global>, Broke> {
     match lent.snapshot_planted(*lent.alloc(), plant) {
         Ok(snapshot) => Ok(snapshot),
         Err(why) => Err(oracle(ArenaBroken::Snapshot { key: None, why })),
     }
 }
 
-fn reopen<'f>(lent: Store<'f>, power: bool, process: &mut u64, boot: &mut u64, caps: ArenaCaps) -> Result<Store<'f>, Broke> {
-    let root: &'f Frame = *lent.alloc();
+fn reopen<'f>(
+    lent: Store<'f>,
+    power: bool,
+    process: &mut u64,
+    boot: &mut u64,
+    caps: ArenaCaps,
+) -> Result<Store<'f>, Broke> {
+    let root: &'f Global = *lent.alloc();
     let mut sim = lent.into_store().into_driver();
     if power {
         sim.crash();
@@ -486,7 +550,7 @@ fn the_shared_arena_reads_every_put_before_the_take_and_a_kill_keeps_whole_commi
 /// published first ([`ArenaBroken::Unpublished`]).
 #[test]
 fn the_oracle_catches_every_arena_plant() {
-    blaze_sim::controls(SimConfig::cases(256), history);
+    crate::check_fault_oracle(SimConfig::cases(256), ArenaPlant::CASES, history, ArenaPlant::catches);
 }
 
 fn hostile_caps(tape: &Tape) -> ArenaCaps {
@@ -562,22 +626,39 @@ fn tiny_slab_chains_preserve_watermarks_across_commits_and_crashes() {
     });
 }
 
-blaze_sim::plants! {
-    enum SlabPlant breaks ArenaBroken {
-        None,
-        SingleSlab => ArenaBroken::Refused { why: LentError::ArenaReserve { .. }, .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SlabPlant {
+    None,
+    SingleSlab,
+}
+
+impl SlabPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::SingleSlab]);
+
+    fn catches(self, error: &ArenaBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::SingleSlab => {
+                matches!(error, ArenaBroken::Refused { why: LentError::ArenaReserve { .. }, .. })
+            }
+        }
     }
 }
 
 #[test]
 fn the_slab_oracle_catches_refusal_to_rotate() {
-    blaze_sim::controls(SimConfig::cases(16), |tape, plant: SlabPlant| {
+    crate::check_fault_oracle(
+        SimConfig::cases(16),
+        SlabPlant::CASES,
+        |tape, plant: SlabPlant| {
         let plant = match plant {
             SlabPlant::None => LentPlant::None,
             SlabPlant::SingleSlab => LentPlant::SingleSlab,
         };
         mixed_slab_lends(tape, hostile_caps(tape), plant)
-    });
+    },
+        SlabPlant::catches,
+    );
 }
 
 #[test]
@@ -601,23 +682,25 @@ fn repointing_an_uncommitted_pointer_across_slabs_commits_the_latest_target() {
 }
 
 #[test]
-fn arena_reserve_preserves_the_memory_error_and_os_source() {
+fn arena_reserve_preserves_the_allocation_error_source() {
     use core::error::Error;
-    use blaze_mem::{MemError, OsError};
-
-    let os = OsError::Kept { code: 12 };
-    let memory = MemError::Commit { tag: blaze_mem::Tag::Store, bytes: 4096, os };
+    let mut blocks = Vec::<u8>::new();
+    let memory = crate::must_err(blocks.try_reserve(usize::MAX), "capacity must overflow");
     let expected = memory.to_string();
-    let why = ArenaMemError::from(memory);
+    let why = ArenaMemError::Allocation(memory.clone());
     assert_eq!(why.to_string(), expected);
-    let err = LentError::ArenaReserve { what: "arena blocks", wanted: 4096, why: Some(why) };
+    let err =
+        LentError::ArenaReserve { what: "arena blocks", wanted: 4096, why: Some(why.clone()) };
     match err {
         err @ LentError::ArenaReserve { why: Some(_), .. } => {
             assert!(err.to_string().contains(expected.as_str()));
             let cause = must_some(err.source(), "arena memory cause");
             assert_eq!(cause.downcast_ref::<ArenaMemError>(), Some(&why));
-            let os_cause = must_some(cause.source(), "underlying OS refusal");
-            assert_eq!(os_cause.downcast_ref::<OsError>(), Some(&os));
+            let allocation = must_some(cause.source(), "underlying allocation refusal");
+            assert_eq!(
+                allocation.downcast_ref::<std::collections::TryReserveError>(),
+                Some(&memory)
+            );
         }
         other => panic!("missing arena memory cause: {other}"),
     }
@@ -639,13 +722,17 @@ fn an_arena_snapshot_is_read_from_eight_threads_at_once() {
     for n in 20..40 {
         must_ok(lent.put(&key(n), Namespace::LOCAL, TAG, &value(n)), "a put to the shared arena");
     }
-    let snapshot = must_ok(lent.snapshot_in(Kept(blaze_mem::Tag::Store)), "a snapshot of an arena");
+    let snapshot = must_ok(lent.snapshot_in(Global), "a snapshot of an arena");
     assert_ne!(snapshot.arena_seen(), (0, 0), "the take saw the shared arena");
     for n in 40..KEYS {
         must_ok(lent.put(&key(n), Namespace::LOCAL, TAG, &value(n)), "a put after the take");
     }
-    let later = must_ok(lent.snapshot_in(Kept(blaze_mem::Tag::Store)), "a second take seals the later puts");
-    assert_eq!(must_ok(later.get(&key(KEYS - 1)), "a read"), Some(value(KEYS - 1).as_slice()), "the second take sees the later puts");
+    let later = must_ok(lent.snapshot_in(Global), "a second take seals the later puts");
+    assert_eq!(
+        must_ok(later.get(&key(KEYS - 1)), "a read"),
+        Some(value(KEYS - 1).as_slice()),
+        "the second take sees the later puts"
+    );
     let snapshot = &snapshot;
     std::thread::scope(|scope| {
         let readers: Vec<_> = (0..8u32)
@@ -839,8 +926,14 @@ fn roots_whole(tape: &Tape, lent: &Store<'_>, set: &BTreeMap<String, BTreeSet<u3
 
 /// The process gone (by its death, or by a power cut that boots the machine again), the next
 /// one opened on the same simulated disk.
-fn killed<'f>(lent: Store<'f>, power: bool, process: &mut u64, boot: &mut u64, how: Rooted) -> Result<Store<'f>, Broke> {
-    let root: &'f Frame = *lent.alloc();
+fn killed<'f>(
+    lent: Store<'f>,
+    power: bool,
+    process: &mut u64,
+    boot: &mut u64,
+    how: Rooted,
+) -> Result<Store<'f>, Broke> {
+    let root: &'f Global = *lent.alloc();
     let mut sim = lent.into_store().into_driver();
     if power {
         sim.crash();
@@ -852,12 +945,22 @@ fn killed<'f>(lent: Store<'f>, power: bool, process: &mut u64, boot: &mut u64, h
     open_rooted(sim, *process, *boot, root, how)
 }
 
-blaze_sim::plants! {
-    /// The bug of the store's [`Plant`] a rooted history is the control of.
-    enum RootPlant breaks ArenaBroken {
-        None,
-        /// [`Plant::KeepsHoledRoot`]: the open skips D200's unrooting.
-        KeepsHoledRoot => ArenaBroken::Hole { .. },
+/// The bug of the store's [`Plant`] a rooted history is the control of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RootPlant {
+    None,
+    /// [`Plant::KeepsHoledRoot`]: the open skips D200's unrooting.
+    KeepsHoledRoot,
+}
+
+impl RootPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::KeepsHoledRoot]);
+
+    fn catches(self, error: &ArenaBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::KeepsHoledRoot => matches!(error, ArenaBroken::Hole { .. }),
+        }
     }
 }
 
@@ -870,7 +973,13 @@ struct Rooted {
     plant: RootPlant,
 }
 
-fn open_rooted(sim: Sim, process: u64, boot: u64, root: &Frame, how: Rooted) -> Result<Store<'_>, Broke> {
+fn open_rooted(
+    sim: Sim,
+    process: u64,
+    boot: u64,
+    root: &Global,
+    how: Rooted,
+) -> Result<Store<'_>, Broke> {
     let plant = match how.plant {
         RootPlant::None => Plant::None,
         RootPlant::KeepsHoledRoot => Plant::KeepsHoledRoot,
@@ -981,9 +1090,14 @@ fn a_store_that_is_not_durable_never_keeps_a_root_with_a_hole_under_either_visib
 /// ([`ArenaBroken::Hole`]).
 #[test]
 fn the_oracle_catches_an_open_that_keeps_a_root_with_a_hole() {
-    blaze_sim::controls(SimConfig::cases(256), |tape, plant: RootPlant| {
+    crate::check_fault_oracle(
+        SimConfig::cases(256),
+        RootPlant::CASES,
+        |tape, plant: RootPlant| {
         rooted_history(tape, Rooted { visibility: Visibility::AfterCommit, durable: false, plant })
-    });
+    },
+        RootPlant::catches,
+    );
 }
 
 /// D200's set-time guard (driven.rs `root_names_held`), with no crash: a planted writer naming
@@ -1041,7 +1155,7 @@ fn non_lending_reads_and_pointers_free_shared_arena_on_commit() {
     assert!(matches!(must_ok(lent.get_committed(&key(1)), "get_committed"), super::CommittedLend::InArena));
     must_ok(lent.point(TAG, &ptr_name, &key(1)), "point");
     assert_eq!(must_ok(lent.pointed(TAG, &ptr_name), "pointed"), Some(key(1)));
-    let snap = must_ok(lent.snapshot_in(Kept(blaze_mem::Tag::Store)), "snapshot");
+    let snap = must_ok(lent.snapshot_in(Global), "snapshot");
     assert_eq!(must_ok(snap.get(&key(1)), "snap get"), Some(value(1).as_slice()));
     drop(snap);
     must_ok(lent.commit(), "commit");

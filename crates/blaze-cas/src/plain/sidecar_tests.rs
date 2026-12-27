@@ -18,9 +18,8 @@ use blaze_core::{
 };
 use blaze_ids::{ContentId, crc32c};
 use blaze_keyed::kind::{Namespace, Tag};
-use blaze_mem::Frame;
-use blaze_own::FixedVec;
-use blaze_own::Share;
+use std::alloc::Global;
+
 use blaze_sim::{Config, Tape};
 
 use super::{
@@ -39,19 +38,16 @@ fn key(n: u32) -> Key {
     Key(ContentId::of("plain sidecar test key", &n.to_le_bytes()))
 }
 
-fn value(n: u32) -> FixedVec<u8, 347> {
+fn value(n: u32) -> Vec<u8> {
     let len = 48 + ((n as usize) * 29) % 300;
-    let mut out = FixedVec::new();
+    let mut out = Vec::new();
     for i in 0..len {
-        must_ok(
-            out.push((n as usize).wrapping_mul(19).wrapping_add(i).to_le_bytes()[0]),
-            "48 plus at most 299 bytes",
-        );
+        out.push((n as usize).wrapping_mul(19).wrapping_add(i).to_le_bytes()[0]);
     }
     out
 }
 
-fn read_bytes<'a>(d: &'a mut Driven<Sim, &Frame>, k: &Key) -> Option<&'a [u8]> {
+fn read_bytes<'a>(d: &'a mut Driven<Sim, &Global>, k: &Key) -> Option<&'a [u8]> {
     let found = must_ok(d.get(k), "get succeeds")?;
     Some(d.got(found).bytes)
 }
@@ -594,7 +590,7 @@ fn sidecar_dst_zero_false_negatives_across_cuts_faults_and_compactions() {
         let root = test_root();
         let seed = tape.int_in(1..=u64::MAX, "seed");
         let mut sim = Sim::new(seed, Faults::default());
-        let mut model = FixedVec::<u32, 60>::new();
+        let mut model = Vec::<u32>::new();
         let mut next_id = 1u32;
         let mut actor = 1u64;
         let mut boot = 1u64;
@@ -632,7 +628,7 @@ fn sidecar_dst_zero_false_negatives_across_cuts_faults_and_compactions() {
             let cut_hit = match committed {
                 Ok(_) => {
                     for id in first_id..next_id {
-                        must_ok(model.push(id), "at most ten rounds of six puts");
+                        model.push(id);
                     }
                     if tape.int_in(0..=2u32, "compact_coin") == 0 {
                         must_ok(w.compact_foreground(2), "compact after a completed commit");
@@ -691,7 +687,7 @@ fn short_ribbon_append_leaves_the_committed_keys_readable() {
     must_ok(store.commit_with(&[]), "commit first key");
     let before = store.driver().contents(&ribbon).len();
     assert!(before >= RECORD_HEADER);
-    store.driver().fill(ribbon.share(), 31);
+    store.driver().fill(ribbon.clone(), 31);
     must_ok(store.put(key(2), Namespace::LOCAL, TAG, &value(2)), "put second key");
     must_ok(store.commit_with(&[]), "a short optional write cannot stop the data commit");
     assert_eq!(store.core().report().sidecar_write_failed, 1);
@@ -843,7 +839,7 @@ fn out_of_lock_sidecar_compaction_crash_safety_and_unsealed_housekeeping() {
                             "staged sidecar must use temp file: {}",
                             file.as_str()
                         );
-                        staged_file = Some(file.share());
+                        staged_file = Some(file.clone());
                     }
                     Effect::RenameUnsynced { from, to, .. } if to.as_str().ends_with("/ribbon") => {
                         assert!(
@@ -1016,7 +1012,7 @@ fn out_of_lock_sidecar_compaction_crash_safety_and_unsealed_housekeeping() {
                     if let Effect::WriteUnsynced { file, .. } = eff {
                         if file.as_str().contains("ribbon-tmp-") {
                             assert!(!comp.holds_flip_lock());
-                            staged_file = Some(file.share());
+                            staged_file = Some(file.clone());
                         }
                     }
                 }

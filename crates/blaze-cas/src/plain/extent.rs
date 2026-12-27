@@ -10,11 +10,12 @@ use core::fmt;
 use blaze_ids::{
     ContentId,
     extent::{
-        EXTENT_ENTRY_LEN, ExtentEntry, ExtentId, ExtentKind, ExtentManifestMode, ExtentRef, MANIFEST_HEADER_LEN,
-        ManifestError, ManifestHeader, ManifestRole, STORE_EXTENT_ALIGNMENT, UnifiedExtentManifest,
+        EXTENT_ENTRY_LEN, ExtentEntry, ExtentId, ExtentKind, ExtentManifestMode, ExtentRef,
+        MANIFEST_HEADER_LEN, ManifestError, ManifestHeader, ManifestRole, STORE_EXTENT_ALIGNMENT,
+        UnifiedExtentManifest,
     },
 };
-use blaze_int::{Cast, Int};
+
 use blaze_keyed::store::{SegmentProof, StoreError};
 
 use super::{Described, ENTRY, Entry, FOOTER, HEADER, LentError, Namespace, Proof, SEGMENT_MOST, Segment, SnapshotError, Tag, format};
@@ -26,7 +27,7 @@ const EXTENT_CONTRACT_REV: u8 = 1;
 const EXTENT_CONTRACT_LEN: usize = 72;
 const PREFIX: usize = MANIFEST_HEADER_LEN + EXTENT_CONTRACT_LEN + EXTENT_ENTRY_LEN;
 // fits: the store alignment is 16 KiB on every supported target.
-pub const EXTENT_ENVELOPE_HEAD_LEN: usize = Cast::<u64, usize>::narrow_or_stop(STORE_EXTENT_ALIGNMENT) - HEADER;
+pub const EXTENT_ENVELOPE_HEAD_LEN: usize = STORE_EXTENT_ALIGNMENT as usize - HEADER;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -170,8 +171,12 @@ fn prefix_key(prefix: &[u8; PREFIX]) -> Result<Key, ExtentError> {
 /// The whole envelope is one ordinary BLPS record. In a run, include the
 /// trailing zeroes in the record length and CRC so canonical packing keeps them.
 pub(super) fn record_len(payload_len: u64, multi: bool) -> Option<u32> {
-    let len = EXTENT_ENVELOPE_HEAD_LEN.widen_to::<u64>().checked_add(payload_len)?;
-    let len = if multi { crate::ceil_ratio_u64(len, STORE_EXTENT_ALIGNMENT).checked_mul(STORE_EXTENT_ALIGNMENT)? } else { len };
+    let len = (EXTENT_ENVELOPE_HEAD_LEN as u64).checked_add(payload_len)?;
+    let len = if multi {
+        crate::ceil_ratio_u64(len, STORE_EXTENT_ALIGNMENT).checked_mul(STORE_EXTENT_ALIGNMENT)?
+    } else {
+        len
+    };
     let Ok(len) = u32::try_from(len) else { return None };
     Some(len)
 }
@@ -179,22 +184,29 @@ pub(super) fn record_len(payload_len: u64, multi: bool) -> Option<u32> {
 pub(super) fn segment_len(spec: ExtentSpec) -> Result<usize, ExtentError> {
     spec.validate()?;
     let len = record_len(spec.extent.len, false).ok_or_else(|| ExtentError::LengthOverflow)?;
-    let total = format::aligned(HEADER.widen_to::<u64>() + u64::from(len)) + (ENTRY + FOOTER).widen_to::<u64>();
+    let total = format::aligned((HEADER as u64) + u64::from(len)) + ((ENTRY + FOOTER) as u64);
     // A single mapping must also fit in a Rust slice on the target.
-    if total > SEGMENT_MOST || total > (usize::MAX >> 1).widen_to::<u64>() {
+    if total > SEGMENT_MOST || total > ((usize::MAX >> 1) as u64) {
         return Err(ExtentError::LengthOverflow);
     }
     // fits: checked against the target slice limit above.
-    Ok(total.narrow_or_stop::<usize>())
+    Ok(usize::try_from(total).expect("integer must fit"))
 }
 
 /// The producer already wrote the payload into its final place. Only write
 /// framing, zeroes, index and footer, hashing the extent exactly once.
-pub(super) fn seal_segment_in_place(ns: Namespace, spec: ExtentSpec, bytes: &mut [u8]) -> Result<(Key, Described), ExtentError> {
+pub(super) fn seal_segment_in_place(
+    ns: Namespace,
+    spec: ExtentSpec,
+    bytes: &mut [u8],
+) -> Result<(Key, Described), ExtentError> {
     if bytes.len() != segment_len(spec)? {
         return Err(ExtentError::LengthOverflow);
     }
-    let payload = spec.extent.checked_range(STORE_EXTENT_ALIGNMENT, bytes.len().widen_to::<u64>()).ok_or_else(|| ExtentError::LengthOverflow)?;
+    let payload = spec
+        .extent
+        .checked_range(STORE_EXTENT_ALIGNMENT, (bytes.len() as u64))
+        .ok_or_else(|| ExtentError::LengthOverflow)?;
     let (head, rest) = bytes.split_at_mut(payload.start);
     let (data, tail) = rest.split_at_mut(payload.len());
     seal_segment_parts(ns, spec, head, data, tail)
@@ -230,14 +242,21 @@ pub(crate) struct ExtentLoc {
 /// Check the envelope of an already proved BLPS record. This touches only the
 /// prefix and padding. The immutable payload was verified at admission.
 pub(super) fn checked_record(seg: &Segment, entry: Entry, record: &[u8]) -> Option<ExtentLoc> {
-    if entry.tag != EXTENT_TAG || entry.len.widen_to::<usize>() != record.len() {
+    if entry.tag != EXTENT_TAG || (entry.len as usize) != record.len() {
         return None;
     }
     let (spec, key) = ExtentSpec::parse(record.get(..PREFIX)?)?;
     let payload_len = spec.extent.len;
-    let payload_at = entry.at.checked_add(EXTENT_ENVELOPE_HEAD_LEN.widen_to::<u64>())?;
-    let tail = record_len(payload_len, false)?.widen_to::<usize>();
-    let loc = ExtentLoc { segment: seg.id, segment_digest: seg.digest, record_at: entry.at, payload_at, payload_len, spec };
+    let payload_at = entry.at.checked_add((EXTENT_ENVELOPE_HEAD_LEN as u64))?;
+    let tail = (record_len(payload_len, false)? as usize);
+    let loc = ExtentLoc {
+        segment: seg.id,
+        segment_digest: seg.digest,
+        record_at: entry.at,
+        payload_at,
+        payload_len,
+        spec,
+    };
     if entry.key != key.0 || entry.len != loc.record_len_in(seg)?
         || record.get(PREFIX..EXTENT_ENVELOPE_HEAD_LEN)?.iter().any(|&b| b != 0)
         || record.get(tail..)?.iter().any(|&b| b != 0)
@@ -251,13 +270,15 @@ impl ExtentLoc {
     /// Directory rows omit physical padding. Check the entire stride against
     /// the live index boundary and leave a minimum stride for every other row.
     pub(super) fn record_len_in(&self, seg: &Segment) -> Option<u32> {
-        let start = HEADER.widen_to::<u64>();
+        let start = (HEADER as u64);
         let others = seg.count.checked_sub(1)?;
         let len = record_len(self.payload_len, others != 0)?;
         let end = self.record_at.checked_add(u64::from(len))?;
-        if self.record_at < start || end > seg.index_at || seg.index_at > SEGMENT_MOST
+        if self.record_at < start
+            || end > seg.index_at
+            || seg.index_at > SEGMENT_MOST
             || !self.spec.extent.is_store_aligned(self.payload_at)
-            || self.record_at.checked_add(EXTENT_ENVELOPE_HEAD_LEN.widen_to::<u64>())? != self.payload_at
+            || self.record_at.checked_add((EXTENT_ENVELOPE_HEAD_LEN as u64))? != self.payload_at
         {
             return None;
         }
@@ -283,14 +304,17 @@ impl ExtentLoc {
 
     pub(super) fn checked_lend(self, map: &[u8], proof: Proof) -> Option<ExtentLend<'_>> {
         let extent = self.spec.extent;
-        if proof.segment().0 != self.segment_digest || extent.len != self.payload_len
+        if proof.segment().0 != self.segment_digest
+            || extent.len != self.payload_len
             || !extent.is_store_aligned(self.payload_at)
-            || self.record_at.checked_add(EXTENT_ENVELOPE_HEAD_LEN.widen_to::<u64>()) != Some(self.payload_at)
+            || self.record_at.checked_add((EXTENT_ENVELOPE_HEAD_LEN as u64))
+                != Some(self.payload_at)
         {
             return None;
         }
-        let range = extent.checked_range(self.payload_at, map.len().widen_to::<u64>())?;
-        let verified = VerifiedExtentBytes(ExtentPayload { spec: self.spec, bytes: map.get(range)? });
+        let range = extent.checked_range(self.payload_at, (map.len() as u64))?;
+        let verified =
+            VerifiedExtentBytes(ExtentPayload { spec: self.spec, bytes: map.get(range)? });
         Some(ExtentLend { verified, proof, file_offset: self.payload_at })
     }
 }

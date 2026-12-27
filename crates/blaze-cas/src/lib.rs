@@ -42,7 +42,7 @@ const fn round_up_u64(size: u64, unit: u64) -> u64 {
 }
 
 fn prefix<const N: usize>(bytes: &[u8]) -> Option<&[u8; N]> {
-    Some(blaze_own::pod::must_from_bytes(bytes.get(..N)?))
+    bytes.get(..N)?.try_into().ok()
 }
 
 fn split_prefix<const N: usize>(bytes: &[u8]) -> Option<(&[u8; N], &[u8])> {
@@ -50,8 +50,7 @@ fn split_prefix<const N: usize>(bytes: &[u8]) -> Option<(&[u8; N], &[u8])> {
 }
 
 fn byte_rows<const N: usize>(bytes: &[u8]) -> (&[[u8; N]], &[u8]) {
-    let (rows, tail) = bytes.split_at(bytes.len() - bytes.len() % N);
-    (blaze_own::pod::must_cast_slice(rows), tail)
+    bytes.as_chunks::<N>()
 }
 
 pub mod elias_fano;
@@ -66,6 +65,34 @@ pub mod ribbon;
 pub mod storage;
 
 pub use re_pgm::{RePgm, RePgmView};
+
+#[cfg(test)]
+#[track_caller]
+fn check_fault_oracle<E: core::fmt::Display, F: Copy + core::fmt::Debug>(
+    config: blaze_sim::Config,
+    (healthy, faults): (F, &[F]),
+    run: impl Fn(&blaze_sim::Tape, F) -> Result<(), blaze_sim::Broken<E>>,
+    detects: impl Fn(F, &E) -> bool,
+) {
+    use blaze_sim::{Broken, Origin, Verdict};
+
+    blaze_sim::check(config.clone(), |tape| run(tape, healthy));
+    for &fault in faults {
+        let mut other = None;
+        let verdict = blaze_sim::search(config.clone(), |tape| match run(tape, fault) {
+            Err(Broken::Oracle(error)) if detects(fault, &error) => Err(Broken::Oracle(error)),
+            Err(Broken::Oracle(error)) => {
+                other.get_or_insert_with(|| error.to_string());
+                Ok(())
+            }
+            result => result,
+        });
+        assert!(
+            matches!(&verdict, Verdict::Failed(failure) if failure.failure.origin == Origin::Oracle),
+            "fault {fault:?} did not trip its expected invariant: {verdict:?}; other: {other:?}"
+        );
+    }
+}
 
 #[cfg(test)]
 mod frontier_tests;
@@ -108,13 +135,12 @@ use core::fmt;
 use blaze_core::FileName;
 use blaze_format::SchemaHash;
 use blaze_ids::{ContentId, Hasher};
-use blaze_int::Int;
 
 /// Split byte counters into exact halves so only the final sum rounds to binary64.
 #[cfg(test)]
 fn metric_count(count: u64) -> f64 {
-    let high = (count >> 32).truncate_to::<u32>();
-    let low = count.truncate_to::<u32>();
+    let high = ((count >> 32) as u32);
+    let low = (count as u32);
     f64::from(high) * 4_294_967_296.0 + f64::from(low)
 }
 
@@ -133,7 +159,7 @@ fn splitmix64(mut x: u64) -> u64 {
 /// An odd multiply alone preserves bit-63 flips, which cancel in pairwise sums.
 #[inline]
 fn index_words(key: &[u8; 32], seed: u64) -> [u64; 3] {
-    let &[a, b, c, d]: &[[u8; 8]; 4] = blaze_own::pod::cast_ref(key);
+    let &[a, b, c, d] = key.as_chunks::<8>().0.try_into().expect("32-byte key");
     let lane = |bytes, multiplier, shift: u32| {
         let x = u64::from_le_bytes(bytes);
         let product = (x ^ (x >> 32)).wrapping_mul(multiplier);
@@ -160,7 +186,7 @@ impl Key {
     /// would be reused for inputs it was not made from.
     pub fn of(schema: SchemaHash, producer: ContentId, inputs: &[ContentId]) -> Key {
         let mut hasher = Hasher::new("blaze v2 store key 1");
-        hasher.id(&schema.0).id(&producer).update(&inputs.len().widen_to::<u64>().to_le_bytes());
+        hasher.id(&schema.0).id(&producer).update(&(inputs.len() as u64).to_le_bytes());
         for input in inputs {
             hasher.id(input);
         }

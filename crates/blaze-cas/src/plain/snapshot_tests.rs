@@ -31,7 +31,6 @@ use tempfile::TempDir;
 use blaze_core::{
     FileName,
     sim::{Faults, Sim},
-
     threads::Threads,
 };
 use blaze_ids::ContentId;
@@ -39,8 +38,8 @@ use blaze_keyed::{
     kind::{Namespace, Tag},
     store::StoreError,
 };
-use blaze_mem::Frame;
 use blaze_sim::{Broken, Config as SimConfig, Tape};
+use std::alloc::Global;
 
 use super::super::{
     Visibility,
@@ -116,18 +115,30 @@ fn oracle(broken: SnapBroken) -> Broke {
     Broken::Oracle(broken)
 }
 
-blaze_sim::plants! {
-    /// The bugs of [`SnapshotPlant`] a history over `Visibility::AfterCommit` can have (the
-    /// shared arena's two are arena_tests.rs's: [`blaze_sim::controls`] runs every plant of the
-    /// enum it is given, and these histories never read the shared arena).
-    enum SnapPlant breaks SnapBroken {
-        None,
-        /// [`SnapshotPlant::CommitsFirst`].
-        CommitsFirst => SnapBroken::Uncommitted { .. },
-        /// [`SnapshotPlant::ShortPrefix`].
-        ShortPrefix => SnapBroken::OtherBytes { .. },
-        /// [`SnapshotPlant::SkipsMapAll`].
-        SkipsMapAll => SnapBroken::Absent { .. },
+/// The bugs of [`SnapshotPlant`] a history over `Visibility::AfterCommit` can have (the
+/// shared arena's two are arena_tests.rs's: the planted check runs every plant of the
+/// enum it is given, and these histories never read the shared arena).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SnapPlant {
+    None,
+    /// [`SnapshotPlant::CommitsFirst`].
+    CommitsFirst,
+    /// [`SnapshotPlant::ShortPrefix`].
+    ShortPrefix,
+    /// [`SnapshotPlant::SkipsMapAll`].
+    SkipsMapAll,
+}
+
+impl SnapPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::CommitsFirst, Self::ShortPrefix, Self::SkipsMapAll]);
+
+    fn catches(self, error: &SnapBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::CommitsFirst => matches!(error, SnapBroken::Uncommitted { .. }),
+            Self::ShortPrefix => matches!(error, SnapBroken::OtherBytes { .. }),
+            Self::SkipsMapAll => matches!(error, SnapBroken::Absent { .. }),
+        }
     }
 }
 
@@ -143,14 +154,14 @@ impl SnapPlant {
 }
 
 /// A process's store, its arena in the run's frame.
-type Store<'f> = Lent<Sim, &'f Frame>;
+type Store<'f> = Lent<Sim, &'f Global>;
 
 const TAG: Tag = Tag(1);
 /// The keys a history draws from: `0..KEYS`.
 const KEYS: u32 = 48;
 /// A fill commits this many segments of one fresh key each: tiny segments all of tier 0, past
 /// its `K` ([`TIER_SEGMENTS_MOST`]), so the next compaction merges.
-const FILL: u32 = blaze_int::Cast::<usize, u32>::narrow_or_stop(TIER_SEGMENTS_MOST) + 1;
+const FILL: u32 = TIER_SEGMENTS_MOST as u32 + 1;
 /// At most this many fills a history; the fills' keys are `KEYS..ALL`.
 const FILLS_MOST: u32 = 2;
 /// Every key a history may put is below `ALL`; `ALL` itself is never put (an absent key).
@@ -168,10 +179,10 @@ const REACH: &[&str] = &[
     "a cut commit was resolved",
 ];
 
-fn cfg(process: u64, boot: u64, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new();
+fn cfg(process: u64, boot: u64, root: &Global) -> PlainConfig<&Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "a name"),
@@ -206,8 +217,9 @@ fn value(n: u32) -> Vec<u8> {
     bytes
 }
 
-fn open(sim: Sim, process: u64, boot: u64, root: &Frame) -> Result<Store<'_>, Broke> {
-    let store = Driven::with(sim, Path::new("/sim"), cfg(process, boot, root), root).map_err(|why| oracle(SnapBroken::Open { process, why }))?;
+fn open(sim: Sim, process: u64, boot: u64, root: &Global) -> Result<Store<'_>, Broke> {
+    let store = Driven::with(sim, Path::new("/sim"), cfg(process, boot, root), root)
+        .map_err(|why| oracle(SnapBroken::Open { process, why }))?;
     Ok(Lent::new(store, root))
 }
 
@@ -251,7 +263,7 @@ fn op(tape: &Tape) -> Op {
 
 /// A reader's snapshot and the keys committed when it was taken.
 struct Reader<'f> {
-    snapshot: Snapshot<&'f Frame>,
+    snapshot: Snapshot<&'f Global>,
     committed: BTreeSet<u32>,
 }
 
@@ -276,13 +288,19 @@ fn sweep(tape: &Tape, reader: &Reader<'_>, now: &BTreeSet<u32>) -> Result<(), Br
 }
 
 /// A snapshot of `lent`, its list in the same frame as the store's arena.
-fn take<'f>(lent: &Store<'f>, plant: SnapshotPlant) -> Result<Snapshot<&'f Frame>, Broke> {
-    lent.snapshot_planted(*lent.alloc(), plant).map_err(|why| oracle(SnapBroken::Snapshot { key: None, why }))
+fn take<'f>(lent: &Store<'f>, plant: SnapshotPlant) -> Result<Snapshot<&'f Global>, Broke> {
+    lent.snapshot_planted(*lent.alloc(), plant)
+        .map_err(|why| oracle(SnapBroken::Snapshot { key: None, why }))
 }
 
 /// The process gone (every snapshot with it), the machine after `power`, the next process.
-fn reopen<'f>(lent: Store<'f>, power: bool, process: &mut u64, boot: &mut u64) -> Result<Store<'f>, Broke> {
-    let root: &'f Frame = *lent.alloc();
+fn reopen<'f>(
+    lent: Store<'f>,
+    power: bool,
+    process: &mut u64,
+    boot: &mut u64,
+) -> Result<Store<'f>, Broke> {
+    let root: &'f Global = *lent.alloc();
     let mut sim = lent.into_store().into_driver();
     if power {
         sim.crash();
@@ -427,7 +445,7 @@ fn a_snapshot_reads_what_was_committed_before_it_through_commits_compactions_and
 /// keys of the rows not mapped yet ([`SnapBroken::Absent`]).
 #[test]
 fn the_oracle_catches_every_snapshot_plant() {
-    blaze_sim::controls(SimConfig::cases(256), history);
+    crate::check_fault_oracle(SimConfig::cases(256), SnapPlant::CASES, history, SnapPlant::catches);
 }
 
 /// `Snapshot` is read from eight threads at once (std's scoped threads: the `Lent` stays on this
@@ -448,10 +466,7 @@ fn a_snapshot_is_read_from_eight_threads_at_once() {
     // not: blaze-mem's class pools, counted to the store's tag. The one test that names them:
     // the tree has no owned `Sync` allocator yet (the missing piece: `Allocator` for
     // `&blaze_mem::Arena`, or a `Headed + Sync` arena handing out `SharedAlloc`).
-    let snapshot = must_ok(
-        lent.snapshot_in(blaze_mem::Kept(blaze_mem::Tag::Store)),
-        "a snapshot after the commits",
-    );
+    let snapshot = must_ok(lent.snapshot_in(std::alloc::Global), "a snapshot after the commits");
     // After the take: put and committed, absent through the snapshot.
     for n in 40..KEYS {
         must_ok(lent.put(&key(n), Namespace::LOCAL, TAG, &value(n)), "a put after the snapshot");
@@ -488,14 +503,19 @@ fn a_snapshot_is_read_from_eight_threads_at_once() {
     println!("snapshot: 8 threads read {} keys 64 times each through one snapshot of {} segments: every committed key's bytes, every later key absent", KEYS + 1, snapshot.segments());
 }
 
-fn host_store<'f>(dir: &TempDir, process: u64, boot: u64, root: &'f Frame) -> Driven<Threads, &'f Frame> {
+fn host_store<'f>(
+    dir: &TempDir,
+    process: u64,
+    boot: u64,
+    root: &'f Global,
+) -> Driven<Threads, &'f Global> {
     must_ok(std::fs::create_dir_all(dir.path().join("plain")), "plain dir");
     let driver = Threads::new(dir.path(), 1);
     must_ok(Driven::with(driver, dir.path(), cfg(process, boot, root), root), "host store opens")
 }
 
 /// Each group becomes one segment. The caller can damage the tail after the writer drops.
-fn write_segments(dir: &TempDir, root: &Frame, groups: &[&[u32]]) -> std::path::PathBuf {
+fn write_segments(dir: &TempDir, root: &Global, groups: &[&[u32]]) -> std::path::PathBuf {
     let writer = Lent::new(host_store(dir, 1, 1, root), root);
     for group in groups {
         for &n in *group {
@@ -639,7 +659,7 @@ fn snapshot_refuses_broken_and_busy_owners_before_sealing() {
             assert!(store.core_mut().compact(&mut Vec::new()));
             StoreError::Busy { phase: store.core().what() }
         };
-        let lent = Lent::with_visibility(store, &root, Visibility::InArena { shared: blaze_mem::Kept(blaze_mem::Tag::Store) });
+        let lent = Lent::with_visibility(store, &root, Visibility::InArena { shared: std::alloc::Global });
         // The empty-store batch path can stage in the shared arena during the pending listing.
         let stage = |n| {
             let bytes = value(n);
@@ -689,10 +709,7 @@ fn open_lazy_snapshot_maps_only_hit_segments_not_whole_store() {
     // Reopen fresh (lazy open: 0 segments mapped).
     let store = host_store(&dir, 2, 7, &root);
     let lent = Lent::new(store, &root);
-    let snap = must_ok(
-        lent.open_lazy_snapshot_in(blaze_mem::Kept(blaze_mem::Tag::Store)),
-        "lazy snapshot",
-    );
+    let snap = must_ok(lent.open_lazy_snapshot_in(std::alloc::Global), "lazy snapshot");
     assert!(snap.segments() >= 8, "expected >= 8 segments, got {}", snap.segments());
     assert_eq!(snap.mapped_segments(), 0, "open_lazy_snapshot_in must map 0 segments upfront");
 

@@ -11,8 +11,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use blaze_int::splitmix::SplitMixExt;
 use rand_xoshiro::SplitMix64;
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
 mod driver;
 pub use driver::StorageDriver;
@@ -251,7 +251,7 @@ impl FaultStorage {
                 fail_reads: 0,
                 short_reads: 0,
                 rot: BTreeSet::new(),
-                rng: SplitMix64::new(seed),
+                rng: SplitMix64::seed_from_u64(seed),
                 now_ns: 1_000_000_000,
             })),
         }
@@ -286,7 +286,7 @@ impl FaultStorage {
                 .unwrap_or_else(|| durable.clone());
             let mut after = durable.clone();
             for start in (0..live.len().max(durable.len())).step_by(512) {
-                if state.rng.below(2) == 0 {
+                if state.rng.next_u64() % 2 == 0 {
                     continue;
                 }
                 let end = (start + 512).min(live.len());

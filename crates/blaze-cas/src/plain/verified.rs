@@ -31,9 +31,10 @@
 use core::alloc::Allocator;
 
 use blaze_core::{FileName, Mapping};
-use blaze_int::Int;
-use blaze_keyed::store::{ALIGN, ENTRY, FOOTER, Generation, HEADER, SegmentId, SegmentProof, StoreError};
-use blaze_own::Share;
+
+use blaze_keyed::store::{
+    ALIGN, ENTRY, FOOTER, Generation, HEADER, SegmentId, SegmentProof, StoreError,
+};
 
 use super::extent::{ExtentError, ExtentLend, ExtentLoc, checked_record};
 use super::format::{self, Entry, Segment, record_crc};
@@ -122,7 +123,7 @@ impl Unverified {
     /// Its length on the disk (from the mapping, not a byte of it): what its row names, or the
     /// file is not the one named.
     pub(crate) fn len(&self) -> u64 {
-        self.map.bytes().len().widen_to::<u64>()
+        (self.map.bytes().len() as u64)
     }
 
     pub(crate) fn length_error(&self, kind: ProofKind) -> StoreError {
@@ -139,7 +140,7 @@ impl Unverified {
     /// the length was compared with the row, and the search stays inside the run.
     pub(crate) fn names(&self, key: &Key) -> bool {
         let bytes = self.map.bytes();
-        if bytes.len().widen_to::<u64>() != self.seg.file_len() {
+        if (bytes.len() as u64) != self.seg.file_len() {
             return false;
         }
         format::find(self.seg.run(bytes), &key.0).is_some()
@@ -189,7 +190,10 @@ impl Verified {
 
     /// A recorded boot or local seal can skip payload hashing. Return an unproved
     /// mapping for length recovery or a full check, and propagate validation errors.
-    pub(crate) fn from_row(it: Unverified, boot: Boot) -> Result<Result<Verified, Unverified>, StoreError> {
+    pub(crate) fn from_row(
+        it: Unverified,
+        boot: Boot,
+    ) -> Result<Result<Verified, Unverified>, StoreError> {
         if boot.proof(&it.seg) == ProofKind::Check || it.len() != it.seg.file_len() {
             return Ok(Err(it));
         }
@@ -200,10 +204,21 @@ impl Verified {
         let described = bytes.get(..HEADER).zip(bytes.get(bytes.len().saturating_sub(FOOTER)..))
             .and_then(|(head, foot)| format::describe(head, foot, it.len()));
         let run = it.seg.run(bytes);
-        if described != Some(format::Described {
-            digest: it.seg.digest, namespace: it.seg.namespace, count: it.seg.count, index_at: it.seg.index_at,
-        }) || format::temperature(bytes) != Some(it.seg.temperature) || run.len() / ENTRY != it.seg.count.widen_to::<usize>() {
-            return Err(StoreError::Layout { segment: claimed, what: "mapped segment framing disagrees with its manifest row", at: 0 });
+        if described
+            != Some(format::Described {
+                digest: it.seg.digest,
+                namespace: it.seg.namespace,
+                count: it.seg.count,
+                index_at: it.seg.index_at,
+            })
+            || format::temperature(bytes) != Some(it.seg.temperature)
+            || run.len() / ENTRY != (it.seg.count as usize)
+        {
+            return Err(StoreError::Layout {
+                segment: claimed,
+                what: "mapped segment framing disagrees with its manifest row",
+                at: 0,
+            });
         }
         format::check_index(run, it.seg.index_at, claimed, &Serial, SIDECAR_ALLOC)?;
         Ok(Ok(Self::from_proof(it, boot)))
@@ -305,7 +320,11 @@ impl Verified {
 
     pub(super) fn extent_location(&self, entry: Entry) -> Result<ExtentLoc, ExtentError> {
         self.checked_extent_location(entry).ok_or_else(|| {
-            if entry.at > usize::MAX.widen_to::<u64>() { ExtentError::LengthOverflow } else { ExtentError::CorruptEnvelope }
+            if entry.at > (usize::MAX as u64) {
+                ExtentError::LengthOverflow
+            } else {
+                ExtentError::CorruptEnvelope
+            }
         })
     }
 
@@ -319,7 +338,7 @@ impl Verified {
 
     fn checked_payload(&self, entry: &Entry) -> Option<&[u8]> {
         let Ok(start) = usize::try_from(entry.at) else { return None };
-        self.bytes().get(start..)?.get(..entry.len.widen_to::<usize>())
+        self.bytes().get(start..)?.get(..(entry.len as usize))
     }
 
     /// The segment proof covers every entry span. As in `Plain::got`, an
@@ -338,9 +357,14 @@ impl Verified {
     /// [`Verified::scrub_into`] from entry `from`, stopping after the entry that takes the payload
     /// bytes walked to `budget` or more (at least one entry): the background pass's slice
     /// (store-next.md). Returns the next entry and the bytes walked.
-    pub(crate) fn scrub_from(&self, from: usize, budget: u64, mut report: impl FnMut(Corrupt)) -> (usize, u64) {
+    pub(crate) fn scrub_from(
+        &self,
+        from: usize,
+        budget: u64,
+        mut report: impl FnMut(Corrupt),
+    ) -> (usize, u64) {
         let run = self.run();
-        let count = self.seg.count.widen_to::<usize>();
+        let count = (self.seg.count as usize);
         let mut walked = 0u64;
         let mut i = from;
         for row in run.chunks_exact(ENTRY).take(count).skip(from) {
@@ -348,7 +372,7 @@ impl Verified {
                 break;
             }
             let len = self.scrub_entry(row, &mut report);
-            walked = walked.saturating_add(u64::from(len)).saturating_add(ENTRY.widen_to::<u64>());
+            walked = walked.saturating_add(u64::from(len)).saturating_add((ENTRY as u64));
             i += 1;
         }
         (i, walked)
@@ -362,19 +386,22 @@ impl Verified {
                 // The row is exactly ENTRY bytes. Even a damaged place leaves the
                 // key and declared length available for reporting and accounting.
                 let raw = Entry::read(row);
-                report(Corrupt { key: Key(raw.key), pack: self.file.share(), what: CorruptWhy::Entry(what) });
+                report(Corrupt { key: Key(raw.key), pack: self.file.clone(), what: CorruptWhy::Entry(what) });
                 return raw.len;
             }
         };
         // Reject rotted offsets that overlap the header, violate alignment, overflow, or run past
         // the index BEFORE slicing payload bytes (prevents OOB panic or hashing header bytes).
-        let valid_span = entry.at >= HEADER.widen_to::<u64>()
+        let valid_span = entry.at >= (HEADER as u64)
             && entry.at % ALIGN == 0
-            && entry.at.checked_add(u64::from(entry.len)).is_some_and(|end| end <= self.seg.index_at);
+            && entry
+                .at
+                .checked_add(u64::from(entry.len))
+                .is_some_and(|end| end <= self.seg.index_at);
         let Some(payload) = self.checked_payload(&entry).filter(|_| valid_span) else {
             report(Corrupt {
                 key: Key(entry.key),
-                pack: self.file.share(),
+                pack: self.file.clone(),
                 what: CorruptWhy::Entry("a rotted index entry's payload span lies outside the segment's payload area"),
             });
             return entry.len;
@@ -382,7 +409,7 @@ impl Verified {
         if record_crc(&entry.key, entry.tag, payload) != entry.crc {
             report(Corrupt {
                 key: Key(entry.key),
-                pack: self.file.share(),
+                pack: self.file.clone(),
                 what: CorruptWhy::Crc { len: entry.len, at: entry.at, crc: entry.crc },
             });
         }
@@ -416,7 +443,7 @@ mod tests {
         );
         assert_eq!(bytes.len(), swapped.len());
         let at = must_ok(usize::try_from(desc.index_at), "index offset");
-        { 
+        {
             let mut duplicate = <[_]>::to_vec(bytes.as_slice());
             duplicate.copy_within(at..at + 32, at + ENTRY);
             let mut overlap = <[_]>::to_vec(bytes.as_slice());

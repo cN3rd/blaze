@@ -9,8 +9,8 @@
 //! phase sees the records put before its take, and the commit moves to after the answer (and to
 //! a checkpoint by bytes or age; blaze-cli store/plain_place.rs).
 //!
-//! WHAT IT IS. Three blaze-mem [`AppendVec`]s (the tree's one structure for one writer and
-//! lock-free readers below a published length, rule 12), each a reservation that never moves:
+//! WHAT IT IS. Three fixed-capacity, single-writer columns with lock-free readers below a
+//! published length. Their backing allocations never move:
 //!
 //! - `blocks`: the records' bytes, each record from a block boundary (16 bytes: a segment's
 //!   payload alignment, so a reader that reads in place reads the same alignment either way),
@@ -20,42 +20,40 @@
 //!   ([`Arena::seal`]: the puts since the last take, sorted, appended with one publish);
 //! - `runs`: each run's `(start, len)` in `entries`, published after its entries.
 //!
-//! A snapshot holds an [`ArenaView`]: each slab shared (`std::sync::Arc` in the caller's
-//! `Sync` allocator, `blaze_mem::Kept` of the store's tag) and its published run and block
+//! A snapshot holds an [`ArenaView`]: each slab shared by `Arc` and its published run and block
 //! watermarks. It reads runs and bytes below the corresponding watermark, so a record put
 //! after the take is absent through it (the
 //! oracle's word "a snapshot taken at seq N saw a record of seq N+1": arena_tests.rs).
 //!
-//! WHAT MAKES IT SOUND: no `unsafe` here. Every byte is borrowed from an `AppendVec` the view (or
-//! the `Lent`) owns a share of, through `AppendVec::as_slice` (its published prefix, its
-//! soundness argued in blaze-mem append.rs); a published slot is never written again; the
-//! reservation is freed only with the last `Arc`. Nothing reuses a block, an entry or a run
+//! WHAT MAKES IT SOUND: one mutex serializes writers. The columns publish only fully initialized
+//! prefixes with release/acquire ordering. A published slot is never written again, and its backing
+//! allocation stays fixed until the last `Arc` goes away. Nothing reuses a block, an entry or a run
 //! while any view or lend holds the arena: a commit starts a fresh chain (the type says so: there
 //! is no `&mut` to a shared `Arena`, and nothing takes one back but its last owner's drop).
 //!
-//! COST. A put: its bytes copied once into committed pages (the one copy), one release store.
+//! COST. A put: one lock acquisition, one copy of its bytes, and one release store.
 //! A take: the puts since the last take sorted by key (a scratch of 56-byte entries in the
 //! `Lent`'s allocator, then one copy into `entries`), two release stores. A read: per run below
 //! the watermark, newest first, a binary search of its entries (32-byte key compares); a hit
 //! slices the blocks: no copy, no check, no allocation, no syscall.
 
+use core::cell::UnsafeCell;
 use core::fmt;
+use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU32, Ordering};
-
-use blaze_int::Int;
-use blaze_keyed::kind::{Namespace, Tag};
-use blaze_mem::{AppendVec, Kept, MemError, OsError, Tag as MemTag};
-use blaze_own::AllocFailure;
-use std::sync::Arc;
-use blaze_own::Share;
+use std::alloc::Global;
+use std::collections::TryReserveError as AllocFailure;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::vec::Vec;
+
+use blaze_keyed::kind::{Namespace, Tag};
 
 use super::lent::LentError;
 
 /// The put path's seam (rule 78): where a reader finds a record this command put and has not
 /// committed. Chosen once, when the store's owner is made (blaze-cas `Lent::with_visibility`,
 /// blaze-cli store/plain_place.rs `VISIBILITY`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Visibility {
     /// Today's: an own put is read through the `Lent` alone and is not in place
     /// (`NotInPlace::Arena`); a snapshot lists committed segments alone, so each phase commits
@@ -65,12 +63,12 @@ pub enum Visibility {
     /// readers and seen by every snapshot taken after them; `shared` is the `Sync` allocator
     /// the arena's shared owner is made in (the store's tag, as the snapshot's own list is:
     /// blaze-cli store.rs).
-    InArena { shared: Kept },
+    InArena { shared: Global },
 }
 
 /// Default block capacity of one slab: a segment's bound ([`blaze_keyed::store::SEGMENT_MOST`],
-/// 4 GiB). Reserved, with pages committed as records arrive.
-pub(super) const ARENA_BLOCKS: usize = blaze_int::Cast::<u64, usize>::narrow_or_stop(blaze_keyed::store::SEGMENT_MOST / 16);
+/// 4 GiB).
+pub(super) const ARENA_BLOCKS: usize = (blaze_keyed::store::SEGMENT_MOST / 16) as usize;
 /// At most this many records of one arena (rule 18: a table has a cap): 16 Mi, a record of
 /// at least one block each fills `ARENA_BLOCKS` at 256 bytes a record on average.
 pub(super) const ARENA_RECORDS: usize = 1 << 24;
@@ -89,41 +87,20 @@ impl ArenaCaps {
 }
 
 /// A shared arena's memory failure, retained by value in a cloneable `LentError`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArenaMemError {
     Allocation(AllocFailure),
+    MapAllocation(hashbrown::TryReserveError),
     Narrow(core::num::TryFromIntError),
-    Reserve { tag: MemTag, bytes: usize, os: OsError },
-    Commit { tag: MemTag, bytes: usize, os: OsError },
-    Exhausted { tag: MemTag, reserved: usize, wanted: usize },
-    TooLarge { tag: MemTag, what: &'static str, wanted: usize },
-    Evict { tag: MemTag, os: OsError },
-}
-
-impl From<MemError> for ArenaMemError {
-    fn from(error: MemError) -> Self {
-        match error {
-            MemError::Reserve { tag, bytes, os } => Self::Reserve { tag, bytes, os },
-            MemError::Commit { tag, bytes, os } => Self::Commit { tag, bytes, os },
-            MemError::Exhausted { tag, reserved, wanted } => Self::Exhausted { tag, reserved, wanted },
-            MemError::TooLarge { tag, what, wanted } => Self::TooLarge { tag, what, wanted },
-            MemError::Evict { tag, os } => Self::Evict { tag, os },
-        }
-    }
 }
 
 impl fmt::Display for ArenaMemError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let error = match *self {
-            Self::Allocation(failure) => return fmt::Display::fmt(&failure, f),
-            Self::Narrow(failure) => return fmt::Display::fmt(&failure, f),
-            Self::Reserve { tag, bytes, os } => MemError::Reserve { tag, bytes, os },
-            Self::Commit { tag, bytes, os } => MemError::Commit { tag, bytes, os },
-            Self::Exhausted { tag, reserved, wanted } => MemError::Exhausted { tag, reserved, wanted },
-            Self::TooLarge { tag, what, wanted } => MemError::TooLarge { tag, what, wanted },
-            Self::Evict { tag, os } => MemError::Evict { tag, os },
-        };
-        fmt::Display::fmt(&error, f)
+        match self {
+            Self::Allocation(failure) => fmt::Display::fmt(failure, f),
+            Self::MapAllocation(failure) => fmt::Display::fmt(failure, f),
+            Self::Narrow(failure) => fmt::Display::fmt(failure, f),
+        }
     }
 }
 
@@ -131,16 +108,95 @@ impl core::error::Error for ArenaMemError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Allocation(failure) => Some(failure),
+            Self::MapAllocation(failure) => Some(failure),
             Self::Narrow(failure) => Some(failure),
-            Self::Reserve { os, .. } | Self::Commit { os, .. } | Self::Evict { os, .. } => Some(os),
-            Self::Exhausted { .. } | Self::TooLarge { .. } => None,
         }
     }
 }
 
-/// One block: sixteen bytes, at sixteen-byte alignment in the column (a page-aligned base and
-/// a size of sixteen).
-pub(super) type Block16 = [u8; 16];
+/// Fixed-address arena column; only the owner appends, readers borrow published slots.
+struct Column<T> {
+    slots: Vec<UnsafeCell<MaybeUninit<T>>>,
+    len: AtomicU32,
+}
+
+// The arena's writer lock protects the unpublished slots; readers only inspect the
+// acquire-loaded prefix. T may be written and dropped on different threads.
+unsafe impl<T: Send + Sync> Sync for Column<T> {}
+
+impl<T> Column<T> {
+    fn new(capacity: usize) -> Result<Self, AllocFailure> {
+        let mut slots = Vec::new();
+        slots.try_reserve_exact(capacity)?;
+        // `MaybeUninit<T>` has no validity requirement; no element is read until published.
+        unsafe { slots.set_len(capacity) };
+        Ok(Self { slots, len: AtomicU32::new(0) })
+    }
+
+    fn len(&self) -> u32 {
+        self.len.load(Ordering::Acquire)
+    }
+
+    fn as_slice(&self) -> &[T] {
+        let len = self.len() as usize;
+        // All slots below len have been initialized before the release publication.
+        unsafe { core::slice::from_raw_parts(self.slots.as_ptr().cast::<T>(), len) }
+    }
+
+    fn get(&self, index: u32) -> Option<&T> {
+        self.as_slice().get(index as usize)
+    }
+
+    /// # Safety
+    /// The caller must hold the arena's writer lock.
+    unsafe fn try_extend_with(&self, count: usize, mut make: impl FnMut(usize) -> T) -> Option<u32> {
+        let start = self.len() as usize;
+        let end = start.checked_add(count)?;
+        if end > self.slots.len() || u32::try_from(end).is_err() {
+            return None;
+        }
+        struct Pending<T> {
+            first: *mut T,
+            initialized: usize,
+        }
+        impl<T> Drop for Pending<T> {
+            fn drop(&mut self) {
+                // If construction panics, only the unpublished initialized prefix is dropped.
+                unsafe {
+                    for i in 0..self.initialized {
+                        self.first.add(i).drop_in_place();
+                    }
+                }
+            }
+        }
+        let mut pending = Pending {
+            // Every slot is interior-mutable; the allocation is fixed for the column's life.
+            first: UnsafeCell::raw_get(unsafe { self.slots.as_ptr().add(start) }).cast::<T>(),
+            initialized: 0,
+        };
+        for i in 0..count {
+            let value = make(i);
+            unsafe { pending.first.add(i).write(value) };
+            pending.initialized += 1;
+        }
+        pending.initialized = 0;
+        self.len.store(end as u32, Ordering::Release);
+        Some(start as u32)
+    }
+}
+
+impl<T> Drop for Column<T> {
+    fn drop(&mut self) {
+        for slot in &mut self.slots[..*self.len.get_mut() as usize] {
+            // Published slots contain initialized T; uninitialized tail is never dropped.
+            unsafe { slot.get_mut().assume_init_drop() };
+        }
+    }
+}
+
+/// One block: sixteen bytes, at sixteen-byte alignment in the column.
+#[repr(C, align(16))]
+pub(super) struct Block16([u8; 16]);
 
 /// A sealed record's place: its key, its first block, its length, its kind and namespace.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -162,15 +218,20 @@ struct RunAt {
 
 /// One slab of own puts: see the module's docs.
 pub(super) struct Arena {
-    blocks: AppendVec<Block16>,
-    entries: AppendVec<RunEntry>,
-    runs: AppendVec<RunAt>,
-    published_runs: blaze_own::CachePadded<AtomicU32>,
+    writer: Mutex<()>,
+    blocks: Column<Block16>,
+    entries: Column<RunEntry>,
+    runs: Column<RunAt>,
+    published_runs: AtomicU32,
     caps: ArenaCaps,
 }
 
-fn reserve(what: &'static str, wanted: usize) -> impl FnOnce(MemError) -> LentError {
-    move |error| LentError::ArenaReserve { what, wanted, why: Some(error.into()) }
+fn reserve(what: &'static str, wanted: usize) -> impl FnOnce(AllocFailure) -> LentError {
+    move |error| LentError::ArenaReserve {
+        what,
+        wanted,
+        why: Some(ArenaMemError::Allocation(error)),
+    }
 }
 
 impl Arena {
@@ -182,10 +243,12 @@ impl Arena {
             runs: caps.runs.max(1),
         };
         Ok(Arena {
-            blocks: AppendVec::new(caps.blocks, MemTag::Store).map_err(reserve("blocks reserved", caps.blocks))?,
-            entries: AppendVec::new(caps.records, MemTag::Store).map_err(reserve("record entries reserved", caps.records))?,
-            runs: AppendVec::new(caps.runs, MemTag::Store).map_err(reserve("runs reserved", caps.runs))?,
-            published_runs: blaze_own::CachePadded::new(AtomicU32::new(0)),
+            writer: Mutex::new(()),
+            blocks: Column::new(caps.blocks).map_err(reserve("blocks reserved", caps.blocks))?,
+            entries: Column::new(caps.records)
+                .map_err(reserve("record entries reserved", caps.records))?,
+            runs: Column::new(caps.runs).map_err(reserve("runs reserved", caps.runs))?,
+            published_runs: AtomicU32::new(0),
             caps,
         })
     }
@@ -210,32 +273,38 @@ impl Arena {
 
     pub(super) fn can_fit_put(&self, need_blocks: usize, pending_entries_in_slab: usize) -> bool {
         let caps = self.caps();
-        self.blocks().widen_to::<usize>().saturating_add(need_blocks) <= caps.blocks
-            && self.entries().widen_to::<usize>().saturating_add(pending_entries_in_slab).saturating_add(1) <= caps.records
-            && self.runs().widen_to::<usize>() < caps.runs
+        (self.blocks() as usize).saturating_add(need_blocks) <= caps.blocks
+            && (self.entries() as usize).saturating_add(pending_entries_in_slab).saturating_add(1)
+                <= caps.records
+            && (self.runs() as usize) < caps.runs
     }
 
     /// The concatenation of `parts` (`total` bytes) copied in bulk by 16-byte chunks, padding
     /// only the final `< 16` byte tail block: returns its first block. The one writer is the
-    /// `Lent`'s thread (`AppendVec::writer` stops a second).
+    /// `Lent`'s thread.
     pub(super) fn append(&self, parts: &[&[u8]], total: usize) -> Result<u32, LentError> {
+        let _writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let need = crate::ceil_ratio(total, 16).max(1);
         let wanted_bytes = need.saturating_mul(16);
-        let mut writer = self.blocks.writer();
         let start = self.blocks.len();
-        let start_usize = start.widen_to::<usize>();
+        let start_usize = (start as usize);
         if start_usize.saturating_add(need) > self.caps.blocks {
-            return Err(LentError::ArenaReserve { what: "bytes past the blocks reserved", wanted: wanted_bytes, why: None });
+            return Err(LentError::ArenaReserve {
+                what: "bytes past the blocks reserved",
+                wanted: wanted_bytes,
+                why: None,
+            });
         }
         let mut next = parts.iter().copied();
         let mut rest = next.next().unwrap_or(&[]);
-        // Grow the column and publish the whole record as one operation, even across parts.
-        writer.try_extend_with(need, |_| {
-            if let Some((block, tail)) = crate::split_prefix::<16>(rest) {
-                rest = tail;
-                return *block;
-            }
-            let mut block = [0; 16];
+        // The writer lock is held; publish the whole record at once, even across parts.
+        let appended = unsafe {
+            self.blocks.try_extend_with(need, |_| {
+                if let Some((block, tail)) = crate::split_prefix::<16>(rest) {
+                    rest = tail;
+                    return Block16(*block);
+                }
+                let mut block = [0; 16];
             let mut remaining = block.as_mut_slice();
             while !remaining.is_empty() {
                 if rest.is_empty() {
@@ -249,9 +318,18 @@ impl Arena {
                 rest = tail;
                 remaining = unused;
             }
-            block
-        }).map_err(reserve("bytes past the blocks reserved", wanted_bytes))?;
-        debug_assert_eq!(self.blocks.len().saturating_sub(start), need.saturate::<u32>());
+                Block16(block)
+            })
+        };
+        appended.ok_or(LentError::ArenaReserve {
+            what: "bytes past the blocks reserved",
+            wanted: wanted_bytes,
+            why: None,
+        })?;
+        debug_assert_eq!(
+            self.blocks.len().saturating_sub(start),
+            u32::try_from(need).unwrap_or(u32::MAX)
+        );
         Ok(start)
     }
 
@@ -259,27 +337,39 @@ impl Arena {
     /// watermark; `u32::MAX` for the owner, which reads all it published).
     pub(super) fn bytes(&self, upto: u32, block: u32, len: u32) -> Option<&[u8]> {
         let all = self.blocks.as_slice();
-        let seen = all.get(..upto.widen_to::<usize>().min(all.len()))?;
-        let len = len.widen_to::<usize>();
+        let seen = all.get(..(upto as usize).min(all.len()))?;
+        let len = (len as usize);
         let need = crate::ceil_ratio(len, 16).max(1);
-        let start = block.widen_to::<usize>();
+        let start = (block as usize);
         let blocks = seen.get(start..start.checked_add(need)?)?;
-        blaze_own::pod::as_bytes_slice(blocks).get(..len)
+        // A Block16 has exactly sixteen bytes and sixteen-byte alignment, without padding.
+        let bytes =
+            unsafe { core::slice::from_raw_parts(blocks.as_ptr().cast::<u8>(), blocks.len() * 16) };
+        bytes.get(..len)
     }
 
     /// `sorted` (entries sorted by key, of records whose blocks are published) sealed as one
     /// run: its entries published, then the run. The runs published after.
     pub(super) fn seal(&self, sorted: &[RunEntry]) -> Result<u32, LentError> {
+        let _writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let count = sorted.len();
         let published = self.runs();
         if count == 0 {
             return Ok(published);
         }
-        if self.entries().widen_to::<usize>().saturating_add(count) > self.caps.records {
-            return Err(LentError::ArenaReserve { what: "record entries past those reserved", wanted: count, why: None });
+        if (self.entries() as usize).saturating_add(count) > self.caps.records {
+            return Err(LentError::ArenaReserve {
+                what: "record entries past those reserved",
+                wanted: count,
+                why: None,
+            });
         }
-        if published.widen_to::<usize>() >= self.caps.runs {
-            return Err(LentError::ArenaReserve { what: "runs past those reserved", wanted: 1, why: None });
+        if (published as usize) >= self.caps.runs {
+            return Err(LentError::ArenaReserve {
+                what: "runs past those reserved",
+                wanted: 1,
+                why: None,
+            });
         }
         let len = u32::try_from(count).map_err(|failure| LentError::ArenaReserve {
             what: "record entries in one run", wanted: count, why: Some(ArenaMemError::Narrow(failure)),
@@ -287,14 +377,29 @@ impl Arena {
         // Reserve the run slot before appending entries. If their commit fails, this slot
         // stays invisible to readers and can be reused by the next snapshot take.
         if self.runs.len() == published {
-            self.runs.try_append(RunAt { start: self.entries(), len: AtomicU32::new(0) })
-                .map_err(reserve("runs past those reserved", 1))?;
+            // The writer lock is held for both the run and its entries.
+            let reserved = unsafe {
+                self.runs
+                    .try_extend_with(1, |_| RunAt { start: self.entries(), len: AtomicU32::new(0) })
+            };
+            reserved.ok_or(LentError::ArenaReserve {
+                what: "runs past those reserved",
+                wanted: 1,
+                why: None,
+            })?;
         }
         let run = self.runs.get(published).ok_or(LentError::ArenaReserve {
-            what: "the next reserved run slot", wanted: 1, why: None,
+            what: "the next reserved run slot",
+            wanted: 1,
+            why: None,
         })?;
-        let start = self.entries.try_extend_from_slice(sorted)
-            .map_err(reserve("record entries past those reserved", count))?;
+        // The writer lock is still held.
+        let appended = unsafe { self.entries.try_extend_with(count, |i| sorted[i]) };
+        let start = appended.ok_or(LentError::ArenaReserve {
+            what: "record entries past those reserved",
+            wanted: count,
+            why: None,
+        })?;
         debug_assert_eq!(start, run.start);
         run.len.store(len, Ordering::Relaxed);
         // After its entries: a reader that sees the run sees them and its length.
@@ -305,13 +410,13 @@ impl Arena {
     /// The entry of `key` in the runs below `upto`, newest run first.
     pub(super) fn find(&self, upto: u32, key: &[u8; 32]) -> Option<RunEntry> {
         // The runs first: their entries were published before them.
-        let visible = upto.min(self.runs()).widen_to::<usize>();
+        let visible = (upto.min(self.runs()) as usize);
         let runs = self.runs.as_slice().get(..visible)?;
         let entries = self.entries.as_slice();
         for run in runs.iter().rev() {
             let len = run.len.load(Ordering::Relaxed);
-            let start = run.start.widen_to::<usize>();
-            let one = entries.get(start..start.checked_add(len.widen_to::<usize>())?)?;
+            let start = (run.start as usize);
+            let one = entries.get(start..start.checked_add((len as usize))?)?;
             if let Ok(at) = one.binary_search_by(|entry| entry.key.cmp(key)) {
                 return one.get(at).copied();
             }
@@ -322,23 +427,23 @@ impl Arena {
 
 /// What a snapshot sees of a slab.
 struct SlabView {
-    arena: Arc<Arena, Kept>,
+    arena: Arc<Arena, Global>,
     runs: u32,
     blocks: u32,
 }
 
 impl SlabView {
-    fn of(arena: &Arc<Arena, Kept>) -> Self {
+    fn of(arena: &Arc<Arena, Global>) -> Self {
         // The runs first: a run's records' blocks were published before it was sealed.
         let runs = arena.runs();
         let blocks = arena.blocks();
-        Self { arena: arena.share(), runs, blocks }
+        Self { arena: arena.clone(), runs, blocks }
     }
 }
 
 enum ArenaViewSlabs {
     One(SlabView),
-    Many(Vec<SlabView, Kept>),
+    Many(Vec<SlabView, Global>),
 }
 
 /// What a snapshot sees of its shared slabs at the take, in creation order.
@@ -347,13 +452,22 @@ pub(super) struct ArenaView {
 }
 
 impl ArenaView {
-    pub(super) fn of_slabs(slabs: &[Arc<Arena, Kept>], alloc: Kept) -> Result<Option<Self>, LentError> {
+    pub(super) fn of_slabs(
+        slabs: &[Arc<Arena, Global>],
+        alloc: Global,
+    ) -> Result<Option<Self>, LentError> {
         let slabs = match slabs {
             [] => return Ok(None),
             [slab] => ArenaViewSlabs::One(SlabView::of(slab)),
             [_, _, ..] => {
-                let mut views = Vec::try_with_capacity(slabs.len()).map_err(|failure| LentError::ArenaReserve {
-                    what: "snapshot slab views", wanted: slabs.len(), why: Some(ArenaMemError::Allocation(blaze_own::AllocFailure::from(failure))),
+                let mut views = {
+                    let mut values = Vec::new();
+                    values.try_reserve(slabs.len()).map(|()| values)
+                }
+                .map_err(|failure| LentError::ArenaReserve {
+                    what: "snapshot slab views",
+                    wanted: slabs.len(),
+                    why: Some(ArenaMemError::Allocation(failure)),
                 })?;
                 views.extend(slabs.iter().map(SlabView::of));
                 ArenaViewSlabs::Many(views)

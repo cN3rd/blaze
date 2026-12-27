@@ -3,24 +3,28 @@
 use core::time::Duration;
 use std::path::Path;
 
-use blaze_core::{FileName, sim::{Faults, Sim}};
+use blaze_core::{
+    FileName,
+    sim::{Faults, Sim},
+};
 use blaze_ids::ContentId;
 use blaze_keyed::store::StoreError;
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::cap;
+use std::alloc::Global;
 
-use super::{NS, PAGE, PRIVATE_SYNC, seal_segment_in_place, segment_len, spec};
 use super::super::{
-    Driven, GRACE_NS, HeadInspection, Lent, Liveness, ManifestReader, Tag, driven::Cut,
-    extent::{ExtentError, ExtentFamily}, format, inspect_head, root_commit_tests::durable_local,
+    Driven, GRACE_NS, HeadInspection, Lent, Liveness, ManifestReader, Tag,
+    driven::Cut,
+    extent::{ExtentError, ExtentFamily},
+    format, inspect_head,
+    root_commit_tests::durable_local,
     test_root,
 };
+use super::{NS, PAGE, PRIVATE_SYNC, seal_segment_in_place, segment_len, spec};
 use crate::{Key, must_ok, must_some};
 
-type Store<'f> = Driven<Sim, &'f Frame>;
+type Store<'f> = Driven<Sim, &'f Global>;
 
-fn open(sim: Sim, process: u64, boot: u64, root: &Frame) -> Store<'_> {
+fn open(sim: Sim, process: u64, boot: u64, root: &Global) -> Store<'_> {
     let mut cfg = durable_local(process, 500, root);
     cfg.boot = boot;
     cfg.liveness = Liveness::Reached;
@@ -320,8 +324,8 @@ fn tier_merge_keeps_extents_separate_and_sweep_restores_the_original_singleton()
     // Interleave ordinary records with singletons that need different amounts
     // of padding when coalesced. The writer's lease keeps both streams live.
     let sizes = [1, 127, 128, 129, PAGE + 1];
-    { 
-        let mut keys = cap::Vec::with_capacity(sizes.len());
+    {
+        let mut keys = Vec::with_capacity(sizes.len());
         for (n, size) in (1u8..).zip(sizes) {
             must_ok(writer.put(Key(ContentId([n; 32])), NS, Tag(1), &[n]), "write ordinary record");
             must_ok(writer.commit_with(&[]), "commit ordinary record");

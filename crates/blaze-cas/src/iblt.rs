@@ -7,16 +7,16 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
+use core::cmp::Reverse;
 use core::fmt;
 
 use blaze_ids::{ContentId, crc32c};
-use blaze_int::{Int, Narrowed};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use std::collections::BTreeSet;
-use blaze_own::Heap4;
+use std::num::TryFromIntError as Narrowed;
+
+use std::collections::TryReserveError as AllocFailure;
+use std::collections::{BTreeSet, BinaryHeap};
+
 use std::vec::Vec;
-use blaze_own::cap;
 
 /// A BLAKE3 digest.
 pub type Digest = [u8; 32];
@@ -66,17 +66,18 @@ impl CodedSymbol {
     }
 
     fn from_wire(bytes: &[u8; SYMBOL_BYTES]) -> Self {
-        let [count, a, b, c, d, hash]: &[[u8; 8]; 6] = blaze_own::pod::cast_ref(bytes);
+        let [count, a, b, c, d, hash]: &[[u8; 8]; 6] =
+            bytes.as_chunks::<8>().0.try_into().expect("48-byte symbol");
         Self {
             count: i64::from_le_bytes(*count),
-            key_sum: *blaze_own::pod::cast_ref(&[*a, *b, *c, *d]),
+            key_sum: [*a, *b, *c, *d].as_flattened().try_into().expect("32-byte key"),
             hash_sum: u64::from_le_bytes(*hash),
         }
     }
 }
 
 fn word(bytes: &Digest) -> u64 {
-    let [first, ..]: &[[u8; 8]; 4] = blaze_own::pod::cast_ref(bytes);
+    let [first, ..]: &[[u8; 8]; 4] = bytes.as_chunks::<8>().0.try_into().expect("32-byte key");
     u64::from_le_bytes(*first)
 }
 
@@ -88,7 +89,7 @@ pub fn hash_key(key: &Digest) -> u64 {
     word(&ContentId::of("blaze rateless IBLT purity 1", key).0)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Error {
     /// Magic, version, length, count, or checksum did not match.
     Frame,
@@ -130,8 +131,8 @@ pub fn batch_len(symbols: usize) -> Result<usize, Error> {
 /// Append an LE frame directly to the caller's buffer.
 pub fn encode_batch(symbols: &[CodedSymbol], out: &mut Vec<u8>) -> Result<(), Error> {
     let len = batch_len(symbols.len())?;
-    let count = symbols.len().narrow::<u32>().map_err(Error::Narrow)?;
-    out.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+    let count = u32::try_from(symbols.len()).map_err(Error::Narrow)?;
+    out.try_reserve(len).map_err(Error::Allocation)?;
     let start = out.len();
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
@@ -155,7 +156,8 @@ pub struct Batch<'a> {
 impl<'a> Batch<'a> {
     pub fn decode(bytes: &'a [u8], max_symbols: usize) -> Result<Self, Error> {
         let header = crate::prefix::<HEADER_BYTES>(bytes).ok_or(Error::Frame)?;
-        let [magic, version, count]: &[[u8; 4]; 3] = blaze_own::pod::cast_ref(header);
+        let [magic, version, count]: &[[u8; 4]; 3] =
+            header.as_chunks::<4>().0.try_into().expect("12-byte header");
         if magic != MAGIC || u32::from_le_bytes(*version) != VERSION {
             return Err(Error::Frame);
         }
@@ -212,9 +214,9 @@ impl RandomMapping {
         let last = u128::from(self.last_idx);
         let numerator = (2 * last + 3) * ((1u128 << 63) - s);
         let diff = crate::ceil_ratio_u128(numerator, 2 * s).max(1);
-        let next = match (last + diff).narrow::<u64>() {
+        let next = match u64::try_from((last + diff)) {
             Ok(next) => Some(next),
-            Err(Narrowed { .. }) => None,
+            Err(_) => None,
         };
         self.last_idx = next.unwrap_or(u64::MAX);
         next
@@ -223,30 +225,21 @@ impl RandomMapping {
 
 /// A queue of items keyed by their next visit. The signed contribution of the
 /// entire queue is supplied by its caller.
-struct Schedule<'a> {
-    alloc: Alloc<'a>,
-    items: cap::Vec<CodedSymbol>,
-    mapping: cap::Vec<RandomMapping>,
-    next: Heap4<(u64, usize), Alloc<'a>>,
+struct Schedule {
+    items: Vec<CodedSymbol>,
+    mapping: Vec<RandomMapping>,
+    next: BinaryHeap<Reverse<(u64, usize)>>,
 }
 
-impl Drop for Schedule<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.items, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.mapping, cap::Vec::new()));
-    }
-}
-
-impl<'a> Schedule<'a> {
-    fn new(capacity: usize, alloc: Alloc<'a>) -> Result<Self, Error> {
+impl Schedule {
+    fn new(capacity: usize) -> Result<Self, Error> {
         let mut schedule = Self {
-            alloc,
-            items: cap::Vec::new(),
-            mapping: cap::Vec::new(),
-            next: Heap4::try_with_capacity_in(capacity, alloc).map_err(Error::Allocation)?,
+            items: Vec::new(),
+            mapping: Vec::new(),
+            next: BinaryHeap::with_capacity(capacity),
         };
-        schedule.items.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
-        schedule.mapping.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+        schedule.items.try_reserve_exact(capacity).map_err(Error::Allocation)?;
+        schedule.mapping.try_reserve_exact(capacity).map_err(Error::Allocation)?;
         Ok(schedule)
     }
 
@@ -254,17 +247,24 @@ impl<'a> Schedule<'a> {
         let item = self.items.len();
         self.items.push(symbol);
         self.mapping.push(mapping);
-        self.next.try_push((mapping.index(), item)).map_err(|error| Error::Allocation(error.why))
+        self.next.push(Reverse((mapping.index(), item)));
+        Ok(())
     }
 
-    fn apply(&mut self, index: u64, mut cell: CodedSymbol, subtract: bool) -> Result<CodedSymbol, Error> {
-        while let Some(&(next, item)) = self.next.peek() {
+    fn apply(
+        &mut self,
+        index: u64,
+        mut cell: CodedSymbol,
+        subtract: bool,
+    ) -> Result<CodedSymbol, Error> {
+        while let Some(&Reverse((next, item))) = self.next.peek() {
             if next != index {
                 break;
             }
             cell = cell.combine(*self.items.get(item).ok_or(Error::Corrupt)?, subtract)?;
             if let Some(next) = self.mapping.get_mut(item).ok_or(Error::Corrupt)?.advance() {
-                self.next.push_pop((next, item));
+                self.next.pop();
+                self.next.push(Reverse((next, item)));
             } else {
                 self.next.pop().ok_or(Error::Corrupt)?;
             }
@@ -274,23 +274,33 @@ impl<'a> Schedule<'a> {
 }
 
 /// Encodes successive cells of a digest set. Duplicate inputs are coalesced.
-pub struct Encoder<'a> {
-    schedule: Schedule<'a>,
+pub struct Encoder {
+    schedule: Schedule,
     index: u64,
 }
 
-impl<'a> Encoder<'a> {
-    pub fn new(keys: &[Digest], alloc: Alloc<'a>) -> Result<Self, Error> {
+impl Encoder {
+    pub fn new(keys: &[Digest]) -> Result<Self, Error> {
         {
-            let mut sorted = match blaze_own::cap::try_to_vec(keys) {
+            let mut sorted = match {
+                let mut values = Vec::new();
+                values.try_reserve(keys.len()).map(|()| values)
+            }
+            .map(|mut values| {
+                values.extend_from_slice(keys);
+                values
+            }) {
                 Ok(sorted) => sorted,
                 Err(cause) => return Err(Error::Allocation(cause)),
             };
             sorted.sort_unstable();
             sorted.dedup();
-            let mut schedule = Schedule::new(sorted.len(), alloc)?;
+            let mut schedule = Schedule::new(sorted.len())?;
             for &key in sorted.iter() {
-                schedule.add(CodedSymbol { count: 1, key_sum: key, hash_sum: hash_key(&key) }, RandomMapping::new(&key))?;
+                schedule.add(
+                    CodedSymbol { count: 1, key_sum: key, hash_sum: hash_key(&key) },
+                    RandomMapping::new(&key),
+                )?;
             }
             Ok(Self { schedule, index: 0 })
         }
@@ -316,7 +326,7 @@ pub struct Metrics {
 }
 
 #[derive(Debug)]
-pub struct Difference<'a> {
+pub struct Difference {
     pub local_only: Vec<Digest>,
     pub remote_only: Vec<Digest>,
     pub metrics: Metrics,
@@ -324,30 +334,23 @@ pub struct Difference<'a> {
 
 /// Decodes successive local-minus-remote cells. Each successful peel removes
 /// the item from past cells and schedules its removal from future cells.
-pub struct Decoder<'a> {
-    local: Schedule<'a>,
-    remote: Schedule<'a>,
-    cells: cap::Vec<CodedSymbol>,
-    work: cap::Vec<usize>,
+pub struct Decoder {
+    local: Schedule,
+    remote: Schedule,
+    cells: Vec<CodedSymbol>,
+    work: Vec<usize>,
     peeled: BTreeSet<Digest>,
     nonzero: usize,
     error: Option<Error>,
 }
 
-impl Drop for Decoder<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.cells, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.work, cap::Vec::new()));
-    }
-}
-
-impl<'a> Decoder<'a> {
-    pub fn new(alloc: Alloc<'a>) -> Result<Self, Error> {
+impl Decoder {
+    pub fn new() -> Result<Self, Error> {
         Ok(Self {
-            local: Schedule::new(0, alloc)?,
-            remote: Schedule::new(0, alloc)?,
-            cells: cap::Vec::new(),
-            work: cap::Vec::new(),
+            local: Schedule::new(0)?,
+            remote: Schedule::new(0)?,
+            cells: Vec::new(),
+            work: Vec::new(),
             peeled: BTreeSet::new(),
             nonzero: 0,
             error: None,
@@ -355,19 +358,19 @@ impl<'a> Decoder<'a> {
     }
 
     pub fn push(&mut self, difference: CodedSymbol) -> Result<(), Error> {
-        if let Some(error) = self.error {
+        if let Some(error) = self.error.clone() {
             return Err(error);
         }
         let result = self.accept(difference);
-        if let Err(error) = result {
-            self.error = Some(error);
+        if let Err(ref error) = result {
+            self.error = Some(error.clone());
         }
         result
     }
 
     fn accept(&mut self, difference: CodedSymbol) -> Result<(), Error> {
         let index = self.cells.len();
-        let wire_index = index.widen_to::<u64>();
+        let wire_index = (index as u64);
         let cell = self.local.apply(wire_index, difference, true)?;
         let cell = self.remote.apply(wire_index, cell, true)?;
         if self.is_complete() && !cell.is_zero() {
@@ -409,9 +412,9 @@ impl<'a> Decoder<'a> {
         }
         let mut mapping = RandomMapping::new(&pure.key_sum);
         let mut found = false;
-        let end = self.cells.len().widen_to::<u64>();
+        let end = (self.cells.len() as u64);
         while mapping.index() < end {
-            let visit = mapping.index().narrow::<usize>().map_err(Error::Narrow)?;
+            let visit = usize::try_from(mapping.index()).map_err(Error::Narrow)?;
             found |= visit == index;
             let residual = self.cells.get(visit).ok_or(Error::Corrupt)?.combine(pure, true)?;
             self.replace(visit, residual)?;
@@ -433,7 +436,7 @@ impl<'a> Decoder<'a> {
         self.error.is_none() && !self.cells.is_empty() && self.nonzero == 0
     }
 
-    pub fn finish(self) -> Result<Difference<'a>, Error> {
+    pub fn finish(self) -> Result<Difference, Error> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -451,8 +454,12 @@ impl<'a> Decoder<'a> {
     }
 }
 
-fn sorted_digests<'a>(schedule: &Schedule<'a>) -> Result<Vec<Digest>, Error> {
-    let mut out = Vec::try_with_capacity(schedule.items.len()).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+fn sorted_digests(schedule: &Schedule) -> Result<Vec<Digest>, Error> {
+    let mut out = {
+        let mut values = Vec::new();
+        values.try_reserve(schedule.items.len()).map(|()| values)
+    }
+    .map_err(Error::Allocation)?;
     for symbol in schedule.items.iter() {
         out.push(symbol.key_sum);
     }
@@ -461,25 +468,25 @@ fn sorted_digests<'a>(schedule: &Schedule<'a>) -> Result<Vec<Digest>, Error> {
 }
 
 /// Pairs a local encoder with a remote symbol stream.
-pub struct Reconciler<'a> {
-    local: Encoder<'a>,
-    decoder: Decoder<'a>,
+pub struct Reconciler {
+    local: Encoder,
+    decoder: Decoder,
     remote_count: Option<i64>,
 }
 
-impl<'a> Reconciler<'a> {
-    pub fn new(keys: &[Digest], alloc: Alloc<'a>) -> Result<Self, Error> {
-        Ok(Self { local: Encoder::new(keys, alloc)?, decoder: Decoder::new(alloc)?, remote_count: None })
+impl Reconciler {
+    pub fn new(keys: &[Digest]) -> Result<Self, Error> {
+        Ok(Self { local: Encoder::new(keys)?, decoder: Decoder::new()?, remote_count: None })
     }
 
     /// Accepts every received symbol, including surplus symbols in a final batch.
     pub fn push(&mut self, remote: CodedSymbol) -> Result<(), Error> {
-        if let Some(error) = self.decoder.error {
+        if let Some(error) = self.decoder.error.clone() {
             return Err(error);
         }
         let result = self.accept(remote);
-        if let Err(error) = result {
-            self.decoder.error = Some(error);
+        if let Err(ref error) = result {
+            self.decoder.error = Some(error.clone());
         }
         result
     }
@@ -496,9 +503,11 @@ impl<'a> Reconciler<'a> {
         self.decoder.is_complete()
     }
 
-    pub fn finish(self) -> Result<Difference<'a>, Error> {
+    pub fn finish(self) -> Result<Difference, Error> {
         let diff = self.decoder.finish()?;
-        if diff.local_only.iter().any(|key| !self.local.contains(key)) || diff.remote_only.iter().any(|key| self.local.contains(key)) {
+        if diff.local_only.iter().any(|key| !self.local.contains(key))
+            || diff.remote_only.iter().any(|key| self.local.contains(key))
+        {
             return Err(Error::Corrupt);
         }
         Ok(diff)

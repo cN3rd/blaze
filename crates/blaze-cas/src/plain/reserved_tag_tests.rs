@@ -15,14 +15,13 @@
 //! that is not an index), followed (the targets survive the sweep: the look-alike kept them),
 //! not followed (the targets are swept, nothing said).
 
-use blaze_own::cap::VecCompat;
 use std::time::Duration;
 
 use blaze_core::sim::{Faults, Sim};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag, TagReach, reach_of};
-use blaze_mem::Frame;
-use blaze_own::Alloc;
+use std::alloc::Global;
+
 use std::vec::Vec;
 
 use super::core::{GRACE_NS, LEASE_NS, Plant, ROOT_LIFE_NS};
@@ -85,9 +84,9 @@ fn fold(w: &mut World<'_>, puts: &[u32]) -> Result<bool, String> {
 }
 
 /// One history with the look-alike filed under `tag`.
-fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
+fn history(tag: Tag, root: &Global) -> Result<Walk, String> {
     let mut w = World { sim: Sim::new(67, Faults::default()), next: 0, plant: Plant::None, root };
-    { 
+    {
         let payload = targets_as_keys();
         let mut puts = Vec::new();
         puts.extend(core::iter::once(OWNER).chain(TARGETS).chain(DEAD));
@@ -165,7 +164,7 @@ fn the_oracle_catches_an_expansion_under_the_index_tag() {
 #[test]
 fn the_walk_follows_exactly_what_the_registry_calls_an_index() {
     let root = test_root();
-    { 
+    {
         let mut wrong = Vec::new();
         for tag in ReservedTag::ALL.iter().map(|it| it.tag()).chain(core::iter::once(Tag(1))) {
             let walk = history(tag, &root).unwrap_or_else(|why| panic!("the history of tag {}: {why}", tag.0));
@@ -185,8 +184,9 @@ fn the_walk_follows_exactly_what_the_registry_calls_an_index() {
 #[test]
 fn every_reserved_tag_round_trips_through_the_store() {
     let root = test_root();
-    let mut w = World { sim: Sim::new(71, Faults::default()), next: 0, plant: Plant::None, root: &root };
-    { 
+    let mut w =
+        World { sim: Sim::new(71, Faults::default()), next: 0, plant: Plant::None, root: &root };
+    {
         let mut tagged = Vec::with_capacity(ReservedTag::ALL.len());
         for (at, it) in ReservedTag::ALL.iter().enumerate() {
             tagged.push((40_000 + must_ok(u32::try_from(at), "reserved tag index fits u32"), *it));

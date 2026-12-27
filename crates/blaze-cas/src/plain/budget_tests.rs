@@ -28,17 +28,17 @@ use blaze_core::{
     sim::{Faults, Sim},
     wait::Deadline,
 };
-use foldhash::fast::FixedState as BuildKeyHasher;
-use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
-use blaze_mem::Frame;
-use blaze_own::FixedVec;
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
+use std::alloc::Global;
 
 use super::{
     Driven,
     core::{
-        DEFAULT_MAX_STORE_BYTES, GRACE_NS, LEASE_NS, Liveness, Plain, PlainConfig, Plant, ROOT_LIFE_NS, TAGS, WATERMARK_HIGH_PCT, WATERMARK_LOW_PCT, watermark_bytes,
+        DEFAULT_MAX_STORE_BYTES, GRACE_NS, LEASE_NS, Liveness, Plain, PlainConfig, Plant,
+        ROOT_LIFE_NS, TAGS, WATERMARK_HIGH_PCT, WATERMARK_LOW_PCT, watermark_bytes,
     },
     settings::Settings,
     test_root,
@@ -53,7 +53,7 @@ fn dir() -> FileName {
     must_some(FileName::new("plain"), "a name")
 }
 
-fn cfg(n: u64, boot: u64, cap_bytes: u64, durable: bool, root: &Frame) -> PlainConfig<&Frame> {
+fn cfg(n: u64, boot: u64, cap_bytes: u64, durable: bool, root: &Global) -> PlainConfig<&Global> {
     let settings = Settings::default();
     PlainConfig {
         dir: dir(),
@@ -75,13 +75,13 @@ fn key(n: u32) -> Key {
 }
 
 /// Deterministic payload of `size` bytes uniquely keyed by `n`.
-fn value(n: u32, size: usize, root: &Frame) -> &[u8] {
+fn value(n: u32, size: usize, _root: &Global) -> Vec<u8> {
     let start = n.to_le_bytes()[0].wrapping_mul(31);
-    root.alloc_slice_fill_with(size, |i| start.wrapping_add(i.to_le_bytes()[0]))
+    (0..size).map(|i| start.wrapping_add(i.to_le_bytes()[0])).collect()
 }
 
 /// Drives one store to `ready()` on `sim`.
-fn settle(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut super::core::EffectList) {
+fn settle(sim: &mut Sim, store: &mut Plain<&Global>, effects: &mut super::core::EffectList) {
     let mut done = core::default::Default::default();
     for _ in 0..100_000u32 {
         if !effects.is_empty() {
@@ -105,7 +105,15 @@ fn settle(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut super::core::E
     panic!("store did not settle (phase: {})", store.what());
 }
 
-fn open_whole<'f>(sim: &mut Sim, n: u64, boot: u64, cap_bytes: u64, durable: bool, plant: Plant, root: &'f Frame) -> Plain<&'f Frame> {
+fn open_whole<'f>(
+    sim: &mut Sim,
+    n: u64,
+    boot: u64,
+    cap_bytes: u64,
+    durable: bool,
+    plant: Plant,
+    root: &'f Global,
+) -> Plain<&'f Global> {
     let mut store = Plain::planted(cfg(n, boot, cap_bytes, durable, root), root, plant);
     let mut effects = core::default::Default::default();
     store.open_whole(&mut effects);
@@ -115,7 +123,7 @@ fn open_whole<'f>(sim: &mut Sim, n: u64, boot: u64, cap_bytes: u64, durable: boo
     store
 }
 
-fn commit_ok(sim: &mut Sim, store: &mut Plain<&Frame>) {
+fn commit_ok(sim: &mut Sim, store: &mut Plain<&Global>) {
     let mut effects = core::default::Default::default();
     let wall = sim.wall_ns();
     must_ok(store.commit(&[], wall, &mut effects), "commit starts");
@@ -127,7 +135,7 @@ fn commit_ok(sim: &mut Sim, store: &mut Plain<&Frame>) {
     }
 }
 
-fn compact_until_clean(sim: &mut Sim, store: &mut Plain<&Frame>, max_slices: u32) -> (u32, u32) {
+fn compact_until_clean(sim: &mut Sim, store: &mut Plain<&Global>, max_slices: u32) -> (u32, u32) {
     let mut effects = core::default::Default::default();
     let mut slices = 0u32;
     let mut evicted = 0u32;
@@ -159,12 +167,19 @@ fn compaction_maps_merge_candidates_without_mapping_an_unrelated_namespace() {
     writer.open_whole(&mut effects);
     settle(&mut sim, &mut writer, &mut effects);
     writer.handed();
-    must_ok(writer.put(key(100), Namespace::PUBLIC, TAG, value(100, 64, &root)), "put public record");
+    must_ok(
+        writer.put(key(100), Namespace::PUBLIC, TAG, &value(100, 64, &root)),
+        "put public record",
+    );
     commit_ok(&mut sim, &mut writer);
     let unrelated = writer.named_rows()[0].id;
-    let candidates = must_ok(u32::try_from(super::core::Tiers::STORE.most() + 1), "candidate count fits u32");
+    let candidates =
+        must_ok(u32::try_from(super::core::Tiers::STORE.most() + 1), "candidate count fits u32");
     for n in 0..candidates {
-        must_ok(writer.put(key(n), Namespace::LOCAL, TAG, value(n, 64, &root)), "put merge candidate");
+        must_ok(
+            writer.put(key(n), Namespace::LOCAL, TAG, &value(n, 64, &root)),
+            "put merge candidate",
+        );
         commit_ok(&mut sim, &mut writer);
     }
 
@@ -249,7 +264,7 @@ fn s3_fifo_keeps_reused_roots_through_a_one_hit_flood() {
             let mut writer = open_whole(&mut sim, u64::from(i + 1), 1, u64::MAX, false, Plant::None, &root);
             let name = if i < 4 { names[must_ok(usize::try_from(i), "hot root index fits usize")].to_owned() } else { format!("scan.{i}") };
             let k = key(i);
-            must_ok(writer.put(k, Namespace::LOCAL, TAG, value(i, 3000, &root)), "put");
+            must_ok(writer.put(k, Namespace::LOCAL, TAG, &value(i, 3000, &root)), "put");
             must_ok(writer.root_for(&name, &[k], ROOT_LIFE_NS), "admit");
             writer.release_lease();
             commit_ok(&mut sim, &mut writer);
@@ -266,7 +281,12 @@ fn s3_fifo_keeps_reused_roots_through_a_one_hit_flood() {
 
 /// Verifies that every surviving unexpired root in `store` reads back every key it names
 /// with byte-for-byte equality against `model`.
-fn verify_surviving_roots(store: &Plain<&Frame>, now_ns: u64, model: &Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame>, root: &Frame) -> u32 {
+fn verify_surviving_roots(
+    store: &Plain<&Global>,
+    now_ns: u64,
+    model: &Map<[u8; 32], (u32, usize), BuildKeyHasher, &Global>,
+    root: &Global,
+) -> u32 {
     let mut checked_records = 0u32;
     for (name, root_key, exp) in store.roots_expiring() {
         if exp <= now_ns {
@@ -324,7 +344,8 @@ fn under_budget_evicts_nothing_and_hysteresis_holds() {
     const CAP: u64 = 20 << 10;
     let high = watermark_bytes(CAP, WATERMARK_HIGH_PCT);
     let low = watermark_bytes(CAP, WATERMARK_LOW_PCT);
-    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::with_hasher_in(BuildKeyHasher::default(), &root);
+    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Global> =
+        Map::with_hasher_in(BuildKeyHasher::default(), &root);
 
     // Write 4 roots of ~3 KiB each (~13 KiB total < 17,408 B high watermark).
     for i in 0..4u32 {
@@ -333,7 +354,7 @@ fn under_budget_evicts_nothing_and_hysteresis_holds() {
         let k = key(i);
         let v = value(i, 3000, &root);
         model.insert(k.0.0, (i, 3000));
-        must_ok(s.put(k, Namespace::LOCAL, TAG, v), "put");
+        must_ok(s.put(k, Namespace::LOCAL, TAG, &v), "put");
         let name = if i == 0 { "r0" } else if i == 1 { "r1" } else if i == 2 { "r2" } else { "r3" };
         must_ok(s.root_for(name, &[k], ROOT_LIFE_NS), "root");
         s.release_lease();
@@ -355,7 +376,7 @@ fn under_budget_evicts_nothing_and_hysteresis_holds() {
         let k = key(i);
         let v = value(i, 3000, &root);
         model.insert(k.0.0, (i, 3000));
-        must_ok(s.put(k, Namespace::LOCAL, TAG, v), "put");
+        must_ok(s.put(k, Namespace::LOCAL, TAG, &v), "put");
         let name = if i == 4 { "r4" } else if i == 5 { "r5" } else { "r6" };
         must_ok(s.root_for(name, &[k], ROOT_LIFE_NS), "root");
         s.release_lease();
@@ -381,7 +402,7 @@ fn under_budget_evicts_nothing_and_hysteresis_holds() {
     let k7 = key(7);
     let v7 = value(7, 1024, &root);
     model.insert(k7.0.0, (7, 1024));
-    must_ok(s.put(k7, Namespace::LOCAL, TAG, v7), "put");
+    must_ok(s.put(k7, Namespace::LOCAL, TAG, &v7), "put");
     must_ok(s.root_for("r7", &[k7], ROOT_LIFE_NS), "root");
     s.release_lease();
     commit_ok(&mut sim, &mut s);
@@ -402,19 +423,24 @@ fn under_budget_evicts_nothing_and_hysteresis_holds() {
 /// - `ans.1`, `ans.2`: older regular roots (must be evicted FIRST)
 /// - `ans.3`: newest regular root (must survive ahead of `ans.1`/`ans.2`)
 /// - `leased`: root created while another process holds an active lease (must ALWAYS survive)
-fn run_priority_scenario(cap_bytes: u64, plant: Plant, root: &Frame) -> (bool, bool, bool, bool, bool, bool, bool, bool) {
+fn run_priority_scenario(
+    cap_bytes: u64,
+    plant: Plant,
+    root: &Global,
+) -> (bool, bool, bool, bool, bool, bool, bool, bool) {
     let mut sim = Sim::new(202, Faults::default());
     let mut n_proc = 1u64;
 
-    let mut add = |sim: &mut Sim, name: &str, rec_id: u32, size: usize, life_ns: u64, hold_lease: bool| {
+    let mut add =
+        |sim: &mut Sim, name: &str, rec_id: u32, size: usize, life_ns: u64, hold_lease: bool| {
         sim.advance(HOUR);
         let mut s = open_whole(sim, n_proc, 1, cap_bytes, false, Plant::None, root);
         n_proc += 1;
-        let k = key(rec_id);
-        let v = value(rec_id, size, root);
-        must_ok(s.put(k, Namespace::LOCAL, TAG, v), "put");
-        must_ok(s.root_for(name, &[k], life_ns), "root");
-        if !hold_lease {
+            let k = key(rec_id);
+            let v = value(rec_id, size, root);
+            must_ok(s.put(k, Namespace::LOCAL, TAG, &v), "put");
+            must_ok(s.root_for(name, &[k], life_ns), "root");
+            if !hold_lease {
             s.release_lease();
         }
         commit_ok(sim, &mut s);
@@ -504,28 +530,29 @@ fn indexed_roots_charge_shared_records_to_newest_root() {
     let mut sim = Sim::new(303, Faults::default());
     // Budget = 12 KiB -> high watermark ~10.4 KiB, low watermark ~9.2 KiB.
     const CAP: u64 = 12 << 10;
-    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::with_hasher_in(BuildKeyHasher::default(), &root);
+    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Global> =
+        Map::with_hasher_in(BuildKeyHasher::default(), &root);
 
-    // Shared records: 2 x 2500 B = 5000 B.
+// Shared records: 2 x 2500 B = 5000 B.
     // Old-only records: 2 x 2500 B = 5000 B.
     // New-only records: 1 x 2500 B = 2500 B.
     // Total live = ~12.5 KiB (> high watermark 10.4 KiB).
     // Evicting old_prog frees 5000 B -> surviving new_prog (shared + new_only) = ~7.5 KiB (<= 9.2 KiB)!
     {
         let mut s = open_whole(&mut sim, 1, 1, CAP, false, Plant::None, &root);
-        let mut shared = FixedVec::<Key, 2>::new();
+        let mut shared = Vec::<Key>::new();
         for id in 0..2u32 {
             let k = key(id);
             model.insert(k.0.0, (id, 2500));
-            must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, 2500, &root)), "put shared");
-            must_ok(shared.push(k), "fixture key count");
+            must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, 2500, &root)), "put shared");
+            shared.push(k);
         }
-        let mut old_only = FixedVec::<Key, 2>::new();
+        let mut old_only = Vec::<Key>::new();
         for id in 10..12u32 {
             let k = key(id);
             model.insert(k.0.0, (id, 2500));
-            must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, 2500, &root)), "put old");
-            must_ok(old_only.push(k), "fixture key count");
+            must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, 2500, &root)), "put old");
+            old_only.push(k);
         }
         let shared_idx = must_ok(s.index(&shared), "shared index");
         let old_idx = must_ok(s.index(&old_only), "old index");
@@ -540,7 +567,7 @@ fn indexed_roots_charge_shared_records_to_newest_root() {
         let shared = [key(0), key(1)];
         let k_new = key(20);
         model.insert(k_new.0.0, (20, 2500));
-        must_ok(s.put(k_new, Namespace::LOCAL, TAG, value(20, 2500, &root)), "put new");
+        must_ok(s.put(k_new, Namespace::LOCAL, TAG, &value(20, 2500, &root)), "put new");
         let shared_idx = must_ok(s.index(&shared), "shared index");
         let new_idx = must_ok(s.index(&[k_new]), "new index");
         must_ok(s.root_through("code.new", &[shared_idx, new_idx], ROOT_LIFE_NS), "new root");
@@ -576,7 +603,8 @@ fn concurrent_readers_writers_and_power_cuts_under_budget_lru() {
     let root = test_root();
     let mut sim = Sim::new(404, Faults::default());
     const CAP: u64 = 16 << 10;
-    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::with_hasher_in(BuildKeyHasher::default(), &root);
+    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Global> =
+        Map::with_hasher_in(BuildKeyHasher::default(), &root);
 
     // Seed 5 roots (4 KiB each = ~20 KiB > 16 KiB cap) durably.
     let names = ["c0", "c1", "c2", "c3", "c4"];
@@ -586,7 +614,7 @@ fn concurrent_readers_writers_and_power_cuts_under_budget_lru() {
         let mut s = open_whole(&mut sim, u64::from(id) + 1, 1, CAP, true, Plant::None, &root);
         let k = key(id);
         model.insert(k.0.0, (id, 4000));
-        must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, 4000, &root)), "put");
+        must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, 4000, &root)), "put");
         must_ok(s.root_for(name, &[k], ROOT_LIFE_NS), "root");
         s.release_lease();
         commit_ok(&mut sim, &mut s);
@@ -643,7 +671,7 @@ fn concurrent_readers_writers_and_power_cuts_under_budget_lru() {
             let id = must_ok(u32::try_from(i), "record index fits u32");
             let mut s = open_whole(&mut branch, u64::from(id) + 1, 1, CAP, true, Plant::None, &root);
             let k = key(id);
-            must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, 4000, &root)), "put");
+            must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, 4000, &root)), "put");
             must_ok(s.root_for(name, &[k], ROOT_LIFE_NS), "root");
             s.release_lease();
             commit_ok(&mut branch, &mut s);
@@ -709,7 +737,7 @@ fn carry_skipped_control_catches_concurrent_eviction_hole() {
         let id = must_ok(u32::try_from(i), "record index fits u32");
         let mut s = open_whole(&mut sim, u64::from(id) + 1, 1, CAP, false, Plant::None, &root);
         let k = key(id);
-        must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, 4000, &root)), "put");
+        must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, 4000, &root)), "put");
         must_ok(s.root_for(name, &[k], ROOT_LIFE_NS), "root");
         s.release_lease();
         commit_ok(&mut sim, &mut s);
@@ -845,7 +873,7 @@ fn cpu_work_inside_on_done_does_not_trip_false_stall_while_real_io_stall_does() 
             sim.advance(HOUR);
             let mut s = open_whole(&mut sim, u64::from(i) + 1, 1, CAP, false, Plant::None, &root);
             let k = key(i);
-            must_ok(s.put(k, Namespace::LOCAL, TAG, value(i, 3000, &root)), "put");
+            must_ok(s.put(k, Namespace::LOCAL, TAG, &value(i, 3000, &root)), "put");
             if i >= 4 {
                 let name = format!("live-{i}");
                 must_ok(s.root_for(&name, &[k], ROOT_LIFE_NS), "root");
@@ -897,7 +925,7 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
     let mut sim = Sim::new(707, Faults::default());
     // Finite cap so both root-LRU eviction, sweeping, and tiered merges all run across slices.
     const CAP: u64 = 128 << 10;
-    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> =
+    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Global> =
         Map::with_capacity_and_hasher_in(512, BuildKeyHasher::default(), &root);
     let mut next_id = 1u32;
 
@@ -905,20 +933,20 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
     for r in 0..10u32 {
         sim.advance(MINUTE);
         let mut s = open_whole(&mut sim, u64::from(r) + 1, 1, u64::MAX, false, Plant::None, &root);
-        let mut rkeys = FixedVec::<Key, 4>::new();
+        let mut rkeys = Vec::<Key>::new();
         for _ in 0..4u32 {
             let id = next_id;
             next_id += 1;
             let k = key(id);
             let sz = 1200 + must_ok(usize::try_from((id * 37) % 600), "payload offset fits usize");
-            must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, sz, &root)), "put");
+            must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, sz, &root)), "put");
             model.insert(k.0.0, (id, sz));
-            must_ok(rkeys.push(k), "fixture key count");
+            rkeys.push(k);
         }
         // Unrooted dead record in the same segment.
         let dead = key(next_id);
         next_id += 1;
-        must_ok(s.put(dead, Namespace::LOCAL, TAG, value(99_000 + r, 2500, &root)), "put dead");
+        must_ok(s.put(dead, Namespace::LOCAL, TAG, &value(99_000 + r, 2500, &root)), "put dead");
         let name = format!("expiring-{r}");
         must_ok(s.root_for(&name, &rkeys, 5 * must_ok(u64::try_from(MINUTE.as_nanos()), "minute fits u64 nanoseconds")), "expiring root");
         s.release_lease();
@@ -930,7 +958,7 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
 
     // 2. 12 indexed roots (`index` + `root_through`), some sharing keys, plus 20 direct roots,
     //    plus 1 permanent (`NEVER`) root and 1 active `tool.active` root (34 more segments).
-    let mut shared_keys = FixedVec::<Key, 8>::new();
+    let mut shared_keys = Vec::<Key>::new();
     {
         let mut s = open_whole(&mut sim, 40, 1, u64::MAX, false, Plant::None, &root);
         for _ in 0..8u32 {
@@ -938,9 +966,9 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
             next_id += 1;
             let k = key(id);
             let sz = 1500;
-            must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, sz, &root)), "put shared");
+            must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, sz, &root)), "put shared");
             model.insert(k.0.0, (id, sz));
-            must_ok(shared_keys.push(k), "fixture key count");
+            shared_keys.push(k);
         }
         must_ok(s.root_for("perm.keep", &shared_keys, NEVER), "permanent root");
         s.release_lease();
@@ -950,18 +978,18 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
     for r in 0..12u32 {
         sim.advance(MINUTE);
         let mut s = open_whole(&mut sim, 50 + u64::from(r), 1, u64::MAX, false, Plant::None, &root);
-        let mut idx_keys = FixedVec::<Key, 7>::new();
+        let mut idx_keys = Vec::<Key>::new();
         for &shared in &shared_keys[..2] {
-            must_ok(idx_keys.push(shared), "two shared keys");
+            idx_keys.push(shared);
         }
         for _ in 0..5u32 {
             let id = next_id;
             next_id += 1;
             let k = key(id);
             let sz = 1100 + must_ok(usize::try_from((id * 53) % 500), "payload offset fits usize");
-            must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, sz, &root)), "put");
+            must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, sz, &root)), "put");
             model.insert(k.0.0, (id, sz));
-            must_ok(idx_keys.push(k), "fixture key count");
+            idx_keys.push(k);
         }
         let idx = must_ok(s.index(&idx_keys), "index");
         let name = format!("indexed-{r}");
@@ -973,15 +1001,15 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
     for r in 0..20u32 {
         sim.advance(MINUTE);
         let mut s = open_whole(&mut sim, 80 + u64::from(r), 1, u64::MAX, false, Plant::None, &root);
-        let mut rkeys = FixedVec::<Key, 3>::new();
+        let mut rkeys = Vec::<Key>::new();
         for _ in 0..3u32 {
             let id = next_id;
             next_id += 1;
             let k = key(id);
             let sz = 1400;
-            must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, sz, &root)), "put");
+            must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, sz, &root)), "put");
             model.insert(k.0.0, (id, sz));
-            must_ok(rkeys.push(k), "fixture key count");
+            rkeys.push(k);
         }
         let name = format!("direct-{r}");
         must_ok(s.root_for(&name, &rkeys, ROOT_LIFE_NS), "direct root");
@@ -995,7 +1023,7 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
         let mut s = open_whole(&mut sim, 120, 1, u64::MAX, false, Plant::None, &root);
         let id = next_id;
         let k = key(id);
-        must_ok(s.put(k, Namespace::LOCAL, TAG, value(id, 4096, &root)), "put tool");
+        must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, 4096, &root)), "put tool");
         model.insert(k.0.0, (id, 4096));
         must_ok(s.root_for("tool.active", &[k], ROOT_LIFE_NS), "tool root");
         s.release_lease();
@@ -1095,8 +1123,8 @@ fn over_budget_gc_prioritizes_all_dead_segments_with_zero_write_amp() {
         // Seg 0: 90% live (key 1 rooted, 4000 B) + 10% dead (key 2 unrooted, 400 B).
         {
             let mut s = open_whole(&mut sim, 1, 1, CAP, false, Plant::None, &root);
-            must_ok(s.put(key(1), Namespace::LOCAL, TAG, value(1, 4000, &root)), "put live");
-            must_ok(s.put(key(2), Namespace::LOCAL, TAG, value(2, 400, &root)), "put small dead");
+            must_ok(s.put(key(1), Namespace::LOCAL, TAG, &value(1, 4000, &root)), "put live");
+            must_ok(s.put(key(2), Namespace::LOCAL, TAG, &value(2, 400, &root)), "put small dead");
             must_ok(s.root_for("keep.live", &[key(1)], ROOT_LIFE_NS), "root");
             s.release_lease();
             commit_ok(&mut sim, &mut s);
@@ -1105,7 +1133,7 @@ fn over_budget_gc_prioritizes_all_dead_segments_with_zero_write_amp() {
         sim.advance(MINUTE);
         {
             let mut s = open_whole(&mut sim, 2, 1, CAP, false, Plant::None, &root);
-            must_ok(s.put(key(3), Namespace::LOCAL, TAG, value(3, 4000, &root)), "put live 2");
+            must_ok(s.put(key(3), Namespace::LOCAL, TAG, &value(3, 4000, &root)), "put live 2");
             must_ok(s.root_for("keep.live2", &[key(3)], ROOT_LIFE_NS), "root 2");
             s.release_lease();
             commit_ok(&mut sim, &mut s);
@@ -1114,7 +1142,7 @@ fn over_budget_gc_prioritizes_all_dead_segments_with_zero_write_amp() {
         sim.advance(MINUTE);
         {
             let mut s = open_whole(&mut sim, 3, 1, CAP, false, Plant::None, &root);
-            must_ok(s.put(key(4), Namespace::LOCAL, TAG, value(4, 6000, &root)), "put all dead");
+            must_ok(s.put(key(4), Namespace::LOCAL, TAG, &value(4, 6000, &root)), "put all dead");
             s.release_lease();
             commit_ok(&mut sim, &mut s);
         }
@@ -1151,8 +1179,8 @@ fn retired_files_unlink_first_before_copy_and_plant_is_caught() {
         // Seed 2 segments: Seg 0 (partially dead: 3000 B live + 3500 B dead), Seg 1 (100% dead: 6000 B).
         {
             let mut s = open_whole(&mut sim, 1, 1, CAP, false, Plant::None, &root);
-            must_ok(s.put(key(10), Namespace::LOCAL, TAG, value(10, 3000, &root)), "put live");
-            must_ok(s.put(key(11), Namespace::LOCAL, TAG, value(11, 3500, &root)), "put dead");
+            must_ok(s.put(key(10), Namespace::LOCAL, TAG, &value(10, 3000, &root)), "put live");
+            must_ok(s.put(key(11), Namespace::LOCAL, TAG, &value(11, 3500, &root)), "put dead");
             must_ok(s.root_for("r.live", &[key(10)], ROOT_LIFE_NS), "root");
             s.release_lease();
             commit_ok(&mut sim, &mut s);
@@ -1160,7 +1188,7 @@ fn retired_files_unlink_first_before_copy_and_plant_is_caught() {
         sim.advance(MINUTE);
         {
             let mut s = open_whole(&mut sim, 2, 1, CAP, false, Plant::None, &root);
-            must_ok(s.put(key(12), Namespace::LOCAL, TAG, value(12, 6000, &root)), "put all dead");
+            must_ok(s.put(key(12), Namespace::LOCAL, TAG, &value(12, 6000, &root)), "put all dead");
             s.release_lease();
             commit_ok(&mut sim, &mut s);
         }
@@ -1236,16 +1264,16 @@ fn fate_names(g: u32) -> (&'static str, &'static str) {
 }
 
 /// The head record of group `g` at its `save`th write: the member's key, then filler.
-fn fate_head_value(g: u32, save: u32, root: &Frame) -> [u8; 300] {
+fn fate_head_value(g: u32, save: u32, root: &Global) -> [u8; 300] {
     let mut out = [0; 300];
     out[..32].copy_from_slice(&key(1000 + g).0.0);
-    out[32..].copy_from_slice(value(2000 + g * 16 + save, 268, root));
+    out[32..].copy_from_slice(&value(2000 + g * 16 + save, 268, root));
     out
 }
 
 /// Checks the fate oracle on `store` at `now_ns`: every group is wholly live or wholly gone,
 /// and every record a live head names is readable.
-fn fate_oracle(store: &Plain<&Frame>, now_ns: u64, groups: u32, seen: &mut FateSeen) {
+fn fate_oracle(store: &Plain<&Global>, now_ns: u64, groups: u32, seen: &mut FateSeen) {
     let roots = store.roots_expiring();
     let live = |name: &str| roots.iter().any(|(it, _, exp)| it == name && *exp > now_ns);
     // Kept: named by a live root's key list (a swept record or one only a dead root names is
@@ -1312,19 +1340,23 @@ enum FateCase {
 /// by fate group one whole group goes. Every process runs `plant` (the expiry a flip shares
 /// is part of the fix: a writer of the old code shares none). A gc process (no lease, nothing
 /// touched) compacts until clean.
-fn run_fate_lru(plant: Plant, case: FateCase, root: &Frame) -> FateSeen {
+fn run_fate_lru(plant: Plant, case: FateCase, root: &Global) -> FateSeen {
     let mut sim = Sim::new(4401, Faults::default());
     const CAP: u64 = 20 << 10;
     const GROUPS: u32 = 3;
     const MEMBER: usize = 6000;
-    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::with_hasher_in(BuildKeyHasher::default(), root);
+    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Global> =
+        Map::with_hasher_in(BuildKeyHasher::default(), root);
     for g in 0..GROUPS {
         sim.advance(HOUR);
         let mut s = open_whole(&mut sim, u64::from(g) + 1, 1, CAP, false, plant, root);
         let (head, member) = fate_names(g);
         let (k_member, k_head) = (key(1000 + g), key(3000 + g * 16));
         model.insert(k_member.0.0, (1000 + g, MEMBER));
-        must_ok(s.put(k_member, Namespace::LOCAL, TAG, value(1000 + g, MEMBER, root)), "put member");
+        must_ok(
+            s.put(k_member, Namespace::LOCAL, TAG, &value(1000 + g, MEMBER, root)),
+            "put member",
+        );
         must_ok(s.put(k_head, Namespace::LOCAL, TAG, &fate_head_value(g, 0, root)), "put head");
         must_ok(s.root_for(member, &[k_member], ROOT_LIFE_NS), "member root");
         must_ok(s.root_for(head, &[k_head], ROOT_LIFE_NS), "head root");
@@ -1365,12 +1397,12 @@ fn run_fate_lru(plant: Plant, case: FateCase, root: &Frame) -> FateSeen {
 /// One group, its head rewritten 5 h after its member's first set (the member renewed in
 /// place, Fresh), then the clock past the member's own expiry and short of the head's, and one
 /// commit (a flip) under `plant`; no budget.
-fn run_fate_expiry(plant: Plant, root: &Frame) -> FateSeen {
+fn run_fate_expiry(plant: Plant, root: &Global) -> FateSeen {
     let mut sim = Sim::new(4402, Faults::default());
     const CAP: u64 = 1 << 30;
     {
         let mut s = open_whole(&mut sim, 1, 1, CAP, false, plant, root);
-        must_ok(s.put(key(1000), Namespace::LOCAL, TAG, value(1000, 512, root)), "put member");
+        must_ok(s.put(key(1000), Namespace::LOCAL, TAG, &value(1000, 512, root)), "put member");
         must_ok(s.put(key(3000), Namespace::LOCAL, TAG, &fate_head_value(0, 0, root)), "put head");
         must_ok(s.root_for("g0.reach.00", &[key(1000)], ROOT_LIFE_NS), "member root");
         must_ok(s.root_for("g0", &[key(3000)], ROOT_LIFE_NS), "head root");
@@ -1391,7 +1423,7 @@ fn run_fate_expiry(plant: Plant, root: &Frame) -> FateSeen {
     sim.advance(Duration::from_nanos(ROOT_LIFE_NS) - 4 * HOUR);
     {
         let mut s = open_whole(&mut sim, 3, 1, CAP, false, plant, root);
-        must_ok(s.put(key(9), Namespace::LOCAL, TAG, value(9, 64, root)), "put tick");
+        must_ok(s.put(key(9), Namespace::LOCAL, TAG, &value(9, 64, root)), "put tick");
         must_ok(s.root_for("tick", &[key(9)], ROOT_LIFE_NS), "tick root");
         s.release_lease();
         commit_ok(&mut sim, &mut s);
@@ -1440,7 +1472,7 @@ fn an_evicted_group_goes_whole_and_its_head_never_dangles() {
 /// headless family and leaves `.answer` pointing to a swept page.
 #[test]
 fn headless_answer_family_evicts_and_expires_as_one_fate_group() {
-    let run = |plant: Plant, root: &Frame| -> (u32, u32, u32) {
+    let run = |plant: Plant, root: &Global| -> (u32, u32, u32) {
         let mut sim = Sim::new(4419, Faults::default());
         const CAP: u64 = 20 << 10;
         const PAGE: usize = 5500;
@@ -1452,9 +1484,9 @@ fn headless_answer_family_evicts_and_expires_as_one_fate_group() {
             let k_ans = key(5000 + base);
             let k_p0 = key(5001 + base);
             let k_p1 = key(5002 + base);
-            must_ok(s.put(k_ans, Namespace::LOCAL, TAG, value(5000 + base, 512, root)), "put answer");
-            must_ok(s.put(k_p0, Namespace::LOCAL, TAG, value(5001 + base, PAGE, root)), "put shard 0");
-            must_ok(s.put(k_p1, Namespace::LOCAL, TAG, value(5002 + base, PAGE, root)), "put shard 1");
+            must_ok(s.put(k_ans, Namespace::LOCAL, TAG, &value(5000 + base, 512, root)), "put answer");
+            must_ok(s.put(k_p0, Namespace::LOCAL, TAG, &value(5001 + base, PAGE, root)), "put shard 0");
+            must_ok(s.put(k_p1, Namespace::LOCAL, TAG, &value(5002 + base, PAGE, root)), "put shard 1");
             // Register `.reach.*` shards before `.answer` (matching production write order and
             // `run_fate_lru`): under `Plant::None` the whole headless family shares one fate group
             // and evicts together (4 roots); under `Plant::FateSplit` S3-FIFO evicts `.reach.00`/`.01`
@@ -1520,7 +1552,14 @@ fn interleaved_keys_pack_into_one_segment_per_lifetime_stream() {
     let mut keys = [key(1), key(2), key(3), key(4), key(5), key(6)];
     keys.sort_unstable_by_key(|key| key.0);
     for (i, &key) in keys.iter().enumerate() {
-        must_ok(batches[i % temperatures.len()].put(key, TAG, value(must_ok(u32::try_from(i), "key index fits u32"), 64, &frame)), "batch input");
+        must_ok(
+            batches[i % temperatures.len()].put(
+                key,
+                TAG,
+                &value(must_ok(u32::try_from(i), "key index fits u32"), 64, &frame),
+            ),
+            "batch input",
+        );
     }
     let mut effects = core::default::Default::default();
     must_ok(store.commit(&[&batches[0], &batches[1], &batches[2]], sim.wall_ns(), &mut effects), "commit starts");
@@ -1548,9 +1587,9 @@ fn lifetime_streams_drop_dead_edits_without_copying_cold_records() {
         let payload = value(1, 1024, &frame);
         let mut cold = Batch::new(Namespace::LOCAL).with_temperature(Temperature::Cold);
         let mut edits = Batch::new(Namespace::LOCAL).with_temperature(edit_temperature);
-        must_ok(cold.put(key(1), TAG, payload), "cold input");
+        must_ok(cold.put(key(1), TAG, &payload), "cold input");
         for n in 2..=9 {
-            must_ok(edits.put(key(n), TAG, value(n, 1024, &frame)), "edit input");
+            must_ok(edits.put(key(n), TAG, &value(n, 1024, &frame)), "edit input");
         }
         must_ok(store.root("toolchain", &[key(1)]), "pin cold input");
         store.release_lease();
@@ -1575,7 +1614,10 @@ fn lifetime_streams_drop_dead_edits_without_copying_cold_records() {
     let (mixed_initial, mixed) = collect(Temperature::Cold);
     assert_eq!((segregated.kept, segregated.bytes_out), (0, 0), "{segregated:?}");
     assert_eq!(mixed.kept, 2, "{mixed:?}");
-    assert_eq!(mixed.bytes_out, blaze_int::Cast::<usize, u64>::widen(super::HEADER + 1024 + 32 + 2 * super::ENTRY + super::FOOTER));
+    assert_eq!(
+        mixed.bytes_out,
+        (super::HEADER + 1024 + 32 + 2 * super::ENTRY + super::FOOTER) as u64
+    );
     assert_eq!(mixed.merge_passes, 1, "{mixed:?}");
     // Segment write amplification is (initial bytes + copy bytes) / initial bytes.
     let framing = ((super::HEADER + super::FOOTER) as u64);

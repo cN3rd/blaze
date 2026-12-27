@@ -15,12 +15,11 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_int::Int;
-use blaze_own::AllocFailure;
-use std::vec::Vec;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::ops::Range;
+use std::collections::TryReserveError as AllocFailure;
+use std::vec::Vec;
 
 const MAGIC: &[u8; 8] = b"BLRPGM\x02\0";
 const CHECKSUM_AT: usize = 16;
@@ -29,10 +28,12 @@ const SEGMENT: usize = 36;
 const DIRECTORY: usize = 8;
 const ROOT: usize = 8;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     /// Keys must increase strictly.
-    Unsorted { index: usize },
+    Unsorted {
+        index: usize,
+    },
     TooLarge(core::num::TryFromIntError),
     Allocation(AllocFailure),
     InvalidHeader,
@@ -46,12 +47,6 @@ pub struct RePgm<A: Allocator> {
     split: usize,
     len: usize,
     epsilon: u16,
-}
-
-impl<A: Allocator> Drop for RePgm<A> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.bytes, Vec::new()));
-    }
 }
 
 /// A validated image, borrowing unaligned bytes in place.
@@ -239,7 +234,7 @@ impl Line {
     }
 
     fn write(&self, bytes: &mut Vec<u8>) -> Result<(), Error> {
-        bytes.try_reserve(SEGMENT).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+        bytes.try_reserve(SEGMENT).map_err(Error::Allocation)?;
         bytes.extend_from_slice(&self.key.to_le_bytes());
         bytes.extend_from_slice(&self.anchor.to_le_bytes());
         bytes.extend_from_slice(&self.run.to_le_bytes());
@@ -252,9 +247,10 @@ impl Line {
     fn window(&self, key: u64, end: usize, epsilon: u16) -> Range<usize> {
         let eps = usize::from(epsilon);
         let delta = i128::from(key) - i128::from(self.anchor);
-        let at = i128::from(self.anchor_rank) + i128::from(epsilon)
+        let at = i128::from(self.anchor_rank)
+            + i128::from(epsilon)
             + (delta * i128::from(self.rise)).div_euclid(i128::from(self.run.max(1)));
-        let at = at.saturate::<usize>();
+        let at = at.clamp(0, usize::MAX as i128) as usize;
         let at = at.max(self.rank as usize).min(end.saturating_sub(1));
         // Between adjacent keys the monotone prediction is bounded by the
         // predictions at both keys. The predecessor contributes the extra
@@ -325,19 +321,20 @@ impl<A: Allocator + Clone> RePgm<A> {
         epsilon: u16,
         alloc: A,
     ) -> Result<Self, Error> {
-        let (bytes, split) = { 
-            Self::encode(len, key_at, epsilon)?
-        };
+        let (bytes, split) = { Self::encode(len, key_at, epsilon)? };
         Ok(Self { bytes, alloc, split, len, epsilon })
     }
 
     fn encode(
         len: usize,
         mut key_at: impl FnMut(usize) -> Option<u64>,
-        epsilon: u16
+        epsilon: u16,
     ) -> Result<(Vec<u8>, usize), Error> {
         let count = u32::try_from(len).map_err(Error::TooLarge)?;
-        let mut bytes = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(HEADER) {
+        let mut bytes = match {
+            let mut values = Vec::new();
+            values.try_reserve(HEADER).map(|()| values)
+        } {
             Ok(bytes) => bytes,
             Err(error) => return Err(Error::Allocation(error.into())),
         };
@@ -374,7 +371,7 @@ impl<A: Allocator + Clone> RePgm<A> {
         let layers = u16::try_from(directory.len()).map_err(Error::TooLarge)?;
         bytes.get_mut(14..16).ok_or(Error::InvalidHeader)?.copy_from_slice(&layers.to_le_bytes());
         let split = bytes.len();
-        bytes.try_reserve(directory.len() * DIRECTORY).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+        bytes.try_reserve(directory.len() * DIRECTORY).map_err(Error::Allocation)?;
         for &(size, step) in directory.iter() {
             bytes.extend_from_slice(&size.to_le_bytes());
             bytes.extend_from_slice(&step.to_le_bytes());
@@ -593,13 +590,13 @@ fn upper_bound_by(mut range: Range<usize>, mut before: impl FnMut(usize) -> bool
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use super::{
-        CHECKSUM_AT, DIRECTORY, Error, HEADER, Layer, RePgm, RePgmView, SEGMENT, Slope,
-        checksum, stride, u32_at,
+
+    use super::{
+        CHECKSUM_AT, DIRECTORY, Error, HEADER, Layer, RePgm, RePgmView, SEGMENT, Slope, checksum,
+        stride, u32_at,
     };
     use crate::must_ok;
-    use blaze_mem::{Kept, Tag};
+    use std::alloc::Global;
     use std::vec::Vec;
 
     fn check(view: RePgmView<'_>, keys: &[u64], values: &[usize], key: u64, epsilon: u16) {
@@ -619,8 +616,8 @@ use super::{
     }
 
     fn check_keys(keys: &[u64], epsilon: u16) -> (usize, usize) {
-        let owned = must_ok(RePgm::build(keys, epsilon, Kept(Tag::Store)), "build index");
-        { 
+        let owned = must_ok(RePgm::build(keys, epsilon, Global), "build index");
+        {
             let mut unaligned = Vec::from_iter(core::iter::repeat_n(0, 1));
             unaligned.extend_from_slice(owned.as_bytes());
             let view = must_ok(RePgmView::from_bytes(&unaligned[1..]), "borrow unaligned image");
@@ -644,7 +641,7 @@ use super::{
     #[test]
     fn re_pgm_edge_ranks_and_malformed_images() {
         for n in [0u64, 1, 2, 3, 16, 64] {
-            { 
+            {
                 let mut keys = Vec::new();
                 keys.extend((0..n).map(|i| u64::MAX - (n - 1 - i) * 3));
                 for epsilon in [0, 1, 8, u16::MAX] {
@@ -656,17 +653,14 @@ use super::{
             check_keys(&[0, 1, 2, 1 << 63, u64::MAX - 1, u64::MAX], epsilon);
         }
         for keys in [[2, 1], [1, 1]] {
-            assert!(matches!(
-                RePgm::build(&keys, 1, Kept(Tag::Store)),
-                Err(Error::Unsorted { index: 1 })
-            ));
+            assert!(matches!(RePgm::build(&keys, 1, Global), Err(Error::Unsorted { index: 1 })));
         }
-        let image = must_ok(RePgm::build(&[1, 2, 3, u64::MAX], 0, Kept(Tag::Store)), "build image");
+        let image = must_ok(RePgm::build(&[1, 2, 3, u64::MAX], 0, Global), "build image");
         let bytes = image.as_bytes();
         for n in 0..bytes.len() {
             assert!(RePgmView::from_bytes(&bytes[..n]).is_err());
         }
-        { 
+        {
             let mut corrupted = <[_]>::to_vec(bytes);
             for i in 0..corrupted.len() {
                 corrupted[i] ^= 1;
@@ -686,8 +680,8 @@ use super::{
     #[test]
     fn re_pgm_rejects_corrupted_slope_numerator() {
         let keys = [0, 1, 2];
-        let image = must_ok(RePgm::build(&keys, 0, Kept(Tag::Store)), "build index");
-        { 
+        let image = must_ok(RePgm::build(&keys, 0, Global), "build index");
+        {
             let mut bytes = <[_]>::to_vec(image.as_bytes());
             let view = must_ok(RePgmView::from_bytes(&bytes), "validate original image");
             assert_eq!(view.lower_bound(&keys, 1), 1);
@@ -740,7 +734,7 @@ use super::{
                 keys[i] = keys[i - 1] + 1 + ((state >> 60) << (state >> 57 & 7));
             }
             let epsilon = seed % 5;
-            let index = must_ok(RePgm::build(&keys, epsilon, Kept(Tag::Store)), "fit keys");
+            let index = must_ok(RePgm::build(&keys, epsilon, Global), "fit keys");
             let view = must_ok(RePgmView::from_bytes(index.as_bytes()), "validate model");
             let count = (u32_at(view.directory, 0) as usize);
             let layer = Layer { records: &view.records[..count * SEGMENT] };
@@ -761,7 +755,7 @@ use super::{
         const N: usize = 100_000;
         const EPSILON: u16 = 16;
         let mut metrics = [(0, 0); 3];
-        { 
+        {
             let count = (N as u64);
             let mut uniform = Vec::with_capacity(N);
             uniform.extend((0..count).map(|i| 11 + i * 4096));
@@ -782,7 +776,7 @@ use super::{
                 assert!(bytes < N, "expected at least an eightfold reduction from 8 bytes/key");
                 if i != 0 {
                     assert!(height > 1, "exercise sampled routing on nonuniform keys");
-                    let index = must_ok(RePgm::build(keys, EPSILON, Kept(Tag::Store)), "fit keys");
+                    let index = must_ok(RePgm::build(keys, EPSILON, Global), "fit keys");
                     let view = index.as_view();
                     for entries in view.directory.windows(2 * DIRECTORY).step_by(DIRECTORY) {
                         let child = (u32_at(entries, 0) as usize);

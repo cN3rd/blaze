@@ -38,13 +38,11 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_core::Effect;
 use blaze_ids::ContentId;
-use blaze_int::Int;
-use blaze_own::Share;
+
 use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag},
     store::StoreError,
@@ -173,7 +171,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     pub fn count_get(&mut self, before: u64) {
         let this = self.probes.probes.saturating_sub(before);
         self.probes.gets += 1;
-        self.probes.most = self.probes.most.max(this.saturate::<u32>());
+        self.probes.most = self.probes.most.max(u32::try_from(this).unwrap_or(u32::MAX));
     }
 
     fn same_incarnation(live: &super::super::format::Segment, parked: &super::super::format::Segment) -> bool {
@@ -228,10 +226,12 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             }
         }
         self.view.clear();
-        { 
-            self.view.extend(segs.iter().enumerate().filter_map(|(row, seg)| {
-                (seg.local && !dropped.contains(&seg.id)).then_some(row)
-            }));
+        {
+            self.view.extend(
+                segs.iter().enumerate().filter_map(|(row, seg)| {
+                    (seg.local && !dropped.contains(&seg.id)).then_some(row)
+            }),
+            );
         }
         self.view.sort_unstable_by_key(|&row| core::cmp::Reverse((segs.get(row).map(|seg| seg.count), row)));
         self.last_hit = None;
@@ -543,8 +543,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         if mapped.seg().digest != digest || mapped.seg().namespace != found.namespace {
             return None;
         }
-        let Ok(start) = entry.at.narrow::<usize>() else { return None };
-        let bytes = mapped.bytes().get(start..)?.get(..entry.len.widen_to::<usize>())?;
+        let Ok(start) = usize::try_from(entry.at) else { return None };
+        let bytes = mapped.bytes().get(start..)?.get(..(entry.len as usize))?;
         Some((mapped, entry, bytes))
     }
 
@@ -580,7 +580,15 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     // #[blaze::max_complexity(O(1))]
     pub fn placed(&self, found: Found) -> Option<Placed> {
         let (mapped, entry, _) = self.found_payload(found)?;
-        Some(Placed { key: found.key, tag: entry.tag, namespace: mapped.seg().namespace, segment: mapped.seg().digest, file: mapped.file().share(), at: entry.at, len: entry.len })
+        Some(Placed {
+            key: found.key,
+            tag: entry.tag,
+            namespace: mapped.seg().namespace,
+            segment: mapped.seg().digest,
+            file: mapped.file().clone(),
+            at: entry.at,
+            len: entry.len,
+        })
     }
 
     /// One row's map asked, within the grace of the open (see the module's docs) or while this
@@ -749,13 +757,18 @@ mod tests {
 
     use blaze_core::Mapping;
     use blaze_keyed::exec::RecordRef;
-    use blaze_mem::Frame;
 
-    use super::{ContentId, Key, Namespace, Phase, Plain, Probe, ProofKind, Serial, Tag, Unverified};
+    use super::{
+        ContentId, Key, Namespace, Phase, Plain, Probe, ProofKind, Serial, Tag, Unverified,
+    };
     use crate::must_ok;
-    use crate::plain::{format::{Segment, seal_segment}, lazy_tests::cfg, test_root};
+    use crate::plain::{
+        format::{Segment, seal_segment},
+        lazy_tests::cfg,
+        test_root,
+    };
 
-    fn parked_tail(root: &Frame, corrupt: bool) -> Plain<&Frame> {
+    fn parked_tail(root: &Global, corrupt: bool) -> Plain<&Global> {
         let mut store = Plain::new(cfg(2, 2, root), root);
         let mut bytes = Vec::new();
         let record = RecordRef { key: ContentId([1; 32]), tag: Tag(1) };

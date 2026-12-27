@@ -22,7 +22,6 @@ use blaze_core::{
 };
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
-use blaze_mem::Frame;
 
 use super::{
     arena::Visibility,
@@ -35,11 +34,11 @@ use super::{
 use crate::{Key, must_ok, must_some};
 
 /// A process's store, its arena in the run's frame.
-type Store<'f> = Lent<Sim, &'f Frame>;
+type Store<'f> = Lent<Sim, &'f Global>;
 
 const TAG: Tag = Tag(1);
 
-fn cfg(n: u64, root: &Frame) -> PlainConfig<&Frame> {
+fn cfg(n: u64, root: &Global) -> PlainConfig<&Global> {
     durable_local(n, 700, root)
 }
 
@@ -55,12 +54,19 @@ fn value(n: u32) -> Vec<u8> {
     (0..24 + (n as usize) % 100).map(|i| (n as usize).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0]).collect()
 }
 
-fn process(sim: Sim, n: u64, lent: LentPlant, core: Plant, root: &Frame) -> Store<'_> {
-    Lent::planted(must_ok(Driven::planted(sim, Path::new("/sim"), cfg(n, root), root, core), "the store opens"), root, lent)
+fn process(sim: Sim, n: u64, lent: LentPlant, core: Plant, root: &Global) -> Store<'_> {
+    Lent::planted(
+        must_ok(
+            Driven::planted(sim, Path::new("/sim"), cfg(n, root), root, core),
+            "the store opens",
+        ),
+        root,
+        lent,
+    )
 }
 
 /// The targets `ns` put and committed by a process of their own.
-fn targets(sim: Sim, n: u64, ns: &[u32], root: &Frame) -> Sim {
+fn targets(sim: Sim, n: u64, ns: &[u32], root: &Global) -> Sim {
     let lent = process(sim, n, LentPlant::None, Plant::None, root);
     for &t in ns {
         must_ok(lent.put(&target(t), Namespace::LOCAL, TAG, &value(t)), "a target put");
@@ -149,12 +155,12 @@ fn a_pointer_and_its_target_ride_one_flip_through_every_cut() {
 
 /// A process at the core: the store's state machine and the effects it asks.
 struct Proc<'r> {
-    store: Plain<&'r Frame>,
+    store: Plain<&'r Global>,
     effects: Vec<Effect>,
 }
 
 impl<'r> Proc<'r> {
-    fn open(sim: &mut Sim, n: u64, root: &'r Frame) -> Proc<'r> {
+    fn open(sim: &mut Sim, n: u64, root: &'r Global) -> Proc<'r> {
         let mut it = Proc { store: Plain::new(cfg(n, root), root), effects: Vec::new() };
         it.store.open_whole(&mut it.effects);
         settle(sim, &mut it);
@@ -192,7 +198,7 @@ fn settle(sim: &mut Sim, p: &mut Proc<'_>) {
 }
 
 /// What `name(0)` points at, read by a new process `n`.
-fn pointed_now(sim: Sim, n: u64, root: &Frame) -> (Sim, Option<Key>) {
+fn pointed_now(sim: Sim, n: u64, root: &Global) -> (Sim, Option<Key>) {
     let lent = process(sim, n, LentPlant::None, Plant::None, root);
     let got = must_ok(lent.pointed(TAG, &name(0)), "a pointer read");
     (lent.into_store().into_driver(), got)
@@ -224,8 +230,12 @@ fn of_two_processes_the_later_commit_wins() {
 fn snapshots_keep_their_uncommitted_pointer_targets_across_a_repoint() {
     let root = test_root();
     let sim = Sim::new(45, Faults::default());
-    let driven = must_ok(Driven::planted(sim, Path::new("/sim"), cfg(1, &root), &root, Plant::None), "the store opens");
-    let lent = Lent::with_visibility(driven, &root, Visibility::InArena { shared: blaze_mem::Kept(blaze_mem::Tag::Store) });
+    let driven = must_ok(
+        Driven::planted(sim, Path::new("/sim"), cfg(1, &root), &root, Plant::None),
+        "the store opens",
+    );
+    let lent =
+        Lent::with_visibility(driven, &root, Visibility::InArena { shared: std::alloc::Global });
     let pointer = name(0);
     for n in [0, 1] {
         must_ok(lent.put(&target(n), Namespace::LOCAL, TAG, &value(n)), "a target put");

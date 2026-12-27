@@ -13,7 +13,6 @@
 //! pointer not last). A cut before the second phase's commit leaves an answer standing whose
 //! second phase's records are gone, which the oracle sees.
 
-use blaze_own::cap::VecCompat;
 use std::path::Path;
 
 use blaze_core::{
@@ -22,9 +21,7 @@ use blaze_core::{
 };
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
-use blaze_mem::Frame;
-use blaze_own::Alloc;
-use blaze_own::cap;
+use std::alloc::Global;
 
 use super::{
     core::{PlainConfig, Plant},
@@ -36,19 +33,23 @@ use super::{
 use crate::{Key, must_ok, must_some};
 
 /// A process's store, its arena in the run's frame.
-type Store<'f> = Lent<Sim, &'f Frame>;
+type Store<'f> = Lent<Sim, &'f Global>;
 
 const TAG: Tag = Tag(1);
 /// Two phases of eight records each.
 const PHASES: [core::ops::Range<u32>; 2] = [0..8, 8..16];
 
-fn cfg(n: u64, root: &Frame) -> PlainConfig<&Frame> {
+fn cfg(n: u64, root: &Global) -> PlainConfig<&Global> {
     durable_local(n, 900, root)
 }
 
-fn settle(sim: &mut Sim, store: &mut super::core::Plain<&Frame>, effects: &mut super::core::EffectList) {
-    use core::time::Duration;
+fn settle(
+    sim: &mut Sim,
+    store: &mut super::core::Plain<&Global>,
+    effects: &mut super::core::EffectList,
+) {
     use blaze_core::{Driver, wait::Deadline};
+    use core::time::Duration;
 
     let mut done = core::iter::empty().collect();
     for _ in 0..100_000u32 {
@@ -73,8 +74,15 @@ fn settle(sim: &mut Sim, store: &mut super::core::Plain<&Frame>, effects: &mut s
     panic!("store did not settle (phase={})", store.what());
 }
 
-fn process(sim: Sim, n: u64, root: &Frame) -> Store<'_> {
-    Lent::planted(must_ok(Driven::planted(sim, Path::new("/sim"), cfg(n, root), root, Plant::None), "the store opens"), root, LentPlant::None)
+fn process(sim: Sim, n: u64, root: &Global) -> Store<'_> {
+    Lent::planted(
+        must_ok(
+            Driven::planted(sim, Path::new("/sim"), cfg(n, root), root, Plant::None),
+            "the store opens",
+        ),
+        root,
+        LentPlant::None,
+    )
 }
 
 fn record(n: u32) -> Key {
@@ -255,7 +263,7 @@ fn a_commit_after_each_phase_leaves_a_home_the_next_request_finishes() {
     println!("phase commit, planted pointer in a phase's commit: caught ({bad} homes held an answer without its records)");
 }
 
-fn reached_cfg(n: u64, root: &Frame) -> PlainConfig<&Frame> {
+fn reached_cfg(n: u64, root: &Global) -> PlainConfig<&Global> {
     let mut c = cfg(n, root);
     c.durable = false;
     c.liveness = super::Liveness::Reached;
@@ -272,13 +280,22 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    { 
+    {
         let lent = Lent::new(
-            must_ok(Driven::with(Sim::new(77, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root), "open"),
+            must_ok(
+                Driven::with(
+                    Sim::new(77, Faults::default()),
+                    Path::new("/sim"),
+                    reached_cfg(1, &root),
+                    &root,
+                ),
+                "open",
+            ),
             &root,
         );
-        let bg_threshold = must_ok(u32::try_from(Plain::<&Frame>::AUTO_TIER_MERGE_BG), "tier threshold fits u32");
-        let mut all_keys = cap::Vec::new();
+        let bg_threshold =
+            must_ok(u32::try_from(Plain::<&Global>::AUTO_TIER_MERGE_BG), "tier threshold fits u32");
+        let mut all_keys = Vec::new();
         let mut peak_named = 0u32;
         for phase in 0..300u32 {
             let base = phase * 4;
@@ -314,7 +331,7 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
             assert_eq!(got.bytes, value(n).as_slice(), "corrupt bytes for record {n}");
         }
         // Root all keys, release lease, commit, and verify reopen reads every record cleanly.
-        let mut key_list = cap::Vec::with_capacity(all_keys.len());
+        let mut key_list = Vec::with_capacity(all_keys.len());
         key_list.extend(all_keys.iter().map(|&(_, k)| k));
         must_ok(lent.root_for("answer", &key_list, ROOT_LIFE_NS), "root");
         lent.release_lease();
@@ -343,12 +360,12 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
     use super::core::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS};
 
     let root = test_root();
-    { 
+    {
         let sim = Sim::new(88, Faults::default());
 
         // Process 1 commits enough unrooted records under a live lease that once its lease expires
         // the merged segment is under half live (<50% live) and therefore eligible for sweep.
-        let mut dead_keys = cap::Vec::new();
+        let mut dead_keys = Vec::new();
         dead_keys.extend((100_000..100_400u32).map(|n| (n, record(n))));
         let sim = {
             let p1 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, &root), &root), "p1 open");
@@ -364,7 +381,7 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
         };
 
         // Process 2 runs 260 phase commits while p1's stale lease is active.
-        let mut live_keys = cap::Vec::new();
+        let mut live_keys = Vec::new();
         live_keys.extend((0..260u32).map(|n| (n, record(n))));
         let sim = {
             let lent2 = Lent::new(
@@ -377,7 +394,7 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
                 let (_, named) = lent2.mapped_of_named();
                 assert!(named <= lent2.named_most(), "phase {n}: stale lease caused {named} > named_most {}", lent2.named_most());
             }
-            let mut rooted = cap::Vec::with_capacity(live_keys.len());
+            let mut rooted = Vec::with_capacity(live_keys.len());
             rooted.extend(live_keys.iter().map(|&(_, k)| k));
             must_ok(lent2.root_for("p2.answer", &rooted, ROOT_LIFE_NS), "p2 root");
             lent2.release_lease();
@@ -427,7 +444,7 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    { 
+    {
         let mut sim = Sim::new(99, Faults::default());
 
         // Writer opens and commits 12 phase segments under its live lease.
@@ -437,7 +454,7 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
         settle(&mut sim, &mut writer, &mut weffects);
         writer.handed();
 
-        let mut keys = cap::Vec::new();
+        let mut keys = Vec::new();
         keys.extend((200_000..200_012u32).map(|n| (n, record(n))));
         for &(n, k) in keys.iter() {
             must_ok(writer.put(k, Namespace::LOCAL, TAG, &value(n)), "put");
@@ -463,7 +480,7 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
         // Writer (still holding its old pre-merge view!) now sets its answer root referencing all 12
         // keys from its now-merged segments, releases its lease, and commits — must succeed with 0
         // carried records and 0 SweptUnder errors!
-        let mut key_list = cap::Vec::with_capacity(keys.len());
+        let mut key_list = Vec::with_capacity(keys.len());
         key_list.extend(keys.iter().map(|&(_, k)| k));
         must_ok(writer.root_for("writer.answer", &key_list, ROOT_LIFE_NS), "root");
         writer.release_lease();
@@ -496,14 +513,17 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
 #[test]
 fn auto_tier_merge_during_commit_is_lossless_for_unleased_records() {
     let root = test_root();
-    { 
+    {
         let sim = Sim::new(113, Faults::default());
 
         // Process 1 writes 6 segments of records without registering a root, releases its lease,
         // and exits (simulating records from an earlier phase/build before root flip).
-        let mut p1_keys = cap::Vec::new();
+        let mut p1_keys = Vec::new();
         let sim = {
-            let mut p1 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, &root), &root), "p1 open");
+            let mut p1 = must_ok(
+                Driven::with(sim, Path::new("/sim"), reached_cfg(1, &root), &root),
+                "p1 open",
+            );
             for i in 0..6u32 {
                 let n = 80_000 + i;
                 let k = record(n);
@@ -560,14 +580,23 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
     use super::core::{Plain, ROOT_LIFE_NS};
 
     const COMMITS: u32 = 40;
-    assert!(blaze_int::idx(COMMITS) > Plain::<&Frame>::AUTO_TIER_MERGE_BG);
-    assert!(blaze_int::idx(COMMITS) < Plain::<&Frame>::AUTO_TIER_MERGE_FG);
+    assert!(COMMITS as usize > Plain::<&Global>::AUTO_TIER_MERGE_BG);
+    assert!((COMMITS as usize) < Plain::<&Global>::AUTO_TIER_MERGE_FG);
 
     let run = |plant: Plant| {
         let root = test_root();
-        { 
-            let mut store = must_ok(Driven::planted(Sim::new(119, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root, plant), "open");
-            let mut keys = cap::Vec::new();
+        {
+            let mut store = must_ok(
+                Driven::planted(
+                    Sim::new(119, Faults::default()),
+                    Path::new("/sim"),
+                    reached_cfg(1, &root),
+                    &root,
+                    plant,
+                ),
+                "open",
+            );
+            let mut keys = Vec::new();
             let mut sync_folded = false;
             for i in 0..COMMITS {
                 let n = 110_000 + i;
@@ -587,7 +616,7 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
             let now = store.driver().wall_ns();
             let needs_hk = store.needs_housekeeping(now);
 
-            let mut key_list = cap::Vec::with_capacity(keys.len());
+            let mut key_list = Vec::with_capacity(keys.len());
             key_list.extend(keys.iter().map(|&(_, k)| k));
             must_ok(store.root_for("fg.answer", &key_list, ROOT_LIFE_NS), "root");
             store.release_lease();
@@ -610,15 +639,19 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
     let (segs_before_hk, sync_folded, merged_before_hk, needs_fg, needs_bg, needs_hk, segs_after_hk) = run(Plant::None);
     assert!(!sync_folded, "foreground commits must not synchronously fold");
     assert_eq!(merged_before_hk, 0, "foreground commits must have merged_bytes == 0");
-    assert_eq!(segs_before_hk, blaze_int::idx(COMMITS), "all 40 foreground commits must publish without synchronous merging");
+    assert_eq!(
+        segs_before_hk, COMMITS as usize,
+        "all 40 foreground commits must publish without synchronous merging"
+    );
     assert!(!needs_fg, "40 segments must remain below high-water diagnostic threshold");
     assert!(needs_bg && needs_hk, "40 segments must flag background housekeeping");
     assert!(segs_after_hk <= 4, "post-answer housekeeping must fold 40 tier-0 segments down (got {segs_after_hk})");
 
     // Planted-bug control: reproducing the old 24-segment foreground stall is caught by the oracle.
-    let (planted_segs, planted_folded, planted_merged, _, _, _, _) = run(Plant::ForegroundFoldsAtBgThreshold);
+    let (planted_segs, planted_folded, planted_merged, _, _, _, _) =
+        run(Plant::ForegroundFoldsAtBgThreshold);
     assert!(
-        planted_folded && planted_merged > 0 && planted_segs < blaze_int::idx(COMMITS),
+        planted_folded && planted_merged > 0 && planted_segs < COMMITS as usize,
         "oracle must catch premature synchronous folding at AUTO_TIER_MERGE_BG"
     );
 }
@@ -636,27 +669,36 @@ fn emergency_foreground_fold_survives_crashes_at_every_cut() {
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    { 
-        let ceiling = must_ok(u32::try_from(Plain::<&Frame>::AUTO_TIER_MERGE_FG), "tier threshold fits u32");
-        fn durable_reached<'a>(n: u64, r: &'a Frame) -> PlainConfig<&'a Frame> {
+    {
+        let ceiling =
+            must_ok(u32::try_from(Plain::<&Global>::AUTO_TIER_MERGE_FG), "tier threshold fits u32");
+        fn durable_reached<'a>(n: u64, r: &'a Global) -> PlainConfig<&'a Global> {
             let mut c = reached_cfg(n, r);
             c.durable = true;
             c
         }
 
         // Build a durable store with 128 unmerged segments (0 sync folds).
-        let mut base_keys = cap::Vec::new();
+        let mut base_keys = Vec::new();
         for i in 0..ceiling {
             let n = 120_000 + i;
             base_keys.push((n, record(n)));
         }
-        let seed_sim = |r: &Frame| -> Sim {
-            let mut w = must_ok(Driven::with(Sim::new(121, Faults::default()), Path::new("/sim"), durable_reached(1, r), r), "seed open");
+        let seed_sim = |r: &Global| -> Sim {
+            let mut w = must_ok(
+                Driven::with(
+                    Sim::new(121, Faults::default()),
+                    Path::new("/sim"),
+                    durable_reached(1, r),
+                    r,
+                ),
+                "seed open",
+            );
             for &(n, k) in base_keys.iter() {
                 must_ok(w.put(k, Namespace::LOCAL, TAG, &value(n)), "seed put");
                 if n + 1 == 120_000 + ceiling {
-                    { 
-                        let mut key_list = cap::Vec::with_capacity(base_keys.len());
+                    {
+                        let mut key_list = Vec::with_capacity(base_keys.len());
                         key_list.extend(base_keys.iter().map(|&(_, key)| key));
                         must_ok(w.root_for("seed.answer", &key_list, ROOT_LIFE_NS), "seed root");
                         w.release_lease();
@@ -664,9 +706,20 @@ fn emergency_foreground_fold_survives_crashes_at_every_cut() {
                 }
                 must_ok(w.commit_with(&[]), "seed commit");
             }
-            assert_eq!(w.core().segments().len(), blaze_int::idx(ceiling), "seed must reach 128 segments without early sync fold");
-            assert_eq!(w.core().put_path().merged_bytes, 0, "seed commits must never synchronously tier-merge");
-            assert!(w.core().needs_auto_tier_merge(), "store at 128 segments must flag high-water diagnostic");
+            assert_eq!(
+                w.core().segments().len(),
+                ceiling as usize,
+                "seed must reach 128 segments without early sync fold"
+            );
+            assert_eq!(
+                w.core().put_path().merged_bytes,
+                0,
+                "seed commits must never synchronously tier-merge"
+            );
+            assert!(
+                w.core().needs_auto_tier_merge(),
+                "store at 128 segments must flag high-water diagnostic"
+            );
             w.into_driver()
         };
 
@@ -696,7 +749,7 @@ fn emergency_foreground_fold_survives_crashes_at_every_cut() {
                 if reached {
                     let got = must_some(must_ok(after.get(&trigger_k), "get trigger"), "committed trigger record must be readable");
                     assert_eq!(after.got(got).bytes, value(trigger_n).as_slice());
-                    assert!(after.core().segments().len() < blaze_int::idx(ceiling), "explicit fold must have reduced segment count");
+                    assert!(after.core().segments().len() < ceiling as usize, "explicit fold must have reduced segment count");
                 } else {
                     // Next request completes cleanly and converges to exact full state.
                     must_ok(after.put(trigger_k, Namespace::LOCAL, TAG, &value(trigger_n)), "retry put");
@@ -732,22 +785,30 @@ fn post_reboot_foreground_commit_only_maps_ribbon_matching_segments_and_refuses_
     use blaze_keyed::store::StoreError;
 
     const SEGS: u32 = 24;
-    fn boot_cfg<'a>(n: u64, boot: u64, root: &'a Frame) -> PlainConfig<&'a Frame> {
+    fn boot_cfg<'a>(n: u64, boot: u64, root: &'a Global) -> PlainConfig<&'a Global> {
         let mut c = cfg(n, root);
         c.boot = boot;
         c.durable = false;
         c
     }
 
-    let seed_boot1 = |root: &Frame| -> Sim {
-        let mut w = must_ok(Driven::with(Sim::new(131, Faults::default()), Path::new("/sim"), boot_cfg(1, 1, root), root), "boot1 open");
+    let seed_boot1 = |root: &Global| -> Sim {
+        let mut w = must_ok(
+            Driven::with(
+                Sim::new(131, Faults::default()),
+                Path::new("/sim"),
+                boot_cfg(1, 1, root),
+                root,
+            ),
+            "boot1 open",
+        );
         w.disable_auto_merge();
         for s in 0..SEGS {
             let k = record(300_000 + s);
             must_ok(w.put(k, Namespace::LOCAL, TAG, &value(300_000 + s)), "boot1 put");
             must_ok(w.commit_with(&[]), "boot1 commit");
         }
-        assert_eq!(w.core().segments().len(), blaze_int::idx(SEGS));
+        assert_eq!(w.core().segments().len(), SEGS as usize);
         w.into_driver()
     };
 
@@ -934,11 +995,11 @@ fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    { 
+    {
         let mut sim = Sim::new(151, Faults::default());
 
         // Seed 6 tier-0 segments and a root with a writer, releasing its lease.
-        let mut keys = cap::Vec::new();
+        let mut keys = Vec::new();
         let mut seed_w = Plain::new(reached_cfg(1, &root), &root);
         let mut weffects = core::iter::empty().collect();
         seed_w.open_whole(&mut weffects);
@@ -954,7 +1015,7 @@ fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
             assert!(matches!(seed_w.take_committed(), Some(Ok(_))));
             keys.push((n, k));
         }
-        let mut key_list = cap::Vec::with_capacity(keys.len());
+        let mut key_list = Vec::with_capacity(keys.len());
         key_list.extend(keys.iter().map(|&(_, k)| k));
         must_ok(seed_w.root_for("conflict.root", &key_list, ROOT_LIFE_NS), "root");
         seed_w.release_lease();
@@ -1039,7 +1100,7 @@ fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
 /// the lock acquisition and manifest writes, all come from the real Sim driver.
 fn park_flip(
     sim: &mut Sim,
-    store: &mut super::core::Plain<&Frame>,
+    store: &mut super::core::Plain<&Global>,
     effects: &mut super::core::EffectList,
     op: u8,
     index: u32,
@@ -1049,9 +1110,9 @@ fn park_flip(
 
 fn park_effect(
     sim: &mut Sim,
-    store: &mut super::core::Plain<&Frame>,
+    store: &mut super::core::Plain<&Global>,
     effects: &mut super::core::EffectList,
-    target: impl Fn(&super::core::Plain<&Frame>, &blaze_core::Effect) -> bool,
+    target: impl Fn(&super::core::Plain<&Global>, &blaze_core::Effect) -> bool,
 ) -> blaze_core::Tag {
     use blaze_core::{Driver, wait::Deadline};
 
@@ -1127,7 +1188,7 @@ fn replayed_initial_head_read_cannot_complete_the_post_creation_read() {
     assert!(store.ready(), "{:?}", store.broken());
 }
 
-fn seed_two_segments(root: &Frame) -> Sim {
+fn seed_two_segments(root: &Global) -> Sim {
     use super::core::{EffectList, Plain};
 
     let mut sim = Sim::new(176, Faults::default());
@@ -1146,7 +1207,9 @@ fn seed_two_segments(root: &Frame) -> Sim {
     sim
 }
 
-fn reopen_two_segments(root: &Frame) -> (Sim, super::core::Plain<&Frame>, super::core::EffectList) {
+fn reopen_two_segments(
+    root: &Global,
+) -> (Sim, super::core::Plain<&Global>, super::core::EffectList) {
     use super::core::{EffectList, Plain};
 
     let mut sim = seed_two_segments(root);
@@ -1163,7 +1226,7 @@ fn reopen_two_segments(root: &Frame) -> (Sim, super::core::Plain<&Frame>, super:
 fn last_map_serial_cannot_wrap_to_a_retired_request() {
     use blaze_core::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use blaze_own::Share;
+
     use super::core::{EffectList, Plain, Probe};
 
     let root = test_root();
@@ -1181,7 +1244,7 @@ fn last_map_serial_cannot_wrap_to_a_retired_request() {
     assert_eq!(first.0 & u64::from(u32::MAX), 0);
     let mapped = run_parked(&mut sim, &mut effects, first);
     let Done::Mapped(map) = &mapped.done else { panic!("missing first mapping") };
-    let replay = Completion { tag: first, done: Done::Mapped(map.share()) };
+    let replay = Completion { tag: first, done: Done::Mapped(map.clone()) };
     store.complete(mapped, sim.wall_ns(), &mut effects);
     assert!(store.ready() && effects.is_empty());
 
@@ -1229,7 +1292,6 @@ fn exhausted_map_queue_rejects_a_probe_even_after_ready() {
 fn replayed_map_cannot_settle_the_other_segment() {
     use blaze_core::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use blaze_own::Share;
 
     let root = test_root();
     let (mut sim, mut store, mut effects) = reopen_two_segments(&root);
@@ -1238,7 +1300,7 @@ fn replayed_map_cannot_settle_the_other_segment() {
     let tag = must_some(effects.last(), "second map").tag();
     let mapped = run_parked(&mut sim, &mut effects, tag);
     let Done::Mapped(map) = &mapped.done else { panic!("missing segment mapping") };
-    let replay = Completion { tag, done: Done::Mapped(map.share()) };
+    let replay = Completion { tag, done: Done::Mapped(map.clone()) };
     store.complete(mapped, sim.wall_ns(), &mut effects);
     assert!(store.broken().is_none() && !store.ready());
     store.complete(replay, sim.wall_ns(), &mut effects);
@@ -1294,7 +1356,9 @@ fn sidecar_map_requires_the_issued_index_and_kind() {
     }
 }
 
-fn park_orphan_listing(root: &Frame) -> (Sim, super::core::Plain<&Frame>, super::core::EffectList, blaze_core::Tag) {
+fn park_orphan_listing(
+    root: &Global,
+) -> (Sim, super::core::Plain<&Global>, super::core::EffectList, blaze_core::Tag) {
     use blaze_core::{Completion, Done, Effect, IoError};
 
     // Lose the only generation's log. Its absence starts a separate scan
@@ -1478,9 +1542,12 @@ fn replayed_sealing_barrier_cannot_seal_a_compacted_replacement() {
 #[test]
 fn exhausted_segment_tags_release_the_completed_private_write() {
     use blaze_core::{Done, Effect};
-    use blaze_own::Share;
+
+    use super::{
+        core::{CommitScope, EffectList, Plain, SIDECAR_CLEANUP},
+        par::Serial,
+    };
     use blaze_keyed::store::StoreError;
-    use super::{core::{CommitScope, EffectList, Plain, SIDECAR_CLEANUP}, par::Serial};
 
     for stage in [false, true] {
         let root = test_root();
@@ -1500,7 +1567,7 @@ fn exhausted_segment_tags_release_the_completed_private_write() {
         let [Effect::WriteUnsynced { file, .. }] = effects.as_slice() else {
             panic!("expected one private write");
         };
-        let private = FileName::share(file);
+        let private = file.clone();
         let written = run_parked(&mut sim, &mut effects, pending);
         assert_eq!(written.done, Done::Written);
         store.exhaust_segment_tags_for_test();
@@ -1516,7 +1583,7 @@ fn exhausted_segment_tags_release_the_completed_private_write() {
 fn exhausted_second_segment_tags_remove_the_first_staged_file() {
     use blaze_core::{Done, Effect};
     use blaze_keyed::store::StoreError;
-    use blaze_own::Share;
+
     use super::core::{EffectList, Plain, SIDECAR_CLEANUP};
 
     for streamed in [false, true] {
@@ -1541,7 +1608,7 @@ fn exhausted_second_segment_tags_remove_the_first_staged_file() {
         let [Effect::Barrier { file, .. }] = effects.as_slice() else {
             panic!("expected the first segment's barrier");
         };
-        let private = FileName::share(file);
+        let private = file.clone();
         let ordered = run_parked(&mut sim, &mut effects, pending);
         assert_eq!(ordered.done, Done::Ordered);
         store.exhaust_segment_tags_for_test();
@@ -1566,7 +1633,7 @@ fn failed_issued_rename_removes_both_private_commit_files() {
 fn check_rename_cleanup(exhaust_tags: bool) {
     use blaze_core::{Completion, Done, Effect, IoError};
     use blaze_keyed::store::StoreError;
-    use blaze_own::Share;
+
     use super::core::{EffectList, Plain, SIDECAR_CLEANUP};
 
     let root = test_root();
@@ -1591,7 +1658,7 @@ fn check_rename_cleanup(exhaust_tags: bool) {
         let [Effect::Barrier { file, .. }] = effects.as_slice() else {
             panic!("expected a private segment barrier");
         };
-        files.push(FileName::share(file));
+        files.push(file.clone());
         let ordered = run_parked(&mut sim, &mut effects, pending);
         assert_eq!(ordered.done, Done::Ordered);
         if second {
@@ -1727,7 +1794,7 @@ fn segment_completion_requires_current_tag_and_kind() {
         (true, false, Done::Written),
         (true, false, Done::Synced),
     ] {
-        let target = |_: &Plain<&Frame>, effect: &Effect| if barrier {
+        let target = |_: &Plain<&Global>, effect: &Effect| if barrier {
             matches!(effect, Effect::Barrier { .. })
         } else {
             matches!(effect, Effect::WriteUnsynced { .. })
@@ -1826,12 +1893,12 @@ fn run_parked(
 /// can become visible even when the failed handle never accepts publication.
 fn finish_drain<'f>(
     sim: &mut Sim,
-    store: &mut super::core::Plain<&'f Frame>,
+    store: &mut super::core::Plain<&'f Global>,
     effects: &mut super::core::EffectList,
     expected: u64,
-) -> super::core::Plain<&'f Frame> {
-    use blaze_core::{Done, Effect};
+) -> super::core::Plain<&'f Global> {
     use super::core::Plain;
+    use blaze_core::{Done, Effect};
 
     effects.reverse();
     let mut extra = Vec::new();
@@ -1869,16 +1936,16 @@ fn finish_drain<'f>(
 /// Replay the terminal completion too, to catch a second unlock.
 fn assert_flip_drain<'f>(
     sim: &mut Sim,
-    store: &mut super::core::Plain<&'f Frame>,
+    store: &mut super::core::Plain<&'f Global>,
     effects: &mut super::core::EffectList,
     terminal: fn() -> blaze_core::Done,
     pending: blaze_core::Tag,
     injected: blaze_core::Completion,
     expected: u64,
-) -> super::core::Plain<&'f Frame> {
+) -> super::core::Plain<&'f Global> {
+    use super::core::{EffectList, SIDECAR_CLEANUP, UNLOCK};
     use blaze_core::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::core::{EffectList, SIDECAR_CLEANUP, UNLOCK};
 
     let generation = store.generation();
     let mut emitted = EffectList::new();
@@ -2468,7 +2535,10 @@ fn slow_commit_unlink_safety_invariant_and_planted_controls() {
 
     // Drive `store` until it submits `Effect::Lock`, leaving all segment writes completed on disk
     // while holding the `Lock` effect back so another actor can interleave GC/flips.
-    let run_until_lock = |sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut EffectList| -> Effect {
+    let run_until_lock = |sim: &mut Sim,
+                          store: &mut Plain<&Global>,
+                          effects: &mut EffectList|
+     -> Effect {
         let mut done = core::iter::empty().collect();
         for _ in 0..100_000u32 {
             if let Some(lock) = submit_before_lock(sim, effects) {
@@ -2492,8 +2562,8 @@ fn slow_commit_unlink_safety_invariant_and_planted_controls() {
         sim: &mut Sim,
         nonce: u64,
         plant: Plant,
-        root: &'a Frame,
-    ) -> Plain<&'a Frame> {
+        root: &'a Global,
+    ) -> Plain<&'a Global> {
         let mut store = Plain::planted(reached_cfg(nonce, root), root, plant);
         let mut effects = EffectList::new();
         store.open(&mut effects);
@@ -2508,7 +2578,7 @@ fn slow_commit_unlink_safety_invariant_and_planted_controls() {
         sim: &mut Sim,
         nonce: u64,
         expected: &[(u32, bool)],
-        root: &Frame,
+        root: &Global,
     ) -> Result<(), &'static str> {
         let mut reader = Plain::planted(reached_cfg(nonce, root), root, Plant::None);
         let mut effects = EffectList::new();
@@ -2981,12 +3051,12 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
     const OTHER_KEYS: u32 = 20;
 
     let root = test_root();
-    { 
-        let mut leaf_keys = cap::Vec::with_capacity((LEAF_SEGS as usize));
-        let mut other_keys = cap::Vec::with_capacity((OTHER_KEYS as usize));
-        let mut ws_indexes = cap::Vec::with_capacity((LEAF_SEGS as usize));
+    {
+        let mut leaf_keys = Vec::with_capacity((LEAF_SEGS as usize));
+        let mut other_keys = Vec::with_capacity((OTHER_KEYS as usize));
+        let mut ws_indexes = Vec::with_capacity((LEAF_SEGS as usize));
 
-        // 1. Seed 150 unmerged segments under `Liveness::Reached` (148 leaf segments + 1 sibling
+// 1. Seed 150 unmerged segments under `Liveness::Reached` (148 leaf segments + 1 sibling
         //    `other.reach` indexed root segment + 1 `ws.reach` indexed root segment).
         let sim = {
             let mut w = must_ok(Driven::with(Sim::new(501, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root), "seed open");
@@ -2997,7 +3067,7 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
                 must_ok(w.commit_with(&[]), "seed leaf commit");
                 leaf_keys.push((n, k));
             }
-            let mut other_indexes = cap::Vec::with_capacity((OTHER_KEYS as usize));
+            let mut other_indexes = Vec::with_capacity((OTHER_KEYS as usize));
             for j in 0..OTHER_KEYS {
                 let n = 510_000 + j;
                 let k = record(n);
@@ -3095,12 +3165,16 @@ fn stream_hasher_and_parallel_compact_match_serial_bit_for_bit() {
     use super::par::{Serial, ShuffledPar};
 
     let root = test_root();
-    { 
+    {
         let domain = super::format::SEGMENT_DIGEST;
-        let lengths: [usize; 11] = [0, 1, 128, 1024, 65_535, 65_536, 65_537, 131_071, 131_072, 131_073, 262_144 + 17];
-        let mut buf = cap::Vec::with_capacity(262_144 + 17);
+        let lengths: [usize; 11] =
+            [0, 1, 128, 1024, 65_535, 65_536, 65_537, 131_071, 131_072, 131_073, 262_144 + 17];
+        let mut buf = Vec::with_capacity(262_144 + 17);
         for i in 0..(262_144 + 17usize) {
-            let byte = must_ok(u8::try_from((i.wrapping_mul(131).wrapping_add(17)) & 0xff), "masked to one byte");
+            let byte = must_ok(
+                u8::try_from((i.wrapping_mul(131).wrapping_add(17)) & 0xff),
+                "masked to one byte",
+            );
             buf.push(byte);
         }
         let par = ShuffledPar::from_seed(8, 0xBEEF);
@@ -3126,11 +3200,17 @@ fn stream_hasher_and_parallel_compact_match_serial_bit_for_bit() {
     // `ShuffledPar` MUST produce identical merged segment IDs/digests and pass `scrub()`.
     let run_compact = |use_par: bool| {
         let r = test_root();
-        { 
-            let mut w = must_ok(Driven::with(Sim::new(607, Faults::default()), Path::new("/sim"), cfg(1, &r), &r), "open");
-            let mut big = cap::Vec::with_capacity(56 * 1024);
+        {
+            let mut w = must_ok(
+                Driven::with(Sim::new(607, Faults::default()), Path::new("/sim"), cfg(1, &r), &r),
+                "open",
+            );
+            let mut big = Vec::with_capacity(56 * 1024);
             for b in 0..(56 * 1024usize) {
-                big.push(must_ok(u8::try_from((b.wrapping_mul(37).wrapping_add(5)) & 0xff), "masked to one byte"));
+                big.push(must_ok(
+                    u8::try_from((b.wrapping_mul(37).wrapping_add(5)) & 0xff),
+                    "masked to one byte",
+                ));
             }
             for s in 0..6u32 {
                 let tag_byte = must_ok(u8::try_from(s), "six segments");
@@ -3183,11 +3263,12 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
     use super::core::{ROOT_LIFE_NS, SEGMENTS_MOST, TIER_FLOOR_BYTES, TierPlant, TierRow, Tiers};
 
     let root = test_root();
-    { 
-
+    {
         // Part 1: Exact `f7s4` tier distribution (293 open segments > SEGMENTS_MOST = 276).
-        let mut rows = cap::Vec::with_capacity(293);
-        for (count, len) in [(32, 512 << 10), (35, 10 << 20), (221, 33 << 20), (3, 80 << 20), (2, 350 << 20)] {
+        let mut rows = Vec::with_capacity(293);
+        for (count, len) in
+            [(32, 512 << 10), (35, 10 << 20), (221, 33 << 20), (3, 80 << 20), (2, 350 << 20)]
+        {
             let end = rows.len() + count;
             rows.resize(end, TierRow { len, mergeable: true });
         }
@@ -3263,16 +3344,24 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
     }
 
     // Part 2: Foreground commits past `SEGMENTS_MOST` (284 > 276) NEVER synchronously merge.
-    const PAST_BOUND: u32 = (blaze_int::Cast::<usize, u32>::narrow_or_stop(SEGMENTS_MOST)) + 8;
+    const PAST_BOUND: u32 = SEGMENTS_MOST as u32 + 8;
     let sim = {
-        let mut w = must_ok(Driven::with(Sim::new(701, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root), "seed 284 open");
+        let mut w = must_ok(
+            Driven::with(
+                Sim::new(701, Faults::default()),
+                Path::new("/sim"),
+                reached_cfg(1, &root),
+                &root,
+            ),
+            "seed 284 open",
+        );
         for i in 0..PAST_BOUND {
             let n = 700_000 + i;
             let k = record(n);
             must_ok(w.put(k, Namespace::LOCAL, TAG, &value(n)), "put");
             must_ok(w.commit_with(&[]), "commit");
         }
-        assert_eq!(w.core().segments().len(), blaze_int::idx(PAST_BOUND));
+        assert_eq!(w.core().segments().len(), PAST_BOUND as usize);
         assert_eq!(
             w.core().put_path().merged_bytes,
             0,
@@ -3343,7 +3432,10 @@ use hashbrown::HashSet as Set;
     }
 
     // If the output reused a candidate id, bound the slice by the largest open tier.
-    fn max_input_tier(before: &[(u64, u64, bool)], after: &Set<u64, BuildKeyHasher, Global>) -> usize {
+    fn max_input_tier(
+        before: &[(u64, u64, bool)],
+        after: &Set<u64, BuildKeyHasher, Global>,
+    ) -> usize {
         let mut removed = None;
         let mut open = 0;
         for &(id, len, local) in before {
@@ -3360,7 +3452,11 @@ use hashbrown::HashSet as Set;
         removed.unwrap_or(open)
     }
 
-    fn settle(sim: &mut Sim, store: &mut Plain<&Frame>, effects: &mut EffectList) -> Result<(), String> {
+    fn settle(
+        sim: &mut Sim,
+        store: &mut Plain<&Global>,
+        effects: &mut EffectList,
+    ) -> Result<(), String> {
         let mut done = core::iter::empty().collect();
         for _ in 0..200_000u32 {
             if !effects.is_empty() {
@@ -3384,7 +3480,14 @@ use hashbrown::HashSet as Set;
         Err(format!("store did not settle (phase={})", store.what()))
     }
 
-    fn open_tiny<'f>(sim: &mut Sim, n: u64, boot: u64, plant: Plant, durable: bool, root: &'f Frame) -> Result<Plain<&'f Frame>, String> {
+    fn open_tiny<'f>(
+        sim: &mut Sim,
+        n: u64,
+        boot: u64,
+        plant: Plant,
+        durable: bool,
+        root: &'f Global,
+    ) -> Result<Plain<&'f Global>, String> {
         let mut c = reached_cfg(n, root);
         c.durable = durable;
         c.boot = boot;
@@ -3405,20 +3508,27 @@ use hashbrown::HashSet as Set;
         sync_fault_recovered: bool,
     }
 
-    let run_scenario = |seed: u64, payload_len: usize, extra_segs: u32, do_crash: bool, do_sync_fault: bool, touch_only_no_new_root: bool, plant: Plant| -> Result<ScenarioOutcome, String> {
+    let run_scenario = |seed: u64,
+                        payload_len: usize,
+                        extra_segs: u32,
+                        do_crash: bool,
+                        do_sync_fault: bool,
+                        touch_only_no_new_root: bool,
+                        plant: Plant|
+     -> Result<ScenarioOutcome, String> {
         let root = test_root();
-        { let alloc = Alloc::of(&root);
+        {
             let mut sim = Sim::new(seed, Faults::default());
             let mut boot = 1u64;
             let mut next_nonce = 1u64;
             // Keep expected payloads together so each row is a slice, never a nested linear owner.
             let total_seed = must_ok(u32::try_from(WINDOW), "window fits u32") + extra_segs;
             let seed_rows = (total_seed as usize);
-            let mut payloads = cap::Lists::with_capacity(seed_rows + 6, seed_rows * payload_len + 6 * 128, alloc);
-            let mut durable_keys = cap::Vec::with_capacity(seed_rows + 6);
-            let mut committed_roots = cap::Vec::with_capacity(7);
+            let mut payloads: Vec<Vec<u8>> = Vec::with_capacity(seed_rows + 6);
+            let mut durable_keys = Vec::with_capacity(seed_rows + 6);
+            let mut committed_roots = Vec::with_capacity(7);
 
-            // Seed `WINDOW + extra_segs` aged segments (~payload_len each) so they cross tier
+// Seed `WINDOW + extra_segs` aged segments (~payload_len each) so they cross tier
             // boundaries under `TINY_TIERS` AND exceed `WINDOW` (the exact condition where pre-fix
             // `Liveness::Reached` switched tiered merges to `SliceMode::Pruned`!).
             for i in 0..total_seed {
@@ -3426,11 +3536,11 @@ use hashbrown::HashSet as Set;
                 let mut w = open_tiny(&mut sim, next_nonce, boot, plant, do_crash, &root)?;
                 let id = 810_000 + i;
                 let k = record(id);
-                let row = payloads.push_row((0..payload_len).map(|b| {
+                let row = payloads.len();
+                payloads.push((0..payload_len).map(|b| {
                     must_ok(u8::try_from((id as usize).wrapping_mul(31).wrapping_add(b) & 0xff), "masked to one byte")
-                }),
-                alloc);
-                w.put(k, Namespace::LOCAL, TAG, payloads.row(row)).map_err(|e| format!("seed put: {e}"))?;
+                }).collect());
+                w.put(k, Namespace::LOCAL, TAG, &payloads[row]).map_err(|e| format!("seed put: {e}"))?;
                 if i == 0 {
                     w.root_for("keep.0", &[k], ROOT_LIFE_NS).map_err(|e| format!("root keep.0: {e}"))?;
                     committed_roots.push("keep.0".to_owned());
@@ -3460,7 +3570,7 @@ use hashbrown::HashSet as Set;
                 round += 1;
                 next_nonce += 1;
                 let mut gc = open_tiny(&mut sim, next_nonce, boot, plant, do_crash, &root)?;
-                let mut before_segs = cap::Vec::with_capacity(gc.named_rows().len());
+                let mut before_segs = Vec::with_capacity(gc.named_rows().len());
                 for s in gc.named_rows() {
                     before_segs.push((s.id, s.file_len(), s.local));
                 }
@@ -3531,11 +3641,11 @@ use hashbrown::HashSet as Set;
                     let reused_k = durable_keys[0].1;
                     let fg_id = 850_000 + round;
                     let fg_k = record(fg_id);
-                    let row = payloads.push_row((0..128usize).map(|b| {
+                    let row = payloads.len();
+                    payloads.push((0..128usize).map(|b| {
                         must_ok(u8::try_from((fg_id as usize).wrapping_mul(17).wrapping_add(b) & 0xff), "masked to one byte")
-                    }),
-                    alloc);
-                    fg.put(fg_k, Namespace::LOCAL, TAG, payloads.row(row)).map_err(|e| format!("fg put: {e}"))?;
+                    }).collect());
+                    fg.put(fg_k, Namespace::LOCAL, TAG, &payloads[row]).map_err(|e| format!("fg put: {e}"))?;
                     if touch_only_no_new_root {
                         // Re-publish keep.0 with the same key plus a new one, bumping seg0.touched.
                         fg.root_for("keep.0", &[reused_k, fg_k], ROOT_LIFE_NS).map_err(|e| format!("fg root keep.0: {e}"))?;
@@ -3623,7 +3733,7 @@ use hashbrown::HashSet as Set;
                     if open_counts.iter().all(|&c| c <= TIER_SEGMENTS_MOST) {
                         break;
                     }
-                    let mut before_segs = cap::Vec::with_capacity(gc.named_rows().len());
+                    let mut before_segs = Vec::with_capacity(gc.named_rows().len());
                     for s in gc.named_rows() {
                         before_segs.push((s.id, s.file_len(), s.local));
                     }
@@ -3664,7 +3774,7 @@ use hashbrown::HashSet as Set;
             for &(id, k, row) in durable_keys.iter() {
                 if id == 810_000 || id >= 850_000 {
                     let got = reader.get(&k).ok_or_else(|| format!("rooted record {id} missing after concurrent compaction/crash"))?;
-                    if got.bytes != payloads.row(row) {
+                    if got.bytes != payloads[row].as_slice() {
                         return Err(format!("rooted record {id} corrupted after concurrent compaction/crash"));
                     }
                 }

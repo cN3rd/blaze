@@ -11,13 +11,9 @@
 // #![deny(blaze::sans_io_core)]
 #![deny(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use std::vec::Vec;
-#[cfg(test)]
-use blaze_own::Erased;
-use blaze_own::cap;
 
 /// Pure data-parallel execution seam for sans-IO plain-store algorithms (Rule 14, Rule 78).
 ///
@@ -116,7 +112,7 @@ enum ShuffleSource<'a> {
 }
 
 #[cfg(test)]
-const SHUFFLE_TEST_ALLOC: blaze_mem::Kept = blaze_mem::Kept(blaze_mem::Tag::Store);
+const SHUFFLE_TEST_ALLOC: std::alloc::Global = std::alloc::Global;
 
 #[cfg(test)]
 impl<'a> ShuffledPar<'a> {
@@ -180,9 +176,9 @@ impl Par for ShuffledPar<'_> {
         let step = grain.max(1);
         let chunks = crate::ceil_ratio(count, step);
         let mut out = Vec::with_capacity_in(chunks, alloc);
-        { 
-            let mut order = cap::Vec::with_capacity(chunks);
-            let mut slots = cap::Vec::<Option<R>>::with_capacity(chunks);
+        {
+            let mut order = Vec::with_capacity(chunks);
+            let mut slots = Vec::<Option<R>>::with_capacity(chunks);
             order.extend(0..chunks);
             slots.extend((0..chunks).map(|_| None));
             self.shuffle(order.as_mut_slice());
@@ -214,8 +210,8 @@ impl Par for ShuffledPar<'_> {
         }
         let step = grain.max(1);
         let chunks = crate::ceil_ratio(items.len(), step);
-        { 
-            let mut list = cap::Vec::with_capacity(chunks);
+        {
+            let mut list = Vec::with_capacity(chunks);
             for (idx, chunk) in items.chunks_mut(step).enumerate() {
                 list.push((idx.saturating_mul(step), chunk));
             }

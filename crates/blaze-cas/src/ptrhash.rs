@@ -3,11 +3,11 @@
 // #![deny(blaze::sans_io_core)]
 
 use crate::splitmix64 as mix;
-use blaze_int::{Int, Narrowed};
-use blaze_own::AllocFailure;
-use blaze_own::Erased;
-use std::vec::Vec;
+use std::collections::TryReserveError as AllocFailure;
+use std::num::TryFromIntError as Narrowed;
+
 use core::alloc::Allocator;
+use std::vec::Vec;
 
 const HEADER: usize = 8;
 const EMPTY: usize = usize::MAX;
@@ -25,11 +25,7 @@ pub struct PtrHash<A: Allocator> {
     buckets: usize,
 }
 
-impl<A: Allocator> Drop for PtrHash<A> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.bytes, Vec::new()));
-    }
-}
+
 
 #[derive(Clone, Copy)]
 pub struct PtrHashRef<'a> {
@@ -41,9 +37,9 @@ pub struct PtrHashRef<'a> {
 }
 
 fn sizes(n: u32) -> Option<(usize, usize, usize)> {
-    let buckets = match crate::ceil_ratio_u64(u64::from(n) * 4, 13).narrow::<usize>() {
+    let buckets = match usize::try_from(crate::ceil_ratio_u64(u64::from(n) * 4, 13)) {
         Ok(count) => count,
-        Err(Narrowed { .. }) => return None,
+        Err(_) => return None,
     };
     let n = n as usize;
     let slots = n.checked_add((n / 50).max(usize::from(n > 0)))?;
@@ -56,7 +52,7 @@ fn remap_width(n: usize) -> usize {
 
 fn reduce(hash: u64, size: usize) -> usize {
     // The high product is strictly less than size for nonempty tables.
-    ((u128::from(hash) * size.widen_to::<u128>()) >> 64).saturate::<usize>()
+    usize::try_from(((u128::from(hash) * (size as u128)) >> 64)).unwrap_or(usize::MAX)
 }
 
 fn key_hash(key: &[u8; 32]) -> (u64, u64) {
@@ -66,8 +62,8 @@ fn key_hash(key: &[u8; 32]) -> (u64, u64) {
 
 fn bucket(hash: u64, seed: u32, buckets: usize) -> usize {
     let x = mix(hash ^ u64::from(seed));
-    let square = ((u128::from(x) * u128::from(x)) >> 64).saturate::<u64>();
-    let cube = ((u128::from(square) * u128::from(x)) >> 64).saturate::<u64>();
+    let square = u64::try_from(((u128::from(x) * u128::from(x)) >> 64)).unwrap_or(u64::MAX);
+    let cube = u64::try_from(((u128::from(square) * u128::from(x)) >> 64)).unwrap_or(u64::MAX);
     reduce(x / 2 + cube / 2, buckets)
 }
 
@@ -76,9 +72,16 @@ fn slot(hash: u64, salt: u64, slots: usize) -> usize {
 }
 
 fn scratch<T: Clone>(len: usize, value: T) -> Option<Vec<T>> {
-    match blaze_own::cap::try_from_elem(value, len) {
+    match {
+        let mut values = Vec::new();
+        values.try_reserve(len).map(|()| values)
+    }
+    .map(|mut values| {
+        values.resize(len, value);
+        values
+    }) {
         Ok(out) => Some(out),
-        Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
+        Err(_) => None,
     }
 }
 
@@ -96,21 +99,24 @@ impl<A: Allocator + Clone> PtrHash<A> {
         keys: &[[u8; 32]],
         alloc: A,
     ) -> Option<(Self, Vec<(u64, u64)>)> {
-        let n = match keys.len().narrow::<u32>() {
+        let n = match u32::try_from(keys.len()) {
             Ok(n) => n,
-            Err(Narrowed { .. }) => return None,
+            Err(_) => return None,
         };
         let (buckets, slots, remap_width) = sizes(n)?;
         let len = HEADER + buckets + (slots - keys.len()) * remap_width;
-        let owner = Erased::new(alloc.clone());
-        let (bytes, hashes, seed) = { 
+        let owner = alloc.clone();
+        let (bytes, hashes, seed) = {
             let mut bytes = scratch(len, 0u8)?;
             bytes.get_mut(..4)?.copy_from_slice(&n.to_le_bytes());
             // Hashes escape with their allocator, independently of the table.
-            let hashes = { 
-                let mut hashes = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(keys.len()) {
+            let hashes = {
+                let mut hashes = match {
+                    let mut values = Vec::new();
+                    values.try_reserve(keys.len()).map(|()| values)
+                } {
                     Ok(hashes) => hashes,
-                    Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
+                    Err(_) => return None,
                 };
                 hashes.extend(keys.iter().map(key_hash));
                 hashes
@@ -132,18 +138,21 @@ impl<A: Allocator + Clone> PtrHash<A> {
         hashes: &[(u64, u64)],
         buckets: usize,
         slots: usize,
-        remap_width: usize
+        remap_width: usize,
     ) -> Option<u32> {
         let mut members = scratch(hashes.len(), (0usize, 0u64))?;
         let mut offsets = scratch(buckets + 1, 0usize)?;
         let mut order = scratch(buckets, 0usize)?;
         let mut owner = scratch(slots, EMPTY)?;
         // A displaced bucket is either queued or placed, never both.
-        let mut pending = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(buckets) {
+        let mut pending = match {
+            let mut values = Vec::new();
+            values.try_reserve(buckets).map(|()| values)
+        } {
             Ok(pending) => pending,
-            Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
+            Err(_) => return None,
         };
-        let salts: [u64; 256] = core::array::from_fn(|i| mix(i.widen_to::<u64>()));
+        let salts: [u64; 256] = core::array::from_fn(|i| mix((i as u64)));
         'seeds: for seed in 0..SEEDS {
             let pilots = bytes.get_mut(HEADER..HEADER + buckets)?;
             pilots.fill(0);
@@ -197,7 +206,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
                 let mut best = None;
                 let mut cost_most = usize::MAX;
                 // Change the visit order on each eviction to avoid deterministic cycles.
-                let [start, ..] = mix(steps.widen_to::<u64>() ^ b.widen_to::<u64>().rotate_left(32)).to_le_bytes();
+                let [start, ..] = mix((steps as u64) ^ (b as u64).rotate_left(32)).to_le_bytes();
                 for step in 0..=u8::MAX {
                     let pilot = start.wrapping_add(step);
                     let salt = *salts.get(usize::from(pilot))?;
@@ -261,9 +270,9 @@ impl<A: Allocator + Clone> PtrHash<A> {
             for (entry, &b) in bytes.get_mut(HEADER + buckets..)?
                 .chunks_exact_mut(remap_width).zip(owner.get(hashes.len()..)?) {
                 let target = if b == EMPTY { 0 } else { holes.next()? };
-                let word = match target.narrow::<u32>() {
+                let word = match u32::try_from(target) {
                     Ok(row) => row.to_le_bytes(),
-                    Err(Narrowed { .. }) => return None,
+                    Err(_) => return None,
                 };
                 entry.copy_from_slice(word.get(..remap_width)?);
             }

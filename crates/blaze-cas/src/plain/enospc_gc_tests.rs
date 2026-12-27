@@ -35,7 +35,6 @@ use blaze_core::{Driver, Effect, FileName};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag, TagReach, reach_of};
 use blaze_keyed::store::StoreError;
-use blaze_mem::Frame;
 use blaze_sim::{Broken, Config as SimConfig, Tape};
 
 use super::core::{
@@ -140,8 +139,8 @@ fn open_proc<'f>(
     cap_bytes: u64,
     eager: bool,
     plant: Plant,
-    root: &'f Frame,
-) -> SimResult<Plain<&'f Frame>> {
+    root: &'f Global,
+) -> SimResult<Plain<&'f Global>> {
     let n = *next_id;
     *next_id += 1;
     let mut store = Plain::planted(cfg(n, boot, durable, cap_bytes, root), root, plant);
@@ -161,7 +160,7 @@ fn open_proc<'f>(
 }
 
 fn put_tracked(
-    store: &mut Plain<&Frame>,
+    store: &mut Plain<&Global>,
     id: u32,
     len: usize,
     model: &mut BTreeMap<[u8; 32], (u32, Vec<u8>)>,
@@ -175,7 +174,7 @@ fn put_tracked(
     Ok(k)
 }
 
-fn commit_ok(sim: &mut Sim, store: &mut Plain<&Frame>, doing: &'static str) -> SimResult<()> {
+fn commit_ok(sim: &mut Sim, store: &mut Plain<&Global>, doing: &'static str) -> SimResult<()> {
     let mut effects = Vec::new();
     let wall = sim.wall_ns();
     if let Err(why) = store.commit(&[], wall, &mut effects) {
@@ -209,7 +208,7 @@ fn verify_oracle(
     fate_groups: &[(&str, &[&str])],
     foreign_roots: &[(&str, &[Key])],
     step: &'static str,
-    root: &Frame,
+    root: &Global,
 ) -> SimResult<()> {
     let reader = open_proc(sim, next_id, boot, false, u64::MAX, true, Plant::None, root)?;
     let now = sim.wall_ns();
@@ -301,7 +300,7 @@ fn verify_oracle(
 /// Returns `Ok(true)` if `store` settled cleanly, `Ok(false)` if it broke or was cut.
 fn settle_cut(
     sim: &mut Sim,
-    store: &mut Plain<&Frame>,
+    store: &mut Plain<&Global>,
     effects: &mut Vec<Effect>,
     cut_after: Option<u32>,
     doing: &'static str,
@@ -343,7 +342,7 @@ fn recover_unroot_holed(
     boot: u64,
     durable: bool,
     plant: Plant,
-    root: &Frame,
+    root: &Global,
 ) -> SimResult<bool> {
     let mut recovered = open_proc(sim, next_id, boot, durable, u64::MAX, true, plant, root)?;
     let had_lost = !recovered.report().lost.is_empty();
@@ -365,7 +364,12 @@ fn recover_unroot_holed(
 // DST 1: ENOSPC mid-commit + crash tears across every commit step (small & large segments)
 // =================================================================================================
 
-fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Plant, root: &Frame) -> SimResult<()> {
+fn run_enospc_commit_case(
+    tape: &Tape,
+    root_before_segment: bool,
+    core_plant: Plant,
+    root: &Global,
+) -> SimResult<()> {
     let seed = tape.next_u64("sim seed");
     let durable = tape.coin("durable");
     let large_seg = tape.coin("large multi-piece segment");
@@ -427,15 +431,18 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
         let ans_v2 = key_of(101);
         let f2 = key_of(102);
         let f3 = key_of(103);
-        let put_all_payloads = |s: &mut Plain<&Frame>, model: &mut BTreeMap<[u8; 32], (u32, Vec<u8>)>| {
-            for (id, k, sz) in [(100, ptr_v2, 256), (101, ans_v2, 256), (102, f2, rec_len), (103, f3, rec_len)] {
-                let bytes = payload_of(id, sz);
-                model.entry(k.0.0).or_insert_with(|| (id, bytes.clone()));
-                if let Err(why) = s.put(k, Namespace::LOCAL, PAYLOAD_TAG, &bytes) {
-                    drop(why);
+        let put_all_payloads =
+            |s: &mut Plain<&Global>, model: &mut BTreeMap<[u8; 32], (u32, Vec<u8>)>| {
+                for (id, k, sz) in
+                    [(100, ptr_v2, 256), (101, ans_v2, 256), (102, f2, rec_len), (103, f3, rec_len)]
+                {
+                    let bytes = payload_of(id, sz);
+                    model.entry(k.0.0).or_insert_with(|| (id, bytes.clone()));
+                    if let Err(why) = s.put(k, Namespace::LOCAL, PAYLOAD_TAG, &bytes) {
+                        drop(why);
+                    }
                 }
-            }
-        };
+            };
         if root_before_segment {
             // Planted-bug control: commit roots + index records FIRST (before payload segment) so
             // hitting ENOSPC on the payload commit leaves dangling answer records on disk!
@@ -554,13 +561,25 @@ fn enospc_mid_commit_and_crashes_never_leave_dangling_answer_roots() {
     );
 }
 
-blaze_sim::plants! {
-    enum EnospcPlant breaks IssueBroken {
-        None,
-        /// Writing the root before the segment payload under ENOSPC leaves a dangling root/index/record.
-        RootBeforeSegment => IssueBroken::DanglingRoot { .. }
-            | IssueBroken::DanglingIndex { .. }
-            | IssueBroken::DanglingRecord { .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum EnospcPlant {
+    None,
+    RootBeforeSegment,
+}
+
+impl EnospcPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::RootBeforeSegment]);
+
+    fn catches(self, error: &IssueBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::RootBeforeSegment => matches!(
+                error,
+                IssueBroken::DanglingRoot { .. }
+                    | IssueBroken::DanglingIndex { .. }
+                    | IssueBroken::DanglingRecord { .. }
+            ),
+        }
     }
 }
 
@@ -570,10 +589,15 @@ blaze_sim::plants! {
 #[test]
 fn the_oracle_catches_enospc_writing_root_before_segment() {
     let root = test_root();
-    blaze_sim::controls(SimConfig::cases(128), |tape, plant: EnospcPlant| match plant {
+    crate::check_fault_oracle(
+        SimConfig::cases(128),
+        EnospcPlant::CASES,
+        |tape, plant: EnospcPlant| match plant {
         EnospcPlant::None => run_enospc_commit_case(tape, false, Plant::None, &root),
         EnospcPlant::RootBeforeSegment => run_enospc_commit_case(tape, true, Plant::None, &root),
-    });
+    },
+        EnospcPlant::catches,
+    );
 }
 
 // =================================================================================================
@@ -584,7 +608,7 @@ fn run_concurrent_and_cross_version_gc_case(
     tape: &Tape,
     writer_plant: Plant,
     gc_plant: Plant,
-    root: &Frame,
+    root: &Global,
 ) -> SimResult<()> {
     let seed = tape.next_u64("sim seed");
     let writer_eager = tape.coin("writer eager open");
@@ -744,7 +768,7 @@ fn run_concurrent_and_cross_version_gc_case(
     // Map commit roots (just like `Driven::commit_records_par` does for lazy stores!).
     let mut map_refused = false;
     if !writer_eager {
-        let rounds = Plain::<&Frame>::COMMIT_ROOT_MAP_ROUNDS;
+        let rounds = Plain::<&Global>::COMMIT_ROOT_MAP_ROUNDS;
         for round in 0..=rounds {
             let mut effects = Vec::new();
             let w = sim.wall_ns();
@@ -833,14 +857,26 @@ fn concurrent_and_cross_version_gc_never_leaves_dangling_answer_roots() {
     );
 }
 
-blaze_sim::plants! {
-    enum ConcurrentGcPlant breaks IssueBroken {
-        None,
-        /// `renew_root` / `set_root(fresh)` silently drops evicted reach shard while publishing head.
-        RenewDropsEvicted => IssueBroken::SplitFateGroup { .. }
-            | IssueBroken::DanglingRoot { .. }
-            | IssueBroken::DanglingIndex { .. }
-            | IssueBroken::DanglingRecord { .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ConcurrentGcPlant {
+    None,
+    RenewDropsEvicted,
+}
+
+impl ConcurrentGcPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::RenewDropsEvicted]);
+
+    fn catches(self, error: &IssueBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::RenewDropsEvicted => matches!(
+                error,
+                IssueBroken::SplitFateGroup { .. }
+                    | IssueBroken::DanglingRoot { .. }
+                    | IssueBroken::DanglingIndex { .. }
+                    | IssueBroken::DanglingRecord { .. }
+            ),
+        }
     }
 }
 
@@ -850,21 +886,38 @@ blaze_sim::plants! {
 #[test]
 fn the_oracle_catches_renew_dropping_evicted_root() {
     let root = test_root();
-    blaze_sim::controls(SimConfig::cases(128), |tape, plant: ConcurrentGcPlant| match plant {
+    crate::check_fault_oracle(
+        SimConfig::cases(128),
+        ConcurrentGcPlant::CASES,
+        |tape, plant: ConcurrentGcPlant| match plant {
         ConcurrentGcPlant::None => {
             run_concurrent_and_cross_version_gc_case(tape, Plant::None, Plant::None, &root)
         }
         ConcurrentGcPlant::RenewDropsEvicted => {
             run_concurrent_and_cross_version_gc_case(tape, Plant::RenewDropsEvictedRoot, Plant::None, &root)
         }
-    });
+    },
+        ConcurrentGcPlant::catches,
+    );
 }
 
-blaze_sim::plants! {
-    enum ForeignGcPlant breaks IssueBroken {
-        None,
-        /// GC ignores a foreign-tagged root and sweeps its referenced records.
-        IgnoresForeignRoot => IssueBroken::ForeignRecordDeleted { .. } | IssueBroken::ForeignRootEvicted { .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ForeignGcPlant {
+    None,
+    IgnoresForeignRoot,
+}
+
+impl ForeignGcPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::IgnoresForeignRoot]);
+
+    fn catches(self, error: &IssueBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::IgnoresForeignRoot => matches!(
+                error,
+                IssueBroken::ForeignRecordDeleted { .. } | IssueBroken::ForeignRootEvicted { .. }
+            ),
+        }
     }
 }
 
@@ -874,21 +927,26 @@ blaze_sim::plants! {
 #[test]
 fn the_oracle_catches_gc_ignoring_foreign_root() {
     let root = test_root();
-    blaze_sim::controls(SimConfig::cases(128), |tape, plant: ForeignGcPlant| match plant {
+    crate::check_fault_oracle(
+        SimConfig::cases(128),
+        ForeignGcPlant::CASES,
+        |tape, plant: ForeignGcPlant| match plant {
         ForeignGcPlant::None => {
             run_concurrent_and_cross_version_gc_case(tape, Plant::None, Plant::None, &root)
         }
         ForeignGcPlant::IgnoresForeignRoot => {
             run_concurrent_and_cross_version_gc_case(tape, Plant::None, Plant::GcIgnoresForeignRoot, &root)
         }
-    });
+    },
+        ForeignGcPlant::catches,
+    );
 }
 
 // =================================================================================================
 // DST 3: Recovery from a missing segment drops holed fate groups atomically whole
 // =================================================================================================
 
-fn run_holed_fate_group_case(tape: &Tape, recovery_plant: Plant, root: &Frame) -> SimResult<()> {
+fn run_holed_fate_group_case(tape: &Tape, recovery_plant: Plant, root: &Global) -> SimResult<()> {
     let seed = tape.next_u64("sim seed");
     let mut sim = Sim::new(seed, Faults::default());
     let mut next_id = 1u64;
@@ -961,11 +1019,20 @@ fn damaged_segment_drops_entire_fate_group() {
     );
 }
 
-blaze_sim::plants! {
-    enum HoledFatePlant breaks IssueBroken {
-        None,
-        /// `holed_roots()` drops only the directly holed child shard, leaving fate head dangling.
-        SplitFate => IssueBroken::SplitFateGroup { .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum HoledFatePlant {
+    None,
+    SplitFate,
+}
+
+impl HoledFatePlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::SplitFate]);
+
+    fn catches(self, error: &IssueBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::SplitFate => matches!(error, IssueBroken::SplitFateGroup { .. }),
+        }
     }
 }
 
@@ -974,10 +1041,17 @@ blaze_sim::plants! {
 #[test]
 fn the_oracle_catches_holed_roots_splitting_fate_group() {
     let root = test_root();
-    blaze_sim::controls(SimConfig::cases(128), |tape, plant: HoledFatePlant| match plant {
+    crate::check_fault_oracle(
+        SimConfig::cases(128),
+        HoledFatePlant::CASES,
+        |tape, plant: HoledFatePlant| match plant {
         HoledFatePlant::None => run_holed_fate_group_case(tape, Plant::None, &root),
-        HoledFatePlant::SplitFate => run_holed_fate_group_case(tape, Plant::HoledRootsSplitFate, &root),
-    });
+        HoledFatePlant::SplitFate => {
+            run_holed_fate_group_case(tape, Plant::HoledRootsSplitFate, &root)
+        }
+    },
+        HoledFatePlant::catches,
+    );
 }
 
 // =================================================================================================
@@ -987,7 +1061,7 @@ fn the_oracle_catches_holed_roots_splitting_fate_group() {
 fn run_concurrent_renew_vs_newer_writer_case(
     tape: &Tape,
     renewer_plant: Plant,
-    root: &Frame,
+    root: &Global,
 ) -> SimResult<()> {
     let seed = tape.next_u64("sim seed");
     let use_extended_renew = tape.coin("advance past TOUCH_NS so renew_root emits renew_only");
@@ -1165,11 +1239,20 @@ fn concurrent_renew_never_rolls_back_newer_writer_root() {
     );
 }
 
-blaze_sim::plants! {
-    enum ConcurrentRenewPlant breaks IssueBroken {
-        None,
-        /// Pure `renew_root` sets `must_match_key = true` and clobbers a concurrent writer's newer root.
-        RenewClobbersNewer => IssueBroken::RolledBackNewerRoot { .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ConcurrentRenewPlant {
+    None,
+    RenewClobbersNewer,
+}
+
+impl ConcurrentRenewPlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::RenewClobbersNewer]);
+
+    fn catches(self, error: &IssueBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::RenewClobbersNewer => matches!(error, IssueBroken::RolledBackNewerRoot { .. }),
+        }
     }
 }
 
@@ -1179,15 +1262,24 @@ blaze_sim::plants! {
 #[test]
 fn the_oracle_catches_renew_clobbering_newer_root() {
     let root = test_root();
-    blaze_sim::controls(SimConfig::cases(128), |tape, plant: ConcurrentRenewPlant| match plant {
-        ConcurrentRenewPlant::None => run_concurrent_renew_vs_newer_writer_case(tape, Plant::None, &root),
-        ConcurrentRenewPlant::RenewClobbersNewer => {
-            run_concurrent_renew_vs_newer_writer_case(tape, Plant::RenewClobbersNewerRoot, &root)
-        }
-    });
+    crate::check_fault_oracle(
+        SimConfig::cases(128),
+        ConcurrentRenewPlant::CASES,
+        |tape, plant: ConcurrentRenewPlant| match plant {
+            ConcurrentRenewPlant::None => run_concurrent_renew_vs_newer_writer_case(tape, Plant::None, &root),
+            ConcurrentRenewPlant::RenewClobbersNewer => {
+                run_concurrent_renew_vs_newer_writer_case(tape, Plant::RenewClobbersNewerRoot, &root)
+            }
+        },
+        ConcurrentRenewPlant::catches,
+    );
 }
 
-fn run_concurrent_tier_merge_pointer_commit_case(tape: &Tape, plant: Plant, root: &Frame) -> SimResult<()> {
+fn run_concurrent_tier_merge_pointer_commit_case(
+    tape: &Tape,
+    plant: Plant,
+    root: &Global,
+) -> SimResult<()> {
     let seed = tape.next_u64("sim seed");
     let writer_b_with_lease = tape.coin("writer B holds lease vs unleased");
     let mut sim = Sim::new(seed, Faults::default());
@@ -1351,11 +1443,20 @@ fn concurrent_tier_merge_of_pointer_never_causes_swept_under() {
     );
 }
 
-blaze_sim::plants! {
-    enum CarryProbePlant breaks IssueBroken {
-        None,
-        /// Skips probing newly landed merged segments in `m.segments`, reproducing spurious `SweptUnder` on live pointers.
-        SkipCarryProbe => IssueBroken::SpuriousPointerSweptUnder { .. },
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CarryProbePlant {
+    None,
+    SkipCarryProbe,
+}
+
+impl CarryProbePlant {
+    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::SkipCarryProbe]);
+
+    fn catches(self, error: &IssueBroken) -> bool {
+        match self {
+            Self::None => false,
+            Self::SkipCarryProbe => matches!(error, IssueBroken::SpuriousPointerSweptUnder { .. }),
+        }
     }
 }
 
@@ -1364,8 +1465,17 @@ blaze_sim::plants! {
 #[test]
 fn the_oracle_catches_spurious_pointer_swept_under() {
     let root = test_root();
-    blaze_sim::controls(SimConfig::cases(32), |tape, plant: CarryProbePlant| match plant {
-        CarryProbePlant::None => run_concurrent_tier_merge_pointer_commit_case(tape, Plant::None, &root),
-        CarryProbePlant::SkipCarryProbe => run_concurrent_tier_merge_pointer_commit_case(tape, Plant::SkipCarryProbe, &root),
-    });
+    crate::check_fault_oracle(
+        SimConfig::cases(32),
+        CarryProbePlant::CASES,
+        |tape, plant: CarryProbePlant| match plant {
+        CarryProbePlant::None => {
+            run_concurrent_tier_merge_pointer_commit_case(tape, Plant::None, &root)
+        }
+        CarryProbePlant::SkipCarryProbe => {
+            run_concurrent_tier_merge_pointer_commit_case(tape, Plant::SkipCarryProbe, &root)
+        }
+    },
+        CarryProbePlant::catches,
+    );
 }

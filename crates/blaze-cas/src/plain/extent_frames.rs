@@ -9,11 +9,11 @@
 use blaze_ids::{
     ContentId,
     extent::{
-        EXTENT_ENTRY_LEN, ExtentEntry, ExtentId, ExtentKind, ExtentManifestMode,
-        ExtentRef, MANIFEST_HEADER_LEN, ManifestRole, STORE_EXTENT_ALIGNMENT, UnifiedExtentManifest,
+        EXTENT_ENTRY_LEN, ExtentEntry, ExtentId, ExtentKind, ExtentManifestMode, ExtentRef,
+        MANIFEST_HEADER_LEN, ManifestRole, STORE_EXTENT_ALIGNMENT, UnifiedExtentManifest,
     },
 };
-use blaze_int::Int;
+
 use blaze_keyed::store::StoreError;
 
 use super::{
@@ -121,8 +121,9 @@ fn location(row: &[u8; ROW]) -> Option<ExtentLoc> {
     let segment_digest = ContentId(*crate::prefix(row.get(..32)?)?);
     let payload_at = u64::from(u32::from_le_bytes(*crate::prefix(row.get(32..36)?)?));
     let payload_len = u64::from(u32::from_le_bytes(*crate::prefix(row.get(36..40)?)?));
-    if payload_at < STORE_EXTENT_ALIGNMENT || payload_at % STORE_EXTENT_ALIGNMENT != 0
-        || payload_at + payload_len > SEGMENT_MOST - (ENTRY + FOOTER).widen_to::<u64>()
+    if payload_at < STORE_EXTENT_ALIGNMENT
+        || payload_at % STORE_EXTENT_ALIGNMENT != 0
+        || payload_at + payload_len > SEGMENT_MOST - ((ENTRY + FOOTER) as u64)
     {
         return None;
     }
@@ -141,7 +142,7 @@ fn location(row: &[u8; ROW]) -> Option<ExtentLoc> {
     Some(ExtentLoc {
         segment: segment_id(&segment_digest),
         segment_digest,
-        record_at: payload_at - STORE_EXTENT_ALIGNMENT + HEADER.widen_to::<u64>(),
+        record_at: payload_at - STORE_EXTENT_ALIGNMENT + (HEADER as u64),
         payload_at,
         payload_len,
         spec,
@@ -175,8 +176,10 @@ impl<'a> Frame<'a> {
             return None;
         }
         let edge = view.entry(0)?;
-        if edge.startup || edge.extent.kind != ExtentKind::Metadata || edge.extent.alignment != 1
-            || !edge.extent.matches_bytes(blaze_own::pod::as_bytes_slice(self.rows))
+        if edge.startup
+            || edge.extent.kind != ExtentKind::Metadata
+            || edge.extent.alignment != 1
+            || !edge.extent.matches_bytes(self.rows.as_flattened())
         {
             return None;
         }
@@ -301,7 +304,7 @@ fn a_bad_log_never_visits_even_a_whole_first_frame() {
     let loc = ExtentLoc {
         segment: segment_id(&digest),
         segment_digest: digest,
-        record_at: HEADER.widen_to::<u64>(),
+        record_at: (HEADER as u64),
         payload_at: STORE_EXTENT_ALIGNMENT,
         payload_len: spec.extent.len,
         spec,
@@ -342,7 +345,7 @@ fn delta_replay_rejects_concurrent_same_size_checkpoint_and_unlinked_tail() {
         let loc = ExtentLoc {
             segment: segment_id(&digest),
             segment_digest: digest,
-            record_at: HEADER.widen_to::<u64>(),
+            record_at: (HEADER as u64),
             payload_at: STORE_EXTENT_ALIGNMENT,
             payload_len: spec.extent.len,
             spec,

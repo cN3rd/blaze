@@ -1,7 +1,7 @@
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
+
 use std::vec::Vec;
-use blaze_own::cap;
+
 use blaze_sim::{Config, Tape};
 
 use super::{
@@ -10,12 +10,8 @@ use super::{
 };
 use crate::{must_err, must_ok};
 
-fn test_alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
-
-fn keys(start: u32, count: u32, salt: u32) -> cap::Vec<Digest> {
-    let mut keys = cap::Vec::with_capacity((count as usize));
+fn keys(start: u32, count: u32, salt: u32) -> Vec<Digest> {
+    let mut keys = Vec::with_capacity((count as usize));
     for i in start..start + count {
         let word = (u64::from(salt) << 32) | u64::from(i);
         let digest = ContentId::of("blaze rateless IBLT test digest", &word.to_le_bytes()).0;
@@ -25,7 +21,7 @@ fn keys(start: u32, count: u32, salt: u32) -> cap::Vec<Digest> {
 }
 
 fn same_keys(got: &[Digest], want: &[Digest]) {
-    { 
+    {
         let mut sorted = <[_]>::to_vec(want);
         sorted.sort_unstable();
         assert_eq!(got, sorted.as_slice());
@@ -37,12 +33,12 @@ fn exchange(
     remote: &[Digest],
     delta: usize,
     chunk: impl Fn() -> usize,
-) -> Difference<'static> {
-    let mut sender = must_ok(Encoder::new(remote, test_alloc()), "create encoder");
-    let mut receiver = must_ok(Reconciler::new(local, test_alloc()), "create reconciler");
+) -> Difference {
+    let mut sender = must_ok(Encoder::new(remote), "create encoder");
+    let mut receiver = must_ok(Reconciler::new(local), "create reconciler");
     let mut sent = 0;
-    { 
-        let mut symbols = cap::Vec::new();
+    {
+        let mut symbols = Vec::new();
         let mut bytes = Vec::new();
         while !receiver.is_complete() {
             let n = chunk();
@@ -69,7 +65,7 @@ fn exchange(
 
 #[test]
 fn iblt_exact_difference_and_symbol_overhead() {
-    { 
+    {
         for delta in [0u32, 1, 5, 100, 5_000] {
             let overlap = 1000;
             let local_only = delta / 2;
@@ -98,7 +94,7 @@ fn iblt_exact_difference_and_symbol_overhead() {
 
 #[test]
 fn iblt_disjoint_and_both_one_sided_differences() {
-    { 
+    {
         let local = keys(0, 64, 1);
         let remote = keys(64, 64, 1);
         for (a, b) in [(local.as_slice(), remote.as_slice()), (&[], remote.as_slice()), (local.as_slice(), &[])] {
@@ -117,7 +113,7 @@ fn iblt_disjoint_and_both_one_sided_differences() {
 #[test]
 fn iblt_nonempty_cell_can_have_zero_key_xor() {
     let remote = [[1; 32], [2; 32], [3; 32]];
-    let mut sender = must_ok(Encoder::new(&remote, test_alloc()), "create encoder");
+    let mut sender = must_ok(Encoder::new(&remote), "create encoder");
     let first = must_ok(sender.next_symbol(), "encode first symbol");
     assert_eq!(first.key_sum, [0; 32]);
     assert_ne!(first.hash_sum, 0);
@@ -127,15 +123,15 @@ fn iblt_nonempty_cell_can_have_zero_key_xor() {
 
 #[test]
 fn iblt_set_difference_ignores_input_order_and_duplicates() {
-    { 
+    {
         let universe = [[0; 32], [1; 32], [2; 32], [3; 32]];
         for local_mask in 0u32..16 {
             for remote_mask in 0u32..16 {
                 // Each local key is deliberately inserted twice.
-                let mut local = cap::Vec::with_capacity(2 * universe.len());
-                let mut remote = cap::Vec::with_capacity(universe.len());
-                let mut local_only = cap::Vec::with_capacity(universe.len());
-                let mut remote_only = cap::Vec::with_capacity(universe.len());
+                let mut local = Vec::with_capacity(2 * universe.len());
+                let mut remote = Vec::with_capacity(universe.len());
+                let mut local_only = Vec::with_capacity(universe.len());
+                let mut remote_only = Vec::with_capacity(universe.len());
                 for (index, key) in universe.iter().copied().enumerate() {
                     let bit = 1 << index;
                     let in_local = local_mask & bit != 0;
@@ -165,9 +161,9 @@ fn iblt_set_difference_ignores_input_order_and_duplicates() {
 
 #[test]
 fn iblt_corrupt_symbol_and_truncated_stream_are_refused() {
-    { 
+    {
         let remote = keys(0, 1, 2);
-        let mut sender = must_ok(Encoder::new(&remote, test_alloc()), "create encoder");
+        let mut sender = must_ok(Encoder::new(&remote), "create encoder");
         let first = must_ok(sender.next_symbol(), "encode first symbol");
         for flip in 0..3 {
             let mut symbol = first;
@@ -176,28 +172,31 @@ fn iblt_corrupt_symbol_and_truncated_stream_are_refused() {
                 1 => symbol.hash_sum ^= 0x4000,
                 _ => symbol.count ^= 2,
             }
-            let mut receiver = must_ok(Reconciler::new(&[], test_alloc()), "create reconciler");
+            let mut receiver = must_ok(Reconciler::new(&[]), "create reconciler");
             must_ok(receiver.push(symbol), "accept symbol");
             assert_eq!(must_err(receiver.finish(), "reject invalid stream"), Error::Incomplete);
         }
 
-        let mut decoder = must_ok(Decoder::new(test_alloc()), "create decoder");
+        let mut decoder = must_ok(Decoder::new(), "create decoder");
         must_ok(decoder.push(CodedSymbol::default()), "accept symbol");
         let trailing = CodedSymbol { count: 1, key_sum: remote[0], hash_sum: first.hash_sum };
         assert_eq!(decoder.push(trailing), Err(Error::Corrupt));
         assert_eq!(must_err(decoder.finish(), "reject invalid stream"), Error::Corrupt);
 
-        let mut receiver = must_ok(Reconciler::new(&[], test_alloc()), "create reconciler");
-        assert_eq!(receiver.push(CodedSymbol { hash_sum: 1, ..CodedSymbol::default() }), Err(Error::Corrupt));
+        let mut receiver = must_ok(Reconciler::new(&[]), "create reconciler");
+        assert_eq!(
+            receiver.push(CodedSymbol { hash_sum: 1, ..CodedSymbol::default() }),
+            Err(Error::Corrupt)
+        );
         assert_eq!(must_err(receiver.finish(), "reject invalid stream"), Error::Corrupt);
 
         let many = keys(1, 10, 2);
-        let mut sender = must_ok(Encoder::new(&many, test_alloc()), "create encoder");
+        let mut sender = must_ok(Encoder::new(&many), "create encoder");
         let first = must_ok(sender.next_symbol(), "encode first symbol");
-        let mut receiver = must_ok(Reconciler::new(&[], test_alloc()), "create reconciler");
+        let mut receiver = must_ok(Reconciler::new(&[]), "create reconciler");
         must_ok(receiver.push(first), "accept symbol");
         assert_eq!(must_err(receiver.finish(), "reject invalid stream"), Error::Incomplete);
-        let empty = must_ok(Decoder::new(test_alloc()), "create decoder");
+        let empty = must_ok(Decoder::new(), "create decoder");
         assert_eq!(must_err(empty.finish(), "empty stream"), Error::Incomplete);
     }
 }
@@ -241,7 +240,7 @@ fn iblt_simulated_overlap_chunking_and_faults() {
         let overlap = tape.int_in(0..=128u32, "common digests");
         let deleted = tape.int_in(0..=64u32, "local-only digests");
         let added = tape.int_in(0..=64u32, "remote-only digests");
-        { 
+        {
             let local = keys(0, overlap + deleted, salt);
             let mut remote = keys(0, overlap, salt);
             let remote_tail = keys(overlap + deleted, added, salt);
@@ -250,7 +249,7 @@ fn iblt_simulated_overlap_chunking_and_faults() {
             same_keys(&diff.local_only, &local[(overlap as usize)..]);
             same_keys(&diff.remote_only, &remote_tail);
 
-            let mut sender = must_ok(Encoder::new(&remote, test_alloc()), "create encoder");
+            let mut sender = must_ok(Encoder::new(&remote), "create encoder");
             let first = must_ok(sender.next_symbol(), "encode symbol");
             let second = must_ok(sender.next_symbol(), "encode symbol");
             let mut bytes = Vec::new();

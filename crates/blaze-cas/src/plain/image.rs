@@ -25,11 +25,10 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
-use blaze_int::Int;
-use blaze_own::AllocFailure;
-use blaze_own::DropWith;
+
+use std::collections::TryReserveError as AllocFailure;
+
 use std::vec::Vec;
 
 use super::core::Placed;
@@ -119,9 +118,14 @@ impl StartupImage {
 
     /// The image `bytes` hold for the program `manifest` names, its rows in `alloc`.
     pub fn decode_in(bytes: &[u8], manifest: &ContentId) -> Result<Self, ImageError> {
-        let short = || ImageError::Short { len: bytes.len().widen_to::<u64>(), wanted: HEADER.widen_to::<u64>() };
+        let short = || ImageError::Short { len: (bytes.len() as u64), wanted: (HEADER as u64) };
         let u32_at = |at: usize| {
-            bytes.get(at..).and_then(crate::prefix::<4>).copied().map(u32::from_le_bytes).ok_or_else(short)
+            bytes
+                .get(at..)
+                .and_then(crate::prefix::<4>)
+                .copied()
+                .map(u32::from_le_bytes)
+                .ok_or_else(short)
         };
         let id_at = |at: usize| {
             bytes.get(at..).and_then(crate::prefix::<32>).copied().map(ContentId).ok_or_else(short)
@@ -143,17 +147,17 @@ impl StartupImage {
         if u32_at(44)? != 0 {
             return Err(ImageError::NotZero { at: 44 });
         }
-        let n = u32_at(40)?.widen_to::<usize>();
-        let wanted = HEADER.widen_to::<u64>() + ROW.widen_to::<u64>() * n.widen_to::<u64>();
-        if bytes.len().widen_to::<u64>() != wanted {
-            return Err(ImageError::Short { len: bytes.len().widen_to::<u64>(), wanted });
+        let n = (u32_at(40)? as usize);
+        let wanted = (HEADER as u64) + (ROW as u64) * (n as u64);
+        if (bytes.len() as u64) != wanted {
+            return Err(ImageError::Short { len: (bytes.len() as u64), wanted });
         }
         let mut placed = Vec::new();
         placed.try_reserve_exact(n).map_err(|why| ImageError::Alloc { rows: n, why: why.into() })?;
         for i in 0..n {
             let at = HEADER + ROW * i;
             if u32_at(at + 4)? != 0 {
-                return Err(ImageError::NotZero { at: (at + 4).widen_to::<u64>() });
+                return Err(ImageError::NotZero { at: ((at + 4) as u64) });
             }
             let row = Placement { slot: u32_at(at)?, code: id_at(at + 8)? };
             placed.push(row);

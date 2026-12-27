@@ -16,7 +16,7 @@ use blaze_keyed::{
     kind::{Namespace, Tag},
     store::{HEADER, StoreError},
 };
-use blaze_mem::Frame;
+use std::alloc::Global;
 
 use super::{
     core::{GRACE_NS, PlainConfig, Plant, TAGS},
@@ -28,12 +28,12 @@ use crate::{Key, must_ok, must_some};
 const TAG: Tag = Tag(1);
 
 /// A process's store, its tables in the test's frame.
-type Store<'f> = Driven<Sim, &'f Frame>;
+type Store<'f> = Driven<Sim, &'f Global>;
 
-pub(super) fn cfg(n: u64, boot: u64, root: &Frame) -> PlainConfig<&Frame> {
-    let mut writes = Vec::new();
+pub(super) fn cfg(n: u64, boot: u64, root: &Global) -> PlainConfig<&Global> {
+    let mut writes = Vec::new_in(root);
     writes.push(Namespace::LOCAL);
-    let mut reads = Vec::new();
+    let mut reads = Vec::new_in(root);
     reads.push(Namespace::LOCAL);
     PlainConfig {
         dir: must_some(FileName::new("plain"), "store directory"),
@@ -62,8 +62,11 @@ fn value(n: u32) -> Vec<u8> {
 
 /// A writer of boot 1 on a fresh simulation, committing each range of `commits` as one segment
 /// of `LOCAL` (no seal: an unsealed tail): the simulation back, and each commit's segment id.
-fn written(seed: u64, commits: &[core::ops::Range<u32>], root: &Frame) -> (Sim, Vec<u64>) {
-    let mut w = must_ok(Driven::with(Sim::new(seed, Faults::default()), Path::new("/sim"), cfg(0, 1, root), root), "open writer");
+fn written(seed: u64, commits: &[core::ops::Range<u32>], root: &Global) -> (Sim, Vec<u64>) {
+    let mut w = must_ok(
+        Driven::with(Sim::new(seed, Faults::default()), Path::new("/sim"), cfg(0, 1, root), root),
+        "open writer",
+    );
     let mut ids = Vec::new();
     for range in commits {
         for n in range.clone() {
@@ -77,7 +80,7 @@ fn written(seed: u64, commits: &[core::ops::Range<u32>], root: &Frame) -> (Sim, 
 }
 
 /// A reader process (`n`) of `boot` over `sim`, opened lazily, with `plant`.
-fn reader(sim: Sim, n: u64, boot: u64, plant: Plant, root: &Frame) -> Store<'_> {
+fn reader(sim: Sim, n: u64, boot: u64, plant: Plant, root: &Global) -> Store<'_> {
     must_ok(Driven::planted(sim, Path::new("/sim"), cfg(n, boot, root), root, plant), "open reader")
 }
 

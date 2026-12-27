@@ -25,7 +25,6 @@
 //!
 //! The controls (`the_oracle_catches_*`) plant one bug each and show the oracle fails.
 
-use blaze_own::cap::VecCompat;
 use std::{
     alloc::{Allocator, Global},
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -38,17 +37,18 @@ use blaze_core::{
     sim::{Faults, Sim},
     wait::Deadline,
 };
-use foldhash::fast::FixedState as BuildKeyHasher;
-use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_keyed::{
     exec::RecordRef,
     kind::{Namespace, Tag, Tier},
-    store::{ENTRY, FOOTER, HEADER, Located, Put, Refused, RowRefused, SEGMENT_MOST, SegmentId, SegmentLen, SegmentRef, Source, Statement, StoreError, Verifier},
+    store::{
+        ENTRY, FOOTER, HEADER, Located, Put, Refused, RowRefused, SEGMENT_MOST, SegmentId,
+        SegmentLen, SegmentRef, Source, Statement, StoreError, Verifier,
+    },
 };
-use blaze_mem::Frame;
-use blaze_own::Erased;
-use blaze_own::cap;
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
+
 use blaze_sim::{Config as SimConfig, Tape};
 
 use super::{
@@ -95,9 +95,13 @@ fn space(n: u32) -> Namespace {
     writes()[(n as usize) % 3]
 }
 
-fn cfg(n: u64, boot: u64, durable: bool, root: &Frame) -> PlainConfig<&Frame> {
+fn cfg(n: u64, boot: u64, durable: bool, root: &Global) -> PlainConfig<&Global> {
     let mut machine = PlainConfig::empty_machine(root);
     machine.insert(MACHINE);
+    let mut writes_in = Vec::new_in(root);
+    writes_in.extend_from_slice(&writes());
+    let mut reads_in = Vec::new_in(root);
+    reads_in.extend_from_slice(&reads());
     PlainConfig {
         dir: dir(),
         tags: n * TAGS,
@@ -106,8 +110,8 @@ fn cfg(n: u64, boot: u64, durable: bool, root: &Frame) -> PlainConfig<&Frame> {
         nonce: 100 + n,
         durable,
         machine,
-        writes: writes().to_vec(),
-        reads: reads().to_vec(),
+        writes: writes_in,
+        reads: reads_in,
         liveness: super::Liveness::Everything,
         lock_step: crate::plain::LockStep::Backoff,
     }
@@ -126,7 +130,7 @@ struct Actor<'f> {
     /// The base of this actor's disjoint range of completion tags.
     tags: u64,
     /// The process's store, its tables in the run's frame.
-    store: Plain<&'f Frame>,
+    store: Plain<&'f Global>,
     effects: Vec<Effect>,
     /// The test's own failure: one effect of this kind fails, once, after this actor's flip
     /// wrote its slot (the commit point), so the generation that retires the losses its open
@@ -281,11 +285,16 @@ fn kind_of(effect: &Effect) -> Kind {
 }
 
 impl<'f> Actor<'f> {
-    fn new(cfg: PlainConfig<&'f Frame>, root: &'f Frame, plant: Plant) -> Actor<'f> {
+    fn new(cfg: PlainConfig<&'f Global>, root: &'f Global, plant: Plant) -> Actor<'f> {
         Actor::injecting(cfg, root, plant, None)
     }
 
-    fn injecting(cfg: PlainConfig<&'f Frame>, root: &'f Frame, plant: Plant, inject: Option<Place>) -> Actor<'f> {
+    fn injecting(
+        cfg: PlainConfig<&'f Global>,
+        root: &'f Global,
+        plant: Plant,
+        inject: Option<Place>,
+    ) -> Actor<'f> {
         let tags = cfg.tags;
         let mut store = Plain::planted(cfg, root, plant);
         let mut effects = Vec::new();
@@ -416,14 +425,23 @@ fn wait(sim: &mut Sim, after: Duration) {
 /// A reader of `boot` with `plant`, opened again while an injected failure breaks its open (a
 /// new process each time: the store never retries itself). Its open returned, so its report
 /// was handed ([`Plain::handed`]): what `Driven::with` does as it returns.
-fn reader_with<'f>(sim: &mut Sim, n: u64, boot: u64, plant: Plant, root: &'f Frame) -> Actor<'f> {
+fn reader_with<'f>(sim: &mut Sim, n: u64, boot: u64, plant: Plant, root: &'f Global) -> Actor<'f> {
     reader_traced(sim, n, boot, plant, None, &mut 0, &mut None, root)
 }
 
 /// [`reader_with`], each attempt's effects and what its open found written to `trace`; the
 /// first attempt fails one effect at `inject` after its flip's slot lands (durable when that is
 /// the head's sync).
-fn reader_traced<'f>(sim: &mut Sim, n: u64, boot: u64, plant: Plant, inject: Option<Place>, taken: &mut u32, trace: &mut Option<Trace>, root: &'f Frame) -> Actor<'f> {
+fn reader_traced<'f>(
+    sim: &mut Sim,
+    n: u64,
+    boot: u64,
+    plant: Plant,
+    inject: Option<Place>,
+    taken: &mut u32,
+    trace: &mut Option<Trace>,
+    root: &'f Global,
+) -> Actor<'f> {
     let durable = inject == Some(Place::HeadSync);
     for attempt in 0..50 {
         if let Some(trace) = trace {
@@ -465,7 +483,7 @@ fn acknowledged(sim: &mut Sim, actor: &mut Actor<'_>, taken: &mut u32, trace: &m
 
 /// A reader that opened, handed its report and cleared the marks it named: a process that
 /// read the store and made no flip of its own ([`Driven::acknowledge`]).
-fn reader<'f>(sim: &mut Sim, n: u64, boot: u64, root: &'f Frame) -> Actor<'f> {
+fn reader<'f>(sim: &mut Sim, n: u64, boot: u64, root: &'f Global) -> Actor<'f> {
     let mut it = reader_with(sim, n, boot, Plant::None, root);
     assert!(acknowledged(sim, &mut it, &mut 0, &mut None), "no failure is injected here");
     it
@@ -771,18 +789,21 @@ fn survived_on_disk(sim: &Sim) -> u64 {
 /// The cut oracle walks the simulated disk independently of the opener's read schedule.
 /// An intact tip alone proves nothing if a write to an earlier part of its log was lost.
 fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
-    use blaze_int::Int;
-
-    let torn = |why: &StoreError| matches!(why, StoreError::Manifest { .. } | StoreError::Row { .. } | StoreError::Format { .. });
-    { 
-        let mut pending = cap::Vec::<format::ManifestDelta>::new();
+    let torn = |why: &StoreError| {
+        matches!(
+            why,
+            StoreError::Manifest { .. } | StoreError::Row { .. } | StoreError::Format { .. }
+        )
+    };
+    {
+        let mut pending = Vec::<format::ManifestDelta>::new();
         let mut checkpoint = None;
         loop {
-            if slot.manifest_at > log.len().widen_to::<u64>() {
+            if slot.manifest_at > (log.len() as u64) {
                 return None;
             }
-            let at = slot.manifest_at.narrow_or_stop::<usize>();
-            let bytes = log.get(at..at.checked_add(slot.manifest_len.widen_to::<usize>())?)?;
+            let at = usize::try_from(slot.manifest_at).expect("integer must fit");
+            let bytes = log.get(at..at.checked_add((slot.manifest_len as usize))?)?;
             if blaze_ids::crc32c::crc32c(bytes) != slot.manifest_crc {
                 return None;
             }
@@ -1823,8 +1844,8 @@ fn delta_commits_keep_retired_snapshot_files_until_a_fresh_scan() {
     assert!(writer[0].store.compact(&mut writer[0].effects));
     settle(&mut sim, &mut writer);
     assert!(!must_some(writer[0].store.take_sliced(), "slice completed").aborted);
-    { 
-        let mut files = cap::Vec::new();
+    {
+        let mut files = Vec::new();
         for row in &writer[0].store.manifest_for_test().retired {
             if !row.log {
                 let file = must_some(FileName::new(&format!("plain/seg-{:016x}", row.id)), "valid store path");
@@ -1868,7 +1889,7 @@ fn delta_commits_keep_retired_snapshot_files_until_a_fresh_scan() {
 
 /// A store of one writer that has committed `keys` under `LOCAL` in one commit, durably; the
 /// commit's one segment and its ledger.
-fn one_local_commit(sim: &mut Sim, keys: core::ops::Range<u32>, root: &Frame) -> (u64, Ledger) {
+fn one_local_commit(sim: &mut Sim, keys: core::ops::Range<u32>, root: &Global) -> (u64, Ledger) {
     let mut w = [Actor::new(cfg(0, 1, true, root), root, Plant::None)];
     settle(sim, &mut w);
     let mut ledger = Ledger::default();
@@ -2122,7 +2143,7 @@ fn files(sim: &mut Sim) -> BTreeMap<String, Vec<u8>> {
     listed.into_iter().filter(|(_, meta)| !meta.dir).map(|(name, _)| (name.as_str().to_owned(), sim.contents(&name))).collect()
 }
 
-fn build(seed: u64, root: &Frame) -> (BTreeMap<String, Vec<u8>>, Sim) {
+fn build(seed: u64, root: &Global) -> (BTreeMap<String, Vec<u8>>, Sim) {
     let mut sim = Sim::new(seed, Faults::default());
     let mut w = [Actor::new(cfg(0, 1, false, root), root, Plant::None)];
     settle(&mut sim, &mut w);
@@ -2349,8 +2370,14 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed() {
 fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
     let count = (tape.int_in(0..=60u32, "records") as usize);
     let namespace = writes()[(tape.int_in(0..=2u32, "namespace") as usize)];
-    { 
-        let mut given = must_ok(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count), "allocate record inputs");
+    {
+        let mut given = must_ok(
+            {
+                let mut values = Vec::new();
+                values.try_reserve(count).map(|()| values)
+            },
+            "allocate record inputs",
+        );
         for _ in 0..count {
             // Keys from a small range, so duplicates happen; each record its own tag and payload.
             let n = tape.int_in(0..=40u32, "key");
@@ -2358,10 +2385,13 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
             let payload = tape.int_in(0..=5_000u32, "payload");
             given.push((n, tag, payload));
         }
-        let mut payloads = cap::Vec::new();
+        let mut payloads = Vec::new();
         payloads.extend(given.iter().map(|it| value(it.2)));
-        let mut records = cap::Vec::new();
-        let rows = given.iter().zip(&payloads).map(|(it, bytes)| (RecordRef { tag: Tag(it.1), key: key(it.0).0 }, &bytes[..]));
+        let mut records = Vec::new();
+        let rows = given
+            .iter()
+            .zip(&payloads)
+            .map(|(it, bytes)| (RecordRef { tag: Tag(it.1), key: key(it.0).0 }, &bytes[..]));
         records.extend(rows);
         let mut out = Vec::new();
         let sealed = must_ok(seal_segment(namespace, &records, &mut out), "seal segment");
@@ -2372,8 +2402,10 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
         for (record, bytes) in &records {
             first.entry(record.key).or_insert((record.tag, *bytes));
         }
-        assert_eq!((checked.namespace, blaze_int::idx(checked.count)), (namespace, first.len()));
-        let run = &out[must_ok(usize::try_from(checked.index_at), "value fits usize")..must_ok(usize::try_from(checked.index_at), "value fits usize") + (checked.count as usize) * ENTRY];
+        assert_eq!((checked.namespace, checked.count as usize), (namespace, first.len()));
+        let run = &out[must_ok(usize::try_from(checked.index_at), "value fits usize")
+            ..must_ok(usize::try_from(checked.index_at), "value fits usize")
+                + (checked.count as usize) * ENTRY];
         let mut read = BTreeMap::new();
         for i in 0..(checked.count as usize) {
             let entry = must_ok(Entry::decode(&run[i * ENTRY..(i + 1) * ENTRY]), "decode index entry");
@@ -2703,8 +2735,8 @@ const CAUGHT_PAST_CAP: &str = "past the segment cap";
 impl TierWorld {
     /// The merge `tiers` plans over the rows.
     fn plan(&self, tiers: Tiers) -> super::core::TierMerge<Global> {
-        { 
-            let mut view = cap::Vec::new();
+        {
+            let mut view = Vec::new();
             let rows = self.rows.iter().map(|it| TierRow { len: it.len, mergeable: true });
             view.extend(rows);
             tiers.merge(&view, Global)
@@ -2844,12 +2876,27 @@ const _: () = assert!(TEST_INDEX_CHUNK < INDEX_CHUNK);
 /// [`TEST_MERGE_BUFFER`] and [`TEST_INDEX_CHUNK`], opened whole.
 /// `sweep`: the store keeps what its roots reach (`Liveness::Reached`, sweep mode), not
 /// everything.
-fn tiered_actor<'f>(n: u64, boot: u64, durable: bool, plant: Plant, sweep: bool, root: &'f Frame) -> Actor<'f> {
+fn tiered_actor<'f>(
+    n: u64,
+    boot: u64,
+    durable: bool,
+    plant: Plant,
+    sweep: bool,
+    root: &'f Global,
+) -> Actor<'f> {
     tiered_actor_in(TEST_TIERS, n, boot, durable, plant, sweep, root)
 }
 
 /// [`tiered_actor`] merging by `tiers` (its segment cap among them).
-fn tiered_actor_in<'f>(tiers: Tiers, n: u64, boot: u64, durable: bool, plant: Plant, sweep: bool, root: &'f Frame) -> Actor<'f> {
+fn tiered_actor_in<'f>(
+    tiers: Tiers,
+    n: u64,
+    boot: u64,
+    durable: bool,
+    plant: Plant,
+    sweep: bool,
+    root: &'f Global,
+) -> Actor<'f> {
     let mut config = cfg(n, boot, durable, root);
     if sweep {
         config.liveness = super::Liveness::Reached;
@@ -2909,7 +2956,7 @@ fn tier_ran(sim: &mut Sim, a: &mut Actor<'_>, budget: &mut Option<u32>) -> Resul
 
 /// THE CAP's oracle on the real store, after every commit: every row the store names is one
 /// its next open reads (`format::Row::new` against the manifest's generation and the cap).
-fn cap_oracle(store: &Plain<&Frame>, generation: u64) -> Result<(), String> {
+fn cap_oracle(store: &Plain<&Global>, generation: u64) -> Result<(), String> {
     let most = store.tiers().segment_most();
     for seg in store.named_rows() {
         if let Err(why) = format::Row::new(format::RowFields::of(seg), generation, most) {
@@ -2948,9 +2995,19 @@ struct TierLog {
 }
 
 /// The commit of `keys` landed: in the ledger, and its segments' bytes in the log.
-fn tier_landed(ledger: &mut Ledger, log: &mut TierLog, store: &Plain<&Frame>, keys: &[u32], committed: &Committed<&Frame>) -> Result<(), String> {
+fn tier_landed(
+    ledger: &mut Ledger,
+    log: &mut TierLog,
+    store: &Plain<&Global>,
+    keys: &[u32],
+    committed: &Committed<&Global>,
+) -> Result<(), String> {
     ledger.land(keys, committed)?;
-    let mut rows = Map::with_capacity_and_hasher_in(store.named_rows().len(), BuildKeyHasher::default(), Global);
+    let mut rows = Map::with_capacity_and_hasher_in(
+        store.named_rows().len(),
+        BuildKeyHasher::default(),
+        Global,
+    );
     rows.extend(store.named_rows().iter().map(|row| (row.id, row)));
     for id in committed.segments.iter() {
         let row = rows.get(id).ok_or_else(|| format!("committed segment {id:016x} is not named"))?;
@@ -3016,7 +3073,13 @@ fn tier_commits(sim: &mut Sim, a: &mut Actor<'_>, ledger: &mut Ledger, log: &mut
 
 /// The oracles after a completed cleanup of one slice: [`tier_slice_oracles`], then
 /// [`tier_invariant`] with no remainder allowed.
-fn tier_oracles(store: &Plain<&Frame>, before: &[format::Segment], committed: &Committed<&Frame>, ledger: &mut Ledger, log: &mut TierLog) -> Result<(), String> {
+fn tier_oracles(
+    store: &Plain<&Global>,
+    before: &[format::Segment],
+    committed: &Committed<&Global>,
+    ledger: &mut Ledger,
+    log: &mut TierLog,
+) -> Result<(), String> {
     log.cleanups += 1;
     tier_slice_oracles(store, before, committed, true, ledger, log)?;
     let own: BTreeSet<u64> = committed.segments.iter().copied().collect();
@@ -3028,7 +3091,14 @@ fn tier_oracles(store: &Plain<&Frame>, before: &[format::Segment], committed: &C
 /// bytes the amortisation does not bound). The merged records re-land in the copy (the ledger
 /// follows them), and read back equal; no row merged twice or named again once merged; one
 /// copy a slice.
-fn tier_slice_oracles(store: &Plain<&Frame>, before: &[format::Segment], committed: &Committed<&Frame>, merged: bool, ledger: &mut Ledger, log: &mut TierLog) -> Result<(), String> {
+fn tier_slice_oracles(
+    store: &Plain<&Global>,
+    before: &[format::Segment],
+    committed: &Committed<&Global>,
+    merged: bool,
+    ledger: &mut Ledger,
+    log: &mut TierLog,
+) -> Result<(), String> {
     let after = store.named_rows();
     let own: BTreeSet<u64> = committed.segments.iter().copied().collect();
     let named_before: BTreeSet<u64> = before.iter().map(|it| it.id).collect();
@@ -3069,7 +3139,12 @@ fn tier_slice_oracles(store: &Plain<&Frame>, before: &[format::Segment], committ
 /// its work budget (`Plain::cleanup_goes_on`) with a slice still to run, so a namespace may
 /// still be over: that remainder, and only it, is allowed (the next command's), and a cleanup
 /// that stopped for any other reason must have left every namespace within.
-fn tier_invariant(store: &Plain<&Frame>, own: &BTreeSet<u64>, remainder: bool, log: &mut TierLog) -> Result<(), String> {
+fn tier_invariant(
+    store: &Plain<&Global>,
+    own: &BTreeSet<u64>,
+    remainder: bool,
+    log: &mut TierLog,
+) -> Result<(), String> {
     let tiers = store.tiers();
     let after = store.named_rows();
     let mut behind = 0u32;
@@ -3685,9 +3760,19 @@ impl Builder {
     }
 
     fn sign(&self, body: &[u8; Statement::BODY]) -> [u8; 64] {
-        { 
-            let mut bytes = must_ok(blaze_own::cap::try_to_vec(self.secret.as_bytes()), "copy signing secret");
-            must_ok(bytes.try_extend_from_slice(body), "append statement");
+        {
+            let mut bytes = must_ok(
+                {
+                    let mut values = Vec::new();
+                    values.try_reserve(self.secret.as_bytes().len()).map(|()| values)
+                }
+                .map(|mut values| {
+                    values.extend_from_slice(self.secret.as_bytes());
+                    values
+                }),
+                "copy signing secret",
+            );
+            bytes.extend_from_slice(body);
             let mut out = [0u8; 64];
             out[..32].copy_from_slice(&ContentId::of("plain store test signature 0", &bytes).0);
             out[32..].copy_from_slice(&ContentId::of("plain store test signature 1", &bytes).0);
@@ -3743,15 +3828,16 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 /// A store over the simulation, through the driver, reading `reads`.
-fn driven<'f>(n: u64, reads: &[Namespace], root: &'f Frame) -> Driven<Sim, &'f Frame> {
+fn driven<'f>(n: u64, reads: &[Namespace], root: &'f Global) -> Driven<Sim, &'f Global> {
     let mut c = cfg(n, 1, false, root);
-    c.reads = reads.to_vec();
+    c.reads.clear();
+    c.reads.extend_from_slice(reads);
     must_ok(Driven::with(Sim::new(n, Faults::default()), Path::new("/sim"), c, root), "open store")
 }
 
 /// The record under `k` through `d`'s get (mapping at a first probe) and got: its bytes and
 /// namespace.
-fn read(d: &mut Driven<Sim, &Frame>, k: &Key) -> Option<(Vec<u8>, Namespace)> {
+fn read(d: &mut Driven<Sim, &Global>, k: &Key) -> Option<(Vec<u8>, Namespace)> {
     let found = must_ok(d.get(k), "a get with no failure")?;
     let got = d.got(found);
     Some((got.bytes.to_vec(), got.namespace))
@@ -3764,7 +3850,7 @@ fn refs(keys: core::ops::Range<u32>) -> Vec<RecordRef> {
 /// A trusted builder's segment in the public namespace, its bytes as they lie, in a source; the
 /// bytes are also [`seal_segment`]'s of the same records (the commit and the push's sealing are
 /// one writer).
-fn published(source: &LocalDir, builder: &Builder, root: &Frame) -> (Vec<u8>, ContentId) {
+fn published(source: &LocalDir, builder: &Builder, root: &Global) -> (Vec<u8>, ContentId) {
     let mut ci = driven(0, &reads(), root);
     for n in 0..8 {
         must_ok(ci.put(key(n), Namespace::PUBLIC, TAG, &value(n)), "put record");
@@ -3938,12 +4024,28 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
     assert_eq!(why, StoreError::Refused { segment: SegmentId(digest), why: Refused::Untrusted { signer: builder.public() } });
 
     // A namespace the store does not read is never asked of a source, nor answered from.
-    let why = must_err(other.fetch_missing(&mut source, &builder, org(), &keys), "a namespace the store does not read");
+    let why = must_err(
+        other.fetch_missing(&mut source, &builder, org(), &keys),
+        "a namespace the store does not read",
+    );
     assert!(matches!(why, StoreError::Other { .. }), "{why}");
-    { 
-        let mut found = must_ok(blaze_own::cap::try_from_elem(None, keys.len()), "allocate lookup results");
+    {
+        let mut found = must_ok(
+            {
+                let mut values = Vec::new();
+                values.try_reserve(keys.len()).map(|()| values)
+            }
+            .map(|mut values| {
+                values.resize(keys.len(), None);
+                values
+            }),
+            "allocate lookup results",
+        );
         must_ok(source.find(Namespace::LOCAL, &keys, &mut found), "find local records");
-        assert!(found.iter().all(Option::is_none), "a public segment answered for another namespace");
+        assert!(
+            found.iter().all(Option::is_none),
+            "a public segment answered for another namespace"
+        );
     }
 
     // A source that lies about the namespace: it answers a find of `LOCAL` with the public
@@ -4175,8 +4277,15 @@ fn scrubbing(seed: u64, segments: u32, cut_after: Option<u32>, plant: Plant) -> 
     sim.rot(&file, target.at, &[!was]);
 
     let holder = reader(&mut sim, 1, 2, &root);
-    assert_eq!(holder.store.proved_by_seal().len(), blaze_int::idx(segments), "boot 2 proves every segment by its seal");
-    let kept = must_some(keys_of[&rotted].clone().find(|&n| n != bad && !value(n).is_empty()), "another record");
+    assert_eq!(
+        holder.store.proved_by_seal().len(),
+        segments as usize,
+        "boot 2 proves every segment by its seal"
+    );
+    let kept = must_some(
+        keys_of[&rotted].clone().find(|&n| n != bad && !value(n).is_empty()),
+        "another record",
+    );
     let held = must_some(holder.store.get(&key(kept)), "mapped by the holder").bytes;
 
     // Walked to its end by some process (its flip may have been cut), and walked to its end
@@ -4297,8 +4406,14 @@ fn the_oracle_catches_a_segment_marked_scrubbed_before_its_walk_ends() {
 const SHARED: u32 = 900_000;
 
 /// A durable store over `sim` behind the handle, opened with `plant` at `boot`.
-fn handle(sim: Sim, n: u64, boot: u64, plant: Plant, root: &Frame) -> PlainStore<Sim, &Frame> {
-    must_ok(PlainStore::new(must_ok(Driven::planted(sim, Path::new("/sim"), cfg(n, boot, true, root), root, plant), "an open with no cut and no failure")), "made whole with no cut and no failure")
+fn handle(sim: Sim, n: u64, boot: u64, plant: Plant, root: &Global) -> PlainStore<Sim, &Global> {
+    must_ok(
+        PlainStore::new(must_ok(
+            Driven::planted(sim, Path::new("/sim"), cfg(n, boot, true, root), root, plant),
+            "an open with no cut and no failure",
+        )),
+        "made whole with no cut and no failure",
+    )
 }
 
 /// One history of the lanes (store-next.md, "Puts on every worker"): `workers` lanes put into
@@ -4309,17 +4424,23 @@ fn handle(sim: Sim, n: u64, boot: u64, plant: Plant, root: &Frame) -> PlainStore
 /// the generation it flipped to is this process's) reads back after every cut; no record is
 /// seen by another lane before its commit's flip; each worker sees its own puts at once; the
 /// key every worker put is one record of equal bytes.
-fn lanes(seed: u64, workers: u32, rounds: u32, cut_at: Option<Cut>, plant: Plant) -> Result<(), String> {
+fn lanes(
+    seed: u64,
+    workers: u32,
+    rounds: u32,
+    cut_at: Option<Cut>,
+    plant: Plant,
+) -> Result<(), String> {
     // A run of its own: its stores, and the reads' copies, in a frame of this run.
     let root = test_root();
     let mut boot = 1;
     let mut store = handle(Sim::new(seed, Faults::default()), 1, boot, plant, &root);
     store.writer().cut(cut_at);
     let mut promised: BTreeSet<u32> = BTreeSet::new();
-    { 
-        let mut ids = cap::Vec::<LaneId>::new();
+    {
+        let mut ids = Vec::<LaneId>::new();
         ids.extend((0..workers).map(|_| must_ok(store.lane(), "under the cap")));
-        let mut put = cap::Vec::<u32>::new();
+        let mut put = Vec::<u32>::new();
         let mut reader = must_ok(store.lane(), "under the cap");
         let mut cut = false;
         for round in 0..rounds {
@@ -4473,9 +4594,10 @@ fn two_builders_on_other_lanes_write_equal_segments() {
 
 /// A run of `n` test keys, sorted.
 fn run_of(n: u32) -> Vec<u8> {
-    { 
-        let mut entries = cap::Vec::new();
-        let rows = (0..n).map(|k| Entry { key: key(k).0, tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
+    {
+        let mut entries = Vec::new();
+        let rows =
+            (0..n).map(|k| Entry { key: key(k).0, tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
         entries.extend(rows);
         must_ok(format::sorted_run(&mut entries), "sort index entries")
     }
@@ -4563,8 +4685,8 @@ fn find_many_equals_find_by_for_every_key() {
         let count = run.len() / ENTRY;
         let take = tape.int_in(0..=200u32, "keys");
         let root = test_root();
-        { 
-            let mut keys = cap::Vec::new();
+        {
+            let mut keys = Vec::new();
             for _ in 0..take {
                 let k = tape.int_in(0..=n + 50, "key");
                 keys.push(key(k).0);
@@ -4633,8 +4755,8 @@ fn batch_pages(run: &[u8], keys: &[ContentId]) -> [(usize, usize); 3] {
 fn a_batch_touches_the_index_pages_its_keys_live_on() {
     let n = 1_000_000u32;
     let run = run_of(n);
-    { 
-        let mut keys = cap::Vec::new();
+    {
+        let mut keys = Vec::new();
         let mut checked = 0;
         for batch in [1u32, 64, 4096] {
             keys.clear();
@@ -4677,8 +4799,8 @@ fn a_lookup_finds_every_key_of_an_uneven_run() {
                 keys.insert(k);
             }
         }
-        let run = { 
-            let mut entries = cap::Vec::new();
+        let run = {
+            let mut entries = Vec::new();
             let rows = keys.iter().map(|k| Entry { key: ContentId(*k), tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
             entries.extend(rows);
             must_ok(format::sorted_run(&mut entries), "sort index entries")
@@ -4750,16 +4872,16 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
         settle(&mut sim, &mut w);
         assert!(matches!(w[0].store.take_committed(), Some(Ok(_))));
     }
-    { 
-        let mut placed = cap::Vec::new();
+    {
+        let mut placed = Vec::new();
         let rows = (0u32..).zip(order).map(|(slot, n)| Placement { slot, code: key(n).0 });
         placed.extend(rows);
         placed.push(Placement { slot: 5, code: key(400_000).0 });
         let image = StartupImage { manifest, placed };
-        let mut bytes = cap::Vec::new();
+        let mut bytes = Vec::new();
         image.encode_into(&mut bytes);
         let decoded = must_ok(StartupImage::decode_in(&bytes, &manifest), "decode startup image");
-        let mut again = cap::Vec::new();
+        let mut again = Vec::new();
         decoded.encode_into(&mut again);
         assert_eq!(bytes, again, "decode then encode is the same bytes");
         assert_eq!(decoded, image);
@@ -4789,12 +4911,12 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
         again[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
         match StartupImage::decode_in(&again, &manifest) {
             Err(ImageError::Short { len, wanted }) => {
-                assert_eq!(len, blaze_int::Cast::<usize, u64>::widen(again.len()));
+                assert_eq!(len, again.len() as u64);
                 assert_eq!(wanted, 48 + 40 * u64::from(u32::MAX));
             }
             got => panic!("an impossible startup row count was not refused: {got:?}"),
         }
-        let mut reads = cap::Vec::new();
+        let mut reads = Vec::new();
         must_ok(image.read_order(|k| w[0].store.locate(k), &mut reads), "order startup reads");
         assert_eq!(reads.len(), 5, "the key the store does not hold is left out");
         for pair in reads.windows(2) {
@@ -4863,8 +4985,17 @@ fn daemon_reclaim_between_requests_drops_kept_arenas_and_preserves_mapped_segmen
 
     // 1. Visibility::InArena (shared arenas accumulated in kept_arenas).
     let root = test_root();
-    let store = must_ok(super::driven::Driven::with(Sim::new(72, Faults::default()), Path::new("/sim"), cfg(0, 1, false, &root), &root), "open store");
-    let mut lent = Lent::with_visibility(store, &root, Visibility::InArena { shared: blaze_mem::Kept(blaze_mem::Tag::Store) });
+    let store = must_ok(
+        super::driven::Driven::with(
+            Sim::new(72, Faults::default()),
+            Path::new("/sim"),
+            cfg(0, 1, false, &root),
+            &root,
+        ),
+        "open store",
+    );
+    let mut lent =
+        Lent::with_visibility(store, &root, Visibility::InArena { shared: std::alloc::Global });
     must_ok(lent.map_all_for_maintenance(), "map segments for maintenance");
 
     // Two commits where own puts are borrowed via `get` before commit -> 2 kept_arenas.
@@ -4984,35 +5115,49 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     let piece_bytes = 2048usize;
     let window_cap = u64::from(COMMIT_PIECES_IN_FLIGHT) * ((piece_bytes as u64));
     let root = test_root();
-    let base = ((seed as u32)) * 100;
+    let base = (seed as u32) * 100;
 
-    // All payloads live in the frame through both commit paths and the seal oracle.
-    let mut expected = blaze_own::FixedVec::<(Key, &[u8]), 26>::new();
+    // The owned payloads remain stable through both commit paths and the seal oracle.
+    let mut expected: Vec<(Key, Vec<u8>)> = Vec::with_capacity(26);
     for i in 0..12u32 {
         let k = key(1000 + base + i);
-        let v = root.alloc_slice_fill_with(700 + (i as usize) * 53, |_| (i * 31 + (seed as u32)).to_le_bytes()[0]);
+        let mut v = vec![(i * 31 + seed as u32).to_le_bytes()[0]; 700 + i as usize * 53];
         v[0] = must_ok(u8::try_from(i), "value fits u8");
-        must_ok(expected.push((k, v)), "twelve store puts");
+        expected.push((k, v));
     }
     // External worker batch, including a 10 KiB record larger than piece_bytes.
     let mut batch = Batch::new(Namespace::LOCAL);
     for i in 0..6u32 {
         let k = key(2000 + base + i);
-        let v = if i == 0 {
-            root.alloc_slice_fill_with(10_333, |j| (j * 17 + (seed as usize)).to_le_bytes()[0])
+        let v: Vec<u8> = if i == 0 {
+            (0..10_333).map(|j: usize| (j * 17 + seed as usize).to_le_bytes()[0]).collect()
         } else {
-            root.alloc_slice_fill_with(1_300 + (i as usize) * 211, |j| (j * 13 + (i as usize)).to_le_bytes()[0])
+            (0..1_300 + i as usize * 211)
+                .map(|j: usize| (j * 13 + i as usize).to_le_bytes()[0])
+                .collect()
         };
-        batch.put(k, TAG, v).map_err(|why| super::oracle_text("batch put", why))?;
-        must_ok(expected.push((k, v)), "six batch puts");
+        batch.put(k, TAG, &v).map_err(|why| super::oracle_text("batch put", why))?;
+        expected.push((k, v));
     }
     // Lent records share their immutable bytes with the expected values.
-    let lent_recs: &[LentRecord<'_>] = root.alloc_slice_fill_with(8, |i| {
+    for i in 0..8 {
         let k = key(3000 + base + must_ok(u32::try_from(i), "value fits u32"));
-        let bytes: &[u8] = root.alloc_slice_fill_with(1_900 + i * 173, |j| (j * 7 + (seed as usize)).to_le_bytes()[0]);
-        must_ok(expected.push((k, bytes)), "eight lent records");
-        LentRecord { key: k, namespace: Namespace::LOCAL, tag: TAG, bytes, crc: record_crc(&k.0, TAG, bytes), refresh: false }
-    });
+        let bytes =
+            (0..1_900 + i * 173).map(|j: usize| (j * 7 + seed as usize).to_le_bytes()[0]).collect();
+        expected.push((k, bytes));
+    }
+    let lent_recs: Vec<LentRecord<'_>> = expected
+        .iter()
+        .skip(18)
+        .map(|(k, bytes)| LentRecord {
+            key: *k,
+            namespace: Namespace::LOCAL,
+            tag: TAG,
+            bytes,
+            crc: record_crc(&k.0, TAG, bytes),
+            refresh: false,
+        })
+        .collect();
 
     // Meter every seg-* WriteAt during streamed commit via `Sim` + `Meter`.
     let mut sim = Sim::new(seed.wrapping_add(17), Faults::default());
@@ -5030,7 +5175,7 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     meter.on = true;
     actors[0]
         .store
-        .commit_records(&[&batch], lent_recs, sim.wall_ns(), &mut actors[0].effects)
+        .commit_records(&[&batch], &lent_recs, sim.wall_ns(), &mut actors[0].effects)
         .map_err(|why| super::oracle_text("commit_records", why))?;
     loop {
         for e in &actors[0].effects {
@@ -5044,7 +5189,14 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
         let wall = sim.wall_ns();
         for c in done.drain(..) {
             meter.done(c.tag.0);
-            actors[0].store.complete_with_par(c, wall, &[&batch], lent_recs, &Serial, &mut actors[0].effects);
+            actors[0].store.complete_with_par(
+                c,
+                wall,
+                &[&batch],
+                &lent_recs,
+                &Serial,
+                &mut actors[0].effects,
+            );
         }
     }
     meter.on = false;
@@ -5062,9 +5214,11 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
         return Err("the commit meter: single WriteAt exceeded piece_bytes".into());
     }
     // Verify byte-for-byte equality with `seal_segment`!
-    let refs = root.alloc_slice_from_iter(expected.iter().map(|(k, v)| (RecordRef { key: k.0, tag: TAG }, *v)));
+    let refs: Vec<_> =
+        expected.iter().map(|(k, v)| (RecordRef { key: k.0, tag: TAG }, v.as_slice())).collect();
     let mut sealed_bytes = Vec::new();
-    let _described = seal_segment(Namespace::LOCAL, refs, &mut sealed_bytes).map_err(|why| super::oracle_text("seal_segment", why))?;
+    let _described = seal_segment(Namespace::LOCAL, &refs, &mut sealed_bytes)
+        .map_err(|why| super::oracle_text("seal_segment", why))?;
     let seg_id = committed.segments.first().copied().ok_or("no segment committed")?;
     let seg_path = format!("plain/seg-{seg_id:016x}");
     let disk = sim.contents(&must_some(FileName::new(&seg_path), "seg path"));
@@ -5081,10 +5235,13 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     for (k, v) in expected.iter().take(12) {
         driven.put(*k, Namespace::LOCAL, TAG, v).map_err(|why| super::oracle_text("driven put", why))?;
     }
-    driven.commit_records(&[&batch], lent_recs).map_err(|why| super::oracle_text("driven commit", why))?;
+    driven
+        .commit_records(&[&batch], &lent_recs)
+        .map_err(|why| super::oracle_text("driven commit", why))?;
     for (k, v) in expected.iter() {
-        let got = driven.get(k).map_err(|why| super::oracle_text("get", why))?.ok_or("missing key")?;
-        if driven.got(got).bytes != *v {
+        let got =
+            driven.get(k).map_err(|why| super::oracle_text("get", why))?.ok_or("missing key")?;
+        if driven.got(got).bytes != v.as_slice() {
             return Err("record payload mismatch".into());
         }
     }

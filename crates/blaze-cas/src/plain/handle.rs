@@ -16,7 +16,6 @@
 //! table. A record is visible to its own worker from its put, and to every other reader from
 //! its commit's flip; never before.
 
-use blaze_own::cap::VecCompat;
 use core::{
     alloc::Allocator,
     sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -26,13 +25,13 @@ use std::{alloc::Global, sync::Arc, thread::ThreadId};
 use blaze_core::{Driver, Mapping, Native};
 use papaya::HashMap as SharedMap;
 use parking_lot::Mutex;
-use blaze_int::Int;
-use blaze_own::CachePadded;
-use blaze_own::Share;
-use blaze_own::cap;
+
 use blaze_keyed::{
     kind::{Key as KeyOf, Kind, Namespace, Tag},
-    store::{Compacted, ENTRY, Generation, HEADER, Holder, Put, Read, RootRef, SegmentId, Store, StoreError, TwoValues},
+    store::{
+        Compacted, ENTRY, Generation, HEADER, Holder, Put, Read, RootRef, SegmentId, Store,
+        StoreError, TwoValues,
+    },
 };
 
 use super::{
@@ -79,8 +78,8 @@ impl Mapped {
 
     fn payload(&self, entry: &Entry) -> Option<&[u8]> {
         let Ok(start) = usize::try_from(entry.at) else { return None };
-        let end = start.checked_add(entry.len.widen_to::<usize>())?;
-        if start < HEADER || end.widen_to::<u64>() > self.seg.index_at {
+        let end = start.checked_add((entry.len as usize))?;
+        if start < HEADER || (end as u64) > self.seg.index_at {
             return None;
         }
         self.map.bytes().get(start..end)
@@ -117,15 +116,15 @@ impl Lane {
 /// The plain store, as one process holds it: lock-free reads, a lane per worker for puts, one
 /// writer for the commit and compaction.
 pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
-    writer: CachePadded<Mutex<Driven<D, A>>>,
+    writer: Mutex<Driven<D, A>>,
     /// Index `i` is the `i`th segment mapped; written under the writer's lock, read without it.
     table: SharedMap<usize, Mapped, foldhash::fast::FixedState>,
     /// Shared mapped `ribbon` sidecar handle (immutable after open; zero-lock reads).
     sidecars: Option<SidecarMapped>,
     /// How many of `table`'s indexes are in: published with `Release` after their inserts.
-    len: CachePadded<AtomicUsize>,
+    len: AtomicUsize,
     /// Published after replacement mappings are visible and before any old row is retired.
-    table_epoch: CachePadded<AtomicU64>,
+    table_epoch: AtomicU64,
     /// The namespaces a read asks, in order.
     reads: Vec<Namespace>,
     /// The namespaces written, in order: each lane holds one batch for each.
@@ -135,16 +134,16 @@ pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorCl
     /// which [`Driven::machine`] may have grown since.
     needles: MachineNeedles<A>,
     /// The lanes, by index; insert-only, each a lock its worker and the commit take.
-    lanes: SharedMap<usize, CachePadded<Mutex<Lane>>, foldhash::fast::FixedState>,
+    lanes: SharedMap<usize, Mutex<Lane>, foldhash::fast::FixedState>,
     /// The next lane's index.
-    next_lane: CachePadded<AtomicUsize>,
+    next_lane: AtomicUsize,
     /// The lane of each thread that put through [`Store::put`].
     by_thread: SharedMap<ThreadId, usize, foldhash::fast::FixedState>,
     /// The generation the table holds, for the proof of a record read from a lane.
-    generation: CachePadded<AtomicU64>,
+    generation: AtomicU64,
     /// Successful commits published before any flushed batch is let go. A reader or putter
     /// that misses in the table and then in its lane across publication probes again.
-    released: CachePadded<AtomicU64>,
+    released: AtomicU64,
 }
 
 impl<A: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<Native, A> {
@@ -168,19 +167,19 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
         let needles = driven.core().needles().clone();
         let sidecars = driven.core().sidecar_shared_mapped();
         let it = PlainStore {
-            writer: CachePadded::new(Mutex::new(driven)),
+            writer: Mutex::new(driven),
             table: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
             sidecars,
-            len: CachePadded::new(AtomicUsize::new(0)),
-            table_epoch: CachePadded::new(AtomicU64::new(0)),
+            len: AtomicUsize::new(0),
+            table_epoch: AtomicU64::new(0),
             reads,
             writes,
             needles,
             lanes: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
-            next_lane: CachePadded::new(AtomicUsize::new(0)),
+            next_lane: AtomicUsize::new(0),
             by_thread: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
-            generation: CachePadded::new(AtomicU64::new(0)),
-            released: CachePadded::new(AtomicU64::new(0)),
+            generation: AtomicU64::new(0),
+            released: AtomicU64::new(0),
         };
         it.refresh(&it.writer.lock())?;
         Ok(it)
@@ -189,7 +188,7 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
     /// The writer back, the handle let go of (a test's simulation, crashed and opened again).
     /// Puts not committed are dropped with their lanes.
     pub fn into_writer(self) -> Driven<D, S> {
-        self.writer.into_inner().into_inner()
+        self.writer.into_inner()
     }
 
     /// What the writer mapped since the last refresh, into the table; called under the
@@ -198,9 +197,13 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
         let core = writer.core();
         let generation = Generation(core.generation());
         let rows = core.named_rows();
-        { 
-            let mut live_ids = cap::Vec::with_capacity(rows.len());
-            live_ids.extend(rows.iter().filter(|it| it.local && !core.is_segment_dropped(it.id)).map(|it| it.digest));
+        {
+            let mut live_ids = Vec::with_capacity(rows.len());
+            live_ids.extend(
+                rows.iter()
+                    .filter(|it| it.local && !core.is_segment_dropped(it.id))
+                    .map(|it| it.digest),
+            );
             live_ids.sort_unstable();
             let is_live = |seg: &Segment| live_ids.binary_search(&seg.digest).is_ok();
             let from = self.len.load(Ordering::Relaxed);
@@ -215,7 +218,7 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
                     at,
                     Mapped {
                         seg,
-                        map: proved.mapping().share(),
+                        map: proved.mapping().clone(),
                         proof: proved.proof(generation),
                         sidecar,
                         live: AtomicBool::new(is_live(&seg)),
@@ -232,7 +235,7 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
             }
             // A replacement may itself be an old, resurrected mapping. Activate all
             // such rows before retiring anything, just as for newly inserted rows.
-            let mut retired = cap::Vec::new();
+            let mut retired = Vec::new();
             for at in 0..from {
                 if let Some(mapped) = table.get(&at) {
                     let want = is_live(&mapped.seg);
@@ -312,7 +315,7 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
         open.extend(self.writes.iter().map(|it| Held::new(*it)));
         let lanes = self.lanes.pin();
         let lane = Mutex::new(Lane { open, flushing: None });
-        if lanes.try_insert(id, CachePadded::new(lane)).is_err() {
+        if lanes.try_insert(id, lane).is_err() {
             return Err(StoreError::Other { what: "duplicate lane id" });
         }
         Ok(LaneId(id))
@@ -338,7 +341,14 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
     /// committed or held in the lane is [`Put::Same`]; other bytes under the key there are a
     /// [`PutError::Mismatch`]. Another lane holding the key is not looked at: the commit lays
     /// one record for equal bytes, and refuses other bytes as two values.
-    pub fn put_in(&self, lane: LaneId, key: Key, namespace: Namespace, tag: Tag, value: &[u8]) -> Result<Put, PutError> {
+    pub fn put_in(
+        &self,
+        lane: LaneId,
+        key: Key,
+        namespace: Namespace,
+        tag: Tag,
+        value: &[u8],
+    ) -> Result<Put, PutError> {
         if !self.writes.contains(&namespace) {
             return Err(PutError::NotWritable { namespace });
         }
@@ -377,13 +387,17 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
         // A failed commit must be able to restore both batches in one offset space.
         let flushing = state.flushing.iter().flat_map(|it| it.iter())
             .find(|it| it.batch().namespace() == namespace).map_or(0, |it| it.batch().bytes());
-        let held = state.open.iter_mut().find(|it| it.batch().namespace() == namespace)
+        let held = state
+            .open
+            .iter_mut()
+            .find(|it| it.batch().namespace() == namespace)
             .ok_or(PutError::NotWritable { namespace })?;
-        let end = flushing.saturating_add(held.batch().bytes()).saturating_add(value.len().widen_to::<u64>());
-        if (end > format::OFFSET_MOST || format::aligned(end) > (usize::MAX >> 1).widen_to::<u64>())
+        let end =
+            flushing.saturating_add(held.batch().bytes()).saturating_add((value.len() as u64));
+        if (end > format::OFFSET_MOST || format::aligned(end) > ((usize::MAX >> 1) as u64))
             && held.get(&key).is_none()
         {
-            return Err(PutError::TooLong { key, len: value.len().widen_to::<u64>() });
+            return Err(PutError::TooLong { key, len: (value.len() as u64) });
         }
         held.put(key, tag, value)
     }
@@ -431,14 +445,14 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
         // Each lane's batches, moved out for this commit and kept readable by its worker; a
         // lane's lock is held for the swap only, so its worker puts on into a fresh batch.
         let lanes = self.lanes.pin();
-        { 
-            let mut ordered = cap::Vec::new();
+        {
+            let mut ordered = Vec::new();
             ordered.extend(lanes.iter());
             ordered.sort_unstable_by_key(|&(id, _)| *id);
             if ordered.iter().any(|(_, lane)| lane.lock().flushing.is_some()) {
                 return Err(StoreError::Busy { phase: "finishing a previous lane commit" });
             }
-            let mut taken = cap::Vec::new();
+            let mut taken = Vec::new();
             for &(_, lane) in ordered.iter() {
                 let mut state = lane.lock();
                 if !state.holds() {
@@ -452,7 +466,7 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
                 taken.push((lane, flushing));
             }
             let outcome = {
-                let mut batches = cap::Vec::new();
+                let mut batches = Vec::new();
                 for (_, held) in taken.iter() {
                     batches.extend(held.iter().map(|it| it.batch()).filter(|it| !it.is_empty()));
                 }
@@ -507,8 +521,22 @@ fn own_proof(generation: u64) -> Proof {
 
 /// A read of kind `asked` at `key`, which holds `held_len` bytes of kind `held_tag` (rule 21):
 /// no value of the read's to compare, so no length and no differing byte.
-fn read_of_another_kind(key: blaze_ids::ContentId, asked: Tag, held: Holder, held_tag: Tag, held_len: usize) -> TwoValues {
-    TwoValues { key, tag: asked, len: None, held_tag, held_len: held_len.widen_to::<u64>(), held, differs_at: None }
+fn read_of_another_kind(
+    key: blaze_ids::ContentId,
+    asked: Tag,
+    held: Holder,
+    held_tag: Tag,
+    held_len: usize,
+) -> TwoValues {
+    TwoValues {
+        key,
+        tag: asked,
+        len: None,
+        held_tag,
+        held_len: (held_len as u64),
+        held,
+        differs_at: None,
+    }
 }
 
 /// `entry`'s payload in `mapped`, copied into `frame`, with its tag and proof.
@@ -557,7 +585,13 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> Store for Pl
         }
         let Some((mapped, entry)) = found else { return Ok(None) };
         if entry.tag != K::TAG {
-            return Err(StoreError::TwoValues(read_of_another_kind(key.id(), K::TAG, Holder::Committed, entry.tag, entry.len.widen_to::<usize>())));
+            return Err(StoreError::TwoValues(read_of_another_kind(
+                key.id(),
+                K::TAG,
+                Holder::Committed,
+                entry.tag,
+                (entry.len as usize),
+            )));
         }
         let bytes = mapped.payload(&entry).ok_or(StoreError::Layout {
             segment: SegmentId(mapped.seg.digest), what: "record outside its payload area", at: entry.at,
@@ -588,8 +622,8 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> Store for Pl
         // The lanes' puts first, so the compaction's commit holds only its root.
         self.commit_lanes()?;
         let mut writer = self.writer.lock();
-        { 
-            let mut keys = cap::Vec::with_capacity(roots.len());
+        {
+            let mut keys = Vec::with_capacity(roots.len());
             keys.extend(roots.iter().map(|it| Key(it.key)));
             writer.root("compact", &keys)?;
         }

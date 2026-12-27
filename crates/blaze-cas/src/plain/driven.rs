@@ -2,7 +2,6 @@
 //! one, or the simulation in tests), reads into a caller's buffer by `pread`, the fetch-on-miss
 //! seam (blaze-keyed's [`Source`] and [`Verifier`]: one home, rule 30).
 
-use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, ops::Range, time::Duration};
 // Rust std's, each a bstd gap of the native driver (the report of 2026-11-27's wave): the
 // effect queues' process heap (blaze-core's `Driver`), the pread files, the paths, the pid.
@@ -14,15 +13,18 @@ use std::{
     sync::Arc,
 };
 
-use blaze_core::{Completion, Driver, Done, Effect, FileName, LockMode, Native, Tag as EffectTag, wait::Deadline};
+use blaze_core::{
+    Completion, Done, Driver, Effect, FileName, LockMode, Native, Tag as EffectTag, wait::Deadline,
+};
 use blaze_ids::ContentId;
-use blaze_int::Int;
-use blaze_own::Share;
-use blaze_own::cap;
+
 use blaze_keyed::{
     exec::RecordRef,
     kind::{Namespace, Tag},
-    store::{ENTRY, FOOTER, HEADER, Holder, Located, Put, Refused, SegmentId, SegmentLen, SegmentRef, Source, Statement, StoreError, StoreFile, TwoValues, Verifier},
+    store::{
+        ENTRY, FOOTER, HEADER, Holder, Located, Put, Refused, SegmentId, SegmentLen, SegmentRef,
+        Source, Statement, StoreError, StoreFile, TwoValues, Verifier,
+    },
 };
 
 use super::{
@@ -73,7 +75,11 @@ fn file_read_exact_at(file: &std::fs::File, out: &mut [u8], at: u64) -> std::io:
 }
 
 #[cfg(windows)]
-fn file_read_exact_at(file: &std::fs::File, mut out: &mut [u8], mut at: u64) -> std::io::Result<()> {
+fn file_read_exact_at(
+    file: &std::fs::File,
+    mut out: &mut [u8],
+    mut at: u64,
+) -> std::io::Result<()> {
     use std::os::windows::fs::FileExt as _;
     while !out.is_empty() {
         let n = file.seek_read(out, at)?;
@@ -86,7 +92,7 @@ fn file_read_exact_at(file: &std::fs::File, mut out: &mut [u8], mut at: u64) -> 
         out = out.get_mut(n..).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::InvalidData, "positioned read exceeded its buffer")
         })?;
-        at = at.checked_add(n.widen_to::<u64>()).ok_or_else(|| {
+        at = at.checked_add((n as u64)).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "positioned read offset overflow")
         })?;
     }
@@ -146,7 +152,12 @@ impl LocalDir {
 
 
 impl Source for LocalDir {
-    fn find(&mut self, namespace: Namespace, keys: &[RecordRef], found: &mut [Option<Located>]) -> Result<(), StoreError> {
+    fn find(
+        &mut self,
+        namespace: Namespace,
+        keys: &[RecordRef],
+        found: &mut [Option<Located>],
+    ) -> Result<(), StoreError> {
         if found.len() != keys.len() {
             return Err(StoreError::Other { what: "a find's answer is one slot for each key asked" });
         }
@@ -162,8 +173,8 @@ impl Source for LocalDir {
             }
             Ok(entries) => entries,
         };
-        { 
-            let mut digests = cap::Vec::new();
+        {
+            let mut digests = Vec::new();
             for path in entries {
                 let name = path.file_name().unwrap_or_default();
                 if let Some(stem) = name.to_str().and_then(|it| it.strip_suffix(".seg")) {
@@ -206,7 +217,7 @@ impl Source for LocalDir {
                 let mut head = [0u8; HEADER];
                 let mut foot = [0u8; FOOTER];
                 read_file(0, &mut head)?;
-                read_file(len - FOOTER.widen_to::<u64>(), &mut foot)?;
+                read_file(len - (FOOTER as u64), &mut foot)?;
                 let Some(described) = format::describe(&head, &foot, len) else {
                     return Err(StoreError::Layout { segment, what: "a local source's file is not a plain segment of this format", at: 0 });
                 };
@@ -221,7 +232,7 @@ impl Source for LocalDir {
                     let index_at = described.index_at;
                     let hit = format::find_ranged(segment, described.count, &key.key, |at, out| read_file(index_at + at, out))?;
                     if let Some((_, entry)) = hit {
-                        if entry.at < HEADER.widen_to::<u64>() || entry.at.checked_add(u64::from(entry.len)).map_or(true, |end| end > index_at) {
+                        if entry.at < (HEADER as u64) || entry.at.checked_add(u64::from(entry.len)).map_or(true, |end| end > index_at) {
                             return Err(StoreError::Layout { segment, what: "a local source's record is outside the payload area", at: entry.at });
                         }
                         if entry.tag != key.tag {
@@ -236,10 +247,19 @@ impl Source for LocalDir {
         }
     }
 
-    fn fetch_into(&mut self, segment: &SegmentRef, range: Range<u64>, out: &mut [u8]) -> Result<(), StoreError> {
+    fn fetch_into(
+        &mut self,
+        segment: &SegmentRef,
+        range: Range<u64>,
+        out: &mut [u8],
+    ) -> Result<(), StoreError> {
         let wanted = range.end.saturating_sub(range.start);
-        if range.start > range.end || range.end > segment.size() || out.len().widen_to::<u64>() != wanted {
-            return Err(StoreError::Fetched { segment: segment.digest(), len: out.len().widen_to::<u64>(), wanted });
+        if range.start > range.end || range.end > segment.size() || (out.len() as u64) != wanted {
+            return Err(StoreError::Fetched {
+                segment: segment.digest(),
+                len: (out.len() as u64),
+                wanted,
+            });
         }
         self.read_at(&segment.digest().0, range.start, out)
     }
@@ -313,7 +333,12 @@ pub(crate) enum Cut {
     AtFlip,
 }
 
-fn open_for_pread(root: &Path, files: &mut BTreeMap<FileName, std::fs::File>, id: u64, file: &FileName) -> Result<(), StoreError> {
+fn open_for_pread(
+    root: &Path,
+    files: &mut BTreeMap<FileName, std::fs::File>,
+    id: u64,
+    file: &FileName,
+) -> Result<(), StoreError> {
     if !files.contains_key(file) {
         let path = root.join(file.as_str());
         let opened = std::fs::File::open(&path).map_err(|e| StoreError::Io {
@@ -321,7 +346,7 @@ fn open_for_pread(root: &Path, files: &mut BTreeMap<FileName, std::fs::File>, id
             file: StoreFile::Segment { id },
             error: format!("{}: {e}", path.display()),
         })?;
-        files.insert(file.share(), opened);
+        files.insert(file.clone(), opened);
     }
     Ok(())
 }
@@ -370,8 +395,11 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<Native, A> {
         let seg_id = format::segment_id(&placed.segment);
         // A staged mapping can be renamed after open_files passed it.
         open_for_pread(&self.root, &mut self.files, seg_id, &placed.file)?;
-        let file = self.files.get(&placed.file).ok_or(StoreError::Unfinished { what: "opening a mapped segment for pread" })?;
-        let len = placed.len.widen_to::<usize>();
+        let file = self
+            .files
+            .get(&placed.file)
+            .ok_or(StoreError::Unfinished { what: "opening a mapped segment for pread" })?;
+        let len = (placed.len as usize);
         out.try_reserve_exact(len.saturating_sub(out.len())).map_err(|e| StoreError::Io {
             doing: "allocating a record for pread",
             file: StoreFile::Segment { id: seg_id },
@@ -552,7 +580,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
         // Several opens can share the process's PID and nonce. Reserve once
         // per driver before submitting the initial read and map requests.
-        static NEXT_OWNER: blaze_own::CachePadded<AtomicU32> = blaze_own::CachePadded::new(AtomicU32::new(0));
+        static NEXT_OWNER: AtomicU32 = AtomicU32::new(0);
         let Ok(previous) = NEXT_OWNER.try_update(Relaxed, Relaxed, |n| n.checked_add(1)) else {
             return Err(StoreError::Other { what: "private segment owner space exhausted" });
         };
@@ -595,7 +623,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         if self.core.report().lost.is_empty() || self.core.keeps_holed_root() {
             return Ok(());
         }
-        { 
+        {
             let holed = self.core.holed_roots();
             if holed.is_empty() {
                 return Ok(());
@@ -694,7 +722,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         // leaves the canonical verified BLPS lookup available.
         let doing = "opening the extent directory";
         match self.extent_effect(doing, |tag| {
-            Effect::Map { file: file.share(), extent: blaze_core::Extent::Whole, tag }
+            Effect::Map { file: file.clone(), extent: blaze_core::Extent::Whole, tag }
         })? {
             Done::Mapped(map) => self.core.restore_extents(map.bytes(), from),
             Done::Failed(error) => {
@@ -921,13 +949,21 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
     /// `BTreeMap` lookup per namespace), then the rows in probe order (a binary search of each
     /// row's sorted entries, until a hit). An indexed root names its indexes alone here; what an
     /// index holds is not looked for. Counted in [`super::PutPath::root_probes`].
-    pub(crate) fn root_names_held(&mut self, name: &str, keys: &[Key], own: &dyn Fn(&Key) -> bool) -> Result<(), StoreError> {
+    pub(crate) fn root_names_held(
+        &mut self,
+        name: &str,
+        keys: &[Key],
+        own: &dyn Fn(&Key) -> bool,
+    ) -> Result<(), StoreError> {
         // Bounded before any probe: the bound the root's own setting refuses past
         // (`ROOT_KEYS_MOST` direct records, `ROOT_INDEXES_MOST` indexes: equal).
         if keys.len() > super::core::ROOT_KEYS_MOST {
-            return Err(StoreError::IndexOver { keys: keys.len().widen_to::<u64>(), most: super::core::ROOT_KEYS_MOST.widen_to::<u64>() });
+            return Err(StoreError::IndexOver {
+                keys: (keys.len() as u64),
+                most: (super::core::ROOT_KEYS_MOST as u64),
+            });
         }
-        self.core.count_root_probes(keys.len().widen_to::<u64>());
+        self.core.count_root_probes((keys.len() as u64));
         for key in keys {
             if own(key) || self.get_hinted_for(key, None, ReadPurpose::RootDependency)?.is_some() {
                 continue;
@@ -1348,13 +1384,18 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         if self.driver.in_flight() != 0 || !self.own.is_empty() || !self.effects.is_empty() {
             return Err(StoreError::Busy { phase: "reading the head generation" });
         }
-        let head = self.core.head_file().share();
+        let head = self.core.head_file().clone();
         // `Effect::Stat` always resolves `head` by path (`OP_STATX` on Linux `io_uring`), whereas
         // `Effect::Read` may read from a kept descriptor in `Uring::names` if `head` was
         // unlinked externally (e.g. `blaze clean --store`). Carrying `(dev, ino)` from `Stat`
         // guarantees any replaced `head` inode produces a distinct `HeadIdentity`.
-        self.effects.push(Effect::Stat { file: head.share(), tag: stat_tag });
-        self.effects.push(Effect::Read { file: head, at: 0, len: format::HEAD_LEN + 1, tag: read_tag });
+        self.effects.push(Effect::Stat { file: head.clone(), tag: stat_tag });
+        self.effects.push(Effect::Read {
+            file: head,
+            at: 0,
+            len: format::HEAD_LEN + 1,
+            tag: read_tag,
+        });
         self.run("reading the head generation")?;
         let mut head_stat: Option<Option<(u64, u64)>> = None;
         let mut read_bytes = None;
@@ -1483,24 +1524,32 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
     /// The fetch buffer is the global heap, not the caller's frame: the bytes are handed to the
     /// segment's write ([`Effect::WriteUnsynced`] owns a `Vec<u8>` of the global heap), so a
     /// frame's buffer would be copied once more.
-    pub fn fetch_missing(&mut self, source: &mut dyn Source, verifier: &dyn Verifier, namespace: Namespace, keys: &[RecordRef]) -> Result<Vec<u64, A>, StoreError> {
+    pub fn fetch_missing(
+        &mut self,
+        source: &mut dyn Source,
+        verifier: &dyn Verifier,
+        namespace: Namespace,
+        keys: &[RecordRef],
+    ) -> Result<Vec<u64, A>, StoreError> {
         if !self.core.reads().contains(&namespace) {
             return Err(StoreError::Other { what: "a fetch from a namespace this store does not read: a key is never answered from a namespace the caller did not ask for" });
         }
         // What is held is asked of every row, not of the mapped ones alone.
         self.map_all_for_maintenance()?;
         let output_alloc = self.core.alloc().clone();
-        { 
+        {
             let segments = {
-                let mut missing = cap::Vec::new();
+                let mut missing = Vec::new();
                 missing.try_reserve_exact(keys.len()).map_err(|e| StoreError::Io {
-                    doing: "allocating missing fetch records", file: StoreFile::Directory, error: format!("{} records: {e}", keys.len()),
+                    doing: "allocating missing fetch records",
+                    file: StoreFile::Directory,
+                    error: format!("{} records: {e}", keys.len()),
                 })?;
                 for ask in keys {
                     match self.core.get_in(&[namespace], &Key(ask.key)) {
                         None => missing.push(*ask),
                         Some(got) if got.tag != ask.tag => return Err(StoreError::TwoValues(TwoValues {
-                            key: ask.key, tag: ask.tag, len: None, held_tag: got.tag, held_len: got.bytes.len().widen_to::<u64>(),
+                            key: ask.key, tag: ask.tag, len: None, held_tag: got.tag, held_len: (got.bytes.len() as u64),
                             held: if self.core.held_get(namespace, &Key(ask.key)).is_some() { Holder::ThisProcess } else { Holder::Committed },
                             differs_at: None,
                         })),
@@ -1515,17 +1564,21 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
                 if missing.is_empty() {
                     return Ok(Vec::new_in(output_alloc.clone()));
                 }
-                let mut found = cap::Vec::new();
+                let mut found = Vec::new();
                 found.try_reserve_exact(missing.len()).map_err(|e| StoreError::Io {
-                    doing: "allocating fetch locations", file: StoreFile::Directory, error: format!("{} locations: {e}", missing.len()),
+                    doing: "allocating fetch locations",
+                    file: StoreFile::Directory,
+                    error: format!("{} locations: {e}", missing.len()),
                 })?;
                 found.resize(missing.len(), None);
                 source.find(namespace, &missing, &mut found)?;
                 fetch_segments(&found)?
             };
-            let mut wanted = cap::Vec::new();
+            let mut wanted = Vec::new();
             wanted.try_reserve_exact(segments.len()).map_err(|e| StoreError::Io {
-                doing: "allocating fetch references", file: StoreFile::Directory, error: format!("{} segments: {e}", segments.len()),
+                doing: "allocating fetch references",
+                file: StoreFile::Directory,
+                error: format!("{} segments: {e}", segments.len()),
             })?;
             wanted.extend(segments.into_values());
             self.pull(source, verifier, namespace, &wanted)
@@ -1534,7 +1587,13 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
 
     /// Fetches whole segments a source names (a bundle: std for a toolchain, target and cfg
     /// set), each verified and checked as [`Driven::fetch_missing`] says, and names them here.
-    pub fn pull(&mut self, source: &mut dyn Source, verifier: &dyn Verifier, namespace: Namespace, wanted: &[SegmentRef]) -> Result<Vec<u64, A>, StoreError> {
+    pub fn pull(
+        &mut self,
+        source: &mut dyn Source,
+        verifier: &dyn Verifier,
+        namespace: Namespace,
+        wanted: &[SegmentRef],
+    ) -> Result<Vec<u64, A>, StoreError> {
         // The adopted segments are mapped as their flip lands: a whole store.
         self.map_all_for_maintenance()?;
         let mut adopted = Vec::new_in(self.core.alloc().clone());
@@ -1588,7 +1647,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
                     segment, what: "fetched record offset exceeds the address space", at: entry.at,
                 })?;
                 let payload = bytes.get(at..)
-                    .and_then(|tail| tail.get(..entry.len.widen_to::<usize>()))
+                    .and_then(|tail| tail.get(..(entry.len as usize)))
                     .ok_or(StoreError::Layout { segment, what: "truncated fetched record", at: entry.at })?;
                 if format::record_crc(&entry.key, entry.tag, payload) != entry.crc {
                     return Err(StoreError::Layout { segment, what: "record CRC-32C mismatch", at: entry.at });
@@ -1598,8 +1657,8 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
                 segment, what: "missing segment footer", at: described.index_at,
             })?;
             let temp = self.core.fresh_pull_temp()?;
-            let write = Effect::WriteUnsynced { file: temp.share(), bytes, tag: write_tag };
-            let barrier = Effect::Barrier { file: temp.share(), tag: barrier_tag };
+            let write = Effect::WriteUnsynced { file: temp.clone(), bytes, tag: write_tag };
+            let barrier = Effect::Barrier { file: temp.clone(), tag: barrier_tag };
             adopted.push((seg, Some(temp)));
             #[cfg(test)]
             let ignore_broken = self.core.plant() == super::core::Plant::PullIgnoresBroken;
@@ -1912,32 +1971,41 @@ fn boot() -> Result<Option<u64>, StoreError> {
 /// This process's: its pid, the wall clock and an address, hashed.
 fn nonce() -> u64 {
     let here = 0u8;
-    let address = core::ptr::from_ref(&here).addr().widen_to::<u64>().to_le_bytes();
-    format::id_of("blaze plain store nonce 1", &[&std::process::id().to_le_bytes(), &blaze_core::system_wall_ns().to_le_bytes(), &address])
+    let address = (core::ptr::from_ref(&here).addr() as u64).to_le_bytes();
+    format::id_of(
+        "blaze plain store nonce 1",
+        &[&std::process::id().to_le_bytes(), &blaze_core::system_wall_ns().to_le_bytes(), &address],
+    )
 }
 
 #[cfg(test)]
 mod sota10_commit_floor_tests {
-    use super::{
-        CommitDurability, ContentId, Deadline, Driven, Driver, Duration, ENTRY, Effect, FOOTER,
-        FileName, Global, HEADER, Key, Liveness, Located, Namespace, OWN_TAGS, Path, Plain,
-        PlainConfig, Range, RecordRef, Refused, SegmentId, SegmentLen, SegmentRef, Share, Source,
-        Statement, StoreError, TAGS, Tag, Verifier, fetch_segments, format,
-    };
-    use crate::{must_ok, must_some};
     use super::super::{
         core::{LockStep, Plant, ROOT_LIFE_NS, TIER_SEGMENTS_MOST},
         test_root,
     };
+    use super::{
+        CommitDurability, ContentId, Deadline, Driven, Driver, Duration, ENTRY, Effect, FOOTER,
+        FileName, Global, HEADER, Key, Liveness, Located, Namespace, OWN_TAGS, Path, Plain,
+        PlainConfig, Range, RecordRef, Refused, SegmentId, SegmentLen, SegmentRef, Source,
+        Statement, StoreError, TAGS, Tag, Verifier, fetch_segments, format,
+    };
+    use crate::{must_ok, must_some};
     use blaze_core::sim::{Faults, Sim};
-    use blaze_mem::Frame;
 
     const TAG: Tag = Tag(1);
 
-    fn make_cfg<'a>(n: u64, boot: u64, durable: bool, liveness: Liveness, cap_bytes: u64, root: &'a Frame) -> PlainConfig<&'a Frame> {
-        let mut writes = Vec::new();
+    fn make_cfg<'a>(
+        n: u64,
+        boot: u64,
+        durable: bool,
+        liveness: Liveness,
+        cap_bytes: u64,
+        root: &'a Global,
+    ) -> PlainConfig<&'a Global> {
+        let mut writes = Vec::new_in(root);
         writes.push(Namespace::LOCAL);
-        let mut reads = Vec::new();
+        let mut reads = Vec::new_in(root);
         reads.push(Namespace::LOCAL);
         PlainConfig {
             dir: must_some(FileName::new("plain"), "dir"),
@@ -1976,8 +2044,11 @@ mod sota10_commit_floor_tests {
     fn directory_at_head_is_not_a_missing_store() {
         let root = test_root();
         let cfg = make_cfg(1, 1, true, Liveness::Everything, u64::MAX, &root);
-        let mut store = must_ok(Driven::with(Sim::new(19, Faults::default()), Path::new("/sim"), cfg, &root), "open");
-        let head = store.core.head_file().share();
+        let mut store = must_ok(
+            Driven::with(Sim::new(19, Faults::default()), Path::new("/sim"), cfg, &root),
+            "open",
+        );
+        let head = store.core.head_file().clone();
         store.driver.delete(&head);
         assert_eq!(must_ok(store.head_identity_on_disk(), "missing"), None);
         store.driver.mkdir(&head);
@@ -2534,28 +2605,30 @@ mod sota10_commit_floor_tests {
 
 #[cfg(test)]
 mod par_commit_and_open_dst_tests {
-    use super::{
-        Batch, ContentId, Driven, FileName, Holder, Key, Liveness, Namespace, Par, Path,
-        PlainConfig, Serial, StoreError, TAGS, Tag,
-    };
-    use crate::{must_ok, must_some};
     use super::super::{
         core::{LockStep, ROOT_LIFE_NS},
         par::ShuffledPar,
         test_root,
     };
+    use super::{
+        Batch, ContentId, Driven, FileName, Holder, Key, Liveness, Namespace, Par, Path,
+        PlainConfig, Serial, StoreError, TAGS, Tag,
+    };
+    use crate::{must_ok, must_some};
     use blaze_core::sim::{Faults, Sim};
-    use blaze_mem::Frame;
-    use blaze_own::Alloc;
-    use blaze_own::Erased;
-    use blaze_own::cap;
+    use std::alloc::Global;
 
     const TAG: Tag = Tag(1);
 
-    fn par_cfg<'a>(n: u64, boot: u64, liveness: Liveness, root: &'a Frame) -> PlainConfig<&'a Frame> {
-        let mut writes = Vec::new();
+    fn par_cfg<'a>(
+        n: u64,
+        boot: u64,
+        liveness: Liveness,
+        root: &'a Global,
+    ) -> PlainConfig<&'a Global> {
+        let mut writes = Vec::new_in(root);
         writes.push(Namespace::LOCAL);
-        let mut reads = Vec::new();
+        let mut reads = Vec::new_in(root);
         reads.push(Namespace::LOCAL);
         PlainConfig {
             dir: must_some(FileName::new("plain"), "dir"),
@@ -2593,8 +2666,8 @@ mod par_commit_and_open_dst_tests {
     fn run_workload<'a, P: Par>(
         sim_seed: u64,
         par: &P,
-        root: &'a Frame
-    ) -> (Driven<Sim, &'a Frame>, cap::Vec<u64>, std::vec::Vec<u8>) {
+        root: &'a Global,
+    ) -> (Driven<Sim, &'a Global>, Vec<u64>, std::vec::Vec<u8>) {
         let mut store = must_ok(Driven::with_par(
             Sim::new(sim_seed, Faults::default()),
             Path::new("/sim"),
@@ -2620,7 +2693,7 @@ mod par_commit_and_open_dst_tests {
         // intra-batch duplicates (exercising parallel TwoValues + SkipSame + seal_entries_par).
         let mut batch2a = Batch::new(Namespace::LOCAL);
         let mut batch2b = Batch::new(Namespace::LOCAL);
-        let mut root_keys = cap::Vec::with_capacity(64);
+        let mut root_keys = Vec::with_capacity(64);
         for i in 0..40u32 {
             let key = k(10_000 + i);
             let buf = payload_bytes::<8192>(10_000 + i);
@@ -2641,7 +2714,7 @@ mod par_commit_and_open_dst_tests {
         assert_eq!(c2.segments.len(), 1);
 
         // Commit 3: pin an indexed root and a direct root referencing both segments.
-        let mut indexes = cap::Vec::with_capacity(16);
+        let mut indexes = Vec::with_capacity(16);
         for keys in root_keys.chunks(4) {
             indexes.push(must_ok(store.index(keys), "index"));
         }
@@ -2649,7 +2722,7 @@ mod par_commit_and_open_dst_tests {
         must_ok(store.root_for("par.answer", &[k(0), k(10_000)], ROOT_LIFE_NS), "root_for");
         let c3 = must_ok(store.commit_with_par(&[], par), "commit 3 roots");
 
-        let mut seg_ids = cap::Vec::with_capacity(3);
+        let mut seg_ids = Vec::with_capacity(3);
         seg_ids.extend_from_slice(&c1.segments);
         seg_ids.extend_from_slice(&c2.segments);
         seg_ids.extend_from_slice(&c3.segments);
@@ -2684,7 +2757,7 @@ mod par_commit_and_open_dst_tests {
     #[test]
     fn shuffled_par_matches_serial_bit_for_bit_across_large_commits_ribbon_roots_and_cold_reopen() {
         let root = test_root();
-        { 
+        {
             let (mut serial_store, serial_segs, serial_ribbon) = run_workload(4242, &Serial, &root);
             let serial_gen = serial_store.core().generation();
             let serial_roots = serial_store.core().roots();
@@ -2739,7 +2812,7 @@ mod par_commit_and_open_dst_tests {
     fn shuffled_par_two_values_collision_order_matches_serial_deterministically() {
         let root = test_root();
 
-        let seed_base = |sim_seed: u64| -> Driven<Sim, &Frame> {
+        let seed_base = |sim_seed: u64| -> Driven<Sim, &Global> {
             let mut store = must_ok(Driven::with(
                 Sim::new(sim_seed, Faults::default()),
                 Path::new("/sim"),

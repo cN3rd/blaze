@@ -4,52 +4,72 @@ use core::alloc::Allocator;
 
 use blaze_core::{Done, Driver, Effect, FileName, Tag as EffectTag};
 use blaze_ids::extent::STORE_EXTENT_ALIGNMENT;
-use blaze_int::Int;
+
 use blaze_keyed::{
     kind::Namespace,
     store::{HEADER, StoreError, StoreFile},
 };
-use blaze_own::Share;
 
 use super::{Driven, Probe, Segment, format};
 use crate::Key;
 use crate::plain::extent::{
-    AdmittedExtent, EXTENT_TAG, ExtentError, ExtentLoc, ExtentSpec, record_len, seal_segment_in_place,
-    seal_segment_parts, segment_len,
+    AdmittedExtent, EXTENT_TAG, ExtentError, ExtentLoc, ExtentSpec, record_len,
+    seal_segment_in_place, seal_segment_parts, segment_len,
 };
 
 impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A> {
     /// The private inode is never a reader-visible segment name. Each writer
     /// drives its own effects, taking the store flip lock only after sync.
-    pub fn admit_extent(&mut self, ns: Namespace, spec: ExtentSpec, bytes: &[u8]) -> Result<AdmittedExtent, ExtentError> {
+    pub fn admit_extent(
+        &mut self,
+        ns: Namespace,
+        spec: ExtentSpec,
+        bytes: &[u8],
+    ) -> Result<AdmittedExtent, ExtentError> {
         spec.validate()?;
-        if bytes.len().widen_to::<u64>() != spec.extent.len {
+        if (bytes.len() as u64) != spec.extent.len {
             return Err(ExtentError::DigestMismatch);
         }
         let len = segment_len(spec)?;
-        let temp = self.core.reserve_extent(ns, len.widen_to::<u64>())?;
+        let temp = self.core.reserve_extent(ns, (len as u64))?;
         let staged = self.stage_borrowed(&temp, len, ns, spec, bytes);
         self.finish_extent(temp, spec, staged)
     }
 
     fn stage_borrowed(
-        &mut self, temp: &FileName, len: usize, ns: Namespace, spec: ExtentSpec, data: &[u8],
+        &mut self,
+        temp: &FileName,
+        len: usize,
+        ns: Namespace,
+        spec: ExtentSpec,
+        data: &[u8],
     ) -> Result<(Key, Segment), ExtentError> {
-        let total = len.widen_to::<u64>();
-        let range = spec.extent.checked_range(STORE_EXTENT_ALIGNMENT, total).ok_or_else(|| ExtentError::LengthOverflow)?;
+        let total = (len as u64);
+        let range = spec
+            .extent
+            .checked_range(STORE_EXTENT_ALIGNMENT, total)
+            .ok_or_else(|| ExtentError::LengthOverflow)?;
         let large = spec.extent.len >= STORE_EXTENT_ALIGNMENT;
         // Allocate never shrinks a stale inode. Reset before preallocation on
         // Linux, macOS and Sim. Otherwise size the file exactly for WriteAt.
         let preallocate = large && cfg!(any(test, target_os = "macos", target_os = "linux"));
         let doing = "resetting a private extent";
         let initial = if preallocate { 0 } else { total };
-        let done = self.extent_effect(doing, |tag| Effect::Truncate { file: temp.share(), len: initial, tag })?;
+        let done = self.extent_effect(doing, |tag| Effect::Truncate {
+            file: temp.clone(),
+            len: initial,
+            tag,
+        })?;
         if !matches!(done, Done::Truncated) {
             return Err(extent_io(doing, temp, done).into());
         }
         if preallocate {
             let doing = "preallocating a private extent";
-            let done = self.extent_effect(doing, |tag| Effect::Allocate { file: temp.share(), len: total, tag })?;
+            let done = self.extent_effect(doing, |tag| Effect::Allocate {
+                file: temp.clone(),
+                len: total,
+                tag,
+            })?;
             if !matches!(done, Done::Allocated) {
                 return Err(extent_io(doing, temp, done).into());
             }
@@ -63,7 +83,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
             let (left, right) = data.split_at(crate::round_up(crate::ceil_ratio(data.len(), 2), 4096));
             let pieces = [
                 (STORE_EXTENT_ALIGNMENT, left.to_vec()),
-                (STORE_EXTENT_ALIGNMENT + left.len().widen_to::<u64>(), right.to_vec()),
+                (STORE_EXTENT_ALIGNMENT + (left.len() as u64), right.to_vec()),
             ];
             self.write_pair(temp, pieces, || seal_segment_parts(ns, spec, &mut head, data, &mut tail))??
         } else {
@@ -73,15 +93,23 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         };
         let mut seg = Segment::of(&desc, total);
         seg.temperature = format::temperature(&tail).ok_or(ExtentError::CorruptEnvelope)?;
-        self.check_record(&seg, key, head.get(HEADER..).ok_or(ExtentError::CorruptEnvelope)?, data)?;
-        self.write_pair(temp, [(0, head), (second.widen_to::<u64>(), tail)], || ())?;
+        self.check_record(
+            &seg,
+            key,
+            head.get(HEADER..).ok_or(ExtentError::CorruptEnvelope)?,
+            data,
+        )?;
+        self.write_pair(temp, [(0, head), ((second as u64), tail)], || ())?;
         Ok((key, seg))
     }
 
     /// Driver WriteAt completes only after the entire range (including retries
     /// for short writes and EINTR). Drain both completions even on seal failure.
     fn write_pair<R>(
-        &mut self, temp: &FileName, pieces: [(u64, Vec<u8>); 2], while_writing: impl FnOnce() -> R,
+        &mut self,
+        temp: &FileName,
+        pieces: [(u64, Vec<u8>); 2],
+        while_writing: impl FnOnce() -> R,
     ) -> Result<R, StoreError> {
         let what = "writing private extent ranges";
         if self.driver.in_flight() != 0 || !self.own.is_empty() || !self.effects.is_empty() {
@@ -89,7 +117,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         }
         let first = self.driver_tags() + 3;
         for (tag, (at, bytes)) in [EffectTag(first), EffectTag(first + 1)].into_iter().zip(pieces) {
-            self.effects.push(Effect::WriteAt { file: temp.share(), at, bytes, tag });
+            self.effects.push(Effect::WriteAt { file: temp.clone(), at, bytes, tag });
         }
         self.driver.submit(&mut self.effects);
         let result = while_writing();
@@ -98,7 +126,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         for completion in self.own.drain(..) {
             let slot = usize::from(completion.tag.0 == first + 1);
             let outstanding = pending.get_mut(slot).ok_or(StoreError::Unfinished { what })?;
-            if completion.tag.0 != first + slot.widen_to::<u64>() || !*outstanding {
+            if completion.tag.0 != first + (slot as u64) || !*outstanding {
                 return Err(StoreError::Unfinished { what });
             }
             *outstanding = false;
@@ -114,25 +142,33 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
 
     /// Fill the payload in its final location. No part of the file is published
     /// before the producer returns, the identity matches and the mapping closes.
-    pub fn write_extent<F>(&mut self, ns: Namespace, spec: ExtentSpec, fill: F) -> Result<AdmittedExtent, ExtentError>
+    pub fn write_extent<F>(
+        &mut self,
+        ns: Namespace,
+        spec: ExtentSpec,
+        fill: F,
+    ) -> Result<AdmittedExtent, ExtentError>
     where
         F: FnOnce(&mut [u8]) -> Result<(), ExtentError>,
     {
-        let len = segment_len(spec)?.widen_to::<u64>();
+        let len = (segment_len(spec)? as u64);
         let temp = self.core.reserve_extent(ns, len)?;
         let staged = self.stage_extent(&temp, len, ns, spec, fill);
         self.finish_extent(temp, spec, staged)
     }
 
     fn finish_extent(
-        &mut self, temp: FileName, spec: ExtentSpec, staged: Result<(Key, Segment), ExtentError>,
+        &mut self,
+        temp: FileName,
+        spec: ExtentSpec,
+        staged: Result<(Key, Segment), ExtentError>,
     ) -> Result<AdmittedExtent, ExtentError> {
         let (key, seg) = match staged {
             Ok(staged) => staged,
             Err(why) => return self.abandon_extent(temp, why),
         };
         let doing = "syncing a private extent";
-        match self.extent_effect(doing, |tag| Effect::Sync { file: temp.share(), tag }) {
+        match self.extent_effect(doing, |tag| Effect::Sync { file: temp.clone(), tag }) {
             Ok(Done::Synced) => {}
             Ok(done) => {
                 let why = extent_io(doing, &temp, done);
@@ -143,12 +179,19 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         let loc = ExtentLoc {
             segment: seg.id,
             segment_digest: seg.digest,
-            record_at: HEADER.widen_to::<u64>(),
+            record_at: (HEADER as u64),
             payload_at: STORE_EXTENT_ALIGNMENT,
             payload_len: spec.extent.len,
             spec,
         };
-        self.core.publish_extent(seg, key, loc, temp.share(), self.driver.wall_ns(), &mut self.effects);
+        self.core.publish_extent(
+            seg,
+            key,
+            loc,
+            temp.clone(),
+            self.driver.wall_ns(),
+            &mut self.effects,
+        );
         if let Err(why) = self.run("publishing a mapped extent") {
             return self.abandon_extent(temp, why.into());
         }
@@ -160,16 +203,24 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
     }
 
     fn stage_extent(
-        &mut self, temp: &FileName, len: u64, ns: Namespace, spec: ExtentSpec,
+        &mut self,
+        temp: &FileName,
+        len: u64,
+        ns: Namespace,
+        spec: ExtentSpec,
         fill: impl FnOnce(&mut [u8]) -> Result<(), ExtentError>,
     ) -> Result<(Key, Segment), ExtentError> {
-        let done = self.extent_effect("mapping a private extent", |tag| Effect::MapWrite { file: temp.share(), len, tag })?;
+        let done = self.extent_effect("mapping a private extent", |tag| Effect::MapWrite {
+            file: temp.clone(),
+            len,
+            tag,
+        })?;
         let mut map = match done {
             Done::MappedWrite(map) => map,
             other => return Err(extent_io("mapping a private extent", temp, other).into()),
         };
         let bytes = map.bytes_mut();
-        if bytes.len().widen_to::<u64>() != len {
+        if (bytes.len() as u64) != len {
             return Err(ExtentError::CorruptEnvelope);
         }
         let range = spec.extent.checked_range(STORE_EXTENT_ALIGNMENT, len).ok_or_else(|| ExtentError::LengthOverflow)?;
@@ -184,7 +235,13 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         Ok((key, seg))
     }
 
-    fn check_record(&mut self, seg: &Segment, key: Key, prefix: &[u8], payload: &[u8]) -> Result<(), ExtentError> {
+    fn check_record(
+        &mut self,
+        seg: &Segment,
+        key: Key,
+        prefix: &[u8],
+        payload: &[u8],
+    ) -> Result<(), ExtentError> {
         let ns = seg.namespace;
         // Plain admits ordinary records under arbitrary keys too. Never publish
         // a second value for one, even if its key is a valid BZEX01 root.
@@ -196,7 +253,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
                     let held = self.core.got(found);
                     // A merged record may include exactly one alignment pad.
                     let len = prefix.len().checked_add(payload.len()).ok_or(ExtentError::LengthOverflow)?;
-                    let padded = record_len(payload.len().widen_to::<u64>(), true).map(|n| n.widen_to::<usize>());
+                    let padded = record_len((payload.len() as u64), true).map(|n| (n as usize));
                     if held.tag != EXTENT_TAG || self.core.placed(found).is_none()
                         || (held.bytes.len() != len && Some(held.bytes.len()) != padded)
                         || !held.bytes.strip_prefix(prefix).and_then(|rest| rest.strip_prefix(payload))
@@ -211,7 +268,11 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         self.core.check_extent_write(seg, key, prefix, payload)
     }
 
-    fn abandon_extent(&mut self, temp: FileName, why: ExtentError) -> Result<AdmittedExtent, ExtentError> {
+    fn abandon_extent(
+        &mut self,
+        temp: FileName,
+        why: ExtentError,
+    ) -> Result<AdmittedExtent, ExtentError> {
         // A stalled driver might still own the mapping. A dead owner's private
         // inode is also recoverable by Plain's normal staging sweep.
         if self.driver.in_flight() != 0 {
@@ -223,7 +284,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
             return Err(why);
         }
         let doing = "removing a private extent";
-        let cleanup = match self.extent_effect(doing, |tag| Effect::Remove { file: temp.share(), tag }) {
+        let cleanup = match self.extent_effect(doing, |tag| Effect::Remove { file: temp.clone(), tag }) {
             Ok(Done::Removed) => return Err(why),
             Ok(other) => extent_io(doing, &temp, other),
             Err(error) => error,
