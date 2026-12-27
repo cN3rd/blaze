@@ -5,22 +5,16 @@ use core::fmt;
 use core::marker::PhantomData;
 
 use blaze_machine::Request;
-use blaze_own::Brand;
-use blaze_own::Share;
 
 use super::ErrMessage;
 use crate::Address;
-use crate::handle::{Conn as ConnHandle, ConnId, HandleError, Listener, ListenerId};
+use crate::handle::{Brand, Conn as ConnHandle, ConnId, HandleError, Listener, ListenerId};
 use crate::request::{BufError, DmaBuf, FilledBuf};
 
-/// O(1) refcount share of an [`Address`] without calling `.clone()`.
+/// O(1) refcount clone of an [`Address`]'s file name.
 #[inline]
 pub(crate) fn share_address(addr: &Address) -> Address {
-    match addr {
-        Address::Unix(name) => Address::Unix(name.share()),
-        Address::Inherited { fd, at } => Address::Inherited { fd: *fd, at: at.share() },
-        Address::Tcp(sock) => Address::Tcp(*sock),
-    }
+    addr.clone()
 }
 
 /// Typed stream networking error naming the failing endpoint or handle.
