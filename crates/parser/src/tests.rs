@@ -677,6 +677,22 @@ mod termination {
     /// start.
     type Token = (SyntaxKind, SyntaxKind, Edition, bool, bool);
 
+    // Keep the seeded stream, including a draw when the input is empty.
+    fn draw_index(random: &mut SplitMix64, len: usize) -> usize {
+        let mut draw = random.next_u64();
+        let n = len as u64;
+        if n == 0 {
+            return 0;
+        }
+        if draw < n {
+            let threshold = n.wrapping_neg() % n;
+            while draw < threshold {
+                draw = random.next_u64();
+            }
+        }
+        (draw % n) as usize
+    }
+
     /// What tokens may be: every kind the lexer gives the parser, and for identifiers every
     /// contextual kind.
     struct Alphabet {
@@ -704,13 +720,13 @@ mod termination {
         }
 
         fn token(&self, random: &mut SplitMix64, edition: Edition) -> Token {
-            let kind = self.kinds[(random.next_u64() as usize % (self.kinds.len()))];
+            let kind = self.kinds[draw_index(random, self.kinds.len())];
             let contextual = if kind == SyntaxKind::IDENT {
-                self.contextual[(random.next_u64() as usize % (self.contextual.len()))]
+                self.contextual[draw_index(random, self.contextual.len())]
             } else {
                 SyntaxKind::EOF
             };
-            (kind, contextual, edition, (random.next_u64() as usize % (2)) == 0, (random.next_u64() as usize % (16)) == 0)
+            (kind, contextual, edition, draw_index(random, 2) == 0, draw_index(random, 16) == 0)
         }
 
         /// Changes `tokens` in one of the ways a damaged or a made-up input differs from a
@@ -722,8 +738,8 @@ mod termination {
             known: &[Vec<Token>],
             edition: Edition,
         ) {
-            let at = (random.next_u64() as usize % (tokens.len()));
-            match (random.next_u64() as usize % (8)) {
+            let at = draw_index(random, tokens.len());
+            match draw_index(random, 8) {
                 0 => tokens.truncate(at),
                 1 if !tokens.is_empty() => tokens[at].3 ^= true,
                 2 if !tokens.is_empty() => tokens[at] = self.token(random, edition),
@@ -740,21 +756,21 @@ mod termination {
                         SyntaxKind::R_PAREN,
                         SyntaxKind::R_BRACK,
                         SyntaxKind::R_ANGLE,
-                    ][(random.next_u64() as usize % (8))];
+                    ][draw_index(random, 8)];
                     let token = (delimiter, SyntaxKind::EOF, edition, false, false);
-                    let count = 1 + (random.next_u64() as usize % (64));
+                    let count = 1 + draw_index(random, 64);
                     tokens.splice(at..at, (0..count).map(|_| token));
                 }
                 6 => {
-                    let other = &known[(random.next_u64() as usize % (known.len()))];
-                    let from = (random.next_u64() as usize % (other.len()));
-                    let to = (from + (random.next_u64() as usize % (WINDOW))).min(other.len());
+                    let other = &known[draw_index(random, known.len())];
+                    let from = draw_index(random, other.len());
+                    let to = (from + draw_index(random, WINDOW)).min(other.len());
                     tokens.splice(at.., other[from..to].iter().copied());
                 }
                 _ => {
-                    for _ in 0..(random.next_u64() as usize % (16)) {
+                    for _ in 0..draw_index(random, 16) {
                         let token = self.token(random, edition);
-                        tokens.insert((random.next_u64() as usize % (tokens.len() + 1)), token);
+                        tokens.insert(draw_index(random, tokens.len() + 1), token);
                     }
                 }
             }
@@ -810,18 +826,18 @@ mod termination {
         let mut random = SplitMix64::seed_from_u64(0x9e37_79b9_7f4a_7c15);
         let mut input = Input::with_capacity(4 * WINDOW);
         for run in 0..runs.unwrap_or(RUNS) {
-            let edition = alphabet.editions[(random.next_u64() as usize % (alphabet.editions.len()))];
+            let edition = alphabet.editions[draw_index(&mut random, alphabet.editions.len())];
             let mut tokens = match run % 4 {
                 // Made up: no source under it.
-                0 => (0..(random.next_u64() as usize % (64))).map(|_| alphabet.token(&mut random, edition)).collect(),
+                0 => (0..draw_index(&mut random, 64)).map(|_| alphabet.token(&mut random, edition)).collect(),
                 _ => {
                     let source = &known[run % known.len()];
-                    let from = (random.next_u64() as usize % (source.len()));
-                    let to = (from + 1 + (random.next_u64() as usize % (WINDOW))).min(source.len());
+                    let from = draw_index(&mut random, source.len());
+                    let to = (from + 1 + draw_index(&mut random, WINDOW)).min(source.len());
                     source[from..to].to_vec()
                 }
             };
-            for _ in 0..=(random.next_u64() as usize % (4)) {
+            for _ in 0..=draw_index(&mut random, 4) {
                 alphabet.change(&mut random, &mut tokens, &known, edition);
             }
             let _case = super::Case((run, &tokens));
