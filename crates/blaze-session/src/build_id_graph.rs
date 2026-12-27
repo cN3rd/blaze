@@ -107,7 +107,7 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "lowering",
         env_var: "BLAZE_STAGE_LOWERING_DIGEST",
         domain_tag: "blaze-cli stage lowering",
-        root_crates: &["blaze-zir", "parser", "blaze-lex", "blaze-surface", "edition"],
+        root_crates: &["blaze-zir", "parser", "rustc_lexer", "blaze-surface", "edition"],
         cli_driver_files: &[],
     },
     StageSpec {
@@ -131,7 +131,7 @@ pub(crate) const SPECS: &[StageSpec] = &[
         domain_tag: "blaze-cli stage file-items",
         root_crates: &[
             "blaze-zir",
-            "blaze-lex",
+            "rustc_lexer",
             "blaze-surface",
             "blaze-scope",
             "blaze-drive",
@@ -274,8 +274,6 @@ pub(crate) const SPECS: &[StageSpec] = &[
             "crates/blaze-cli/src/code_pool/body_cache.rs",
             "crates/blaze-cli-store-ops/src/code_store.rs",
             "crates/blaze-cli/src/pgo_store.rs",
-            "crates/blaze-cli-pgo/src/store.rs",
-            "crates/blaze-cli-pgo/src/bundle_hot.rs",
             "crates/blaze-cli/src/program.rs",
             "crates/blaze-cli/src/code_pool/tile_worker.rs",
             "crates/blaze-cli/src/code_pool/reachable_wave.rs",
@@ -318,7 +316,7 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "pack-file-items",
         env_var: "BLAZE_STAGE_PACK_FILE_ITEMS_DIGEST",
         domain_tag: "blaze-cli stage pack-file-items",
-        root_crates: &["blaze-zir", "blaze-lex", "blaze-surface", "blaze-scope", "blaze-drive"],
+        root_crates: &["blaze-zir", "rustc_lexer", "blaze-surface", "blaze-scope", "blaze-drive"],
         cli_driver_files: &[
             "crates/blaze-cli/src/front_load.rs",
             "crates/blaze-cli/src/engine_bodies.rs",
@@ -351,7 +349,6 @@ pub(crate) const SPECS: &[StageSpec] = &[
             "crates/blaze-cli/src/code_pool/body_cache.rs",
             "crates/blaze-cli-store-ops/src/code_store.rs",
             "crates/blaze-cli/src/pgo_store.rs",
-            "crates/blaze-cli-pgo/src/store.rs",
         ],
     },
     StageSpec {
