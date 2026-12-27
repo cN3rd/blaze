@@ -1315,19 +1315,11 @@ pub type String = alloc::string::String;
 /// Compact 16-byte zero-stored-allocator UTF-8 string (`u32` len/cap).
 pub type CompactString = alloc::string::String;
 
-
 const _: () = assert!(size_of::<String>() == 3 * size_of::<usize>());
 const _: () = assert!(size_of::<Option<String>>() == 3 * size_of::<usize>());
 
 impl<I: LenIdx> StringIdx<I> {
-
-
-
-
-
     utf8_buffer_methods!();
-
-
 
     /// Appends `text` to the end of the string.
     #[inline]
@@ -1341,25 +1333,15 @@ impl<I: LenIdx> StringIdx<I> {
     pub(crate) fn push_str(&mut self, text: &str, alloc: Alloc<'_>) {
         self.bytes.extend_from_slice(text.as_bytes(), alloc);
     }
-
-
-
-
     /// Converts the string into its underlying byte vector with zero copy.
     #[inline]
-    
     pub fn into_bytes(self) -> VecIdx<u8, I> {
         let Self { bytes } = self;
         bytes
     }
 
-    /// Deallocates the string's backing buffer via `using alloc: Alloc<'_>`.
-    #[inline]
-    
-
     /// Compatibility teardown; drops the string and its Global backing block.
     #[inline]
-    
     pub fn drop_in_bump(self) {
         self.into_bytes().drop_in_bump();
     }
