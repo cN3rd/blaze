@@ -1208,14 +1208,6 @@ impl<T, I: LenIdx> VecIdx<T, I> {
 }
 
 impl<T, I: LenIdx> VecIdx<MaybeUninit<T>, I> {
-    fn try_with_uninit_len(len: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        let count = I::from_usize(len).ok_or(AllocFailure::CapacityOverflow {
-            what: type_name::<T>(), len: 0, additional: len,
-        })?;
-        let mut slots = Self::try_with_capacity(len, alloc)?;
-        slots.raw.len = count;
-        Ok(slots)
-    }
 
     /// Reinterprets the vector as initialized elements in O(1) without copying.
     ///
@@ -1323,59 +1315,19 @@ pub type String = alloc::string::String;
 /// Compact 16-byte zero-stored-allocator UTF-8 string (`u32` len/cap).
 pub type CompactString = alloc::string::String;
 
-/// Small 12-byte zero-stored-allocator UTF-8 string (`u16` len/cap, up to `65,535` bytes).
-pub(crate) type SmallString = alloc::string::String;
 
 const _: () = assert!(size_of::<String>() == 3 * size_of::<usize>());
 const _: () = assert!(size_of::<Option<String>>() == 3 * size_of::<usize>());
 
 impl<I: LenIdx> StringIdx<I> {
-    /// Creates an empty string with zero allocations (requires no `Alloc` capability).
-    #[inline]
-    pub const fn new() -> Self {
-        Self { bytes: VecIdx::new() }
-    }
 
-    /// Creates an empty string with room for at least `capacity` bytes.
-    #[inline]
-    pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { bytes: VecIdx::try_with_capacity(capacity, alloc)? })
-    }
 
-    /// [`Self::try_with_capacity`], panicking with [`AllocFailure`] on overflow or OOM.
-    #[inline]
-    #[track_caller]
-    pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { bytes: VecIdx::with_capacity(capacity, alloc) }
-    }
 
-    /// Creates a string holding a copy of `text`.
-    #[inline]
-    pub fn try_from_str(text: &str, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { bytes: VecIdx::try_from_slice(text.as_bytes(), alloc)? })
-    }
 
-    /// [`Self::try_from_str`], panicking with [`AllocFailure`] on overflow or OOM.
-    #[inline]
-    #[track_caller]
-    pub(crate) fn from_str(text: &str, alloc: Alloc<'_>) -> Self {
-        Self { bytes: VecIdx::from_slice(text.as_bytes(), alloc) }
-    }
 
     utf8_buffer_methods!();
 
-    /// Reserves room for at least `additional` more bytes.
-    #[inline]
-    pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        self.bytes.try_reserve(additional, alloc)
-    }
 
-    /// [`Self::try_reserve`], panicking with [`AllocFailure`] on overflow or OOM.
-    #[inline]
-    #[track_caller]
-    pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.bytes.reserve(additional, alloc);
-    }
 
     /// Appends `text` to the end of the string.
     #[inline]
@@ -1390,29 +1342,8 @@ impl<I: LenIdx> StringIdx<I> {
         self.bytes.extend_from_slice(text.as_bytes(), alloc);
     }
 
-    /// Appends a single Unicode scalar `ch`.
-    #[inline]
-    pub fn try_push(&mut self, ch: char, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        let mut buf = [0u8; 4];
-        self.try_push_str(ch.encode_utf8(&mut buf), alloc)
-    }
 
-    /// [`Self::try_push`], panicking with [`AllocFailure`] on overflow or OOM.
-    #[inline]
-    #[track_caller]
-    pub fn push(&mut self, ch: char, alloc: Alloc<'_>) {
-        let mut buf = [0u8; 4];
-        self.push_str(ch.encode_utf8(&mut buf), alloc);
-    }
 
-    /// Truncates the string to `new_len` bytes, panicking if `new_len` is not a char boundary.
-    #[inline]
-    pub fn truncate(&mut self, new_len: usize) {
-        if new_len < self.len() {
-            assert!(self.as_str().is_char_boundary(new_len), "truncate index {new_len} is not a UTF-8 char boundary");
-            self.bytes.truncate(new_len);
-        }
-    }
 
     /// Converts the string into its underlying byte vector with zero copy.
     #[inline]
@@ -1425,9 +1356,6 @@ impl<I: LenIdx> StringIdx<I> {
     /// Deallocates the string's backing buffer via `using alloc: Alloc<'_>`.
     #[inline]
     
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.into_bytes().free(alloc);
-    }
 
     /// Compatibility teardown; drops the string and its Global backing block.
     #[inline]
@@ -2599,15 +2527,7 @@ impl<T> VecDeque<T> {
         self.get_mut(0)
     }
 
-    #[inline]
-    pub(crate) fn back(&self) -> Option<&T> {
-        if self.len == 0 { None } else { self.get(self.len() - 1) }
-    }
 
-    #[inline]
-    pub(crate) fn back_mut(&mut self) -> Option<&mut T> {
-        if self.len == 0 { None } else { self.get_mut(self.len() - 1) }
-    }
 
     #[inline]
     pub fn get(&self, index: usize) -> Option<&T> {
@@ -2697,11 +2617,6 @@ impl<T> VecDeque<T> {
         DequeIter { front: front.iter(), back: back.iter() }
     }
 
-    #[inline]
-    pub(crate) fn iter_mut(&mut self) -> DequeIterMut<'_, T> {
-        let (front, back) = self.as_mut_slices();
-        DequeIterMut { front: front.iter_mut(), back: back.iter_mut() }
-    }
 
     /// Drops all elements and frees the backing block via `using alloc: Alloc<'_>`.
     #[inline]
@@ -3485,10 +3400,6 @@ impl<T: Ord> Heap4<T> {
         self.data.as_slice()
     }
 
-    #[inline]
-    pub(crate) fn drain_unordered(&mut self) -> impl Iterator<Item = T> + '_ {
-        core::iter::from_fn(move || self.data.pop())
-    }
 
     /// # Safety
     /// `at` must be less than `self.data.len()` so the initial hole is in bounds.

@@ -184,32 +184,6 @@ pub(crate) unsafe fn drop_and_free<T, A: Allocator>(segs: impl Iterator<Item = *
     unsafe { clear_detached(&detached, len, false, alloc) };
 }
 
-/// Drops the `len` values of the segments without deallocating (for O(1) bulk-reclaimed bump arenas).
-/// Compiles to 0 instructions when `!core::mem::needs_drop::<T>()`.
-///
-/// # Safety
-/// The first `len` slots across `segs` hold initialized values owned exclusively by caller.
-#[inline]
-pub(crate) unsafe fn drop_elements_only<T>(segs: impl Iterator<Item = *mut T>, len: usize) {
-    if !core::mem::needs_drop::<T>() || len == 0 {
-        return;
-    }
-    let mut left = len;
-    let drop_segment = |(s, seg): (usize, *mut T)| {
-        let here = left.min(segment_len(s));
-        left -= here;
-        // SAFETY: the first `here` slots of this segment hold initialized values, dropped once.
-        unsafe { ptr::drop_in_place(ptr::slice_from_raw_parts_mut(seg, here)) };
-    };
-    // Advance before dropping so unwinding visits only later initialized segments.
-    let initialized = segs.enumerate().take(locate(len - 1).0 + 1);
-    let mut pending = core::mem::DropGuard::new((initialized, drop_segment), |(rest, drop_segment)| {
-        rest.for_each(drop_segment);
-    });
-    while let Some(segment) = pending.0.next() {
-        (pending.1)(segment);
-    }
-}
 
 // ---------------------------------------------------------------------------------------------
 // The shared form.

@@ -52,10 +52,6 @@ impl<T, C> Found<T, C> {
         }
     }
 
-    /// Whether this is [`Found::Known`].
-    pub(crate) fn is_known(&self) -> bool {
-        matches!(self, Found::Known(_))
-    }
 }
 
 /// The cause of a [`Found::Unknown`] read of a file or a record: which one (`path`, as the

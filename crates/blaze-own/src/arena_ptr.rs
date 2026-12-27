@@ -347,11 +347,6 @@ impl<T> fmt::Debug for Ref32<'_, T> {
 }
 
 impl<'id, T> Ref32<'id, T> {
-    /// Raw non-zero 8-byte slot offset relative to the arena base.
-    #[inline(always)]
-    pub(crate) const fn raw_slot(self) -> NonZeroU32 {
-        self.off
-    }
 }
 
 /// Compressed-offset bump vector backed by an [`ArenaBase<'id, A>`].

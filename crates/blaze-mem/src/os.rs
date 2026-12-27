@@ -448,17 +448,6 @@ fn advise_pages(ptr: NonNull<u8>, bytes: usize, huge: bool) {
     }
 }
 
-/// Keeps `[ptr, ptr + bytes)`, a mapping its caller made outside a region (a fiber's stack),
-/// on base pages whatever the host's transparent huge page setting: see [`advise_pages`].
-/// Nothing elsewhere.
-///
-/// # Safety
-///
-/// The range is a live mapping the caller owns.
-#[cfg(target_os = "linux")]
-pub(crate) unsafe fn keep_base_pages(ptr: NonNull<u8>, bytes: usize) {
-    advise_pages(ptr, bytes, false);
-}
 
 /// # Safety
 ///

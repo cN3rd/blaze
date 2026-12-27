@@ -51,12 +51,7 @@ pub struct Abandoned {
 }
 
 impl Abandoned {
-    /// Minimum abandoned bytes before [`Abandoned::is_high_waste`] flags a frame (256 KiB).
-    pub(crate) const HIGH_WASTE_MIN_BYTES: u64 = 256 << 10;
 
-    /// Minimum waste ratio in basis points (25% = 2500 bps) before [`Abandoned::is_high_waste`]
-    /// flags a frame for interleaved bump-arena reallocation churn.
-    pub(crate) const HIGH_WASTE_BPS: u32 = 2_500;
 
     /// The sum of two counts, saturating each counter at `u64::MAX`.
     #[must_use]
@@ -67,33 +62,7 @@ impl Abandoned {
         }
     }
 
-    /// Fraction of `peak_bytes` abandoned by non-top growths/shrinks in basis points
-    /// (`0..=10_000`), or `0` when `peak_bytes == 0`.
-    #[must_use]
-    pub(crate) const fn waste_bps(self, peak_bytes: usize) -> u32 {
-        if peak_bytes == 0 || self.bytes == 0 {
-            return 0;
-        }
-        const fn wide(bytes: u64) -> u128 {
-            let [a, b, c, d, e, f, g, h] = bytes.to_le_bytes();
-            u128::from_le_bytes([a, b, c, d, e, f, g, h, 0, 0, 0, 0, 0, 0, 0, 0])
-        }
-        let peak = crate::tag::as_u64(peak_bytes);
-        if self.bytes >= peak {
-            return 10_000;
-        }
-        // The product fits in 78 bits and the quotient is strictly below 10_000.
-        let [lo, hi, ..] = (wide(self.bytes) * 10_000 / wide(peak)).to_le_bytes();
-        u32::from_le_bytes([lo, hi, 0, 0])
-    }
 
-    /// Whether abandoned reallocation bytes crossed the high-waste threshold (`>= 256 KiB` and
-    /// `>= 25%` of `peak_bytes`), signaling interleaved `Vec<_, &Frame>` growth that should use
-    /// `FrameTable` or pre-reserved capacity.
-    #[must_use]
-    pub(crate) const fn is_high_waste(self, peak_bytes: usize) -> bool {
-        self.bytes >= Self::HIGH_WASTE_MIN_BYTES && self.waste_bps(peak_bytes) >= Self::HIGH_WASTE_BPS
-    }
 }
 
 /// The profile's line: `abandoned by growth: 45776916 bytes in 17 growths`.
@@ -159,19 +128,7 @@ impl Frame {
         Abandoned { growths: self.abandons.get(), bytes: self.abandoned.get() }
     }
 
-    /// Fraction of this frame's peak bytes abandoned by non-top growths/shrinks, in basis points
-    /// (`0..=10_000`).
-    #[inline]
-    pub(crate) fn waste_bps(&self) -> u32 {
-        self.abandoned().waste_bps(self.peak())
-    }
 
-    /// Whether this frame exhibits high bump-arena reallocation waste (`>= 256 KiB` and `>= 25%`
-    /// of peak bytes abandoned).
-    #[inline]
-    pub(crate) fn has_high_waste(&self) -> bool {
-        self.abandoned().is_high_waste(self.peak())
-    }
 
     /// A block of `bytes` bytes was moved by `grow` or `shrink` and its old bytes stay taken.
     #[inline]

@@ -422,11 +422,6 @@ pub(crate) fn zeroed_out<'a, T: Zeroable>(dst: crate::out_ref::OutRef<'a, T>) ->
     dst.write(pod_zeroed())
 }
 
-/// Overwrites `dst` with all-zero bytes in place.
-#[inline]
-pub(crate) fn write_zeroes<T: Zeroable>(dst: &mut T) {
-    *dst = pod_zeroed();
-}
 
 /// Overwrites every element of `dst` with zeroes in place.
 #[inline]
@@ -439,11 +434,6 @@ pub(crate) fn fill_zeroed<T: Zeroable>(dst: &mut [T]) {
     }
 }
 
-/// Alias for [`fill_zeroed`]: overwrites every element of `dst` with zeroes in place.
-#[inline]
-pub(crate) fn fill_zeroes<T: Zeroable>(dst: &mut [T]) {
-    fill_zeroed(dst);
-}
 
 /// Allocates a [`Vec<T, A>`] of `len` zeroed elements in `alloc`, returning [`AllocFailure`] on OOM.
 #[inline]
@@ -603,21 +593,7 @@ pub(crate) fn from_bytes_mut<T: Pod>(bytes: &mut [u8]) -> Result<&mut T, PodCast
     pod_from_bytes_mut(bytes)
 }
 
-/// Alias for [`from_bytes_mut`]: fallible mutable borrow of `bytes` as `&mut T`.
-#[inline]
-pub(crate) fn try_from_bytes_mut<T: Pod>(bytes: &mut [u8]) -> Result<&mut T, PodCastError> {
-    pod_from_bytes_mut(bytes)
-}
 
-/// Panicking mutable borrow of `bytes` as `&mut T`. Prefer [`from_bytes_mut`].
-#[inline]
-#[must_use]
-pub(crate) fn must_from_bytes_mut<T: Pod>(bytes: &mut [u8]) -> &mut T {
-    match from_bytes_mut(bytes) {
-        Ok(v) => v,
-        Err(e) => panic!("{e}"),
-    }
-}
 
 /// Reads a `T` by value from `bytes` regardless of alignment (requires `bytes.len() == size_of::<T>()`).
 #[inline]
@@ -663,11 +639,6 @@ pub(crate) fn cast_slice_mut<A: Pod, B: Pod>(s: &mut [A]) -> Result<&mut [B], Po
     pod_cast_slice_mut(s)
 }
 
-/// Alias for [`cast_slice_mut`]: fallible mutable slice cast `&mut [A] -> &mut [B]`.
-#[inline]
-pub(crate) fn try_cast_slice_mut<A: Pod, B: Pod>(a: &mut [A]) -> Result<&mut [B], PodCastError> {
-    pod_cast_slice_mut(a)
-}
 
 /// Panicking mutable slice cast `&mut [A] -> &mut [B]`. Prefer [`cast_slice_mut`].
 #[inline]
@@ -699,15 +670,6 @@ pub(crate) fn try_checked_cast<A: NoUninit, B: CheckedBitPattern>(a: A) -> Resul
     try_checked_read_unaligned(bytes_of(&a))
 }
 
-/// Panicking checked bit-cast `A -> B: CheckedBitPattern`.
-#[inline]
-#[must_use]
-pub(crate) fn checked_cast<A: NoUninit, B: CheckedBitPattern>(a: A) -> B {
-    match try_checked_cast(a) {
-        Ok(v) => v,
-        Err(e) => panic!("{e}"),
-    }
-}
 
 // -------------------------------------------------------------------------------------------------
 // Built-in Implementations

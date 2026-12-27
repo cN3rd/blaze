@@ -79,15 +79,7 @@ pub struct Lease<'p> {
 }
 
 impl Lease<'_> {
-    /// The share's bytes: the child's bound.
-    pub(crate) fn bytes(&self) -> usize {
-        self.bytes
-    }
 
-    /// Who the child is: its name, where it was made, its parent.
-    pub(crate) fn who(&self) -> Who {
-        self.who
-    }
 }
 
 impl Drop for Lease<'_> {
@@ -120,9 +112,6 @@ impl<'p> Child<'p> {
         (lease, frame)
     }
 
-    pub(crate) fn lease(&self) -> &Lease<'p> {
-        &self.lease
-    }
 }
 
 impl Deref for Child<'_> {
@@ -153,9 +142,6 @@ impl<'p> SharedChild<'p, '_> {
         &self.bump
     }
 
-    pub(crate) fn lease(&self) -> &Lease<'p> {
-        &self.lease
-    }
 }
 
 impl Frame {

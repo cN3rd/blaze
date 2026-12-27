@@ -24,11 +24,6 @@ pub(crate) fn bucket_range(ends: &[u32], k: usize) -> Option<Range<usize>> {
 pub(crate) struct BucketsIter<'a, T, const K: usize>(crate::lists::Iter<'a, T>);
 
 impl<T, const K: usize> Buckets<T, K> {
-    /// Like [`Self::iter`], retaining the number of buckets in the iterator type.
-    #[inline]
-    pub(crate) fn iter_buckets(&self) -> BucketsIter<'_, T, K> {
-        BucketsIter(self.iter())
-    }
 }
 
 impl<'a, T, const K: usize> Iterator for BucketsIter<'a, T, K> {

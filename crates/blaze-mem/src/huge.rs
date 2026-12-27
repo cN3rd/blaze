@@ -141,17 +141,6 @@ pub(crate) fn thp() -> Thp {
     CHOSEN.get().map_or(Thp::Unset, |&(_, policy)| policy)
 }
 
-/// Keeps `[ptr, ptr + bytes)`, a mapping made outside any [`Region`](crate::Region) (a
-/// fiber's stack, touched only at its top), on base pages whatever the host's transparent
-/// huge page setting. Advice: nothing on a system without transparent huge pages.
-///
-/// # Safety
-///
-/// The range is a live mapping the caller owns.
-pub(crate) unsafe fn keep_base_pages(ptr: core::ptr::NonNull<u8>, bytes: usize) {
-    // SAFETY: the caller owns the live mapping and we forward its exact base and length.
-    unsafe { crate::os::keep_base_pages(ptr, bytes) };
-}
 
 /// The pages `value` of `BLAZE_HUGE_PAGES` chooses on this system.
 // to remove: callers pass HostMemory (bstd move): this reads the host's files here.

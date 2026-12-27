@@ -66,14 +66,7 @@ pub(crate) const WARM_KEEP_MIN: u32 = 32;
 /// Maximum warm chunks a space keeps after its cache passed its high-water mark: 256 (512 MiB).
 pub(crate) const WARM_KEEP_MAX: u32 = 256;
 
-/// Default warm-chunk keep floor for a space (64 MiB); actual per-space bounds scale dynamically
-/// with host CPU count via [`warm_bounds_for_cpus`].
-pub(crate) const WARM_KEEP: u32 = WARM_KEEP_MIN;
 
-/// Default warm-chunk high-water mark (`2 * WARM_KEEP`): twice the keep floor, so a trim purges
-/// at least [`WARM_KEEP`] chunks at once in a single coalesced batch, and a working set that
-/// swings under this purges none.
-pub(crate) const WARM_MOST: u32 = 2 * WARM_KEEP;
 
 /// Dynamic `(keep, most)` warm-chunk bounds for a machine with `cpus` logical CPUs:
 /// `keep = (cpus * 2).clamp(32, 256)`, `most = keep * 2`.

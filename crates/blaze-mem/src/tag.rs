@@ -295,24 +295,11 @@ static HEAP_OUTSIDE: Outside = Outside {
 /// allocator, when it first does.
 static HEAP_BY_TAG: AtomicBool = AtomicBool::new(false);
 
-/// The global allocator keeps each tag's blocks apart, so [`Counters::heap`] is what each tag
-/// holds; until this is called every block counts to [`Snapshot::heap_outside`].
-pub(crate) fn heap_by_tag() {
-    HEAP_BY_TAG.store(true, Ordering::Relaxed);
-}
 
 /// What the global allocator has committed from the system, its live blocks and the pages it
 /// keeps free together: set once, by an allocator that can say ([`heap_committed_by`]).
 static HEAP_COMMITTED: Once<fn() -> u64> = once("blaze-mem tag: the global allocator's committed bytes");
 
-/// The global allocator says how many bytes it has committed with `committed` (mimalloc's
-/// `mi_process_info`), so a [`snapshot`] can set what its live blocks hold against what it keeps
-/// ([`Snapshot::heap_committed`]): a free returns a block to the allocator, which may keep its
-/// pages. The first call wins; it allocates nothing and takes no lock, so an allocator may call it
-/// as it makes its first heap.
-pub(crate) fn heap_committed_by(committed: fn() -> u64) {
-    set_once(&HEAP_COMMITTED, committed);
-}
 
 /// What the global allocator's pages hold for one tag's heap, read from the allocator's own
 /// page headers ([`heap_pages`]): the gap between `committed` and `used` is memory freed and
@@ -333,35 +320,13 @@ pub(crate) struct HeapPages {
     pub(crate) sparse: u64,
 }
 
-/// The global allocator's walk of its pages, by tag then the pages of no tag: set once
-/// ([`heap_pages_by`]).
-static HEAP_PAGES: Once<fn(&mut [HeapPages; Tag::COUNT + 1])> = once("blaze-mem tag: the global allocator's page walk");
 
-/// The global allocator says what its pages hold, heap by heap, with `walk`: it fills one
-/// [`HeapPages`] a tag and a last one for the pages of no tag. The first call wins.
-pub(crate) fn heap_pages_by(walk: fn(&mut [HeapPages; Tag::COUNT + 1])) {
-    set_once(&HEAP_PAGES, walk);
-}
 
-/// What the global allocator's pages hold now, a tag's heap each and last the heap of no tag;
-/// `None` where the allocator does not say (std's). A diagnostic read while other threads
-/// allocate: each number is one page header's at some moment, so the sums are near, not exact.
-pub(crate) fn heap_pages() -> Option<[HeapPages; Tag::COUNT + 1]> {
-    let walk = HEAP_PAGES.get()?;
-    let mut pages = [HeapPages::default(); Tag::COUNT + 1];
-    walk(&mut pages);
-    Some(pages)
-}
 
 /// The process's footprint as the system counts it, where the daemon says how to read it
 /// ([`resident_by`]): what a limit on the process is held to and its watchdog reads.
 static RESIDENT: Once<fn() -> Option<u64>> = once("blaze-mem tag: the footprint reader");
 
-/// The process's footprint is read with `read` (macOS's physical footprint, Linux's resident
-/// set): what [`resident`] says. The first call wins.
-pub(crate) fn resident_by(read: fn() -> Option<u64>) {
-    set_once(&RESIDENT, read);
-}
 
 /// The process's footprint now, as the system counts it ([`resident_by`]); `None` where nothing
 /// says how, or the system did not answer. One system call; not for an allocator's path.
@@ -698,9 +663,6 @@ pub(crate) fn set_budget(tag: Tag, bytes: u64) {
     line(tag).budget.store(bytes, Ordering::Relaxed);
 }
 
-pub(crate) fn budget(tag: Tag) -> u64 {
-    line(tag).budget.load(Ordering::Relaxed)
-}
 
 /// Whether `tag` holds more than its budget: admission throttles its tasks before the
 /// machine runs short.
@@ -715,11 +677,6 @@ pub(crate) fn headroom(tag: Tag) -> u64 {
     line.budget.load(Ordering::Relaxed).saturating_sub(live_of(line.live.load(Ordering::Relaxed)))
 }
 
-/// Bytes committed in every region now: [`Snapshot::committed`] without the rest of a
-/// snapshot, one load.
-pub(crate) fn committed_now() -> u64 {
-    COMMITTED.now.load(Ordering::Relaxed)
-}
 
 /// One tag's counters at one moment.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

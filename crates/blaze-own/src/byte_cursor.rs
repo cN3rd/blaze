@@ -23,8 +23,6 @@ pub(crate) struct SeqOp {
 }
 
 impl SeqOp {
-    /// Zero-initialized placeholder entry for fixed-size stack batches.
-    pub(crate) const ZERO: Self = Self { lit_len: 0, match_len: 0, offset: 0 };
 }
 
 /// Outcome of [`ByteCursor::exec_seq_leaf_checked`].
@@ -1120,12 +1118,6 @@ pub(crate) struct PatchSlot<const N: usize> {
 }
 
 impl<const N: usize> PatchSlot<N> {
-    /// Byte offset inside the [`ScratchBuf`] where the `N`-byte patch will be written.
-    #[inline(always)]
-    #[must_use]
-    pub(crate) const fn offset(self) -> usize {
-        self.offset
-    }
 }
 
 /// Zero-allocation, reusable, `#![forbid(unsafe_code)]` write cursor over a caller-supplied

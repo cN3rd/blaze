@@ -1287,11 +1287,6 @@ impl<'a, 'id> BrandedBitColMut<'a, 'id> {
         self.as_ref_col().count_ones()
     }
 
-    /// Counts clear (`false`) bits at 64 rows per instruction.
-    #[inline]
-    pub(crate) fn count_zeros(&self) -> usize {
-        self.len - self.count_ones()
-    }
 
     /// Iterates over the [`BrandedIdx<'id>`] positions of all set (`true`) bits in ascending order.
     #[inline]

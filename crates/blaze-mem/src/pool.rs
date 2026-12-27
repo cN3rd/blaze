@@ -842,13 +842,7 @@ pub(crate) struct Passed<'p, T, const N: usize> {
 }
 
 impl<T, const N: usize> Passed<'_, T, N> {
-    pub fn len(&self) -> usize {
-        self.len
-    }
 
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
 }
 
 impl<T, const N: usize> Drop for Passed<'_, T, N> {

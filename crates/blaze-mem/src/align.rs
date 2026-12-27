@@ -123,12 +123,6 @@ pub(crate) const fn padding_for_u32(x: u32, align: u32) -> u32 {
     }
 }
 
-/// The smallest range of whole `align`-sized blocks that covers `range`: its start
-/// aligned down and its end up (the pages a write to `range` touches).
-#[inline(always)]
-pub(crate) const fn align_range_u32(range: Range<u32>, align: u32) -> Range<u32> {
-    align_down_u32(range.start, align)..align_up_u32(range.end, align)
-}
 
 /// The smallest multiple of `align` that is at least `x`.
 #[inline(always)]

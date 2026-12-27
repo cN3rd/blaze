@@ -262,10 +262,6 @@ impl Shelved for Vec<u64> {
     }
 }
 
-/// Lends the thread's `u64` buffer, empty.
-pub(crate) fn with_u64s<R>(f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
-    with::<Vec<u64>, R>(f)
-}
 
 /// Lends the thread's `u64` buffer, empty, until the returned [`Lent`] is dropped.
 pub fn lend_u64s() -> Lent<Vec<u64>> {
@@ -297,10 +293,6 @@ pub fn with_string<R>(f: impl FnOnce(&mut String) -> R) -> R {
     with::<String, R>(f)
 }
 
-/// Lends the thread's string buffer, empty, until the returned [`Lent`] is dropped.
-pub(crate) fn lend_string() -> Lent<String> {
-    lend()
-}
 
 impl Shelved for PathBuf {
     fn empty(&mut self) {
@@ -327,10 +319,6 @@ pub fn with_path<R>(f: impl FnOnce(&mut PathBuf) -> R) -> R {
     with::<PathBuf, R>(f)
 }
 
-/// Lends the thread's path buffer, empty, until the returned [`Lent`] is dropped.
-pub(crate) fn lend_path() -> Lent<PathBuf> {
-    lend()
-}
 
 /// A buffer of `T`s a worker keeps across calls: [`Scratch::take`] lends it empty, keeping
 /// what it grew to.
@@ -340,24 +328,7 @@ pub(crate) struct Scratch<T> {
 }
 
 impl<T> Scratch<T> {
-    pub const fn new() -> Scratch<T> {
-        Scratch { buffer: Vec::new() } // alloc: none, an empty vector
-    }
 
-    /// The buffer, emptied.
-    pub(crate) fn take(&mut self) -> &mut Vec<T> {
-        self.buffer.clear();
-        &mut self.buffer
-    }
 
-    /// The most elements it has room for without growing.
-    pub(crate) fn high_water(&self) -> usize {
-        self.buffer.capacity()
-    }
 
-    /// Frees the buffer: after a burst, so it grows again only to the next working set.
-    pub(crate) fn shrink(&mut self, keep: usize) {
-        self.buffer.clear();
-        self.buffer.shrink_to(keep);
-    }
 }

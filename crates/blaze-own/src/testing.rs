@@ -552,18 +552,6 @@ impl<A: Allocator> Counting<A> {
         self.live_bytes.load(Acquire)
     }
 
-    /// Calls `each` with every live block's address and layout, in table order.
-    pub(crate) fn live_blocks(&self, mut each: impl FnMut(usize, Layout)) {
-        for slot in self.slots.iter().take(self.high.load(Acquire)) {
-            let addr = slot.addr.load(Acquire);
-            if addr > CLAIMED {
-                let (size, align) = (slot.size.load(Relaxed), slot.align.load(Relaxed));
-                if let Ok(layout) = Layout::from_size_align(size, align) {
-                    each(addr, layout);
-                }
-            }
-        }
-    }
 
     /// Nothing live and nothing done wrong; else what is.
     pub fn check(&self) -> Result<(), Leaked> {

@@ -1011,15 +1011,6 @@ impl Kept {
         self.0
     }
 
-    /// The allocator of a kept value made now: counted to the tag of the task running on the
-    /// thread ([`crate::frame::task`]), or to `outside` when none is, so what a query's results
-    /// hold shows as its subsystem's bytes.
-    pub(crate) fn here(outside: Tag) -> Kept {
-        match crate::frame::in_task() {
-            true => Kept(crate::frame::current(|frame| frame.tag())),
-            false => Kept(outside),
-        }
-    }
 
     /// The bytes a value of `layout` holds, which its tag counts: its class's size, 0 for a
     /// zero size; an error for a layout no class holds.

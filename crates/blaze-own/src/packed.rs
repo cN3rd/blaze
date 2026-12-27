@@ -74,15 +74,6 @@ impl<T: Pack, A: Allocator + Clone, const K: usize> Packed<T, A, K> {
         Packed { bytes: Vec::new_in(alloc.clone()), index: Vec::new_in(alloc), len: 0, _values: PhantomData }
     }
 
-    /// Empty in `alloc`, with room for `bytes` bytes of values (and their checkpoints).
-    pub fn try_with_capacity_in(bytes: usize, values: usize, alloc: A) -> Result<Packed<T, A, K>, AllocFailure> {
-        let mut out = Packed::new_in(alloc);
-        out.bytes.try_reserve_exact(bytes)?;
-        if K > 0 {
-            out.index.try_reserve_exact(crate::raw::groups_for(values, K))?;
-        }
-        Ok(out)
-    }
 }
 
 impl<T: Pack, A: Allocator, const K: usize> Packed<T, A, K> {

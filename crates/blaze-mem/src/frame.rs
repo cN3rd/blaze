@@ -2697,30 +2697,9 @@ pub(crate) unsafe fn put_current(taken: NonZeroUsize) {
     });
 }
 
-/// What the frames enclosing the switching job's task used ([`take_current`]).
-#[inline(never)]
-pub(crate) fn take_below() -> Option<NonZeroUsize> {
-    NonZeroUsize::new(STACK.try_with(|stack| stack.below.replace(0)).unwrap_or(0))
-}
 
-#[inline(never)]
-pub(crate) fn put_below(taken: NonZeroUsize) {
-    STACK.with(|stack| stack.below.set(taken.get()));
-}
 
-/// The most the switching job's frames held since its innermost [`measure`] began
-/// ([`take_current`]): in the job's own terms (what its enclosing frames used and its frames'
-/// peaks), so it means the same on the thread that resumes it, where the thread's own is
-/// another job's.
-#[inline(never)]
-pub(crate) fn take_peak() -> Option<NonZeroUsize> {
-    NonZeroUsize::new(STACK.try_with(|stack| stack.peak.replace(0)).unwrap_or(0))
-}
 
-#[inline(never)]
-pub(crate) fn put_peak(taken: NonZeroUsize) {
-    STACK.with(|stack| stack.peak.set(taken.get()));
-}
 
 /// The tag of the [`task`] the calling thread runs; outside any, the tag [`heap_of`] names,
 /// else `None`: what the global allocator charges an allocation to
@@ -2854,18 +2833,6 @@ pub fn cool_spare() {
     }
 }
 
-/// Settles any pending process-wide trim/cool request ([`settle_spare`]) and then cools this
-/// thread's remaining warm shelf chunks, spans, and home span shard right before an OS park
-/// syscall so parked workers never hold dirty shelves across phases even if [`ask_spare_cool`]
-/// arrives after the worker has already parked.
-///
-/// Fast path when the shelf and home shard are already empty: zero syscalls and zero locks.
-pub(crate) fn cool_before_park() {
-    let _ = settle_spare();
-    cool_spare();
-    chunks::drain_thread_magazine_warm();
-    cool_span_pool_shard(thread_span_shard());
-}
 
 /// Packed trim/cool generation counter: high 32 bits count hard trims ([`ask_spare_trim`]) and
 /// low 32 bits count non-unmapping cools ([`ask_spare_cool`]). Isolated on its own 128-byte cache
