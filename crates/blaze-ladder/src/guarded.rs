@@ -1,7 +1,6 @@
 //! Shared lifetime-covariant RAII guards and formatting helpers for `blaze_own::cap::*`
 //! and `hashbrown` containers inside `blaze-ladder`.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::borrow::Borrow;
 use core::fmt;
@@ -10,7 +9,7 @@ use core::mem::ManuallyDrop;
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, SharedAlloc};
+use blaze_own::{Alloc, SharedAlloc};
 
 // Accept any allocator borrow in the teardown callback so the guard stays covariant in `'a`.
 pub(crate) type Guarded<'a, T> = (T, Alloc<'a>);
@@ -19,11 +18,6 @@ pub(crate) fn guard<'a, T>(
      value: T,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, T> {
-    fn release<T>(
-         (value, alloc): (T, Alloc<'_>),
-    ) {
-        drop(value);
-    }
     (value, alloc)
 }
 
@@ -41,15 +35,8 @@ impl<'a, T> Covariant<'a, T> {
     }
 
     /// Borrow the owner and its matching allocator together.
-    pub fn get(&self) -> &(T, Alloc<'a>) {
+    pub(crate) fn get(&self) -> &(T, Alloc<'a>) {
         &self.0
-    }
-
-    /// The owner and its allocator, handed back without tearing them down.
-    pub fn into_parts(self) -> (T, Alloc<'a>) {
-        let mut this = ManuallyDrop::new(self);
-        // SAFETY: `this` is never dropped, so the pair is taken out of it exactly once.
-        unsafe { ManuallyDrop::take(&mut this.0) }
     }
 }
 
@@ -87,7 +74,7 @@ impl<T: Hash> Hash for Covariant<'_, T> {
 pub(crate) type OwnedVec<'a, T> = Vec<T>;
 
 /// The guard drops the unconsumed suffix and frees the buffer on early exit.
-pub struct Items<T, A: Allocator + Copy>(SharedVec<T, A>);
+pub(crate) struct Items<T, A: Allocator + Copy>(SharedVec<T, A>);
 
 impl<T, A: Allocator + Copy> Iterator for Items<T, A> {
     type Item = T;
@@ -114,7 +101,7 @@ impl<T> Drop for Covariant<'_, T> {
     fn drop(&mut self) {
         // SAFETY: `Drop::drop` runs at most once, so `(value, alloc)` is taken out once and
         // torn down via `DropWith<Alloc>`.
-        let (value, alloc) = unsafe { ManuallyDrop::take(&mut self.0) };
+        let (value, _alloc) = unsafe { ManuallyDrop::take(&mut self.0) };
         drop(value);
     }
 }
@@ -135,7 +122,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
 }
 
 /// Format into a self-freeing string.
-pub fn format_covariant<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> String {
+pub fn format_covariant<'a>(_alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> String {
     let mut buffer = String::new();
     blaze_own::text::format_into(&mut buffer, args);
     buffer
@@ -192,7 +179,7 @@ impl<T> Extend<T> for ExtendScratch<'_, '_, T> {
 }
 
 /// Write a record directly into its final capability buffer.
-pub struct RecordAlloc<'a>(pub Alloc<'a>);
+pub(crate) struct RecordAlloc<'a>(pub(crate) Alloc<'a>);
 
 impl<'a> blaze_format::WriterIn for RecordAlloc<'a> {
     type Buffer = Vec<u8>;
@@ -204,65 +191,68 @@ impl<'a> blaze_format::WriterIn for RecordAlloc<'a> {
 
 /// Keep the allocator's thread-safety guarantees when a buffer crosses workers.
 /// Only the temporary growth and teardown handles are erased.
-pub struct SharedVec<T, A: Allocator + Copy = SharedAlloc<'static>> {
+pub(crate) struct SharedVec<T, A: Allocator + Copy = SharedAlloc<'static>> {
     values: Vec<T>,
     owner: A,
 }
 
 impl<T, A: Allocator + Copy> SharedVec<T, A> {
-    pub fn new_in(owner: A) -> Self {
+    pub(crate) fn new_in(owner: A) -> Self {
         Self { values: Vec::new(), owner }
     }
 
-    pub fn with_capacity_in(capacity: usize, owner: A) -> Self {
+    pub(crate) fn with_capacity_in(capacity: usize, owner: A) -> Self {
         let mut out = Self::new_in(owner);
         {  out.values.reserve_exact(capacity); }
         out
     }
 
-    pub fn from_slice_in(slice: &[T], owner: A) -> Self where T: Clone {
+    pub(crate) fn from_slice_in(slice: &[T], owner: A) -> Self where T: Clone {
         let mut out = Self::with_capacity_in(slice.len(), owner);
         out.extend_from_slice_in(slice);
         out
     }
 
-    pub fn push_in(&mut self,  value: T) {
+    pub(crate) fn push_in(&mut self,  value: T) {
         {  self.values.push(value); }
     }
 
-    pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
+    pub(crate) fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
         {  self.values.extend(items); }
     }
 
-    pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
+    pub(crate) fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
         {  self.values.extend_from_slice(items); }
     }
 
-    pub fn resize_in(&mut self, len: usize, value: T) where T: Clone {
+    #[cfg(test)]
+    pub(crate) fn resize_in(&mut self, len: usize, value: T) where T: Clone {
         {  self.values.resize(len, value); }
     }
 
-    pub fn reserve_in(&mut self, additional: usize) {
+    pub(crate) fn reserve_in(&mut self, additional: usize) {
         {  self.values.reserve(additional); }
     }
 
-    pub fn as_slice(&self) -> &[T] { self.values.as_slice() }
+    pub(crate) fn as_slice(&self) -> &[T] { self.values.as_slice() }
 
-    pub fn as_mut_slice(&mut self) -> &mut [T] { self.values.as_mut_slice() }
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] { self.values.as_mut_slice() }
 
-    pub fn clear(&mut self) { self.values.clear(); }
+    pub(crate) fn clear(&mut self) { self.values.clear(); }
 
-    pub fn truncate(&mut self, len: usize) { self.values.truncate(len); }
+    #[cfg(test)]
+    pub(crate) fn truncate(&mut self, len: usize) { self.values.truncate(len); }
 
-    pub fn dedup(&mut self) where T: PartialEq {
+    pub(crate) fn dedup(&mut self) where T: PartialEq {
         self.values.dedup();
     }
 
-    pub fn dedup_with(&mut self, teardown: impl FnMut(T)) where T: PartialEq {
+    #[cfg(test)]
+    pub(crate) fn dedup_with(&mut self, _teardown: impl FnMut(T)) where T: PartialEq {
         self.values.dedup();
     }
 
-    pub fn into_items(self) -> Items<T, A> {
+    pub(crate) fn into_items(self) -> Items<T, A> {
         self.into_iter()
     }
 }

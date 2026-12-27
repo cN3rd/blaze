@@ -117,7 +117,8 @@ impl<A: Allocator + Copy + Send + Sync + 'static> GoalTable<A> {
         self.rows.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 }

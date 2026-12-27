@@ -37,17 +37,16 @@
 //! body.rs), which is not built. A consumer must take [`BodyReads::not_listed`] as part of the
 //! body's inputs until that list is empty.
 
-use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, cap::Vec};
 
-use crate::guarded::{Covariant, guard};
+use crate::guarded::guard;
 use blaze_typeck as tc;
 use blaze_typeck::{BodyPath, Question, Segment, StableHasher};
 
 /// The domain of a read list's digest ([`BodyReads::digest`]).
-pub const READS_DOMAIN: &str = "blaze-ladder front2 body reads v2";
+pub(crate) const READS_DOMAIN: &str = "blaze-ladder front2 body reads v2";
 /// The domain of a name fact's detail: the block scope and each segment's name.
 const NAME_DOMAIN: &str = "blaze-ladder front2 read name v1";
 /// The domain of a detail made from a question's part (a shape, a lang item).
@@ -227,7 +226,7 @@ pub enum Reach {
 
 /// A class of ask the list does not hold (module docs, "What is not listed").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotListed {
+pub(crate) enum NotListed {
     /// The macros the body's calls name, and their definitions' texts, asked while lowering.
     LoweringMacros,
     /// The body's own item text and its container's member list, asked while lowering.
@@ -268,29 +267,32 @@ pub struct BodyReads {
 
 impl<'a> BodyReads {
     /// The list of a body whose check did not run.
-    pub fn not_checked(alloc: Alloc<'a>) -> BodyReads {
+    pub(crate) fn not_checked(_alloc: Alloc<'a>) -> BodyReads {
         BodyReads { rows: Vec::new(), reach: Reach::NotChecked }
     }
 
+    #[cfg(test)]
     /// What the list does not hold, for every body alike.
-    pub fn not_listed(&self) -> &'static [NotListed] {
+    pub(crate) fn not_listed(&self) -> &'static [NotListed] {
         &[NotListed::LoweringMacros, NotListed::LoweringItemTexts]
     }
 
+    #[cfg(test)]
     /// The row of `fact`, if the body's check asked for it.
-    pub fn get(&self, fact: Fact) -> Option<Read> {
+    pub(crate) fn get(&self, fact: Fact) -> Option<Read> {
         let at = self.rows.binary_search_by(|row| row.fact.cmp(&fact)).ok()?;
         self.rows.as_slice().get(at).copied()
     }
 
+    #[cfg(test)]
     /// The rows of one kind about one key (an item's head: `(FactKind::Head, key)`).
-    pub fn about(&self, kind: FactKind, key: u128) -> impl Iterator<Item = &Read> {
+    pub(crate) fn about(&self, kind: FactKind, key: u128) -> impl Iterator<Item = &Read> {
         self.rows.iter().filter(move |row| row.fact.kind == kind && row.fact.key == key)
     }
 
     /// The list's one digest: its reach, then each row's fact bytes, whether it has an answer
     /// and the answer (little-endian), in the list's order.
-    pub fn digest(&self, alloc: Alloc<'_>) -> ContentId {
+    pub(crate) fn digest(&self, _alloc: Alloc<'_>) -> ContentId {
         // One allocation: the reach byte, then per row its fact (25), the answer flag (1) and
         // the answer (a `u64`, 8): 34. Capacity changes no byte hashed.
         {
@@ -314,13 +316,13 @@ impl<'a> BodyReads {
 pub struct Asked {
     /// The read list of a check that finished but is returned as a failure (diagnostics, or a
     /// gap answered as missing): a finished clean check hands its list back in its `Checked`.
-    pub finished: Option<tc::ReadList<'static>>,
+    pub(crate) finished: Option<tc::ReadList<'static>>,
     /// Every question the last round that ended in a need asked, sorted, without duplicates.
     pub questions: Vec<Question>,
 }
 
 impl<'a> Asked {
-    pub fn new_in(alloc: Alloc<'a>) -> Asked {
+    pub fn new_in(_alloc: Alloc<'a>) -> Asked {
         Asked { finished: None, questions: Vec::new() }
     }
 }
@@ -385,7 +387,7 @@ fn part<T: core::hash::Hash>(value: &T) -> u64 {
 
 /// The fact the question `q` asks for, in a body written in `module` whose path table is
 /// `paths` over `segments` (`BodyView::paths`, `BodyView::segments`).
-pub fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment]) -> Result<Fact, ReadsError> {
+pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment]) -> Result<Fact, ReadsError> {
     let about = |kind: FactKind, key: tc::ItemKey, detail: u64| Fact { kind, key: key.0, detail };
     Ok(match q {
         Question::FnSig(item) => about(FactKind::Head, item, 0),
@@ -438,10 +440,11 @@ pub fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segments: &
     })
 }
 
+#[cfg(test)]
 /// The rows of `questions` (each with its answer's digest in `answers`, or none of them with
 /// one), sorted by fact, one row per fact. Two questions that are one fact must have one
 /// answer.
-pub fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment], alloc: Alloc<'a>) -> Result<Vec<Read>, ReadsError> {
+pub(crate) fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment], alloc: Alloc<'a>) -> Result<Vec<Read>, ReadsError> {
     facts_with_buckets(questions, answers, module, paths, segments, None, alloc)
 }
 
@@ -456,7 +459,7 @@ pub fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc:
 /// sees, so a body of crate A does not read the impl buckets of a crate downstream of A,
 /// whose impls its answer never takes (lane RF13). An inherent question's crate is the self
 /// type's, which the body names, so it is seen: its rows are kept whole.
-pub fn facts_with_buckets<'a>(
+pub(crate) fn facts_with_buckets<'a>(
     questions: &[Question],
     answers: Option<&[u64]>,
     module: tc::ItemKey,

@@ -18,7 +18,6 @@
 //! reported by name ([`old_home`]), never read, migrated or deleted; their records are made
 //! again (rule 26).
 
-use blaze_own::cap::VecCompat;
 use blaze_drive::profile::Profile;
 use blaze_drive::record::Stored;
 use blaze_drive::{Key, Kind, Name};
@@ -39,7 +38,7 @@ use crate::CliError;
 
 /// The command's store on blaze-cas's plain store: `Lent`, `PlainPlace`, the proof.
 pub(crate) mod plain_place;
-pub use plain_place::{Facts, Held, PlaceError, PlainPlace, StoreAlloc};
+pub(crate) use plain_place::{Facts, Held, PlaceError, PlainPlace, StoreAlloc};
 
 /// Selective fast `zstd` (`BZR1`) envelope for large decoded-on-read CAS records.
 pub(crate) use blaze_cli_store_ops::record_codec;
@@ -64,7 +63,7 @@ pub(crate) use blaze_cli_store_ops::TRUSTED_BUILDER;
 /// currently in this command's arena (to be read through a [`SharedSnapshot`] so the arena frees
 /// on commit), or absent.
 #[derive(Clone, Copy)]
-pub enum Committed<'m> {
+pub(crate) enum Committed<'m> {
     Found(Held<'m>),
     InArena,
     Absent,
@@ -72,7 +71,7 @@ pub enum Committed<'m> {
 
 /// The seam the request reads and writes records through. `'m` is the borrow of the command's
 /// [`Lent`]: a [`Held<'m>`] outlives every later get and put (blaze-cas plain/lent.rs).
-pub trait Store<'m> {
+pub(crate) trait Store<'m> {
     /// The committed records visible to one request's read-only workers. `None` is a typed
     /// refusal for a test or alternate store that cannot lend the immutable view.
     fn snapshot(&self) -> Result<Option<SharedSnapshot>, CliError> {
@@ -311,6 +310,7 @@ impl CxPar {
             .and_then(core::num::NonZeroU32::new).unwrap_or(core::num::NonZeroU32::MIN) }
     }
 
+    #[cfg(test)]
     pub(crate) fn with_workers(workers: core::num::NonZeroU32) -> CxPar {
         let capped = workers.get().min(Self::new().workers.get());
         CxPar { workers: core::num::NonZeroU32::new(capped).unwrap_or(core::num::NonZeroU32::MIN) }
@@ -416,16 +416,17 @@ impl blaze_cas::plain::Par for CxPar {
 /// The bytes of records a [`Store`] copied into this process's heap, and holds now (a gauge):
 /// read at each phase's merge by engine_store.rs `Ledger`.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct StoreKept {
+pub(crate) struct StoreKept {
     /// Puts copied into the heap, ever.
-    pub copies: u64,
-    pub copy_bytes: u64,
+    pub(crate) copies: u64,
+    pub(crate) copy_bytes: u64,
     /// Bytes of those copies alive now (outside a mapping).
-    pub held_bytes: u64,
+    pub(crate) held_bytes: u64,
     /// Shared arenas pinned past commit because a lending `get` set `shared_lent`.
-    pub kept_arenas: usize,
+    pub(crate) kept_arenas: usize,
 }
 
+#[cfg(test)]
 /// blaze's folder in the user's home, made by the first file made in it.
 pub(crate) const HOME_FOLDER: &str = blaze_paths::ROOT;
 
@@ -449,7 +450,7 @@ pub(crate) const AFTER_ANSWER_SLICES: u32 = 1;
 
 /// Why the command's store stopped it, by name (rule 19).
 #[derive(Debug)]
-pub enum StoreFailure {
+pub(crate) enum StoreFailure {
     /// The environment names no home: the store is under it, and there is no other.
     NoHome,
     /// The home could not be opened; the OS error names why.
@@ -477,7 +478,7 @@ pub enum StoreFailure {
 
 /// A drive record's form, as [`record::open`](blaze_drive::record::open) reads it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Form {
+pub(crate) enum Form {
     /// A whole record (at a task key with no reads, or at a value key).
     Whole,
     /// A shape: the read names of the records under one task key.
@@ -502,37 +503,37 @@ impl Form {
 /// of the payload. `label` is the crate or file the name is of, filled by the command where it
 /// knows the crate list.
 #[derive(Debug)]
-pub struct Clash {
-    pub name: Option<Name>,
-    pub held: Form,
-    pub put: Form,
+pub(crate) struct Clash {
+    pub(crate) name: Option<Name>,
+    pub(crate) held: Form,
+    pub(crate) put: Form,
     /// The first field that differs: `form`, `name`, `source`, `out`, `split`, `reads`,
     /// `cells`, `parts`, `paths`, `findings` or `payload`; `none` when the records are equal
     /// (the store refused on its tag or namespace).
-    pub field: &'static str,
+    pub(crate) field: &'static str,
     /// The first differing entry of a list field, held then put (`None` past a side's end).
-    pub names: Option<(Option<Name>, Option<Name>)>,
+    pub(crate) names: Option<(Option<Name>, Option<Name>)>,
     /// The first differing payload byte.
-    pub payload_at: Option<usize>,
+    pub(crate) payload_at: Option<usize>,
     /// When the read lists differ: the names only the held record read and only the put one
     /// did, so a read list that is not a function of the key's inputs shows which reads moved.
-    pub apart: Option<blaze_own::Box<Apart, Global>>,
+    pub(crate) apart: Option<blaze_own::Box<Apart, Global>>,
     /// The file a whole record's own path entry names.
-    pub path: Option<blaze_own::String<Global>>,
-    pub label: Option<blaze_own::String<Global>>,
+    pub(crate) path: Option<blaze_own::String<Global>>,
+    pub(crate) label: Option<blaze_own::String<Global>>,
 }
 
 /// How many names of each side [`Apart`] keeps.
-pub const APART_NAMES: usize = 16;
+pub(crate) const APART_NAMES: usize = 16;
 
 /// The read names only one side of a [`Clash`] holds: up to [`APART_NAMES`] a side, in name
 /// order, and how many more.
 #[derive(Debug)]
-pub struct Apart {
+pub(crate) struct Apart {
     held: blaze_own::FixedVec<Name, APART_NAMES>,
     put: blaze_own::FixedVec<Name, APART_NAMES>,
-    pub more_held: usize,
-    pub more_put: usize,
+    pub(crate) more_held: usize,
+    pub(crate) more_put: usize,
 }
 
 impl Apart {
@@ -604,7 +605,7 @@ fn first_apart<T: PartialEq>(mut a: impl Iterator<Item = T>, mut b: impl Iterato
 impl Clash {
     /// The records `held` (what the key holds; `None` when the store lends nothing there) and
     /// `put` (the refused bytes), opened and compared field by field.
-    pub fn of(held: Option<&[u8]>, put: &[u8]) -> Clash {
+    pub(crate) fn of(held: Option<&[u8]>, put: &[u8]) -> Clash {
         use blaze_drive::WireError;
         use blaze_drive::record::{Stored, open};
         fn form(stored: &Result<Stored<'_>, WireError>) -> Form {
@@ -816,7 +817,7 @@ impl From<PlaceError> for CliError {
     }
 }
 
-pub use blaze_tool_rt::home::HomeRoot;
+pub(crate) use blaze_tool_rt::home::HomeRoot;
 
 
 
@@ -829,7 +830,7 @@ impl From<blaze_tool_rt::cli_util::EnvReadError> for CliError {
 
 /// blaze's folder in the home, passed in from the command's start (rule 75) and reached
 /// through the effect layer as a second tree ([`Fs::home`]), wherever it is.
-pub struct Home {
+pub(crate) struct Home {
     dir: std::path::PathBuf,
     store_root: std::path::PathBuf,
     bg_gc: crate::gc::BgGc,
@@ -840,7 +841,7 @@ impl Home {
     /// Opens blaze's `.blaze` home directory: honors `$BLAZE_HOME` directly when set and non-empty
     /// ([`HomeRoot::BlazeHome`]), otherwise falls back to `<HOME>/.blaze` ([`HomeRoot::UserHome`]).
     /// No home is a typed refusal ([`StoreFailure::NoHome`]): the one store lives under it.
-    pub fn of(root: Option<HomeRoot<'_>>) -> Result<Home, CliError> {
+    pub(crate) fn of(root: Option<HomeRoot<'_>>) -> Result<Home, CliError> {
         let Some(root) = root else { return Err(CliError::Store(StoreFailure::NoHome)) };
         match root.open_private() {
             Ok(dir) => Ok(Home {
@@ -855,24 +856,20 @@ impl Home {
 
     /// Convenience for [`Home::of`] directly from the command's `Env` capability (`$BLAZE_HOME`
     /// first, falling back to `$HOME/.blaze`).
-    pub fn of_env() -> Result<Home, CliError> {
+    pub(crate) fn of_env() -> Result<Home, CliError> {
         let blaze = crate::blaze_home()?;
         let user = crate::user_home()?;
         Self::of(HomeRoot::resolve(blaze.as_deref(), user.as_deref()))
     }
 
-    pub fn dir(&self) -> &std::path::Path {
+    pub(crate) fn dir(&self) -> &std::path::Path {
         &self.dir
     }
 
     /// Loads or creates the per-install 32-byte `0600` secret under `<BLAZE_HOME>/env-secret`
     /// (issue #1623).
-    pub fn load_env_secret(&self) -> Result<env_secret::EnvSecret, CliError> {
+    pub(crate) fn load_env_secret(&self) -> Result<env_secret::EnvSecret, CliError> {
         env_secret::load_or_create(&self.dir).map_err(|err| CliError::Store(StoreFailure::EnvSecret(err)))
-    }
-
-    pub(crate) fn host_store_root(&self) -> Option<&std::path::Path> {
-        Some(&self.store_root)
     }
 
     /// Acquires a live-process session lease under `<HOME>/.blaze/store/locks/` so concurrent
@@ -908,7 +905,7 @@ impl Home {
 
     /// The command's store, opened lazily on the world's driver lent to [`plain_place::STORE_DIR`]
     /// (one driver a process, drive.md): nothing is mapped until a get probes.
-    pub fn open_store(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_core::Native, StoreAlloc>, CliError> {
+    pub(crate) fn open_store(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_core::Native, StoreAlloc>, CliError> {
         let driver = blaze_core::Native::new(&self.dir, std::thread::available_parallelism().map_or(1, |count| count.get()));
         let dir = blaze_core::FileName::new(plain_place::STORE_DIR).ok_or(CliError::Text { what: "invalid store directory" })?;
         let lent = plain_place::open_par_at(
@@ -923,7 +920,7 @@ impl Home {
     }
 
     /// Parallel twin of [`Home::open_store`]: verifies large earlier-boot segments through [`CxPar`].
-    pub fn open_store_par(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_core::Native, StoreAlloc>, CliError> {
+    pub(crate) fn open_store_par(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_core::Native, StoreAlloc>, CliError> {
         let driver = blaze_core::Native::new(&self.dir, std::thread::available_parallelism().map_or(1, |count| count.get()));
         let dir = blaze_core::FileName::new(plain_place::STORE_DIR).ok_or(CliError::Text { what: "invalid store directory" })?;
         let par = CxPar::new();
@@ -971,7 +968,7 @@ const fn default_local_durability(settings: &Settings) -> blaze_cas::plain::Comm
 /// The old forms' folders, each reported by name once (one line a folder), never read, migrated
 /// or deleted. Looked for once in the home's life and once in each checkout's: the look is
 /// recorded as a root, committed with this command's records after the answer.
-pub fn old_home<D: Driver>(home: &Home, root: &std::path::Path, checkout: &str, lent: &Lent<D, StoreAlloc>, err: &mut dyn std::io::Write) -> Result<u32, CliError> {
+pub(crate) fn old_home<D: Driver>(home: &Home, root: &std::path::Path, checkout: &str, lent: &Lent<D, StoreAlloc>, err: &mut dyn std::io::Write) -> Result<u32, CliError> {
     let mut checkout_root = std::string::String::with_capacity(OLD_CHECKOUT_LOOKED.len() + 16);
     checkout_root.push_str(OLD_CHECKOUT_LOOKED);
     let look = ContentId::of("blaze-cli old packs look", checkout.as_bytes());
@@ -1021,7 +1018,7 @@ pub fn old_home<D: Driver>(home: &Home, root: &std::path::Path, checkout: &str, 
 
 /// Where records go (drive.md): the one seam where the choice is made (rule 78). The
 /// command's is [`ToolchainCrates`].
-pub trait Sharing {
+pub(crate) trait Sharing {
     /// The crates whose records hold nothing of a project, by their `CrateScope` subjects.
     fn add_public(&mut self, subjects: &[ContentId]);
     /// Whether the record about to be put, the concatenation of `parts` (one slice, or a whole
@@ -1038,13 +1035,13 @@ pub trait Sharing {
 /// makes it local: the safe direction). Sharing never reads how a script ran. A `Fetch` record
 /// stands for the home's sources folder (fetch.rs `SOURCES`): this machine's, never public
 /// (D78). Anything not a drive record (a certificate, a root, a page) is not public.
-pub struct ToolchainCrates {
+pub(crate) struct ToolchainCrates {
     /// Sorted, without repeats.
     subjects: std::vec::Vec<ContentId, Global>,
 }
 
 impl ToolchainCrates {
-    pub fn new() -> ToolchainCrates {
+    pub(crate) fn new() -> ToolchainCrates {
         ToolchainCrates { subjects: std::vec::Vec::new_in(Global) }
     }
 }
@@ -1076,7 +1073,7 @@ impl Sharing for ToolchainCrates {
 }
 
 /// The command's store: the plain store's handle, where records go, and a named origin.
-pub struct CommandStore<'m, 'r, D: Driver, S: Sharing = ToolchainCrates> {
+pub(crate) struct CommandStore<'m, 'r, D: Driver, S: Sharing = ToolchainCrates> {
     place: PlainPlace<'m, D>,
     sharing: S,
     /// The toolchain's crates by their `CrateScope` subjects, sorted ([`Store::toolchain_crates`]):
@@ -1097,7 +1094,7 @@ impl<'m, 'r, D: Driver> CommandStore<'m, 'r, D, ToolchainCrates> {
     /// namespace) segments named, one line says compaction is behind (a crashed command's
     /// commits, or a trusted writer's namespaces waiting for their slices).
     #[expect(clippy::too_many_arguments, reason = "the store's edge: each argument one handle or fact of it")]
-    pub fn new(lent: &'m Lent<D, StoreAlloc>, public_writer: bool, open_ns: u64, alloc: Alloc<'r>) -> Result<CommandStore<'m, 'r, D>, CliError> {
+    pub(crate) fn new(lent: &'m Lent<D, StoreAlloc>, public_writer: bool, open_ns: u64, _alloc: Alloc<'r>) -> Result<CommandStore<'m, 'r, D>, CliError> {
         let (_, named) = lent.mapped_of_named();
         let most = lent.named_most();
         if named > most {
@@ -1119,17 +1116,17 @@ impl<'m, 'r, D: Driver> CommandStore<'m, 'r, D, ToolchainCrates> {
 }
 
 /// The command's store: the plain store on the world's lent driver.
-pub type CommandLent = Lent<blaze_core::Native, StoreAlloc>;
+pub(crate) type CommandLent = Lent<blaze_core::Native, StoreAlloc>;
 
 /// The one store as the command's function holds it, from before the request to after the
 /// answer is printed.
-pub struct Opened {
-    pub home: Home,
-    pub lent: CommandLent,
+pub(crate) struct Opened {
+    pub(crate) home: Home,
+    pub(crate) lent: CommandLent,
     /// Per-install 32-byte `0600` secret loaded once from `<BLAZE_HOME>/env-secret` (issue #1623).
-    pub env_secret: env_secret::EnvSecret,
+    pub(crate) env_secret: env_secret::EnvSecret,
     /// The open's nanoseconds (the profile's `store open` line).
-    pub open_ns: u64,
+    pub(crate) open_ns: u64,
 }
 
 /// The one store a user, opened as a command opens it (drive.md, "The store under the
@@ -1138,7 +1135,7 @@ pub struct Opened {
 /// the open maps nothing; the store lives in `heap`, the process's heap `main` was handed. Then
 /// the old forms are reported once ([`old_home`]).
 #[expect(clippy::too_many_arguments, reason = "the store's edge: each argument one handle or fact of it")]
-pub fn open_for_command(
+pub(crate) fn open_for_command(
     home_root: Option<HomeRoot<'_>>,
     max_store_bytes: Option<u64>,
     checkout_root: &std::path::Path,
@@ -1195,7 +1192,7 @@ pub(crate) fn boot_or_said(said: &mut dyn std::io::Write) -> Result<Option<u64>,
 /// How [`after_answer_printed_with`] disposes of the closed store once commits and lease release
 /// are complete.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum StoreTeardown {
+pub(crate) enum StoreTeardown {
     /// Normal `Drop`: unmap read-only segments and free store tables. Always used in tests,
     /// simulated worlds, multi-check commands (`--fix`), and whenever background GC is spawned.
     Drop,
@@ -1216,9 +1213,9 @@ pub(crate) enum CertificateRenewals<'f> {
 }
 
 pub(crate) struct StoreExit<'f> {
-    pub stats: bool,
-    pub teardown: StoreTeardown,
-    pub renewals: Option<CertificateRenewals<'f>>,
+    pub(crate) stats: bool,
+    pub(crate) teardown: StoreTeardown,
+    pub(crate) renewals: Option<CertificateRenewals<'f>>,
 }
 
 /// Closing queues any owed lease release before testing for work. A store handed
@@ -1298,7 +1295,7 @@ pub(crate) fn commit_answer(
 /// [`roots::CleanupLine::before_commit`] there instead. After the commit, the sweep of stores of
 /// other forms under `home` (D160, clean.rs `sweep_other_forms`): one unused past forms.rs
 /// `EXPIRY_DAYS` is removed and said; this blaze's own folder never is.
-pub fn after_answer_printed(lent: CommandLent, home: &Home, stats: bool, err: &mut dyn std::io::Write) -> Result<roots::CleanupLine, CliError> {
+pub(crate) fn after_answer_printed(lent: CommandLent, home: &Home, stats: bool, err: &mut dyn std::io::Write) -> Result<roots::CleanupLine, CliError> {
     after_answer_printed_with(lent, home, StoreExit { stats, teardown: StoreTeardown::Drop, renewals: None }, err)
 }
 
@@ -1367,7 +1364,7 @@ pub(crate) fn after_answer_printed_with(
 }
 
 /// An unpredictable segment nonce, distinct across independent processes.
-pub fn nonce() -> Result<u64, std::io::Error> {
+pub(crate) fn nonce() -> Result<u64, std::io::Error> {
     use rand::TryRng;
     rand::rngs::SysRng.try_next_u64().map_err(std::io::Error::other)
 }
@@ -1412,7 +1409,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
 
     /// The keys the root `name` names, in place (32 bytes each, in order): `None` when there
     /// is no root of that name (engine_answer.rs reads the engine's stored answer by it).
-    pub fn named(&self, name: &str) -> Result<Option<&'m [u8]>, CliError> {
+    pub(crate) fn named(&self, name: &str) -> Result<Option<&'m [u8]>, CliError> {
         Ok(self.place.root(name)?.map(|held| held.bytes))
     }
 
@@ -1420,36 +1417,31 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     /// mapped segments, freeing arena chunks no get lent from. `COMMIT_BYTES` (32 MiB) and
     /// `CHECKPOINT_AGE_NS` bound staging under `InArena`; `AfterCommit` stages every boundary.
     /// The staged segments and remaining payloads are published by the commit after the answer.
-    pub fn commit_puts(&mut self) -> Result<(), CliError> {
+    pub(crate) fn commit_puts(&mut self) -> Result<(), CliError> {
         self.place.checkpoint()?;
         Ok(())
     }
 
     /// Parallel phase checkpoint with the same command-private staging as [`Self::commit_puts`].
-    pub fn commit_puts_par(&mut self) -> Result<(), CliError> {
+    pub(crate) fn commit_puts_par(&mut self) -> Result<(), CliError> {
         let par = CxPar::new();
         self.place.checkpoint_par(&par)?;
         Ok(())
     }
 
+    #[cfg(test)]
     /// Stages due puts at a stage boundary in command-private mapped segments, using the
     /// 32 MiB stage watermark or checkpoint age; publication follows the answer.
-    pub fn flush_puts(&mut self) -> Result<(), CliError> {
+    pub(crate) fn flush_puts(&mut self) -> Result<(), CliError> {
         self.place.flush_puts()?;
         Ok(())
     }
 
     /// Parallel stage-boundary staging with the same policy as [`Self::flush_puts`].
-    pub fn flush_puts_par(&mut self) -> Result<(), CliError> {
+    pub(crate) fn flush_puts_par(&mut self) -> Result<(), CliError> {
         let par = CxPar::new();
         self.place.flush_puts_par(&par)?;
         Ok(())
-    }
-
-    /// Number of arenas pinned past commit on this command's `Lent`.
-    #[cfg(test)]
-    pub fn kept_arenas(&self) -> usize {
-        self.place.kept_arenas()
     }
 
     /// Whether `Store::map_all` was invoked on this command store.
@@ -1464,20 +1456,20 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     /// read records by key with it, in place, with no lock), and drops it at the stage's end.
     /// Includes command-private staged segments, which remain unpublished until after the
     /// answer. A snapshot never fetches records from an origin.
-    pub fn snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, CliError> {
+    pub(crate) fn snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, CliError> {
         Ok(self.place.snapshot_in(alloc)?)
     }
 
     /// Lazy on-demand `Send + Sync` snapshot for CLI/JIT startup paths (`open_pinned_standing`,
     /// `check_for_start`): maps 0 extra segments upfront on native OS drivers.
-    pub fn lazy_snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, CliError> {
+    pub(crate) fn lazy_snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, CliError> {
         Ok(self.place.lazy_snapshot_in(alloc)?)
     }
 
     /// Keeps `keys` under the root `name` from the commit after the answer on: the engine's
     /// stored answer, its sealed pointer first, then the answer's root and pages
     /// (engine_answer.rs; the order simulated in blaze-engine pages_sim.rs).
-    pub fn pin(&mut self, name: &str, keys: &[Key]) -> Result<(), CliError> {
+    pub(crate) fn pin(&mut self, name: &str, keys: &[Key]) -> Result<(), CliError> {
         self.place.pin(name, keys)?;
         Ok(())
     }
@@ -1487,7 +1479,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     /// [`Store::public_crates`]) and those filed beside them, kept under the toolchain's root
     /// for every checkout on `toolchain` (store/roots.rs `keep_toolchain`), renewed by every
     /// command that answers with them.
-    pub fn keep_toolchain(&mut self, toolchain: blaze_toolchain::ToolchainId, records: &[Key]) -> Result<(), CliError> {
+    pub(crate) fn keep_toolchain(&mut self, toolchain: blaze_toolchain::ToolchainId, records: &[Key]) -> Result<(), CliError> {
         let alloc = *self.place.lent().alloc();
         let mut made = { Scratch::with_capacity(records.len() + self.toolchain_records.len(), alloc) };
         made.extend(records.iter().map(|key| blaze_cas::Key(key.0)));
@@ -1512,7 +1504,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     /// `.pages`, the dependency heads') for blaze-cas `ROOT_LIFE_NS`, and the toolchain's
     /// root for its own life, naming what they named (plain_place.rs `renew`): the request
     /// read through them and wrote nothing, and a root a command reaches is renewed.
-    pub fn renew(&mut self, answer: &[&str], toolchain: blaze_toolchain::ToolchainId) -> Result<(), CliError> {
+    pub(crate) fn renew(&mut self, answer: &[&str], toolchain: blaze_toolchain::ToolchainId) -> Result<(), CliError> {
         for name in answer {
             self.place.renew(name, blaze_cas::plain::ROOT_LIFE_NS)?;
         }
@@ -1521,7 +1513,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     }
 
     /// Renews a single named root for `ROOT_LIFE_NS`, returning `true` if the root was live.
-    pub fn renew_one(&mut self, name: &str) -> Result<bool, CliError> {
+    pub(crate) fn renew_one(&mut self, name: &str) -> Result<bool, CliError> {
         Ok(self.place.renew(name, blaze_cas::plain::ROOT_LIFE_NS)?)
     }
 
@@ -1539,7 +1531,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
 
     /// Puts a record that is always `LOCAL` (answer pages, producer header shards, printed lines,
     /// sealed pointers, bases), skipping [`Sharing::all_names_public`] drive-record parsing.
-    pub fn put_local(&mut self, key: Key, bytes: &[u8]) -> Result<(), CliError> {
+    pub(crate) fn put_local(&mut self, key: Key, bytes: &[u8]) -> Result<(), CliError> {
         let par = CxPar::new();
         match self.place.put_parts_par(key, false, &[bytes], &par) {
             Ok(()) => Ok(()),
@@ -1554,7 +1546,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
 
     /// Whether `name` is a toolchain crate's record ([`Store::toolchain_crates`]): a
     /// `CrateScope`, `ImplBucket`, or closed `Signature` name of one of its subjects.
-    pub fn is_toolchain(&self, name: Name) -> bool {
+    pub(crate) fn is_toolchain(&self, name: Name) -> bool {
         matches!(name.kind, Kind::CrateScope | Kind::ImplBucket | Kind::Signature) && self.toolchain.as_slice().binary_search(&name.subject).is_ok()
     }
 }

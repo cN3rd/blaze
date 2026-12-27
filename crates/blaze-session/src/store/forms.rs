@@ -63,13 +63,13 @@ pub(crate) enum FormKind {
 /// One store of another form, as one listing found it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct OtherForm {
-    pub kind: FormKind,
+    pub(crate) kind: FormKind,
     /// Its files and their lengths together.
-    pub files: u64,
-    pub bytes: u64,
+    pub(crate) files: u64,
+    pub(crate) bytes: u64,
     /// Its last use: the latest change time of its head and of its folder (the head is
     /// rewritten by every flip of a command that used it), as the file system keeps it.
-    pub used_ns: u64,
+    pub(crate) used_ns: u64,
 }
 
 /// What [`list`] found: at most [`OTHER_FORMS_MOST`], in the names' order (the legacy layout
@@ -197,7 +197,7 @@ pub(crate) fn expired(form: &OtherForm, now_ns: u64) -> bool {
 }
 
 /// The line said of `form` (no newline).
-pub(crate) struct Note<'a>(pub &'a OtherForm);
+pub(crate) struct Note<'a>(pub(crate) &'a OtherForm);
 
 impl core::fmt::Display for Note<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

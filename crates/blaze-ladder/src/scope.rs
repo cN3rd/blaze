@@ -70,7 +70,7 @@ impl WalkError<RunError> {
 
 impl RunError {
     /// Whose this failure of making an instance is (this module's rule).
-    pub fn scope(&self) -> Scope {
+    pub(crate) fn scope(&self) -> Scope {
         match self {
             RunError::NotBuilt { refusal, .. } => refusal.scope(),
             RunError::CodeRecord { error, .. } => error.scope(),
@@ -154,7 +154,7 @@ impl Front2Refusal {
     /// crate list) and its crate set (`Front`: a program file no `mod` reaches, two values under
     /// one key (rule 21), a lang item defined twice, roots that name no crate set) are the
     /// suite's; a check failure is its own scope; every other is the instance's.
-    pub fn scope(&self) -> Scope {
+    pub(crate) fn scope(&self) -> Scope {
         match self {
             Front2Refusal::Lazy(lazy) => lazy.scope(),
             Front2Refusal::Asked { error, .. } | Front2Refusal::Check(error) => error.scope(),
@@ -200,7 +200,7 @@ impl LazyRefusal {
     /// Whose this lazy program's refusal is: a row's is what it carries, a check's is its
     /// failure's; every other (`NotFound`, `Unanswered` and `RecordsVoid` among them) is the
     /// instance's.
-    pub fn scope(&self) -> Scope {
+    pub(crate) fn scope(&self) -> Scope {
         match self {
             LazyRefusal::Row { refusal, .. } => refusal.scope(),
             LazyRefusal::Check { error, .. } => error.scope(),
@@ -230,7 +230,7 @@ impl CheckFail {
     /// Whose this check failure is: the engine's own check state (the tables did not fork, a
     /// record's reads differ from the list it was checked against) is the suite's; every other
     /// is the body's, so the instance's.
-    pub fn scope(&self) -> Scope {
+    pub(crate) fn scope(&self) -> Scope {
         match self {
             CheckFail::Tables { .. } | CheckFail::ReadsDiffer { .. } => Scope::Suite,
             // The engine's own round scratch (1 GiB reserved, `Store::round_scratch`) could not

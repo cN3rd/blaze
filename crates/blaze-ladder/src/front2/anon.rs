@@ -34,7 +34,6 @@
 //! `use .. as _` trait are not seen from such a constant's body (front2/glob_uses.rs and
 //! front2/block_traits.rs walk local items' heads only).
 
-use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::borrow::Cow;
 use std::boxed::Box;
@@ -46,7 +45,7 @@ use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_zir::body::mark_site::TextMark;
 use blaze_own::{Alloc, cap::{String as CapString, Vec as CapVec}};
-use crate::guarded::{Covariant, format_into, guard};
+use crate::guarded::format_into;
 use blaze_scope::crate_roots::TextMarks;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, Name, PNode};
@@ -60,11 +59,11 @@ use super::types::{PRIMS, SelfTy, Why, intern};
 /// (`const_inherent::substitute_mapped` / `const_qpath::substitute_mapped`): maps byte offsets
 /// in the substituted text back to byte offsets in the original enclosing item's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextEdit {
-    pub sub_start: u32,
-    pub sub_end: u32,
-    pub orig_start: u32,
-    pub orig_end: u32,
+pub(crate) struct TextEdit {
+    pub(crate) sub_start: u32,
+    pub(crate) sub_end: u32,
+    pub(crate) orig_start: u32,
+    pub(crate) orig_end: u32,
 }
 
 /// Maps byte offset `pos` in a leaf-substituted expression back to its byte offset in the
@@ -94,7 +93,7 @@ pub(super) fn orig_offset(edits: &[TextEdit], pos: u32) -> Option<u32> {
 pub(super) fn compose_edits(
     first: &[TextEdit],
     second: &[TextEdit],
-    alloc: Alloc<'static>,
+    _alloc: Alloc<'static>,
 ) -> Option<CapVec<TextEdit>> {
     let mut merged = {
         CapVec::with_capacity(first.len().checked_add(second.len())?)
@@ -143,39 +142,39 @@ pub(super) fn compose_edits(
 /// `file!()`, or a macro expanding to them), hashed into the anonymous constant key so inserting a
 /// blank line or moving a module between `#[path]` files invalidates cached values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeadSite<'a> {
-    pub line: u32,
-    pub col: u32,
-    pub file: Option<&'a str>,
+pub(crate) struct HeadSite<'a> {
+    pub(crate) line: u32,
+    pub(crate) col: u32,
+    pub(crate) file: Option<&'a str>,
 }
 
 /// Expansion-call provenance when a head-level anonymous constant came from expanding a type
 /// macro in the enclosing item's head (e.g. `type A = ty!();` where `ty!()` expands to
 /// `[u8; { enum E {} core::mem::size_of::<E>() }]`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeadExpansion {
+pub(crate) struct HeadExpansion {
     /// The `blaze-scope` `MacroCall` key whose `statements_as_items` fragment holds this
     /// expansion's block modules (`__blaze_block_x<tag(call)>_<ord>`).
-    pub call: LibKey,
+    pub(crate) call: LibKey,
     /// Byte offset in the enclosing item's scanned owner text of the outermost macro call
     /// (where `line!()`/`column!()`/`file!()` report their call-site position).
-    pub root_call_offset: u32,
+    pub(crate) root_call_offset: u32,
 }
 
 /// The enclosing library item whose scanned text (`blaze_scope::blocks`) owns the block modules
 /// of a head-level anonymous constant expression (`where (): Trait<{ pub enum Tag .. }>`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeadOwner {
-    pub item: LibKey,
+pub(crate) struct HeadOwner {
+    pub(crate) item: LibKey,
     /// Byte offset of the original unmodified expression inside `item`'s scanned text
     /// (`impl_header` for an impl, `trait_head` for a trait, whole text for other items/members),
     /// or inside the expansion text when [`Self::expansion`] is `Some`.
-    pub offset: u32,
+    pub(crate) offset: u32,
     /// Byte length of the original unmodified expression inside that scanned text.
-    pub len: u32,
+    pub(crate) len: u32,
     /// `Some` when the expression came from expanding a type macro in `item`'s head rather than
     /// standing verbatim in `item`'s scanned text.
-    pub expansion: Option<HeadExpansion>,
+    pub(crate) expansion: Option<HeadExpansion>,
 }
 
 #[derive(Clone)]
@@ -202,25 +201,25 @@ impl core::fmt::Debug for HeadOwned {
 #[derive(Clone, Debug)]
 pub struct Ask {
     /// What `Why::NeedConst` and `Maps::const_bits` are keyed by ([`need_key`]).
-    pub need: LibKey,
+    pub(crate) need: LibKey,
     /// The module the head is written in: the scope its names are read in.
-    pub module: LibKey,
+    pub(crate) module: LibKey,
     /// Its type: `bool`, `char` or an integer.
-    pub ty: PNode,
+    pub(crate) ty: PNode,
     /// Originating crate's Rust edition for lexing `text` (PR #3072 / `#3043`).
-    pub edition: parser::Edition,
+    pub(crate) edition: parser::Edition,
     /// Its member name under the module: the type's name, then the text.
-    pub name: Box<str, Global>,
+    pub(crate) name: Box<str, Global>,
     /// The expression as written, trimmed.
-    pub text: Box<str, Global>,
+    pub(crate) text: Box<str, Global>,
     /// What `Self` is in the expression, for one that names it where `Self` is a ground type
     /// ([`Ask::of_self`]): a type of the store's table (the enclosing head's own self type,
     /// made before the ask). `None`: the expression names no `Self`.
-    pub self_ty: Option<tc::PTy>,
+    pub(crate) self_ty: Option<tc::PTy>,
     /// The body and the block (its `ScopeId`) the expression is written in, for one that names
     /// an item declared in the body ([`Ask::in_body`]): its names are read there first, then
     /// at the module. `None`: a constant of the module.
-    pub body: Option<(ItemKey, u32)>,
+    pub(crate) body: Option<(ItemKey, u32)>,
     /// The enclosing library item whose `blaze-scope` block modules hold items declared inside
     /// this head-level anonymous constant expression ([`Ask::in_head_item`]).
     head_owner: Option<HeadOwned>,
@@ -273,7 +272,7 @@ pub(super) type Columns<'n> = hashbrown::HashMap<ItemKey, TextMarks<'n>, foldhas
 
 /// Why an asked anonymous constant could not be filed.
 #[derive(Debug)]
-pub enum FileFail {
+pub(crate) enum FileFail {
     /// Its key is another item's (rule 21).
     Clash(KeyClash),
     Rows(super::rows::RowsError),
@@ -322,7 +321,7 @@ impl core::fmt::Display for FileFail {
 }
 
 /// The written name of `ty` if it is `bool`, `char` or an integer type.
-pub fn prim_name(ty: PNode) -> Option<&'static str> {
+pub(crate) fn prim_name(ty: PNode) -> Option<&'static str> {
     if !matches!(ty, PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_)) {
         return None;
     }
@@ -337,7 +336,7 @@ pub fn prim_name(ty: PNode) -> Option<&'static str> {
 /// expression alone, as for `let n = U96::BYTES;`, and the value is in that type's width.
 /// `None` for every other type, and for an unknown type of an expression that is not
 /// self-typed (`1 << 3` would be an `i32` without the parameter's type: a wrong width).
-pub fn written_ty(ty: PNode, edition: parser::Edition, text: &str) -> Option<Cow<'static, str>> {
+pub(crate) fn written_ty(ty: PNode, edition: parser::Edition, text: &str) -> Option<Cow<'static, str>> {
     if let PNode::Uint(tc::UintTy::Bits(w)) = ty {
         Some(Cow::Owned(format!("u{}", w.get())))
     } else if let PNode::Int(tc::IntTy::Bits(w)) = ty {
@@ -361,7 +360,7 @@ pub fn written_ty(ty: PNode, edition: parser::Edition, text: &str) -> Option<Cow
 /// The words are front2/const_words.rs `words`', so a literal's text (`"1".len()`) holds no
 /// number. Careful by construction: a tuple index (`x.0`) or a float with no suffix (`1.5`) is
 /// taken for an unsuffixed number, and the expression is not self-typed.
-pub fn self_typed(edition: parser::Edition, text: &str) -> bool {
+pub(crate) fn self_typed(edition: parser::Edition, text: &str) -> bool {
     use super::const_words::Word;
     super::const_words::words(edition, text).all(|w| match w {
         Word::Head(n) | Word::Tail(n) => n != "_",
@@ -372,17 +371,17 @@ pub fn self_typed(edition: parser::Edition, text: &str) -> bool {
 /// What a constant expression names that has no value at the head: `Self`, and one of the
 /// generic parameters in scope ([`named`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Named {
+pub(crate) struct Named {
     /// `Self` is a path head of the expression (`Self::BITS`, `size_of::<Self>()`).
-    pub self_ty: bool,
+    pub(crate) self_ty: bool,
     /// A generic parameter in scope is a path head of the expression (`N + 1`, `<T as Tr>::K`).
-    pub param: bool,
+    pub(crate) param: bool,
 }
 
 impl Named {
     /// Whether the expression names `Self` or a parameter: it has no value at the head unless
     /// `Self` is ground (front2/const_open.rs `ground_self`).
-    pub fn any(self) -> bool {
+    pub(crate) fn any(self) -> bool {
         self.self_ty || self.param
     }
 }
@@ -393,14 +392,14 @@ impl Named {
 /// constant of `usize`, not the parameter `MAX`, so the default has its value (it was refused
 /// as an expression over a parameter, indexable-inc/blaze#3043). A word in a literal, a
 /// lifetime, a comment and a number's digits and suffix (`1usize`) name nothing.
-pub fn named(edition: parser::Edition, text: &str, params: &[(Name, u32)]) -> Named {
+pub(crate) fn named(edition: parser::Edition, text: &str, params: &[(Name, u32)]) -> Named {
     let (outside, inside) = named_by_macro(edition, text, params);
     Named { self_ty: outside.self_ty || inside.self_ty, param: outside.param || inside.param }
 }
 
 /// Like [`named`], separating occurrences outside macro-invocation token trees (first) from
 /// occurrences inside macro-invocation token trees (second).
-pub fn named_by_macro(edition: parser::Edition, text: &str, params: &[(Name, u32)]) -> (Named, Named) {
+pub(crate) fn named_by_macro(edition: parser::Edition, text: &str, params: &[(Name, u32)]) -> (Named, Named) {
     let mut outside = Named { self_ty: false, param: false };
     let mut inside = Named { self_ty: false, param: false };
     for (w, in_macro) in super::const_words::words_with_macro(edition, text) {
@@ -418,7 +417,7 @@ pub fn named_by_macro(edition: parser::Edition, text: &str, params: &[(Name, u32
 /// The need key of the anonymous constant whose checker key is `key`: its first 16 bytes are
 /// the checker key (so `checker_of` gives it back and the names library finds its crate by
 /// the prefix), the rest a hash under this module's own domain, so no library item has it.
-pub fn need_key(key: ItemKey) -> LibKey {
+pub(crate) fn need_key(key: ItemKey) -> LibKey {
     request_key(key, "blaze-ladder front2 anonymous constant need 1")
 }
 
@@ -443,7 +442,7 @@ fn request_key(key: ItemKey, domain: &'static str) -> LibKey {
 impl Ask {
     /// The anonymous constant `text` of type `ty` written in `module`; `None` when `ty` has no
     /// written name ([`written_ty`]) or the text is empty.
-    pub fn of(module: LibKey, ty: PNode, edition: parser::Edition, text: &str) -> Option<Ask> {
+    pub(crate) fn of(module: LibKey, ty: PNode, edition: parser::Edition, text: &str) -> Option<Ask> {
         let text = text.trim();
         let prim = written_ty(ty, edition, text)?;
         if text.is_empty() {
@@ -469,7 +468,7 @@ impl Ask {
     /// UNSIGNED_HEADROOM`): the head is filed with both the block and that `Self` in scope,
     /// and the key says what `Self` is as [`Ask::of_self`]'s does. `None` as [`Ask::of`], or
     /// when `self_`'s node is neither a built-in type nor an ADT with no arguments.
-    pub fn in_body(module: LibKey, ty: PNode, edition: parser::Edition, text: &str, owner: ItemKey, scope: u32, self_: Option<(tc::PTy, PNode)>) -> Option<Ask> {
+    pub(crate) fn in_body(module: LibKey, ty: PNode, edition: parser::Edition, text: &str, owner: ItemKey, scope: u32, self_: Option<(tc::PTy, PNode)>) -> Option<Ask> {
         let text = text.trim();
         let prim = written_ty(ty, edition, text)?;
         if text.is_empty() {
@@ -495,7 +494,7 @@ impl Ask {
     /// name or its ADT's key (a key from text), so `size_of::<Self>()` of `impl u16` and of
     /// `impl u32` in one module are two records (rule 21), and one head asked from two
     /// places is one. `None` as [`Ask::of`], or when `self_node` is neither.
-    pub fn of_self(module: LibKey, ty: PNode, edition: parser::Edition, text: &str, self_ty: tc::PTy, self_node: PNode) -> Option<Ask> {
+    pub(crate) fn of_self(module: LibKey, ty: PNode, edition: parser::Edition, text: &str, self_ty: tc::PTy, self_node: PNode) -> Option<Ask> {
         let text = text.trim();
         let prim = written_ty(ty, edition, text)?;
         if text.is_empty() {
@@ -579,7 +578,7 @@ impl Ask {
         self.head_owner.as_ref().map(|h| (h.owner, h.exp_text.as_ref().map(|text| text.as_str()), h.edits.as_slice()))
     }
 
-    pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32, alloc: Alloc<'static>) -> Self {
+    pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32, _alloc: Alloc<'static>) -> Self {
         {
             let mut kept = <[_]>::to_vec(rows);
             for (start, _) in kept.iter_mut() {
@@ -745,7 +744,7 @@ fn file_marks<'n>(
 /// An expression whose type is unknown or is not `bool`, `char` or an integer is
 /// [`Why::ConstPath`] naming its text.
 #[expect(clippy::too_many_arguments, reason = "self-typed anonymous constant lookup with head owner, substitution edits, and token marks")]
-pub fn self_value_typed<H: super::types::Heads + ?Sized>(
+pub(crate) fn self_value_typed<H: super::types::Heads + ?Sized>(
     heads: &H,
     module: LibKey,
     edition: parser::Edition,
@@ -807,7 +806,7 @@ pub(super) fn head_marks_with_edits(
     orig: &str,
     asked: &str,
     edits: &[TextEdit],
-    alloc: Alloc<'static>,
+    _alloc: Alloc<'static>,
     r: blaze_surface::Range,
 ) -> Result<Option<CapVec<(u32, TextMark)>>, Why> {
     let Ok(item) = blaze_zir::body::mark_site::ItemMarks::of(orig, marks) else { return Ok(None) };
@@ -883,7 +882,7 @@ pub(super) fn names_crate(text: &str) -> bool {
 
 /// A body's anonymous constant is required. Return its bits or ask the driver
 /// to evaluate it. A failure goes directly to the requesting body.
-pub fn body_value<H: super::types::Heads + ?Sized>(heads: &H, ask: Ask, r: blaze_surface::Range) -> Result<u128, Why> {
+pub(crate) fn body_value<H: super::types::Heads + ?Sized>(heads: &H, ask: Ask, r: blaze_surface::Range) -> Result<u128, Why> {
     if let Some(bits) = heads.const_bits(ask.need) {
         return Ok(bits);
     }
@@ -898,7 +897,7 @@ pub fn body_value<H: super::types::Heads + ?Sized>(heads: &H, ask: Ask, r: blaze
 /// filed is left as it is (its key says its type and text). Returns the head probes
 /// eligible for batch evaluation, in asking order (e.g. enum discriminants).
 /// A mandatory body need is evaluated by the driver that requested it.
-pub fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibKey, Alloc<'static>>, FileFail> {
+pub(crate) fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibKey, Alloc<'static>>, FileFail> {
     let asked = core::mem::replace(&mut *store.maps.anon_asked.borrow_mut(), Vec::new());
     let mut needs = Vec::with_capacity_in(asked.len(), store.tys.alloc());
     for a in asked.iter() {
@@ -952,7 +951,7 @@ pub fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibK
 
 #[cfg(test)]
 mod tests {
-    use super::{Ask, CapVec, ContentId, Covariant, HeadOwner, HeadSite, ItemKey, LibKey, PNode, TextEdit, compose_edits, orig_offset, tc};
+    use super::{Ask, CapVec, ContentId, HeadOwner, HeadSite, ItemKey, LibKey, PNode, TextEdit, compose_edits, orig_offset, tc};
     use blaze_expand::origin_column::TextMark;
     use blaze_expand::{DefSite, Edition, Transparency};
     use blaze_id::CrateItemKey;

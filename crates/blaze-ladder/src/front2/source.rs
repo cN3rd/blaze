@@ -26,7 +26,6 @@
 //! reads the log after each body ([`Records::errors`]) and, when it is not empty, prints those
 //! INSTEAD of the body's result: the result of a body checked over a logged error is void.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use core::cell::{Cell, OnceCell, Ref, RefCell};
 
@@ -108,19 +107,16 @@ impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
     }
 }
 
-/// The names as this command solved them: the first [`NamesSource`].
-pub type Solved<'n> = &'n Names<'n>;
-
 /// The path a reader resolves against its package directory and the name used in diagnostics.
 #[derive(Clone, Copy, Debug)]
 pub struct FilePaths<'n> {
     pub package: PackagePath<'n>,
-    pub shown: &'n str,
+    pub(crate) shown: &'n str,
 }
 
 /// What [`NamesSource::each_member_matching`] needs for a member row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MemberWant {
+pub(crate) enum MemberWant {
     /// Skip this member completely without reading its text.
     Skip,
     /// Yield this member's metadata (`key`, `name`, `kind`, `written_by`) with empty `text`
@@ -138,11 +134,11 @@ pub struct MemberOf<'n> {
     /// Its entry in the outline of the text it is in.
     pub item: ItemIndex,
     pub kind: ItemKind,
-    pub body_holds_items: bool,
+    pub(crate) body_holds_items: bool,
     /// Its outline entry's detail. Over records it is made from `kind` and `body_holds_items`
     /// ([`detail_from`]); `None` for a kind whose detail holds ranges no record has (a macro
     /// call's path and input).
-    pub detail: Option<ItemDetail>,
+    pub(crate) detail: Option<ItemDetail>,
     /// Its whole text, attributes included.
     pub text: &'n str,
     /// The call whose expansion it is in; `None` when written in its owner's body.
@@ -153,7 +149,7 @@ pub struct MemberOf<'n> {
 /// flag the items record holds. `None` for a kind whose detail has ranges of its text (`mod`'s
 /// `#[path]`, `use`'s tree, a macro call's path and input, ..): those are the file's own
 /// `FileItems` record's, not the items record's (question 11).
-pub fn detail_from(kind: ItemKind, body_holds_items: bool) -> Option<ItemDetail> {
+pub(crate) fn detail_from(kind: ItemKind, body_holds_items: bool) -> Option<ItemDetail> {
     Some(match kind {
         ItemKind::Function => ItemDetail::Fn { body_holds_items },
         ItemKind::Struct => ItemDetail::Struct,
@@ -672,17 +668,17 @@ pub trait NamesSource<'n>: Copy {
 
 /// What a macro path names ([`NamesSource::macro_at`]).
 #[derive(Clone, Copy, Debug)]
-pub struct MacroAt<'n> {
+pub(crate) struct MacroAt<'n> {
     /// The defining crate's index.
-    pub krate: usize,
-    pub def: Def,
+    pub(crate) krate: usize,
+    pub(crate) def: Def,
     /// Its source as lowered; `None` for a macro with no source row (a procedural macro named
     /// through a crate whose record lists none, or one not read).
-    pub src: Option<MacroSrc<'n>>,
+    pub(crate) src: Option<MacroSrc<'n>>,
     /// The defining crate's key (its `$crate`), its proc-macro runner's key and its edition.
-    pub crate_key: CrateItemKey,
-    pub proc_key: Option<CrateItemKey>,
-    pub edition: Edition,
+    pub(crate) crate_key: CrateItemKey,
+    pub(crate) proc_key: Option<CrateItemKey>,
+    pub(crate) edition: Edition,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -872,7 +868,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         // Neither the texts nor the members table has a stable traversal order.
         blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
             let scratch = blaze_own::Erased::new(frame);
-            let alloc = scratch.handle();
+            let _alloc = scratch.handle();
             let mut keys = Vec::new();
             for (lib, _, place) in self.items(krate) {
                 let (_, outline) = self.outline_at(krate, place.at).ok_or(PositionGap::NoItem)?;
@@ -1066,7 +1062,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         // The sorted copy is a task frame's, given back when every row is handed out.
         blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
             let scratch = blaze_own::Erased::new(frame);
-            let alloc = scratch.handle();
+            let _alloc = scratch.handle();
             let mut rows = Vec::new();
             rows.extend(self.items(krate).map(|(key, module, _)| (key, module)));
             rows.sort_unstable_by_key(|&(key, _)| key);
@@ -1077,7 +1073,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         true
     }
 
-    fn each_export_candidate(self, krate: usize, alloc: Alloc<'_>, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
+    fn each_export_candidate(self, krate: usize, _alloc: Alloc<'_>, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
         let Some(c) = self.crates().get(krate).copied() else {
             return false;
         };
@@ -1150,7 +1146,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
 
 /// Which of a crate's two records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Which {
+pub(crate) enum Which {
     Names,
     Items,
 }
@@ -1221,7 +1217,7 @@ impl core::fmt::Display for SourceError<'_> {
 }
 
 /// The most errors a log keeps (rule 18); the rest are counted ([`Log::dropped`]).
-pub const MOST_ERRORS: usize = 64;
+pub(crate) const MOST_ERRORS: usize = 64;
 
 /// What the records could not answer in this command, in the order met.
 pub struct Log<'n> {
@@ -1232,7 +1228,7 @@ pub struct Log<'n> {
 }
 
 impl<'n> Log<'n> {
-    pub fn new(crate_names: &'n [&'n str], alloc: Alloc<'n>) -> Log<'n> {
+    pub fn new(crate_names: &'n [&'n str], _alloc: Alloc<'n>) -> Log<'n> {
         let errors = { Vec::with_capacity(8) };
         Log { crate_names, errors: RefCell::new(errors), dropped: Cell::new(0) }
     }
@@ -1362,7 +1358,7 @@ type OriginParts<'n> = RefCell<Covariant<'n, Map<(usize, ItemKey), Option<(&'n [
 /// The loader the two readers hold: the caller's, with "no record kept" filed in the log, and
 /// each expansion read's origin parts kept for its marks ([`OriginParts`]).
 #[derive(Clone)]
-pub struct Loader<'n> {
+pub(crate) struct Loader<'n> {
     load: &'n dyn Load<'n>,
     log: &'n Log<'n>,
     origins: ARc<'n, OriginParts<'n>>,
@@ -1508,7 +1504,7 @@ impl<'n> LoadItems<'n> for Loader<'n> {
     fn expansion(&self, krate: usize, call: ItemKey) -> Option<&'n str> {
         let read = self.load.expansion(krate, call)?;
         let mut origins = self.origins.borrow_mut();
-        let alloc = origins.get().1;
+        let _alloc = origins.get().1;
         origins.insert((krate, call), read.origins);
         Some(read.text)
     }
@@ -1542,19 +1538,15 @@ pub enum VariantRows<'n> {
 }
 
 impl<'n> VariantRows<'n> {
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         match self {
             VariantRows::Solved(list) => list.len(),
             VariantRows::Record(rows) => rows.len(),
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// Variant `i`, `None` past the last.
-    pub fn get(&self, i: usize) -> Option<Variant<&'n str>> {
+    pub(crate) fn get(&self, i: usize) -> Option<Variant<&'n str>> {
         match self {
             VariantRows::Solved(list) => list.get(i).copied(),
             VariantRows::Record(rows) => rows.get(i),
@@ -1809,11 +1801,11 @@ impl SharedLocalStarts {
 /// The most expansions whose marks one [`Records`] keeps (rule 18): past it a text's marks are
 /// refused by name (`MarksLost::TooManyTexts`), never re-opened per ask. tempo's whole
 /// workspace writes on the order of 10^5 expansions.
-pub const MOST_MARKED_TEXTS: usize = 1 << 20;
+pub(crate) const MOST_MARKED_TEXTS: usize = 1 << 20;
 
 /// The most 16-byte beginnings one [`Records`] keeps (rule 18): past it a new one is refused by
 /// name (a gap), never searched unkept. Each key a command names in a mark is asked once.
-pub const MOST_BEGINNINGS: usize = 1 << 20;
+pub(crate) const MOST_BEGINNINGS: usize = 1 << 20;
 
 #[derive(Clone, Copy)]
 enum SolverSnapshot<'n> {
@@ -2030,12 +2022,13 @@ impl<'n> Records<'n> {
         self.no_item.set(Some(key));
     }
 
+    #[cfg(test)]
     /// PLANTED BUG, for the region walk's tests only (D155, rule 23): from now on
     /// [`NamesSource::declared_lifetimes`] and [`NamesSource::assoc_lifetimes`] of `key` answer
     /// `None`, as a names world that held no count for it would. A region column that counts
     /// it must then be refused by name (`Unlaid::Counts`), never laid by a guess.
     #[doc(hidden)]
-    pub fn plant_no_lifetimes(&self, key: ItemKey) {
+    pub(crate) fn plant_no_lifetimes(&self, key: ItemKey) {
         self.no_lifetimes.set(Some(key));
     }
 
@@ -2098,7 +2091,7 @@ impl<'n> Records<'n> {
 
     /// Attaches check-built paged impl tables (`TableSet::paged`) so [`NamesSource::impl_tables`]
     /// answers directly from them without reading `ItemsRecord` bucket sections.
-    pub fn set_impl_tables(&self, tables: &'n super::buckets::TableSet<'n>) {
+    pub(crate) fn set_impl_tables(&self, tables: &'n super::buckets::TableSet<'n>) {
         self.impl_tables.set(Some(tables));
     }
 
@@ -2109,7 +2102,7 @@ impl<'n> Records<'n> {
     /// The WHOLE text's digest is what this asks: a file with any byte changed is refused.
     /// A reader that reads the items in a file one by one asks [`Records::file_now`]
     /// (item_grain.rs) instead.
-    pub fn whole_text(&'n self, krate: usize, at: blaze_scope::resolve::At) -> Option<&'n str> {
+    pub(crate) fn whole_text(&'n self, krate: usize, at: blaze_scope::resolve::At) -> Option<&'n str> {
         self.items_of(krate)?;
         self.read(krate, self.items.whole(krate, at))
     }
@@ -2157,7 +2150,7 @@ impl<'n> Records<'n> {
     /// [`NamesSource::walk`] with every cell the walk consults put in `sink` (blaze-scope
     /// names_cells.rs `Logged`, the one seam a reader by cell walks through): what the
     /// read-only view (front2 tables/view.rs) answers a path from.
-    pub fn walk_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+    pub(crate) fn walk_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         // The segments are read for the call alone ([`Records::walk`]'s note); the glob walk's
         // memory is the records' one scratch.
@@ -2179,19 +2172,19 @@ impl<'n> Records<'n> {
     }
 
     /// [`NamesSource::written_module`] with every cell consulted put in `sink`.
-    pub fn written_module_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, n: u8) -> Result<ItemKey, PathError> {
+    pub(crate) fn written_module_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, n: u8) -> Result<ItemKey, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         names::written_module::<&'n str, _>(&logged, module, n)
     }
 
     /// [`NamesSource::traits_in_scope`] with every cell consulted put in `sink`.
-    pub fn traits_in_scope_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, alloc: Alloc<'b>) -> Result<blaze_scope::GuardedVec<'b, ItemKey>, PathError> {
+    pub(crate) fn traits_in_scope_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, alloc: Alloc<'b>) -> Result<blaze_scope::GuardedVec<'b, ItemKey>, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         names::traits_in_scope::<&'n str, _>(&logged, module, alloc)
     }
 
     /// [`NamesSource::traits_exported_for`] with every cell consulted put in `sink`.
-    pub fn traits_exported_for_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, target: ItemKey, caller: ItemKey, alloc: Alloc<'b>) -> Result<GuardedVec<'b, ItemKey>, PathError> {
+    pub(crate) fn traits_exported_for_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, target: ItemKey, caller: ItemKey, alloc: Alloc<'b>) -> Result<GuardedVec<'b, ItemKey>, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         names::traits_exported_for::<&'n str, _>(&logged, target, caller, alloc)
     }
@@ -2436,9 +2429,6 @@ impl<'n> Records<'n> {
         closure.ok()
     }
 }
-
-/// The most changed files one command outlines to read their members at item grain (rule 18).
-pub const MOST_OUTLINES: usize = 4096;
 
 /// A library key's first 16 bytes: what `keys::checker_of` keeps of it.
 fn first_16(key: ItemKey) -> [u8; 16] {

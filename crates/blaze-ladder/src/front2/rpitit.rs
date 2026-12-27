@@ -46,23 +46,23 @@ use super::heads::{ImplHead, Store, TraitHead};
 
 /// One synthetic associated type: an opaque at a place of a trait fn's return type.
 #[derive(Clone, Copy, Debug)]
-pub struct Synthetic {
+pub(crate) struct Synthetic {
     /// [`blaze_build::instance::rpitit_name`] hashes the opaque in a separate domain from written names.
-    pub name: Name,
+    pub(crate) name: Name,
     /// The trait fn's opaque (its key, `keys::opaque_key`): the associated type's item, whose
     /// predicates are its bounds.
-    pub opaque: ItemKey,
+    pub(crate) opaque: ItemKey,
     /// The trait fn's name: the impl's fn of that name gives the value.
-    pub fn_name: Name,
+    pub(crate) fn_name: Name,
     /// The trait fn (its checker key): its return type is walked against an impl fn's.
-    pub trait_fn: ItemKey,
+    pub(crate) trait_fn: ItemKey,
     /// The trait fn's own type and const parameters: the associated type's own.
-    pub own: u32,
+    pub(crate) own: u32,
     /// `<Self as Tr<..>>::{name}` with the opaque's own arguments (the trait fn's identity), in
     /// `Store::tys`: the opaque's hidden type.
-    pub alias: PTy,
+    pub(crate) alias: PTy,
     /// A provided fn's: `Opaque(twin, ident)` ([`Twin`]), the associated type's default.
-    pub default: Option<PTy>,
+    pub(crate) default: Option<PTy>,
 }
 
 /// The opaque type that is a provided trait fn's synthetic associated type's default (rustc's
@@ -70,25 +70,25 @@ pub struct Synthetic {
 /// `Store::rpitit_defaults`. It is not the trait fn's return type (that reveals the projection);
 /// its hidden type is what the default body gives `source` (`Store::hidden`, filed under
 /// `source`: [`filed_as`]), and its bounds are `source`'s with itself as `Self`.
-pub struct Twin {
-    pub source: ItemKey,
+pub(crate) struct Twin {
+    pub(crate) source: ItemKey,
     /// The provided fn whose body defines `source`.
-    pub owner: ItemKey,
+    pub(crate) owner: ItemKey,
     /// `source`'s bounds, `Opaque(source, ident)` replaced by `Opaque(twin, ident)`, in
     /// `Store::tys`.
-    pub clauses: OwnedVec<'static, PClause>,
+    pub(crate) clauses: OwnedVec<'static, PClause>,
 }
 
 /// A trait's associated types with its synthetic ones after them (`TraitDef::assoc_types`), and
 /// the synthetic ones.
-pub struct TraitRows {
-    pub assoc: OwnedVec<'static, AssocTyDef>,
-    pub rows: OwnedVec<'static, Synthetic>,
+pub(crate) struct TraitRows {
+    pub(crate) assoc: OwnedVec<'static, AssocTyDef>,
+    pub(crate) rows: OwnedVec<'static, Synthetic>,
 }
 
 /// What a row needs first.
 #[derive(Clone, Copy, Debug)]
-pub enum Need {
+pub(crate) enum Need {
     /// The signature of this fn (checker key): the world wants it, then asks again.
     Fn(ItemKey),
     /// Refused, naming the item and why (rule 19).
@@ -109,7 +109,7 @@ const MOST_NODES: usize = 1 << 16;
 /// The key of the [`Twin`] of a provided trait fn's opaque `opaque`: as `keys::opaque_key`, the
 /// crate prefix kept (an opaque key's first eight bytes are its fn's), then 64 bits of a hash in
 /// its own domain, so it is no fn's opaque and no library item.
-pub fn default_key(opaque: ItemKey) -> ItemKey {
+pub(crate) fn default_key(opaque: ItemKey) -> ItemKey {
     let id = blaze_ids::ContentId::of("blaze-ladder front2 rpitit default key 1", &opaque.0.to_be_bytes());
     let mut first = opaque.0.to_be_bytes();
     for (dst, byte) in first.iter_mut().skip(8).zip(id.0.iter()) {
@@ -120,14 +120,14 @@ pub fn default_key(opaque: ItemKey) -> ItemKey {
 
 /// The opaque whose filed rows answer `k`: a [`Twin`]'s source, else `k` itself
 /// (`Store::opaques` and `Store::hidden` hold the source only).
-pub fn filed_as(store: &Store<'_>, k: ItemKey) -> ItemKey {
+pub(crate) fn filed_as(store: &Store<'_>, k: ItemKey) -> ItemKey {
     store.rpitit_defaults.get(&k).map_or(k, |t| t.source)
 }
 
 /// Whether trait `head` declares a fn whose return type may be an `impl Trait` (an `async fn`, or
 /// `-> impl Trait`): read from its head's member facts alone, so a trait without one costs no
 /// member's signature.
-pub fn may_have_rows(head: &TraitHead) -> bool {
+pub(crate) fn may_have_rows(head: &TraitHead) -> bool {
     head.members.iter().any(|m| may_return_opaque(m.shape))
 }
 
@@ -147,7 +147,7 @@ fn may_return_opaque(shape: MemberShape) -> bool {
 /// kept in `Store::rpitit_traits`; `None` when no fn of it returns an opaque. A trait fn whose
 /// signature is not made yet is [`Need::Fn`]; one that was refused has no opaque at any use, so
 /// it gives no row. A provided fn's rows carry their default ([`Twin`], filed here).
-pub fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &TraitHead, assoc: &[AssocTyDef]) -> Result<Option<&'s TraitRows>, Need> {
+pub(crate) fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &TraitHead, assoc: &[AssocTyDef]) -> Result<Option<&'s TraitRows>, Need> {
     // A trait filed with no synthetic row (no fn returns an opaque) is filed too, so the scan
     // is made once.
     if let Some(r) = store.rpitit_traits.get(&trait_) {
@@ -156,7 +156,7 @@ pub fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &TraitHead, a
     if !may_have_rows(head) {
         return Ok(None);
     }
-    let alloc = store.tys.alloc();
+    let _alloc = store.tys.alloc();
     let view = store.tys.view();
     let mut rows: OwnedVec<'static, Synthetic> = Vec::new();
     let mut placed = blaze_own::Vec::new_in(store.work_alloc());
@@ -250,7 +250,7 @@ fn twin(store: &Store<'_>, view: PTys<'_>, fk: ItemKey, o: ItemKey, args: List) 
 /// `t`, or `me` where `t` is the opaque `Opaque(o, args)` itself (a bound's `Self`); refused
 /// where `o` stands deeper in `t` (a written bound cannot name its own opaque, so none is
 /// expected; a rebuild of the type around it is not made).
-fn swap_self(store: &Store<'_>, view: PTys<'_>, t: PTy, o: ItemKey, args: List, me: PTy) -> Result<PTy, &'static str> {
+fn swap_self(_store: &Store<'_>, view: PTys<'_>, t: PTy, o: ItemKey, args: List, me: PTy) -> Result<PTy, &'static str> {
     const PAST: &str = "its `impl Trait`'s bounds name a type past the heads' type table";
     if let PNode::Opaque(k, l) = view.node(t).map_err(|_| PAST)? {
         if k == o {
@@ -281,11 +281,11 @@ fn swap_self(store: &Store<'_>, view: PTys<'_>, t: PTy, o: ItemKey, args: List, 
 /// E0046, the checker's); one whose fn's signature was refused is refused, naming the fn: its
 /// projection has no value to give; so is one whose return type has another shape around the
 /// place.
-pub fn impl_assoc<'s>(store: &'s Store<'_>, impl_: ItemKey, head: &ImplHead, rows: &TraitRows) -> Result<&'s [(Name, PTy)], Need> {
+pub(crate) fn impl_assoc<'s>(store: &'s Store<'_>, impl_: ItemKey, head: &ImplHead, rows: &TraitRows) -> Result<&'s [(Name, PTy)], Need> {
     if let Some(v) = store.rpitit_impls.get(&impl_) {
         return Ok(v.as_slice());
     }
-    let alloc = store.tys.alloc();
+    let _alloc = store.tys.alloc();
     let view = store.tys.view();
     let mut all: OwnedVec<'static, (Name, PTy)> = Vec::new();
     all.extend_from_slice(&head.assoc);
@@ -313,6 +313,6 @@ pub fn impl_assoc<'s>(store: &'s Store<'_>, impl_: ItemKey, head: &ImplHead, row
 /// The hidden type of opaque `opaque` when it is at a place of a trait fn's return type of a
 /// trait with rows: its [`Synthetic::alias`]. `None`: not such an opaque (its owner is no trait
 /// fn, it stands in another's bounds, or `rows` is `None`).
-pub fn hidden_of(rows: Option<&TraitRows>, opaque: ItemKey) -> Option<PTy> {
+pub(crate) fn hidden_of(rows: Option<&TraitRows>, opaque: ItemKey) -> Option<PTy> {
     rows?.rows.iter().find(|s| s.opaque == opaque).map(|s| s.alias)
 }

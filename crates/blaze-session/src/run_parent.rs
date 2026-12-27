@@ -157,7 +157,7 @@ pub(crate) const RECORDS: &str = blaze_paths::home::RUN_RECORDS;
 /// Why `blaze run` could not start the program in a process of its own, or stopped serving it.
 /// Each names the thing.
 #[derive(Debug)]
-pub enum ParentError {
+pub(crate) enum ParentError {
     /// Failed to read a cached optimized record or its dependency manifest.
     OptStore(blaze_cas::plain::LentError),
     /// The image's bound slots and the admitted start list must agree exactly.
@@ -284,43 +284,43 @@ pub enum ParentError {
 /// and a suite's stop print them ([`ParentError::Walk`]'s, byte for byte). The words are in the
 /// command's heap, handed in.
 #[derive(Debug)]
-pub struct CodeRefusal {
+pub(crate) struct CodeRefusal {
     /// The refused instance's tabled fn and the byte of its body where its make refused (`0`: the
     /// body, no place); `None`: a fault that is the suite's, not one test's.
-    pub at: Option<(ItemKey, u32)>,
+    pub(crate) at: Option<(ItemKey, u32)>,
     /// What a test's NOT RUN prints after the instance for a maker's refusal (the build's error,
     /// or the maker's words: test_drive.rs `InstanceRefusal`); `None` for the walk's own.
-    pub cause: Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>,
+    pub(crate) cause: Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>,
     /// The walk's refusal as [`ParentError::Walk`] prints it after the symbol.
-    pub walk: blaze_own::String<blaze_own::SharedAlloc<'static>>,
+    pub(crate) walk: blaze_own::String<blaze_own::SharedAlloc<'static>>,
     /// The instance as the maker that refused it shows it (its path and ground arguments, by
     /// test_drive.rs `InstanceName`, the serial NOT RUN's printer): the command thread's walk
     /// has no program to show it by (its maker is the worker's). `None`: the worker's maker
     /// showed none (no program made yet, or the make panicked and its maker was forgotten).
-    pub instance: Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>,
+    pub(crate) instance: Option<blaze_own::String<blaze_own::SharedAlloc<'static>>>,
     /// `at` placed in its file by the worker's maker, for a person only (rule 71: printed,
     /// never kept); `None`: not placed.
-    pub site: Option<CrossedSite>,
+    pub(crate) site: Option<CrossedSite>,
     /// Whether the words are whole: cut at [`MOST_REFUSAL_WORDS`] or refused in part by the
     /// command's heap (rule 3: said, never cut quietly).
-    pub whole: bool,
+    pub(crate) whole: bool,
 }
 
 /// A crossed refusal's source place: its file as the program observes it (`file!()`), line and
 /// column, in the command's heap.
 #[derive(Debug)]
-pub struct CrossedSite {
-    pub file: blaze_own::String<blaze_own::SharedAlloc<'static>>,
-    pub line: u32,
-    pub column: u32,
+pub(crate) struct CrossedSite {
+    pub(crate) file: blaze_own::String<blaze_own::SharedAlloc<'static>>,
+    pub(crate) line: u32,
+    pub(crate) column: u32,
 }
 
 /// The most bytes each of a crossed refusal's words is kept at (rule 18): the relay keeps one
 /// refusal a key for every asker, so its size is bounded here (test_drive.rs `crossing`).
-pub const MOST_REFUSAL_WORDS: usize = 4 << 10;
+pub(crate) const MOST_REFUSAL_WORDS: usize = 4 << 10;
 
 /// What a cut refusal says after its words.
-pub const WORDS_CUT: &str = " (its words were cut: past the cap of run_parent.rs `MOST_REFUSAL_WORDS`, or the command's heap refused the rest)";
+pub(crate) const WORDS_CUT: &str = " (its words were cut: past the cap of run_parent.rs `MOST_REFUSAL_WORDS`, or the command's heap refused the rest)";
 
 impl fmt::Display for CodeRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -337,7 +337,7 @@ impl CodeRefusal {
     /// every asker (code_pool_relay.rs, rule 19: each test prints the cause itself, never a
     /// pointer to another test's). Its words are copied into the heap they are in (the command's);
     /// a part that heap refused is said, `whole` cleared (rule 3).
-    pub fn for_asker(&self) -> CodeRefusal {
+    pub(crate) fn for_asker(&self) -> CodeRefusal {
         let alloc = *self.walk.allocator();
         let mut whole = self.whole;
         let mut copy = |words: &str| match blaze_own::String::try_from_str_in(words, alloc) {
@@ -355,7 +355,7 @@ impl CodeRefusal {
     }
 
     /// Whose the refusal is, as the worker sorted it (`at`: `None` for the suite's).
-    pub fn scope(&self) -> blaze_ladder::scope::Scope {
+    pub(crate) fn scope(&self) -> blaze_ladder::scope::Scope {
         match self.at {
             Some(_) => blaze_ladder::scope::Scope::One,
             None => blaze_ladder::scope::Scope::Suite,
@@ -378,7 +378,7 @@ impl ParentError {
     /// records it opened, the store, the relay's own invariants, and the program's builder
     /// before any instance, `Build`) is the suite's. The test driver consults this
     /// classification before attributing an error to a single instance.
-    pub fn scope(&self) -> blaze_ladder::scope::Scope {
+    pub(crate) fn scope(&self) -> blaze_ladder::scope::Scope {
         use blaze_ladder::scope::Scope;
         match self {
             ParentError::Walk { why, .. } => why.scope(),
@@ -603,7 +603,7 @@ pub(crate) fn launch_env<'e>(
 pub(crate) fn status_of(exit: Exit) -> u8 {
     match exit {
         // A process's exit status is its low 8 bits (`_exit`): what the kernel reports.
-        Exit::Exited(status) => (status as u8),
+        Exit::Exited(status) => status as u8,
         // The shell's form for an end by signal: 128 + its number.
         Exit::Signaled(signal) => 128u8.saturating_add((signal as u8) & 0x7f),
     }
@@ -649,12 +649,12 @@ pub(crate) enum Codes {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ask<'w> {
     /// The key the entry is put under; `None`: unkeyed, made for this ask alone.
-    pub key: Option<CodeKey>,
+    pub(crate) key: Option<CodeKey>,
     pub order: body_ids::Order,
     /// The row's instance name (body_ids.rs `Walk::name`).
-    pub name: &'w [u8],
+    pub(crate) name: &'w [u8],
     /// The gate's proof for the row's fn, which the make takes (D163).
-    pub proof: Runnable,
+    pub(crate) proof: Runnable,
 }
 
 /// The seam a need asks through for a symbol [`Needs`] has not resolved yet. [`Needs`] asks it
@@ -955,16 +955,16 @@ pub(crate) trait Front: Publication {
 #[derive(Clone)]
 pub(crate) struct PrefetchContext<'h> {
     pub(crate) world: Option<WorldImage<'h>>,
-    pub root: &'h Path,
-    pub crates: crate::run_names::RunCrates<'h>,
-    pub typed: crate::engine_body_record::SyncTypedFrom<'h>,
-    pub builder: Builder,
-    pub entry: Option<ItemKey>,
-    pub maker_start: blaze_ladder::run::special::MakerStart,
-    pub shared_front: blaze_ladder::front2::program::lazy::SharedLazyFrontHandle,
+    pub(crate) root: &'h Path,
+    pub(crate) crates: crate::run_names::RunCrates<'h>,
+    pub(crate) typed: crate::engine_body_record::SyncTypedFrom<'h>,
+    pub(crate) builder: Builder,
+    pub(crate) entry: Option<ItemKey>,
+    pub(crate) maker_start: blaze_ladder::run::special::MakerStart,
+    pub(crate) shared_front: blaze_ladder::front2::program::lazy::SharedLazyFrontHandle,
     pub backing_heads: Option<blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
     pub impl_shelf: Option<&'h dyn blaze_ladder::front2::buckets::ShelfSource>,
-    pub heap: &'static blaze_own::Heap,
+    pub(crate) heap: &'static blaze_own::Heap,
 }
 
 const _: fn() = || {
@@ -1668,7 +1668,7 @@ pub(crate) trait Folder {
 /// The files control's [`Folder`]: `<HOME>/` [`RECORDS`].
 #[derive(Clone, Copy)]
 pub(crate) struct RecordsDir<'r> {
-    pub dir: &'r Path,
+    pub(crate) dir: &'r Path,
 }
 
 /// A record's file name: its id's 64 hex digits.
@@ -1730,20 +1730,20 @@ impl Folder for RecordsDir<'_> {
 /// unkeyed U`. A row placed from today's start list counts as reached and found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Tally {
-    pub reached: usize,
-    pub found: usize,
-    pub made: usize,
-    pub unkeyed: usize,
-    pub need_rpcs: u64,
+    pub(crate) reached: usize,
+    pub(crate) found: usize,
+    pub(crate) made: usize,
+    pub(crate) unkeyed: usize,
+    pub(crate) need_rpcs: u64,
     /// Speculative jobs begun from a saved callee cursor after credit returned.
-    pub wave_resumed_jobs: usize,
-    pub quotient_hits: u64,
-    pub make_ns: u64,
-    pub verify_ns: u64,
-    pub need_serve_ns: u64,
+    pub(crate) wave_resumed_jobs: usize,
+    pub(crate) quotient_hits: u64,
+    pub(crate) make_ns: u64,
+    pub(crate) verify_ns: u64,
+    pub(crate) need_serve_ns: u64,
     /// Placed rows whose verified content key was absent from CAS (e.g. evicted by disk-cap GC)
     /// and recovered cleanly via recomputation instead of wedging the store.
-    pub placed_evicted: u64,
+    pub(crate) placed_evicted: u64,
 }
 
 impl fmt::Display for Tally {
@@ -1791,18 +1791,18 @@ pub(crate) enum ListHeld {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct StartTally {
     /// Code rows placed from today's list.
-    pub placed: usize,
+    pub(crate) placed: usize,
     /// This run's first answers with a record, the placed ones included.
-    pub answered: usize,
+    pub(crate) answered: usize,
     /// Datum rows placed from today's list.
-    pub data: usize,
+    pub(crate) data: usize,
     /// Positioned groups placed from today's list (start_list.rs version 5), counted among
     /// `placed`.
-    pub positioned: usize,
+    pub(crate) positioned: usize,
     /// Symbols asked of the resolver (each once; an unknown one too).
-    pub resolved: usize,
-    pub built: Built,
-    pub held: ListHeld,
+    pub(crate) resolved: usize,
+    pub(crate) built: Built,
+    pub(crate) held: ListHeld,
 }
 
 impl fmt::Display for StartTally {
@@ -1833,33 +1833,33 @@ impl fmt::Display for StartTally {
 /// list's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct RunTally {
-    pub codes: Tally,
-    pub start: StartTally,
-    pub lowerings: LoweringCounts,
+    pub(crate) codes: Tally,
+    pub(crate) start: StartTally,
+    pub(crate) lowerings: LoweringCounts,
     /// The record walk's own counts (body_ids.rs `Counts`): its names' longest, most items and
     /// arena bytes among them; `None` when the run never started the walk.
-    pub walk: Option<body_ids::Counts>,
+    pub(crate) walk: Option<body_ids::Counts>,
     /// The run viewer's files in `.blaze/runs/`; `None` with telemetry off (own_process.rs).
-    pub telemetry: Option<TelemetryFiles>,
-    pub boot_image_hit: bool,
-    pub boot_image: crate::boot_image::BootImageOutcome,
-    pub boot_miss: Option<crate::boot_image::BootImageMissReason>,
-    pub boot_omitted: u32,
-    pub boot_first_omission: Option<crate::boot_image::BootImageMissReason>,
-    pub boot_publish: crate::boot_image::BootImagePublishOutcome,
-    pub opt_preloaded: u32,
-    pub opt_cas_replayed: u32,
-    pub opt_compiled: u32,
-    pub opt_rejected_target: u32,
-    pub opt_rejected_dependency: u32,
-    pub opt_malformed: u32,
-    pub opt_hits: u32,
-    pub opt_promoted: u32,
+    pub(crate) telemetry: Option<TelemetryFiles>,
+    pub(crate) boot_image_hit: bool,
+    pub(crate) boot_image: crate::boot_image::BootImageOutcome,
+    pub(crate) boot_miss: Option<crate::boot_image::BootImageMissReason>,
+    pub(crate) boot_omitted: u32,
+    pub(crate) boot_first_omission: Option<crate::boot_image::BootImageMissReason>,
+    pub(crate) boot_publish: crate::boot_image::BootImagePublishOutcome,
+    pub(crate) opt_preloaded: u32,
+    pub(crate) opt_cas_replayed: u32,
+    pub(crate) opt_compiled: u32,
+    pub(crate) opt_rejected_target: u32,
+    pub(crate) opt_rejected_dependency: u32,
+    pub(crate) opt_malformed: u32,
+    pub(crate) opt_hits: u32,
+    pub(crate) opt_promoted: u32,
     /// Sub-phase wall times inside `program_run` (Rule 16): pre-spawn boot/front setup,
     /// child JIT loop, and post-exit `start_list`/`BZEX01`/`BPG1`/root persistence.
-    pub pre_front_ms: u64,
-    pub jit_loop_ms: u64,
-    pub post_boot_image_ms: u64,
+    pub(crate) pre_front_ms: u64,
+    pub(crate) jit_loop_ms: u64,
+    pub(crate) post_boot_image_ms: u64,
 }
 
 /// Type-level distinction between symbols actually demanded/executed by the child process
@@ -1904,15 +1904,15 @@ impl<A: Allocator> PgoWeights for ByHash<[u8; 32], u64, foldhash::fast::FixedSta
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct TelemetryFiles {
     /// The `.blaze/runs/` folder could not be opened: nothing written or removed.
-    pub folder_unopened: bool,
-    pub written: u32,
-    pub unwritten: u32,
-    pub removed: u32,
+    pub(crate) folder_unopened: bool,
+    pub(crate) written: u32,
+    pub(crate) unwritten: u32,
+    pub(crate) removed: u32,
     /// Removals that failed (a file not there is not one).
-    pub unremoved: u32,
+    pub(crate) unremoved: u32,
     /// The home's `.blaze` folder could not be opened to look at the viewer's lock: the ring and
     /// its meta are kept for `blaze gc` to sweep (gc.rs), not removed under a viewer.
-    pub viewer_unknown: bool,
+    pub(crate) viewer_unknown: bool,
 }
 
 impl TelemetryFiles {
@@ -1951,13 +1951,13 @@ struct Started<'a, S, I, M> {
 /// Owned variant of [`start_list::Group`] used by [`Lazy::collect_unchanged_workspace_groups`]
 /// when overlaying unchanged workspace functions into a `BZEX01` boot image on `Held::Other`.
 pub(crate) struct OwnedGroup {
-    pub data: CapVec<Datum>,
-    pub named: CapVec<Symbol>,
-    pub values: CapVec<u8>,
-    pub code: Row,
+    pub(crate) data: CapVec<Datum>,
+    pub(crate) named: CapVec<Symbol>,
+    pub(crate) values: CapVec<u8>,
+    pub(crate) code: Row,
 }
 
-impl<'a> OwnedGroup {
+impl OwnedGroup {
     pub(crate) fn as_group(&self) -> start_list::Group<'_> {
         start_list::Group {
             data: self.data.as_slice(),
@@ -2085,12 +2085,12 @@ struct InFlight {
 /// worker thread. Carries an explicit [`crate::code_pool::WorkerVerify`] directive (never `Option`)
 /// so coordinator-thread verification bottlenecks cannot silently recur (Rule 16, Rule 54).
 pub(crate) struct PooledJob {
-    pub symbol: [u8; 32],
+    pub(crate) symbol: [u8; 32],
     pub order: body_ids::Order,
-    pub name: Vec<u8, blaze_own::SharedAlloc<'static>>,
-    pub proof: Runnable,
-    pub enclosers: crate::test_drive::suite_cache::LocalEnclosers,
-    pub verify: crate::code_pool::WorkerVerify,
+    pub(crate) name: Vec<u8, blaze_own::SharedAlloc<'static>>,
+    pub(crate) proof: Runnable,
+    pub(crate) enclosers: crate::test_drive::suite_cache::LocalEnclosers,
+    pub(crate) verify: crate::code_pool::WorkerVerify,
 }
 
 /// Only a known non-instance can permanently decline lowering. A missing
@@ -2103,13 +2103,13 @@ pub(crate) enum TierUpPlan<T> {
 
 /// Owned, `Send` lowering work descriptor for background `TierUpJob::LowerAndOptimize`.
 pub(crate) struct BlzlirJob {
-    pub symbol: [u8; 32],
-    pub base_key: [u8; 32],
-    pub tabled: ItemKey,
-    pub name: Vec<u8, blaze_own::SharedAlloc<'static>>,
-    pub proof: Runnable,
-    pub enclosers: crate::test_drive::suite_cache::LocalEnclosers,
-    pub lir_cas_key: Option<[u8; 32]>,
+    pub(crate) symbol: [u8; 32],
+    pub(crate) base_key: [u8; 32],
+    pub(crate) tabled: ItemKey,
+    pub(crate) name: Vec<u8, blaze_own::SharedAlloc<'static>>,
+    pub(crate) proof: Runnable,
+    pub(crate) enclosers: crate::test_drive::suite_cache::LocalEnclosers,
+    pub(crate) lir_cas_key: Option<[u8; 32]>,
 }
 
 /// Outcome of non-blocking multi-demand lookup [`Lazy::begin_pooled_demand`].
@@ -4476,7 +4476,7 @@ fn begin_row_pooled<'a, F: Front>(
 /// `Walk::begin`: a row found is answered the same, and a row to be made is kept in `in_flight`
 /// / `last_asked` for a worker ([`Took::Begun`]), its event said when its code comes ([`Lazy::made`]).
 #[expect(clippy::too_many_arguments, reason = "the resolver's parts, borrowed apart")]
-fn step<'a, F: Front>(
+fn step<F: Front>(
     front: &mut F,
     started: &mut Started<'_, F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
@@ -5079,7 +5079,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
         // `HomeCodeStore` hit). NEVER begin new `How::Making` work, NEVER mutate `last_asked`,
         // and NEVER surface speculative errors.
         {
-            let Lazy { front, store, builder, alloc, started, ahead, told, readying, .. } = self;
+            let Lazy { front, store, builder, alloc: _, started, ahead, told, readying, .. } = self;
             let Some(started) = started.as_mut() else {
                 return Ok(Resolved::Waiting);
             };

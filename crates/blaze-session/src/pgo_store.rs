@@ -10,7 +10,7 @@ pub(crate) use blaze_cli_pgo::store::{
 };
 #[cfg(test)]
 pub(crate) use blaze_cli_pgo::store::{
-    CallContextKey, JIT_HOT_BODY_WEIGHT, merge_jit_call_counts, portable_body_key,
+    JIT_HOT_BODY_WEIGHT, merge_jit_call_counts, portable_body_key,
     record_jit_pgo_call_counts, save_bpg2,
 };
 

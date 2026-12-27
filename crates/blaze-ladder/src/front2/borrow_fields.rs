@@ -210,7 +210,7 @@ fn take(col: &[Region], taken: &mut usize, lifetimes: u32, late: &mut Vec<(u32, 
 /// onto `out`. A trait object's one position is its own slot; its traits' slots and a fn
 /// item's arguments' are no position of the lowering's and are stepped over by the counter
 /// (`slots`). Every slot must be taken, none past the column.
-fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion), alloc: Alloc<'a>) -> Result<(), Unlaid> {
+fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion), _alloc: Alloc<'a>) -> Result<(), Unlaid> {
     let mut stack = Vec::new();
     let mut late = Vec::new();
     stack.push(root);
@@ -350,7 +350,7 @@ fn read_copy_impl(
     adt: tc::ItemKey,
     imp: tc::ItemKey,
     need: &mut Vec<bool>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<Option<()>, FactUnread> {
     let Some(copy) = langs.copy else { return Ok(None) };
     let tys = store.tys.view();
@@ -1849,7 +1849,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             let stys = r.store.tys.view();
             let reader = r.store.regions.reader(r.store.work_alloc());
             let owner_cregs = reader.clauses(owner).ok();
-            let alloc = self.alloc;
+            let _alloc = self.alloc;
             let clause_regs = |nth: usize| -> Option<Vec<Region>> {
                 let nth32 = u32::try_from(nth).ok()?;
                 let cv = owner_cregs?.iter().find(|c| c.nth == nth32)?;
@@ -1997,7 +1997,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 } else {
                     h.tag(0);
                 }
-                let alloc = self.alloc;
+                let _alloc = self.alloc;
                 let mut hstack = Vec::new();
                 for (s_nth, sc) in def.supertraits.iter().enumerate() {
                     let s_regs = || -> Option<Vec<Region>> {
@@ -2889,7 +2889,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         }) {
             let res = self.normalize_deep(r, langs, pterm, norm_depth + 1, budget);
             if let (Some(key), Some(val)) = (memo_key, res) {
-                { let alloc = self.alloc;
+                { let _alloc = self.alloc;
                     self.alias_memo.insert(key, val);
                 }
             }
@@ -2902,7 +2902,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     let list = tabled(&mut self.unread, "a fn pointer's inputs and output", self.tys.view().list(l))?;
                     let res = list.last().copied();
                     if let (Some(key), Some(val)) = (memo_key, res) {
-                        { let alloc = self.alloc;
+                        { let _alloc = self.alloc;
                             self.alias_memo.insert(key, val);
                         }
                     }
@@ -2915,7 +2915,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     let inst = self.copy_from_table(stys, out_ty, Some(&fn_args_vec), 0, budget)?;
                     let res = self.normalize_deep(r, langs, inst, norm_depth + 1, budget);
                     if let (Some(key), Some(val)) = (memo_key, res) {
-                        { let alloc = self.alloc;
+                        { let _alloc = self.alloc;
                             self.alias_memo.insert(key, val);
                         }
                     }
@@ -2953,7 +2953,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         let inst = self.copy_from_table(stys, assoc_ty, Some(&full_subst), 0, budget)?;
         let res = self.normalize_deep(r, langs, inst, norm_depth + 1, budget);
         if let (Some(key), Some(val)) = (memo_key, res) {
-            { let alloc = self.alloc;
+            { let _alloc = self.alloc;
                 self.alias_memo.insert(key, val);
             }
         }
@@ -2997,7 +2997,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         } else {
             h.tag(0);
         }
-        { let alloc = self.alloc;
+        { let _alloc = self.alloc;
             self.read_impls.insert(imp.0, (false, h.finish()));
         }
     }
@@ -3146,7 +3146,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         } else {
             h.tag(0);
         }
-        { let alloc = self.alloc;
+        { let _alloc = self.alloc;
             self.read_impls.insert(imp.0, (true, h.finish()));
         }
     }
@@ -3181,7 +3181,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                         continue 'clauses;
                     };
                     let Some(t) = *subst.get(blaze_own::blaze_int::idx(p))? else { continue 'clauses };
-                    {  actual.push(t) }
+                    actual.push(t)
                 }
                 let args = tabled(&mut self.unread, "a projection's known arguments", self.tys.intern_list(&actual))?;
                 let alias = tabled(&mut self.unread, "a parameter-binding projection", self.tys.intern(tc::PNode::Alias { trait_, name, args }))?;
@@ -3227,7 +3227,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         let (impls, has_gap) = if let Some(v) = &answered {
             (v.as_slice(), false)
         } else if let Some(got) = r.buckets.as_ref().and_then(|b| b.impls_of(trait_, shape)).filter(|got| !got.is_empty()) {
-            let alloc = r.store.work_alloc();
+            let _alloc = r.store.work_alloc();
             copied = {
                 <[_]>::to_vec(got)
             };
@@ -3334,7 +3334,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     saw_unknown = true;
                     continue 'candidates;
                 };
-                {  subst.push(ty) }
+                subst.push(ty)
             }
             // When checking a trait goal under `strict_outlives`, verify the candidate impl's
             // header regions. For a top-level `Copy` impl (`norm_depth == 1`, `req_regs == Some(&[])`),
@@ -4017,7 +4017,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             return cached;
         }
         let v = Self::compute_impl_has_no_default(r, imp);
-        { let alloc = self.alloc;
+        { let _alloc = self.alloc;
             self.impl_no_default.insert(imp, v);
         }
         v
@@ -6527,7 +6527,7 @@ mod field_row_tests {
     //! with it: the row is read from the column, not from the text or a guess (rule 23).
 
     use super::{
-        Alloc, Arity, Covariant, DropNodeClass, FieldRegion, Region, Unlaid, Vec,
+        Alloc, Arity, DropNodeClass, FieldRegion, Region, Unlaid, Vec,
         classify_drop_node, drop_node_initial, field_row, tc,
     };
     use blaze_typeck::{Abi, FnPtrHeader, List, Mutbl, PNode, PortableTys, Safety, UintTy};

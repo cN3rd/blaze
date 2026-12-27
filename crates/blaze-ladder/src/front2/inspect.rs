@@ -15,7 +15,7 @@ use blaze_expand::seen::SeenRoot;
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_scope::body_macros::Prepares;
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, String as OwnString};
+use blaze_own::{Alloc, Erased, String as OwnString};
 use crate::guarded::SharedVec;
 use blaze_own::cap::Vec;
 use blaze_scope::crate_env::{BinNames, CrateEnv, EnvFacts};
@@ -39,21 +39,24 @@ use super::keys::{Keys, MemberKind, Origin, checker_of};
 use super::source::NamesSource;
 use super::spell::Spelling;
 use super::types::type_children_into;
-use crate::guarded::guard;
 use crate::refusal::SourceFile;
 
+#[cfg(test)]
 /// Standard Rust 2024 edition.
-pub const RUST_2024: PackageEdition = PackageEdition {
+pub(crate) const RUST_2024: PackageEdition = PackageEdition {
     syntax: RustEdition::Edition2024,
     
 };
 
+#[cfg(test)]
 /// Upper bound on type nodes expanded by [`format_ty_in`] (prevents runaway output).
 const MOST_NODES: usize = 128;
 
+#[cfg(test)]
 /// Upper bound on iterative AST / pattern / type worklist steps.
 const MOST_WALK_STEPS: usize = 65_536;
 
+#[cfg(test)]
 /// Maximum constant-length evaluations per function body before giving up.
 const MOST_LENS: u32 = 8;
 
@@ -62,17 +65,17 @@ const INSPECT_ROOT: &str = "/inspect/src/lib.rs";
 
 /// Options controlling which inlay hints are extracted for each function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InspectOpts {
+pub(crate) struct InspectOpts {
     /// Emit hints for implicit coercions (`UnionInject`, `UnionWiden`, `RecordProject`, etc.).
-    pub coercions: bool,
+    pub(crate) coercions: bool,
     /// Emit hints listing implicitly defaulted fields on struct/record literals.
-    pub defaults: bool,
+    pub(crate) defaults: bool,
     /// Emit hints showing the propagated error type at `?` sites.
-    pub try_sites: bool,
+    pub(crate) try_sites: bool,
     /// Emit hints showing inferred types for unannotated bindings (locals, patterns, closures).
-    pub bindings: bool,
+    pub(crate) bindings: bool,
     /// Emit expression type hints for non-trivial expressions (most useful with `--json`).
-    pub all_exprs: bool,
+    pub(crate) all_exprs: bool,
 }
 
 impl Default for InspectOpts {
@@ -89,7 +92,7 @@ impl Default for InspectOpts {
 
 /// Classification of an extracted inlay hint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum HintKind {
+pub(crate) enum HintKind {
     InferredReturn,
     Binding,
     DefaultFields,
@@ -100,7 +103,7 @@ pub enum HintKind {
 
 impl HintKind {
     /// Stable lowercase identifier used in JSON output.
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             HintKind::InferredReturn => "inferred_return",
             HintKind::Binding => "binding",
@@ -114,52 +117,52 @@ impl HintKind {
 
 /// One inlay hint attached to an exact byte offset in the inspected source file.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Hint<A: Allocator> {
+pub(crate) struct Hint<A: Allocator> {
     /// 1-based line number in the inspected source file.
-    pub line: u32,
+    pub(crate) line: u32,
     /// 1-based UTF-8 character column on `line`.
-    pub col: u32,
+    pub(crate) col: u32,
     /// Exact byte offset in `InspectOutput::source` where the hint attaches.
-    pub byte_offset: usize,
+    pub(crate) byte_offset: usize,
     /// Category of the hint.
-    pub kind: HintKind,
+    pub(crate) kind: HintKind,
     /// Hint body text (without surrounding `/*` / `*/`).
-    pub label: OwnString<A>,
+    pub(crate) label: OwnString<A>,
 }
 
 /// Inspected summary and inlay hints for one function or method item.
 #[derive(Debug)]
-pub struct InspectedItem<A: Allocator + Copy> {
+pub(crate) struct InspectedItem<A: Allocator + Copy> {
     /// Function or method display name (e.g. `load` or `Type::method`).
-    pub name: OwnString<A>,
+    pub(crate) name: OwnString<A>,
     /// Compact resolved signature header (e.g. `fn load(x: u32) -> Result<u32, ErrA | ErrB>`).
-    pub signature: OwnString<A>,
+    pub(crate) signature: OwnString<A>,
     /// Concrete inferred return type when the signature wrote a `_` hole.
-    pub inferred_output: Option<OwnString<A>>,
+    pub(crate) inferred_output: Option<OwnString<A>>,
     /// Concrete inferred error union when the signature wrote `Result<T, _>`.
-    pub inferred_error_set: Option<OwnString<A>>,
+    pub(crate) inferred_error_set: Option<OwnString<A>>,
     /// 1-based starting line of the item in the source file.
-    pub line: u32,
+    pub(crate) line: u32,
     /// 1-based ending line of the item in the source file (inclusive).
-    pub end_line: u32,
+    pub(crate) end_line: u32,
     /// Starting byte offset of the item in `InspectOutput::source`.
-    pub byte_start: usize,
+    pub(crate) byte_start: usize,
     /// Ending byte offset of the item in `InspectOutput::source`.
-    pub byte_end: usize,
+    pub(crate) byte_end: usize,
     /// Deterministic, sorted inlay hints for this item.
-    pub hints: SharedVec<Hint<A>, A>,
+    pub(crate) hints: SharedVec<Hint<A>, A>,
 }
 
 /// Complete inspection output for a source file.
 #[derive(Debug)]
-pub struct InspectOutput<A: Allocator + Copy> {
-    pub source: OwnString<A>,
-    pub items: SharedVec<InspectedItem<A>, A>,
+pub(crate) struct InspectOutput<A: Allocator + Copy> {
+    pub(crate) source: OwnString<A>,
+    pub(crate) items: SharedVec<InspectedItem<A>, A>,
 }
 
 /// Typed failure returned by [`inspect_source`].
 #[derive(Debug)]
-pub enum InspectError {
+pub(crate) enum InspectError {
     /// Could not allocate an inference memory frame.
     Frame(blaze_mem::MemError),
     /// Could not initialize the synthetic crate environment.
@@ -194,35 +197,34 @@ impl std::error::Error for InspectError {}
 
 /// Mapping from `blaze_typeck::Name` hashes back to identifier text collected from the source
 /// file and body lowering tables.
-pub struct NameTable<'s, A: Allocator> {
+pub(crate) struct NameTable<'s, A: Allocator> {
     by_name: (Map<Name, &'s str, foldhash::fast::FixedState>, A),
 }
 
-fn release_names<A: Allocator>( (names, _alloc): (Map<Name, &str, foldhash::fast::FixedState>, A)) {
-    drop(names);
-}
-
 impl<'s, A: Allocator> NameTable<'s, A> {
+    #[cfg(test)]
     /// Inserts an explicit `(Name, &str)` entry.
-    pub fn insert(&mut self, name: Name, text: &'s str) {
+    pub(crate) fn insert(&mut self, name: Name, text: &'s str) {
         let (by_name, storage) = &mut self.by_name;
         let erased = Erased::new(&*storage);
-        { let alloc = erased.handle();
+        { let _alloc = erased.handle();
             by_name.insert(name, text);
         }
     }
 
+    #[cfg(test)]
     /// Looks up the identifier spelling for `name`.
-    pub fn get(&self, name: Name) -> Option<&'s str> {
+    pub(crate) fn get(&self, name: Name) -> Option<&'s str> {
         self.by_name.0.get(&name).copied()
     }
 }
 
 impl<'s, A: Allocator + Copy> NameTable<'s, A> {
+    #[cfg(test)]
     /// Scans all identifier tokens in `source` and hashes them into a lookup table so record
     /// field names, struct field names, and generic parameter names resolve even when declared in
     /// another item (type aliases, structs, signatures).
-    pub fn from_source(source: &'s str, alloc: A) -> Self {
+    pub(crate) fn from_source(source: &'s str, alloc: A) -> Self {
         let by_name = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut table = Self { by_name: (by_name, alloc) };
         let bytes = source.as_bytes();
@@ -272,16 +274,17 @@ impl<'s, A: Allocator + Copy> NameTable<'s, A> {
 
 /// Context passed to [`format_ty_in`] for resolving item names, field spellings, and generic
 /// parameter names.
-pub struct TypeFmtCx<'a, 'n, S: NamesSource<'n>, A: Allocator> {
-    pub names: S,
-    pub keys: &'a Keys,
-    pub store: &'a Store<'n>,
-    pub name_table: &'a NameTable<'a, A>,
-    pub spelling: Option<&'a Spelling<'a>>,
-    pub generic_params: &'a [(Name, u32)],
+pub(crate) struct TypeFmtCx<'a, 'n, S: NamesSource<'n>, A: Allocator> {
+    pub(crate) names: S,
+    pub(crate) keys: &'a Keys,
+    pub(crate) store: &'a Store<'n>,
+    pub(crate) name_table: &'a NameTable<'a, A>,
+    pub(crate) spelling: Option<&'a Spelling<'a>>,
+    pub(crate) generic_params: &'a [(Name, u32)],
 }
 
 impl<'a, 'n, S: NamesSource<'n>, A: Allocator> TypeFmtCx<'a, 'n, S, A> {
+    #[cfg(test)]
     fn spell(&self, name: Name) -> Option<&str> {
         if let Some(s) = self.spelling {
             if let Ok(text) = s.get(name) {
@@ -291,6 +294,7 @@ impl<'a, 'n, S: NamesSource<'n>, A: Allocator> TypeFmtCx<'a, 'n, S, A> {
         self.name_table.get(name)
     }
 
+    #[cfg(test)]
     fn param_name(&self, idx: u32) -> Option<&str> {
         for &(n, i) in self.generic_params {
             if i == idx {
@@ -300,6 +304,7 @@ impl<'a, 'n, S: NamesSource<'n>, A: Allocator> TypeFmtCx<'a, 'n, S, A> {
         None
     }
 
+    #[cfg(test)]
     fn write_item_short<B: Allocator>(&self, key: ItemKey, out: &mut OwnString<B>) {
         if let Some(Origin::Member { container, name, .. }) = self.keys.origin(key) {
             if let Some(c_lib) = self.keys.library_in(self.names, *container) {
@@ -346,13 +351,14 @@ enum FmtOp {
     Item(ItemKey),
 }
 
+#[cfg(test)]
 /// Iteratively formats a portable type `root` from `tys` into `out`.
 ///
 /// Zero recursion, bounded by [`MOST_NODES`]. Handles every [`PNode`] variant cleanly, including
 /// structural records (`{ a: u32, b: bool }`), structural unions (`ErrA | ErrB`), ADTs with
 /// generic arguments (`Result<u32, ErrA | ErrB>`), tuples, references, pointers, slices, arrays,
 /// fn pointers, closures, futures, projections, trait objects, and const values.
-pub fn format_ty_in<'a, 'n, S, A, B>(
+pub(crate) fn format_ty_in<'a, 'n, S, A, B>(
     tys: PTys<'_>,
     root: PTy,
     cx: &TypeFmtCx<'a, 'n, S, A>,
@@ -369,12 +375,13 @@ pub fn format_ty_in<'a, 'n, S, A, B>(
     }
 }
 
+#[cfg(test)]
 fn format_ty<'a, 'n, S, A, B>(
     tys: PTys<'_>,
     root: PTy,
     cx: &TypeFmtCx<'a, 'n, S, A>,
     out: &mut OwnString<B>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 )
 where
     S: NamesSource<'n>,
@@ -649,6 +656,7 @@ where
     }
 }
 
+#[cfg(test)]
 fn push_joined(stack: &mut Vec<FmtOp>, items: &[PTy], sep: &'static str) {
     for idx in (0..items.len()).rev() {
         if idx + 1 < items.len() {
@@ -660,6 +668,7 @@ fn push_joined(stack: &mut Vec<FmtOp>, items: &[PTy], sep: &'static str) {
     }
 }
 
+#[cfg(test)]
 fn write_int_ty<B: Allocator>(i: IntTy, out: &mut OwnString<B>) {
     match i {
         IntTy::Isize => out.push_str("isize"),
@@ -674,6 +683,7 @@ fn write_int_ty<B: Allocator>(i: IntTy, out: &mut OwnString<B>) {
     }
 }
 
+#[cfg(test)]
 fn write_uint_ty<B: Allocator>(u: UintTy, out: &mut OwnString<B>) {
     match u {
         UintTy::Usize => out.push_str("usize"),
@@ -697,6 +707,7 @@ const fn float_ty_str(f: FloatTy) -> &'static str {
     }
 }
 
+#[cfg(test)]
 fn write_fn_ptr_header<B: Allocator>(header: FnPtrHeader, out: &mut OwnString<B>) {
     if header.safety == Safety::Unsafe {
         out.push_str("unsafe ");
@@ -715,6 +726,7 @@ fn write_fn_ptr_header<B: Allocator>(header: FnPtrHeader, out: &mut OwnString<B>
     }
 }
 
+#[cfg(test)]
 fn format_const_value<B: Allocator>(tys: PTys<'_>, ty: PTy, bits: u128, out: &mut OwnString<B>) {
     match tys.node(ty) {
         Ok(PNode::Bool) => out.push_str(if bits != 0 { "true" } else { "false" }),
@@ -767,6 +779,7 @@ impl<A: Allocator + Copy> LineIndex<A> {
         Self { starts }
     }
 
+    #[cfg(test)]
     /// Returns 1-based `(line, col)` where `col` counts UTF-8 scalar values on the line.
     pub(super) fn line_col(&self, source: &str, byte_offset: usize) -> (u32, u32) {
         let clamped = clamp_char_boundary(source, byte_offset);
@@ -778,6 +791,7 @@ impl<A: Allocator + Copy> LineIndex<A> {
         (line, col)
     }
 
+    #[cfg(test)]
     pub(super) fn line_count(&self, source: &str) -> u32 {
         let mut n = self.starts.len();
         if n > 1 && source.ends_with('\n') {
@@ -786,6 +800,7 @@ impl<A: Allocator + Copy> LineIndex<A> {
         u32::try_from(n.max(1)).unwrap_or(u32::MAX)
     }
 
+    #[cfg(test)]
     pub(super) fn line_bounds(&self, source: &str, line_1based: u32) -> Option<(usize, usize)> {
         let idx = usize::try_from(line_1based.checked_sub(1)?).ok()?;
         let &start = self.starts.get(idx)?;
@@ -809,11 +824,12 @@ pub(super) fn clamp_char_boundary(s: &str, offset: usize) -> usize {
     at
 }
 
+#[cfg(test)]
 /// Iteratively checks whether `root` in `tys` contains any `PNode::Infer` hole.
 fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Option<bool> {
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut stack = { let alloc = scratch;
+    let mut stack = { let _alloc = scratch;
         let mut stack = Vec::with_capacity(16);
         stack.push(root);
         stack
@@ -835,6 +851,7 @@ fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Op
     Some(false)
 }
 
+#[cfg(test)]
 /// Finds the byte offset right after the `_` hole in a function's return type header.
 ///
 /// When `error_arg_only` is `true` (e.g. `-> Result<u32, _>`), targets the `_` inside the second
@@ -925,6 +942,7 @@ fn find_return_hole_offset(item_text: &str, header_end: usize, error_arg_only: b
     None
 }
 
+#[cfg(test)]
 /// Finds the byte offset of the function body's opening `{` inside `item_text`, skipping nested
 /// braces inside record return types (like `-> { a: u32 } { ... }`) and attributes.
 fn find_body_brace(item_text: &str) -> usize {
@@ -967,6 +985,7 @@ fn find_body_brace(item_text: &str) -> usize {
     item_text.len()
 }
 
+#[cfg(test)]
 fn find_matching_brace(bytes: &[u8], open: usize) -> Option<usize> {
     let mut depth = 0u32;
     let mut i = open;
@@ -986,6 +1005,7 @@ fn find_matching_brace(bytes: &[u8], open: usize) -> Option<usize> {
     None
 }
 
+#[cfg(test)]
 /// Checks whether a `Pat::Bind` at `pat_text` actually corresponds to a user-written binding for
 /// `ident` (filtering out hygienic bindings introduced by `?` / `for` desugarings) and returns
 /// the item-relative byte offset immediately after the bound identifier.
@@ -1008,6 +1028,7 @@ fn binding_hint_offset(pat_text: &str, pat_start: usize, ident: &str, has_subpat
     None
 }
 
+#[cfg(test)]
 fn ident_matches_tail(text: &str, ident: &str) -> bool {
     let Some(prefix) = text.strip_suffix(ident) else {
         return false;
@@ -1028,8 +1049,9 @@ fn ident_matches_tail(text: &str, ident: &str) -> bool {
         .is_some_and(|c| !c.is_ascii_alphanumeric() && *c != b'_')
 }
 
+#[cfg(test)]
 /// Marks `root_pat` and all of its descendant pattern IDs in `marked` iteratively.
-fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool], alloc: Alloc<'_>) {
+fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool], _alloc: Alloc<'_>) {
     let mut stack = Vec::with_capacity(16);
     let stack = &mut stack;
     stack.push(root_pat);
@@ -1083,9 +1105,10 @@ fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool], allo
     }
 }
 
+#[cfg(test)]
 /// Extracts all inlay hints for one checked function body.
 #[expect(clippy::too_many_arguments, reason = "explicit capability and table inputs without global state")]
-pub fn collect_body_hints<'a, 'n, S, A>(
+pub(crate) fn collect_body_hints<'a, 'n, S, A>(
     full_source: &str,
     item_text: &str,
     item_byte_start: usize,
@@ -1150,7 +1173,7 @@ where
     // `Try::branch` / `Try::from_residual` / `ControlFlow` nodes.
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut synthetic_expr = { let alloc = scratch;
+    let mut synthetic_expr = { let _alloc = scratch;
         let mut flags = Vec::new();
         flags.resize(body_view.exprs.len(), false);
         flags
@@ -1213,7 +1236,7 @@ where
 
     // 3. Binding hints: locals, match arms (including narrowed union residuals), if-let, closure params.
     if opts.bindings {
-        let mut skip_pat = { let alloc = scratch;
+        let mut skip_pat = { let _alloc = scratch;
             let mut flags = Vec::new();
             flags.resize(body_view.pats.len(), false);
             flags
@@ -1439,7 +1462,8 @@ where
     hints
 }
 
-fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool], alloc: Alloc<'_>) {
+#[cfg(test)]
+fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool], _alloc: Alloc<'_>) {
     let mut stack = Vec::with_capacity(8);
     let stack = &mut stack;
     stack.push(root);
@@ -1480,6 +1504,7 @@ fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [
     }
 }
 
+#[cfg(test)]
 fn is_result_error_hole<A: Allocator + Copy>(store: &Store<'_>, owner: ItemKey, alloc: A) -> bool {
     let Some(head) = store.fns.get(&owner) else { return false };
     let tys = store.tys.view();
@@ -1489,6 +1514,7 @@ fn is_result_error_hole<A: Allocator + Copy>(store: &Store<'_>, owner: ItemKey, 
     slice.len() == 2 && has_infer_hole(tys, ok_ty, alloc) == Some(false) && has_infer_hole(tys, err_ty, alloc) == Some(true)
 }
 
+#[cfg(test)]
 fn find_fru_ty(fru_indices: &[u32], fru_tys: &[PTy], wanted: u32) -> Option<PTy> {
     for (i, &idx) in fru_indices.iter().enumerate() {
         if idx == wanted {
@@ -1498,6 +1524,7 @@ fn find_fru_ty(fru_indices: &[u32], fru_tys: &[PTy], wanted: u32) -> Option<PTy>
     None
 }
 
+#[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "formats one defaulted field from checked record or ADT metadata")]
 fn write_default_field_entry<'a, 'n, S, A>(
     checked: &Checked<'_>,
@@ -1578,6 +1605,7 @@ fn write_default_field_entry<'a, 'n, S, A>(
     }
 }
 
+#[cfg(test)]
 fn find_expr_variant(checked: &Checked<'_>, eid: ExprId) -> Option<usize> {
     let exprs = checked.expr_defs.column::<0>();
     let defs = checked.expr_defs.column::<1>();
@@ -1590,6 +1618,7 @@ fn find_expr_variant(checked: &Checked<'_>, eid: ExprId) -> Option<usize> {
     }
 }
 
+#[cfg(test)]
 fn dedup_hints<A: Allocator + Copy>(hints: &mut SharedVec<Hint<A>, A>) {
     let mut write_at = 0usize;
     for read_at in 0..hints.len() {
@@ -1615,6 +1644,7 @@ fn dedup_hints<A: Allocator + Copy>(hints: &mut SharedVec<Hint<A>, A>) {
     hints.truncate(write_at);
 }
 
+#[cfg(test)]
 /// Builds the compact resolved signature line `fn name(p: T) -> Ret` for an inspected item.
 fn format_resolved_signature<'a, 'n, S, A>(
     fn_name: &str,
@@ -1689,6 +1719,7 @@ where
     sig
 }
 
+#[cfg(test)]
 fn has_leading_keyword(header: &str, kw: &str) -> bool {
     let mut rest = header;
     // Skip leading `#[...]` attributes iteratively.
@@ -1756,18 +1787,21 @@ enum FnCandidate<'n> {
 }
 
 impl<'n> FnCandidate<'n> {
+    #[cfg(test)]
     fn byte_start(&self) -> usize {
         match self {
             FnCandidate::Free { byte_start, .. } | FnCandidate::Member { byte_start, .. } => *byte_start,
         }
     }
 
+    #[cfg(test)]
     fn text(&self) -> &'n str {
         match self {
             FnCandidate::Free { text, .. } | FnCandidate::Member { text, .. } => text,
         }
     }
 
+    #[cfg(test)]
     fn matches_filter(&self, filter: Option<&str>) -> bool {
         let Some(wanted) = filter else { return true };
         match self {
@@ -1794,10 +1828,12 @@ pub(super) const fn to_surface_edition(ed: RustEdition) -> SurfaceEdition {
     }
 }
 
+#[cfg(test)]
 fn implicit_for(edition: PackageEdition) -> Implicit {
     Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition.syntax), proc_macro: false }
 }
 
+#[cfg(test)]
 /// Extracts the short type name from an `impl` header (e.g. `impl Opts` -> `"Opts"`).
 fn short_impl_target(header: &str) -> &str {
     let trimmed = header.trim();
@@ -1842,11 +1878,12 @@ pub(super) struct DetailedInspect<A: Allocator + Copy> {
     pub(super) first_failure: Option<OwnString<Alloc<'static>>>,
 }
 
+#[cfg(test)]
 /// Inspects `source` and extracts inlay hints for every matching function item.
 ///
 /// Uses `front2` directly with zero filesystem I/O. Pass `store_alloc` (e.g. `heap.alloc()`) for
 /// `Store`'s internal tables and `alloc` for the returned [`InspectOutput`].
-pub fn inspect_source<A: Allocator + Copy>(
+pub(crate) fn inspect_source<A: Allocator + Copy>(
     source: &str,
     edition: PackageEdition,
     filter_item: Option<&str>,
@@ -1863,6 +1900,7 @@ pub fn inspect_source<A: Allocator + Copy>(
     Ok(detailed.output)
 }
 
+#[cfg(test)]
 /// Runs [`inspect_source`] while returning both checked items and explicit failure counts so
 /// callers that render full-file views never hide partial typeck skips.
 pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
@@ -1937,7 +1975,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
 
     // Collect every function and impl method in crate 0, sorted by source offset.
     let erased = Erased::new(alloc);
-    let scratch = erased.handle();
+    let _scratch = erased.handle();
     let mut candidates = Vec::new();
     for (lib_key, _, _) in names.items(0) {
         let Some(kind) = NamesSource::kind_of_item(&names, lib_key) else { continue };
@@ -2194,6 +2232,7 @@ impl fmt::Display for LowerStepError {
     }
 }
 
+#[cfg(test)]
 fn lower_with_consts<'n>(
     names: &'n Names<'n>,
     prepared: &Prepares<'n>,
@@ -2226,79 +2265,6 @@ fn lower_with_consts<'n>(
             Err(e) => return Err(LowerStepError::Body(e)),
         }
     }
-}
-
-/// Renders [`InspectOutput`] as annotated source with resolved signature headers, 1-based line
-/// numbers, and inline `/* ... */` inlay hints spliced cleanly at UTF-8 character boundaries.
-pub fn render_annotated<A: Allocator + Copy>(output: &InspectOutput<A>, alloc: A) -> OwnString<A> {
-    let source = output.source.as_str();
-    let lines = LineIndex::new(source, alloc);
-    let mut out = OwnString::with_capacity_in(source.len().saturating_mul(2).min(65536), alloc);
-
-    // Compute line-number gutter width from the last inspected line.
-    let max_line = output.items.iter().map(|it| it.end_line).max().unwrap_or(1);
-    let gutter_width = decimal_digits(max_line).max(2);
-
-    for (idx, item) in output.items.iter().enumerate() {
-        if idx > 0 {
-            out.push('\n');
-        }
-        // Compact resolved signature header.
-        out.push_str("// ");
-        out.push_str(item.signature.as_str());
-        out.push('\n');
-
-        let start_line = usize::try_from(item.line.saturating_sub(1)).unwrap_or(0);
-        let end_line_incl = usize::try_from(item.end_line.saturating_sub(1)).unwrap_or(start_line);
-        let mut hint_cursor = 0usize;
-
-        for line_idx in start_line..=end_line_incl {
-            let Some(&line_start) = lines.starts.get(line_idx) else { break };
-            let raw_end = lines
-                .starts
-                .get(line_idx + 1)
-                .copied()
-                .unwrap_or(source.len());
-            let mut line_end = raw_end;
-            if line_end > line_start && source.as_bytes().get(line_end - 1) == Some(&b'\n') {
-                line_end -= 1;
-            }
-            if line_end > line_start && source.as_bytes().get(line_end - 1) == Some(&b'\r') {
-                line_end -= 1;
-            }
-
-            let line_num = line_idx + 1;
-            let _ = write!(out, "{line_num:>gutter_width$} | ");
-
-            // Advance past any hints before this line.
-            while let Some(h) = item.hints.get(hint_cursor) {
-                if h.byte_offset < line_start {
-                    hint_cursor += 1;
-                } else {
-                    break;
-                }
-            }
-
-            let mut cursor = line_start;
-            while let Some(h) = item.hints.get(hint_cursor) {
-                if h.byte_offset > line_end {
-                    break;
-                }
-                let at = clamp_char_boundary(source, h.byte_offset).max(cursor).min(line_end);
-                if let Some(chunk) = source.get(cursor..at) {
-                    out.push_str(chunk);
-                }
-                write_inline_hint(h, source, at, &mut out);
-                cursor = at;
-                hint_cursor += 1;
-            }
-            if let Some(tail) = source.get(cursor..line_end) {
-                out.push_str(tail);
-            }
-            out.push('\n');
-        }
-    }
-    out
 }
 
 pub(super) fn write_inline_hint<A: Allocator>(hint: &Hint<A>, source: &str, at: usize, out: &mut OwnString<A>) {
@@ -2341,59 +2307,6 @@ pub(super) fn decimal_digits(mut n: u32) -> usize {
     d
 }
 
-/// Renders [`InspectOutput`] as deterministic, properly escaped JSON.
-pub fn render_json<A: Allocator + Copy>(output: &InspectOutput<A>, alloc: A) -> OwnString<A> {
-    let mut out = OwnString::with_capacity_in(512, alloc);
-    out.push_str("{\n  \"items\": [");
-    for (i, item) in output.items.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str("\n    {\n      \"name\": ");
-        write_json_str(item.name.as_str(), &mut out);
-        out.push_str(",\n      \"signature\": ");
-        write_json_str(item.signature.as_str(), &mut out);
-        out.push_str(",\n      \"inferred_output\": ");
-        match &item.inferred_output {
-            Some(s) => write_json_str(s.as_str(), &mut out),
-            None => out.push_str("null"),
-        }
-        out.push_str(",\n      \"inferred_error_set\": ");
-        match &item.inferred_error_set {
-            Some(s) => write_json_str(s.as_str(), &mut out),
-            None => out.push_str("null"),
-        }
-        let _ = write!(
-            out,
-            ",\n      \"line\": {},\n      \"end_line\": {},\n      \"hints\": [",
-            item.line, item.end_line
-        );
-        for (j, h) in item.hints.iter().enumerate() {
-            if j > 0 {
-                out.push(',');
-            }
-            let _ = write!(
-                out,
-                "\n        {{\"line\": {}, \"col\": {}, \"byte_offset\": {}, \"kind\": ",
-                h.line, h.col, h.byte_offset
-            );
-            write_json_str(h.kind.as_str(), &mut out);
-            out.push_str(", \"label\": ");
-            write_json_str(h.label.as_str(), &mut out);
-            out.push('}');
-        }
-        if !item.hints.is_empty() {
-            out.push_str("\n      ");
-        }
-        out.push_str("]\n    }");
-    }
-    if !output.items.is_empty() {
-        out.push_str("\n  ");
-    }
-    out.push_str("]\n}\n");
-    out
-}
-
 pub(super) fn write_json_str<A: Allocator>(s: &str, out: &mut OwnString<A>) {
     out.push('"');
     for ch in s.chars() {
@@ -2415,8 +2328,7 @@ pub(super) fn write_json_str<A: Allocator>(s: &str, out: &mut OwnString<A>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, HintKind, InspectOpts, OwnString, RUST_2024, inspect_source,
-        render_annotated, render_json,
+        Alloc, HintKind, InspectOpts, RUST_2024, inspect_source,
     };
 
     const BLAZE_PRELUDE: &str = "#![blaze::records]

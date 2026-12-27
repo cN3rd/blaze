@@ -372,22 +372,6 @@ pub(crate) fn last_request() -> Option<Counts> {
     LAST.with(core::cell::Cell::take)
 }
 
-/// `run` with a planted leak (rule 23's control): each phase of `stage` puts `bytes` on
-/// the process heap and the driver keeps them to the command's end, as a stage that broke the
-/// rule would ([`planted_leak`], engine_check.rs `checking`).
-#[cfg(test)]
-pub(crate) fn with_planted_leak<R>(stage: Stage, bytes: usize, run: impl FnOnce() -> R) -> R {
-    struct Back;
-    impl Drop for Back {
-        fn drop(&mut self) {
-            LEAK.with(|leak| leak.set(None));
-        }
-    }
-    LEAK.with(|leak| leak.set(Some((stage, bytes))));
-    let _back = Back;
-    run()
-}
-
 /// The planted leak for a phase of `stage`, when one is planted for it: its bytes on the heap
 /// the command was handed, written (so counted and resident). `None` when none is planted, or
 /// the heap refused them (the test then sees no leak and fails naming it).

@@ -30,10 +30,11 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
+#[cfg(test)]
 use blaze_own::hash_tables::ReservedSet as _;
 use core::fmt;
 
+#[cfg(test)]
 use hashbrown::HashSet as Set;
 use blaze_consteval::code_id::DeferredReads;
 use blaze_ids::{ContentId, Hasher};
@@ -74,7 +75,7 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
     let mut digest = || {
         let home = names.crate_of(owner).ok_or(At("code_id_of missing defining crate", owner))?;
         let mut roots = Vec::new();
-        let roots_alloc = Allocation("code_id_of cannot allocate roots", Some(owner));
+        let _roots_alloc = Allocation("code_id_of cannot allocate roots", Some(owner));
         roots.push(home);
         for &dependency in dependencies {
             if dependency.0 == 0 {
@@ -301,28 +302,33 @@ fn macro_inputs<'a>(
         .ok_or(At("code_id_of invalid or computed include path or environment name", key))
 }
 
+#[cfg(test)]
 /// BLAKE3 domain for a function's transitive code-identity closure digest.
 pub(crate) const CODE_ID_CLOSURE_DOMAIN: &str = "blaze-ladder fn code identity closure 1";
 
+#[cfg(test)]
 /// BLAKE3 domain for a single node's local semantic digest ([`hash_local_node`]).
 pub(crate) const CODE_ID_NODE_DOMAIN: &str = "blaze-ladder fn code identity node 1";
 
+#[cfg(test)]
 /// Hard upper bound on distinct nodes visited in one transitive code-identity walk (Rule 18).
 pub(crate) const MAX_REACHABLE_NODES: usize = 65_536;
 
+#[cfg(test)]
 /// Build settings that affect a function's semantics or generated code.
 ///
 /// Every field is hashed into the transitive closure digest under [`CODE_ID_CLOSURE_DOMAIN`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BuildEnv<'a> {
-    pub target_arch: &'a str,
-    pub target_os: &'a str,
-    pub target_env: &'a str,
-    pub debug_assertions: bool,
-    pub overflow_checks: bool,
-    pub panic_strategy: PanicStrategy,
+    pub(crate) target_arch: &'a str,
+    pub(crate) target_os: &'a str,
+    pub(crate) target_env: &'a str,
+    pub(crate) debug_assertions: bool,
+    pub(crate) overflow_checks: bool,
+    pub(crate) panic_strategy: PanicStrategy,
 }
 
+#[cfg(test)]
 /// One `dyn Trait` dispatch site inside a [`CodeNode`].
 ///
 /// Closed-world resolution supplies `vtable_targets: Some(&[...])` listing every concrete method
@@ -330,20 +336,21 @@ pub(crate) struct BuildEnv<'a> {
 /// target set cannot be pinned and is refused with [`CodeIdError::UnidentifiedDyn`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DynCallSite<'a> {
-    pub trait_id: [u8; 32],
-    pub vtable_targets: Option<&'a [[u8; 32]]>,
+    pub(crate) trait_id: [u8; 32],
+    pub(crate) vtable_targets: Option<&'a [[u8; 32]]>,
 }
 
+#[cfg(test)]
 /// One `extern` / FFI call referenced by a [`CodeNode`].
 ///
 /// `c_unit_digest: None` indicates an unpinned ambient host symbol and is refused with
 /// [`CodeIdError::UnpinnedFfi`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct FfiCall<'a> {
-    pub abi: &'a str,
-    pub symbol_name: &'a str,
-    pub linked_lib: &'a str,
-    pub c_unit_digest: Option<[u8; 32]>,
+    pub(crate) abi: &'a str,
+    pub(crate) symbol_name: &'a str,
+    pub(crate) linked_lib: &'a str,
+    pub(crate) c_unit_digest: Option<[u8; 32]>,
 }
 
 /// One canonical outgoing dependency edge from a reached [`CodeNode`].
@@ -366,24 +373,25 @@ impl CodeEdge {
     }
 }
 
+#[cfg(test)]
 /// One canonical reached function, closure, or static instance in the static call graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CodeNode<'a> {
     /// 100% machine-free and span-free canonical identity of this instance.
-    pub canonical_symbol: [u8; 32],
+    pub(crate) canonical_symbol: [u8; 32],
     /// Digest of this node's local semantics (canonical symbol, normalized span-free body/tokens,
     /// `BodyReads` digest, `ReadList` answers, const `DataRecord` digests), computed via
     /// [`hash_local_node`].
-    pub local_digest: [u8; 32],
+    pub(crate) local_digest: [u8; 32],
     /// Direct callees (sorted and deduplicated during the closure walk).
-    pub direct_callees: &'a [[u8; 32]],
+    pub(crate) direct_callees: &'a [[u8; 32]],
     /// `dyn Trait` call sites inside this node.
-    pub dyn_calls: &'a [DynCallSite<'a>],
+    pub(crate) dyn_calls: &'a [DynCallSite<'a>],
     /// External/FFI calls inside this node.
-    pub ffi_calls: &'a [FfiCall<'a>],
+    pub(crate) ffi_calls: &'a [FfiCall<'a>],
     /// `true` when this node performs an opaque indirect call (e.g., transmuted `fn` pointer)
     /// whose target set cannot be statically enumerated.
-    pub has_opaque_indirect: bool,
+    pub(crate) has_opaque_indirect: bool,
 }
 
 /// Typed refusal from computing a function's transitive code identity.
@@ -442,6 +450,7 @@ impl fmt::Display for CodeIdError {
 
 impl std::error::Error for CodeIdError {}
 
+#[cfg(test)]
 /// Sans-IO call-graph provider for [`compute_fn_code_id`].
 ///
 /// Implementors map canonical 32-byte symbols to their [`CodeNode`] views (where
@@ -462,6 +471,7 @@ pub(crate) trait CodeGraphProvider {
     fn is_active_const(&self, symbol: [u8; 32]) -> bool;
 }
 
+#[cfg(test)]
 /// Computes a node's deterministic [`CodeNode::local_digest`] under [`CODE_ID_NODE_DOMAIN`].
 ///
 /// Hashes every local semantic input of a single function, closure, or static instance:
@@ -500,6 +510,7 @@ pub(crate) fn hash_local_node(
     h.finish().0
 }
 
+#[cfg(test)]
 /// Computes the deterministic transitive code identity of `root_symbol` under `env`, capped at
 /// [`MAX_REACHABLE_NODES`].
 ///
@@ -515,6 +526,7 @@ pub(crate) fn compute_fn_code_id<P: CodeGraphProvider>(
     compute_fn_code_id_with_limit(provider, env, root_symbol, MAX_REACHABLE_NODES, alloc)
 }
 
+#[cfg(test)]
 /// Same as [`compute_fn_code_id`], with an explicit node-count cap `max_nodes`.
 pub(crate) fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
     provider: &P,
@@ -526,6 +538,7 @@ pub(crate) fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
     compute_closure_id(provider, env, root_symbol, max_nodes, alloc)
 }
 
+#[cfg(test)]
 fn compute_closure_id<P: CodeGraphProvider>(
     provider: &P,
     env: &BuildEnv<'_>,
@@ -660,12 +673,13 @@ fn compute_closure_id<P: CodeGraphProvider>(
     Ok(h.finish().0)
 }
 
+#[cfg(test)]
 fn enqueue_symbol(
     symbol: [u8; 32],
     max_nodes: usize,
     visited: &mut Set<[u8; 32], foldhash::fast::FixedState>,
     worklist: &mut Vec<[u8; 32]>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<(), CodeIdError> {
     if symbol == [0; 32] {
         return Err(CodeIdError::MissingNode { symbol });
@@ -682,6 +696,7 @@ fn enqueue_symbol(
     Ok(())
 }
 
+#[cfg(test)]
 fn hash_build_env(h: &mut Hasher, env: &BuildEnv<'_>) {
     h.part(env.target_arch.as_bytes());
     h.part(env.target_os.as_bytes());
@@ -697,6 +712,7 @@ fn hash_build_env(h: &mut Hasher, env: &BuildEnv<'_>) {
     ]);
 }
 
+#[cfg(test)]
 fn fixed_symbol_name(name: &str) -> FixedString<96> {
     let mut out = FixedString::<96>::new();
     let prefix = if name.len() <= 96 {
@@ -760,19 +776,19 @@ use hashbrown::HashSet as Set;
         }
 
         fn insert(&mut self, node: CodeNode<'a>) {
-            { let alloc = self.nodes.get().1;
+            { let _alloc = self.nodes.get().1;
                 self.nodes.insert(node.canonical_symbol, Ok(node));
             }
         }
 
         fn insert_err(&mut self, symbol: [u8; 32], err: CodeIdError) {
-            { let alloc = self.nodes.get().1;
+            { let _alloc = self.nodes.get().1;
                 self.nodes.insert(symbol, Err(err));
             }
         }
 
         fn mark_active_const(&mut self, symbol: [u8; 32]) {
-            { let alloc = self.active_consts.get().1;
+            { let _alloc = self.active_consts.get().1;
                 self.active_consts.insert(symbol);
             }
         }

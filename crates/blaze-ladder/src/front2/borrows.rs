@@ -99,10 +99,10 @@ mod view_infer;
 
 /// The region projection of an ADT's head. A body holds a share of these immutable
 /// columns, so reading a field never copies the other fields' regions into its frame.
-pub type AdtFieldRegions = Arc<FieldRegions, Alloc<'static>>;
-pub struct FieldRegions {
-    pub at: Vec<(u32, u32)>,
-    pub list: Vec<FieldRegion>,
+pub(crate) type AdtFieldRegions = Arc<FieldRegions, Alloc<'static>>;
+pub(crate) struct FieldRegions {
+    pub(crate) at: Vec<(u32, u32)>,
+    pub(crate) list: Vec<FieldRegion>,
 }
 
 impl FieldRegions {
@@ -140,15 +140,15 @@ pub struct BorrowDiagnostic {
     pub text: &'static str,
     /// An `Invalidated` finding's borrow: the item-relative range of the statement that took
     /// it (blaze-flow `LoanParts::issued`, rule 71); `None` for any other finding.
-    pub borrowed: Option<(u32, u32)>,
+    pub(crate) borrowed: Option<(u32, u32)>,
     /// What keeps that loan live at the conflict (blaze-flow `LoanParts::kept`); `None` for any
     /// other finding.
-    pub kept: Option<KeptAt>,
+    pub(crate) kept: Option<KeptAt>,
 }
 
 /// What keeps a loan live where it is invalidated (blaze-flow `Kept`), its range item-relative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum KeptAt {
+pub(crate) enum KeptAt {
     /// The later use: rustc's "borrow later used here".
     Use { start: u32, end: u32 },
     /// A lifetime of the signature holds the loan: it must outlive the call.
@@ -262,7 +262,7 @@ pub enum BorrowRefused {
 
 impl BorrowRefused {
     /// The refusal's class, for a table or a note.
-    pub fn text(&self) -> &'static str {
+    pub(crate) fn text(&self) -> &'static str {
         match self {
             BorrowRefused::Untyped(Untyped::TypeErrors) => "the body has type errors",
             BorrowRefused::Untyped(Untyped::TypesNotChecked) => "the body's types were not checked",
@@ -503,7 +503,7 @@ pub struct BorrowVerdict {
 }
 
 impl<'a> BorrowVerdict {
-    fn new_in(alloc: Alloc<'a>) -> BorrowVerdict {
+    fn new_in(_alloc: Alloc<'a>) -> BorrowVerdict {
         BorrowVerdict { findings: Vec::new(), refused: None, within: None }
     }
 
@@ -515,44 +515,44 @@ impl<'a> BorrowVerdict {
 
 /// The lang items [`gather_facts`] asks impls of, as checker keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BorrowLangs {
-    pub copy: Option<tc::ItemKey>,
-    pub drop: Option<tc::ItemKey>,
-    pub owned_box: Option<tc::ItemKey>,
-    pub pin: Option<tc::ItemKey>,
-    pub manually_drop: Option<tc::ItemKey>,
-    pub phantom_data: Option<tc::ItemKey>,
+pub(crate) struct BorrowLangs {
+    pub(crate) copy: Option<tc::ItemKey>,
+    pub(crate) drop: Option<tc::ItemKey>,
+    pub(crate) owned_box: Option<tc::ItemKey>,
+    pub(crate) pin: Option<tc::ItemKey>,
+    pub(crate) manually_drop: Option<tc::ItemKey>,
+    pub(crate) phantom_data: Option<tc::ItemKey>,
     /// `Clone`: a `Copy` impl's `T: Clone` bound beside `T: Copy` asks nothing more of `T`
     /// (`Copy: Clone`), read by [`Facts::copy_args`]'s provider (borrow_fields.rs).
-    pub clone: Option<tc::ItemKey>,
+    pub(crate) clone: Option<tc::ItemKey>,
     /// The traits whose every proof relates no region ([`Facts::trait_relates_nothing`]):
     /// `Sized`, `MetaSized`, `PointeeSized`, `Destruct`, `DiscriminantKind`, and `Pointee`.
     /// Each is `#[rustc_deny_explicit_impl]` in core (no impl can be written), and its builtin
     /// rule reads no region.
-    pub relates_nothing: [Option<tc::ItemKey>; 4],
+    pub(crate) relates_nothing: [Option<tc::ItemKey>; 4],
     /// The callable traits (`Fn`, `FnMut`, `FnOnce`), for [`Facts::is_fn_trait`].
-    pub fn_traits: [Option<tc::ItemKey>; 3],
+    pub(crate) fn_traits: [Option<tc::ItemKey>; 3],
     /// `Deref`: for [`Facts::deref_impl`].
-    pub deref: Option<tc::ItemKey>,
+    pub(crate) deref: Option<tc::ItemKey>,
     /// `core::future::Future`, for [`Facts::is_future_trait`].
-    pub future: Option<tc::ItemKey>,
+    pub(crate) future: Option<tc::ItemKey>,
     /// Compiler-builtin traits whose associated types always have zero lifetimes:
     /// `DiscriminantKind::Discriminant` and `Pointee::Metadata`.
-    pub discriminant_kind: Option<tc::ItemKey>,
-    pub pointee: Option<tc::ItemKey>,
+    pub(crate) discriminant_kind: Option<tc::ItemKey>,
+    pub(crate) pointee: Option<tc::ItemKey>,
     /// `core::marker::Tuple`, used by `inst_needs_drop` when verifying `FnMut` blanket impls.
-    pub tuple_trait: Option<tc::ItemKey>,
+    pub(crate) tuple_trait: Option<tc::ItemKey>,
     /// `core::any::TryAsDynCompatible` (`#[lang = "try_as_dyn"]`). Note: NOT in `relates_nothing`
     /// because `dyn Trait + 'b: TryAsDynCompatible<'a>` requires `'b == 'a` for soundness of
     /// `core::any::try_as_dyn`.
-    pub try_as_dyn: Option<tc::ItemKey>,
+    pub(crate) try_as_dyn: Option<tc::ItemKey>,
     /// `blaze_own::DropWith<C>` (`#[blaze::drop_with]` / `"blaze_drop_with"`): contextual teardown
     /// trait for `` types.
-    pub drop_with: Option<tc::ItemKey>,
+    pub(crate) drop_with: Option<tc::ItemKey>,
 }
 
 impl BorrowLangs {
-    pub fn of(index: &Index<'_>) -> BorrowLangs {
+    pub(crate) fn of(index: &Index<'_>) -> BorrowLangs {
         let lang = |n: &str| index.lang(n).map(checker_of);
         let discriminant_kind = lang("discriminant_kind");
         let pointee = lang("pointee_trait");
@@ -587,7 +587,7 @@ enum InstCopyEntry {
 
 /// The facts of one body, gathered before it is lowered (blaze-borrow's [`Facts`]): every
 /// table sorted by checker key, looked up by binary search.
-pub struct BorrowFacts<'a> {
+pub(crate) struct BorrowFacts<'a> {
     adts: Vec<(u128, AdtFacts)>,
     /// Per (ADT, variant): where its field names start in `fields`, and how many.
     variants: Vec<(u128, u32, u32, u32)>,
@@ -733,8 +733,8 @@ pub struct BorrowFacts<'a> {
 /// fn's signature regions, read in place. Made by [`BorrowFacts::read_by`] once the gathering
 /// has let go of the records.
 #[derive(Clone, Copy)]
-pub struct ReadBy<'f, 'a> {
-    pub facts: &'f BorrowFacts<'a>,
+pub(crate) struct ReadBy<'f, 'a> {
+    pub(crate) facts: &'f BorrowFacts<'a>,
     regions: CallRegions<'f>,
     bindings: &'f [tc::CallArgBinding],
     specs: &'f [tc::CallArgSpec],
@@ -747,7 +747,7 @@ pub struct ReadBy<'f, 'a> {
 impl<'a> BorrowFacts<'a> {
     /// These facts with `regions`, the head records' region facts, and `tys`, the table their
     /// columns are laid over (`r.store.tys.view()`), as the lowering's [`Facts`].
-    pub fn read_by<'f>(&'f self, regions: &'f dyn RegionFacts, tys: tc::PTys<'f>) -> ReadBy<'f, 'a> {
+    pub(crate) fn read_by<'f>(&'f self, regions: &'f dyn RegionFacts, tys: tc::PTys<'f>) -> ReadBy<'f, 'a> {
         ReadBy {
             facts: self, regions: CallRegions { base: regions, omit_fields: false },
             bindings: &[], specs: &[], tys,
@@ -758,7 +758,7 @@ impl<'a> BorrowFacts<'a> {
     /// inputs and output well-formed, an impl its header types), in the owner's numbering:
     /// `(type parameter, region)` and `(long, short)`, each sorted. `Ok(None)`: not computed
     /// (the control `FactsPlant::NoVariances`); `Err(why)`: refused, nothing implied.
-    pub fn implied(&self) -> Result<Option<(&[(u32, tc::regions::Region)], &[(tc::regions::Region, tc::regions::Region)])>, super::adt_facts::ImpliedRefusal> {
+    pub(crate) fn implied(&self) -> Result<Option<(&[(u32, tc::regions::Region)], &[(tc::regions::Region, tc::regions::Region)])>, super::adt_facts::ImpliedRefusal> {
         match self.implied_state {
             None => Ok(None),
             Some(Err(why)) => Err(why),
@@ -829,37 +829,37 @@ impl<'a> BorrowFacts<'a> {
 
     /// What the facts were read from, as rows of the body's read list (front2
     /// borrow_reads.rs): one `BorrowAdt` per ADT, one `BorrowHead` per head, unsorted.
-    pub fn reads(&self) -> &[Read] {
+    pub(crate) fn reads(&self) -> &[Read] {
         &self.reads
     }
 
     /// The fns whose heads were asked: the body's owner and its callees, by checker key.
-    pub fn items(&self) -> &[u128] {
+    pub(crate) fn items(&self) -> &[u128] {
         &self.items
     }
 
     /// Each ADT whose `Copy` or `Drop` answer was not known, and which.
-    pub fn unknown(&self) -> &[(u128, &'static str)] {
+    pub(crate) fn unknown(&self) -> &[(u128, &'static str)] {
         &self.unknown
     }
 
     /// Why each of [`BorrowFacts::unknown`] was not known, in its order.
-    pub fn unknown_why(&self) -> &[ImplsUnknown] {
+    pub(crate) fn unknown_why(&self) -> &[ImplsUnknown] {
         &self.unknown_why
     }
 
     /// The first fact the gathering could not read, if any: the body is then not checked.
-    pub fn unread(&self) -> Option<FactUnread> {
+    pub(crate) fn unread(&self) -> Option<FactUnread> {
         self.unread
     }
 
     /// Each ADT whose row was not made, and why, by checker key.
-    pub fn unmade(&self) -> &[(u128, AdtUnmade)] {
+    pub(crate) fn unmade(&self) -> &[(u128, AdtUnmade)] {
         &self.unmade
     }
 
     /// Whether `trait_` is `core::any::TryAsDynCompatible` (`#[lang = "try_as_dyn"]`).
-    pub fn is_try_as_dyn_trait(&self, trait_: tc::ItemKey) -> bool {
+    pub(crate) fn is_try_as_dyn_trait(&self, trait_: tc::ItemKey) -> bool {
         Some(trait_) == self.try_as_dyn
     }
 
@@ -1336,7 +1336,7 @@ fn copy_impl_state<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     trait_: Option<tc::ItemKey>,
     adt: tc::ItemKey,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<CopyImpl, ImplsUnknown> {
     let trait_ = trait_.ok_or(ImplsUnknown::NoLangItem)?;
     let shape = tc::Shape::Adt(adt);
@@ -1366,135 +1366,6 @@ fn copy_impl_state<'n, S: NamesSource<'n>>(
         }
     }
     Ok(if saw_neg { CopyImpl::Negative } else { CopyImpl::None })
-}
-
-/// Whether an `AUTO_COPY_PUB` struct `root` is `Copy` (for instantiations where its required
-/// generic parameters are `Copy`), pushing its required-parameter mask onto `need` when
-/// `generics > 0`. Iterative worklist (no recursion), bounded to [`MOST_AUTO_COPY_STEPS`].
-/// `Ok((false, None))` only for a field type that is not `Copy`; a fact the walk could not read
-/// (a head not made, a node of the table, the selection's answer, the bound) is the error,
-/// never "not `Copy`" (that refused a valid copy as a move).
-fn auto_copy_of<'n, 'a, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>,
-    langs: BorrowLangs,
-    root: tc::ItemKey,
-    need: &mut Vec<bool>,
-    alloc: Alloc<'a>,
-) -> Result<(bool, Option<(u32, u32)>), FactUnread> {
-    let generics = r.store.adts.get(&root).ok_or(FactUnread::Unmade { item: root, why: AdtUnmade::NoRow, what: "an auto-`Copy` struct's row" })?.generics;
-    let start = need.len();
-    let bound = FactUnread::Bound { item: root, what: "a body's copy-argument masks", most: u32::MAX };
-    let offset = u32::try_from(start).map_err(|_| bound)?;
-    let end = offset.checked_add(generics).ok_or(bound)?;
-    need.resize(usize::try_from(end).map_err(|_| bound)?, false);
-    let walked = auto_copy_walk(r, langs, root, start, need, alloc);
-    if matches!(walked, Ok(true)) && generics > 0 {
-        return Ok((true, Some((offset, generics))));
-    }
-    need.truncate(start);
-    walked.map(|copy| (copy, None))
-}
-
-/// The most steps one [`auto_copy_of`] walk takes (rule 18): past it, the walk is refused by
-/// name ([`FactUnread::Bound`]), never answered "not `Copy`".
-const MOST_AUTO_COPY_STEPS: u32 = 256;
-
-/// [`auto_copy_of`]'s walk of `root`'s fields: whether every field is `Copy`, each type
-/// parameter a field needs `Copy` set in `need[start..]`.
-fn auto_copy_walk<'n, 'a, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>,
-    langs: BorrowLangs,
-    root: tc::ItemKey,
-    start: usize,
-    need: &mut Vec<bool>,
-    alloc: Alloc<'a>,
-) -> Result<bool, FactUnread> {
-    use tc::PNode as N;
-    const WHAT: &str = "an auto-`Copy` struct's field types";
-    let table = |error| FactUnread::Table { item: Some(root), what: WHAT, error };
-    let mut stack = Vec::<(tc::PTy, Option<usize>)>::new();
-    let mut envs = Vec::<(Option<usize>, tc::List)>::new();
-    let mut nested_need: Vec<bool> = Vec::new();
-    if let Some(row) = r.store.adts.get(&root) {
-        for f in row.fields.iter() {
-            stack.push((f.ty, None));
-        }
-    }
-    let mut steps = 0u32;
-    while let Some((ty, env)) = stack.pop() {
-        steps += 1;
-        if steps > MOST_AUTO_COPY_STEPS {
-            return Err(FactUnread::Bound { item: root, what: WHAT, most: MOST_AUTO_COPY_STEPS });
-        }
-        let node = r.store.tys.view().node(ty).map_err(table)?;
-        match node {
-            N::Bool | N::Char | N::Int(_) | N::Uint(_) | N::Float(_) | N::Never | N::Ptr(..)
-            | N::FnDef(..) | N::FnPtr(..) | N::ConstValue { .. } | N::ConstParam(_)
-            | N::Ref(tc::Mutbl::Not, _) => {}
-            N::Array(inner, _) | N::Pat(inner, _) => {
-                stack.push((inner, env));
-            }
-            N::Tuple(l) | N::Record(_, l) | N::Union(l) => {
-                for &item in r.store.tys.view().list(l).map_err(table)? {
-                    stack.push((item, env));
-                }
-            }
-            N::Param(p) => match env {
-                None => {
-                    let slot = need
-                        .as_mut_slice().get_mut(start..).and_then(|mask| mask.get_mut(blaze_own::blaze_int::idx(p)))
-                        .ok_or(FactUnread::Malformed { item: root, what: "an auto-`Copy` struct's field names a type parameter past its generics" })?;
-                    *slot = true;
-                }
-                Some(e) => {
-                    let &(parent, args_list) =
-                        envs.as_slice().get(e).ok_or(FactUnread::Malformed { item: root, what: "an auto-`Copy` walk's environment was not pushed" })?;
-                    let items = r.store.tys.view().list(args_list).map_err(table)?;
-                    let &arg = items
-                        .get(blaze_own::blaze_int::idx(p))
-                        .ok_or(FactUnread::Malformed { item: root, what: "a nested ADT's field names a type parameter past its arguments" })?;
-                    stack.push((arg, parent));
-                }
-            },
-            N::Adt(nested_k, nested_args) => {
-                if !r.store.adts.contains_key(&nested_k) {
-                    let lib = r.keys.library_in(r.names, nested_k).ok_or(FactUnread::Unmade {
-                        item: nested_k,
-                        why: AdtUnmade::NoLibraryKey,
-                        what: "an ADT an auto-`Copy` struct's field names",
-                    })?;
-                    ensure_fact(r, nested_k, Want::Adt(lib), "an ADT an auto-`Copy` struct's field names")?;
-                }
-                let copy = copy_impl_state(r, langs.copy, nested_k, alloc).map_err(|why| FactUnread::Impls { adt: nested_k, fact: "Copy", why })?;
-                match copy {
-                    CopyImpl::Positive => {
-                        nested_need.clear();
-                        let mask = fields::copy_args_of(r, langs, nested_k, Some(true), &mut nested_need, alloc)?;
-                        let args = r.store.tys.view().list(nested_args).map_err(table)?;
-                        let flags = mask.and_then(|(start, len)| {
-                            let start = usize::try_from(start).ok()?;
-                            if usize::try_from(len).ok()? != args.len() {
-                                return None;
-                            }
-                            nested_need.as_slice().get(start..start + args.len())
-                        });
-                        // Without an exact mask every argument is required.
-                        for (i, &arg) in args.iter().enumerate() {
-                            if flags.and_then(|f| f.get(i)) != Some(&false) {
-                                stack.push((arg, env));
-                            }
-                        }
-                    }
-                    CopyImpl::None | CopyImpl::Negative => return Ok(false),
-                }
-            }
-            N::Str | N::Slice(_) | N::Ref(tc::Mutbl::Mut, _) | N::OutRef(_) | N::Closure { .. }
-            | N::Future(..) | N::Coroutine { .. } | N::Alias { .. } | N::Opaque(..) | N::Infer
-            | N::Error | N::Dynamic(_) | N::ExTrait(..) | N::ExProj { .. } | N::ExAuto(_)
-            | N::Foreign(_) => return Ok(false),
-        }
-    }
-    Ok(true)
 }
 
 /// Whether `trait_` has an impl for the ADT `adt`: refused when the question could not be
@@ -1544,7 +1415,7 @@ pub struct Words {
 }
 
 impl Words {
-    pub const MOST: usize = 400;
+    pub(crate) const MOST: usize = 400;
     pub const EMPTY: Words = Words { len: 0, cut: false, bytes: [0u8; Words::MOST] };
 
     pub fn as_str(&self) -> &str {
@@ -1611,7 +1482,7 @@ pub enum ImplsUnknown {
 /// fn's text is read: the lowering reads the signature column itself, [`BorrowFacts::read_by`]).
 /// THE ONE HOME of this gathering: the command
 /// ([`ProjectWorld::check_borrows`]) and the census (tests/flow_census.rs) both call it.
-pub fn gather_facts<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, c: &tc::Checked<'_>, langs: BorrowLangs, alloc: Alloc<'a>) -> BorrowFacts<'a> {
+pub(crate) fn gather_facts<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, c: &tc::Checked<'_>, langs: BorrowLangs, alloc: Alloc<'a>) -> BorrowFacts<'a> {
     gather_facts_planted(r, owner, c, langs, FactsPlant::None, alloc)
 }
 
@@ -1653,7 +1524,7 @@ pub enum FactsPlant {
 
 /// [`gather_facts`] with one provider turned off ([`FactsPlant`]).
 #[doc(hidden)]
-pub fn gather_facts_planted<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn gather_facts_planted<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: tc::ItemKey,
     c: &tc::Checked<'_>,
@@ -1680,7 +1551,7 @@ struct GatherWork {
 }
 
 impl<'a> GatherWork {
-    fn new_in(alloc: Alloc<'a>) -> Self {
+    fn new_in(_alloc: Alloc<'a>) -> Self {
         Self {
             items: Vec::new(),
             opaques: Vec::new(),
@@ -1913,7 +1784,7 @@ impl<'a> CopySupers<'a> {
 
     fn read<'n, S: NamesSource<'n>>(
         &mut self, r: &mut Records<'_, 'n, S>, t: tc::ItemKey, g: &mut BorrowFacts<'_>, what: &'static str,
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> bool {
         ensure_trait_members(r, t, &mut g.unread, what);
         let Some(def) = r.store.trait_defs.probe(t).loaded() else {
@@ -2214,7 +2085,7 @@ struct Method {
 }
 
 fn inferable_receiver<'n>(
-    names: impl NamesSource<'n>, store: &super::heads::Store<'n>, key: tc::ItemKey,
+    _names: impl NamesSource<'n>, store: &super::heads::Store<'n>, key: tc::ItemKey,
 ) -> Result<Option<Method>, FactUnread> {
     let Some(f) = store.fns.get(&key) else { return Ok(None) };
     if !f.self_param || !f.has_body || f.param_views.iter().any(|v| v.0 == 0) {
@@ -2308,7 +2179,7 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
         // The callee reports its own type diagnostics. No narrowing follows from an ill-typed body.
         return Ok(summary);
     }
-    let mut source = body.typeck.view(r.store.tys.view());
+    let source = body.typeck.view(r.store.tys.view());
     let projected = { let alloc = scratch; tc::project_exec(&source, &done, alloc) };
     let Some(exec) = projected.map_err(|error| FactUnread::Table {
         item: Some(item), what: "a method's executable body", error,
@@ -3353,7 +3224,7 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
         g.unknown.push((k, "Drop"));
         g.unknown_why.push(why);
     }
-    let no_drop = matches!(drop_impl, Ok(false) | Err(ImplsUnknown::NoLangItem));
+    let _no_drop = matches!(drop_impl, Ok(false) | Err(ImplsUnknown::NoLangItem));
     let (copy, copy_need) = match copy_state {
         Ok(CopyImpl::Positive) => {
             let copy = Some(true);
@@ -3840,7 +3711,7 @@ impl<'a> TypeWalk<'a> {
         Self { stack: Vec::new(), seen: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
     }
 
-    fn push(&mut self, t: tc::PTy, alloc: Alloc<'_>) {
+    fn push(&mut self, t: tc::PTy, _alloc: Alloc<'_>) {
         if self.seen.insert(t.0) {
             self.stack.push(t);
         }
@@ -4569,7 +4440,7 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
     let mut slot = r.store.borrow_scratch.take();
     let result = super::check::with_round_scratch(&mut slot, |scratch| {
         // This path also runs directly from body_reads, before publication.
-        let mut source = body.typeck.view(tc::PTys::EMPTY);
+        let source = body.typeck.view(tc::PTys::EMPTY);
         let projected = { let alloc = scratch; tc::project_exec(&source, done, alloc) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
@@ -4659,7 +4530,7 @@ impl CallArguments<'static> {
         report: super::check::CallReport, body: &Body<'_>,
     ) -> Result<Option<blaze_own::Box<Self, Alloc<'static>>>, super::check::CheckFail> {
         let Some(report) = report.filter(|r| !r.bindings.is_empty()) else { return Ok(None) };
-        let alloc = report.get().1;
+        let _alloc = report.get().1;
         let mut specs = Vec::new();
         super::check::visit_labels(body, |_, _, spec, _| {
             specs.push(spec);
@@ -4716,8 +4587,8 @@ pub(super) fn call_arguments<'a>(
     project: impl Fn(tc::ExprId) -> Option<tc::ExprId>, alloc: Alloc<'a>,
 ) -> Result<CallArguments<'a>, super::check::CheckFail> {
     use super::check::CheckFail;
-    use crate::guarded::OwnedVec;
-    use blaze_own::{DropWith, LinearGuard};
+
+
     let mut calls = CallArguments {
         report: Covariant::new(tc::CheckExtrasReport {
             named_fixes: Vec::new(), bindings: Vec::new(),
@@ -4799,7 +4670,7 @@ pub(super) fn call_arguments<'a>(
 }
 
 /// Receives the call, resolved function, explicit argument plan and scalar defaults.
-pub type CallObserver<'a> = dyn FnMut(tc::ExprId, tc::ItemKey, Option<&tc::ArgBindingPlan>, &[Option<u128>]) + 'a;
+pub(crate) type CallObserver<'a> = dyn FnMut(tc::ExprId, tc::ItemKey, Option<&tc::ArgBindingPlan>, &[Option<u128>]) + 'a;
 
 enum Inspection<'a, 'v> {
     None,
@@ -4896,7 +4767,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
             return verdict;
         }
     };
-    let mut view = body.typeck.view(tys);
+    let view = body.typeck.view(tys);
     let replay;
     let calls = if let Some(calls) = body.call_plans.as_deref().filter(|_| view.source_exprs.is_empty()) {
         calls
@@ -5224,22 +5095,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         self.replay_borrows(body, checked, Inspection::None, alloc)
     }
 
-    /// Inspect resolved function calls as they enter borrow lowering. The plan
-    /// uses executable expression IDs. A missing plan denotes a positional
-    /// prefix. Scalar defaults are indexed by formal slot, including receivers.
-    /// With a saved record the same prerequisites and refusal conditions as
-    /// [`Self::check_borrows_from_checked`] apply.
-    pub fn check_borrows_inspecting_calls<'a>(
-        &mut self, body: BodyRef<'n>, checked: Option<&tc::Checked<'_>>,
-        visit: &mut CallObserver<'_>, alloc: Alloc<'a>,
-    ) -> Option<(BodyVerdict<'a>, BorrowVerdict)> {
-        let inspection = Inspection::Calls(visit);
-        match checked {
-            Some(done) => self.replay_borrows(body, done, inspection, alloc),
-            None => Some(self.check_borrows_in(body, inspection, FactsPlant::None, alloc)),
-        }
-    }
-
     fn replay_borrows<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>, alloc: Alloc<'a>) -> Option<(BodyVerdict<'a>, BorrowVerdict)> {
         let mut outcome = None;
         let mut reads = Vec::new();
@@ -5351,7 +5206,7 @@ pub fn lower_and_encode_air<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Vec<u8>, blaze_build::BuildError> {
     use tc::typed_body::encode_air_record;
-    use blaze_own::{DropWith, LinearGuard};
+
 
     let air = blaze_build::lower_checked_to_air(view, checked, sig, subst, adts, alloc)?;
     let air = air;

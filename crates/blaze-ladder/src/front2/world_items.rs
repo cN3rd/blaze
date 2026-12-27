@@ -34,11 +34,11 @@ use crate::resolve::{Paths, ResolveError};
 
 /// How many heads one question of a seeded body's world imports at most before its answer
 /// ([`BodyWorld::again`]; rule 18).
-pub const MOST_IMPORTS_A_QUESTION: usize = 256;
+pub(crate) const MOST_IMPORTS_A_QUESTION: usize = 256;
 
 /// What the check loop makes before it checks the body again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fill {
+pub(crate) enum Fill {
     Store(Want),
     /// The headers of the impls that can answer a trait at a shape, then the answer: of the
     /// impls the asker sees (buckets.rs [`Seen`]: a checked body's crate's link closure).
@@ -242,7 +242,7 @@ impl core::fmt::Display for Gap {
 
 /// Where item `key` is written, as `file:line`: an item a macro made is placed at its call (at
 /// most 16 expansions out); "(no file place)" where the names library holds no place.
-pub fn item_place(names: &Names<'_>, key: LibKey) -> Box<str> {
+pub(crate) fn item_place(names: &Names<'_>, key: LibKey) -> Box<str> {
     let Some(cn) = names.crate_of(key).and_then(|krate| names.try_krate(krate)) else { return "(no crate)".into() };
     let mut k = key;
     let mut text = names.item_text(k).map_or(0, |t| t.text.as_ptr().addr());
@@ -268,36 +268,36 @@ pub fn item_place(names: &Names<'_>, key: LibKey) -> Box<str> {
 
 /// The world one body is checked in, its names from the source `S` ([`NamesSource`]: the
 /// solved names by default, or each crate's records).
-pub struct BodyWorld<'w, 'n, S = &'n Names<'n>> {
-    pub names: S,
-    pub keys: &'w Keys,
-    pub index: &'w Index<'n>,
-    pub store: &'w Store<'n>,
+pub(crate) struct BodyWorld<'w, 'n, S = &'n Names<'n>> {
+    pub(crate) names: S,
+    pub(crate) keys: &'w Keys,
+    pub(crate) index: &'w Index<'n>,
+    pub(crate) store: &'w Store<'n>,
     /// `None` until the loop made them.
-    pub buckets: Option<&'w Buckets>,
+    pub(crate) buckets: Option<&'w Buckets>,
     /// The body's checker key: whose local items its blocks hold ([`super::locals`]).
-    pub owner: ItemKey,
+    pub(crate) owner: ItemKey,
     /// The body's module, its generic parameters by name and its `Self`.
-    pub module: LibKey,
-    pub params: &'w [(Name, u32)],
-    pub self_: &'w SelfTy,
-    pub spell: &'w Spelling<'w>,
+    pub(crate) module: LibKey,
+    pub(crate) params: &'w [(Name, u32)],
+    pub(crate) self_: &'w SelfTy,
+    pub(crate) spell: &'w Spelling<'w>,
     /// The traits in scope at the body's module, sorted (checker keys).
-    pub traits: &'w [ItemKey],
+    pub(crate) traits: &'w [ItemKey],
     /// The traits in scope at the body's blocks whose list is not `traits` (a block's `use`).
-    pub blocks: &'w super::block_traits::BlockTraits,
+    pub(crate) blocks: &'w super::block_traits::BlockTraits,
     /// Parallel to the body's paths (blaze-typeck `zir::TypeckBody::path_marks`): where each is
     /// read ([`Self::path`], by `blaze_zir::body::mark_site::site_of`). Empty for a world that
     /// resolves no path (a projection's, a selection's): a path asked there is a gap.
-    pub path_marks: &'w [Option<blaze_zir::body::mark_site::TextMark>],
+    pub(crate) path_marks: &'w [Option<blaze_zir::body::mark_site::TextMark>],
     /// Parallel to the same paths: the namespace each is resolved in (blaze-zir
     /// `TypeckBody::path_ns`; rustc `PathSource::namespace`). Empty where `path_marks` is.
-    pub path_ns: &'w [blaze_typeck::zir::PathNs],
-    pub fills: RefCell<Vec<Fill, Global>>,
-    pub gaps: RefCell<Vec<Gap, Global>>,
+    pub(crate) path_ns: &'w [blaze_typeck::zir::PathNs],
+    pub(crate) fills: RefCell<Vec<Fill, Global>>,
+    pub(crate) gaps: RefCell<Vec<Gap, Global>>,
     /// Which opaques this world answers the hidden type of: a body's check sees only its leak
     /// list's, a resolution at ground arguments after checking sees every one.
-    pub reveal: super::opaque_auto::Reveal,
+    pub(crate) reveal: super::opaque_auto::Reveal,
 }
 
 /// `f` over the world of the ctor `ctor`, a fn row with no body: its types are its ADT's, so

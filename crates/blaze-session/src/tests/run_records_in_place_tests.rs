@@ -305,7 +305,7 @@ fn a_record_still_in_the_arena_is_refused_by_name() {
 /// one byte past an aligned start here, the one place a misaligned slice can arise.
 #[test]
 fn a_misaligned_section_is_refused_by_name() {
-    let g: Alloc<'static> = blaze_own::testing::heap().alloc();
+    let _g: Alloc<'static> = blaze_own::testing::heap().alloc();
     let base: &'static [u8] = blaze_scope::resolve::aligned(&[7u8; 64], blaze_own::testing::bump());
     let name: Name = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId::of("blaze-cli run records in place test crate", b"bent")));
     let mut counts = crate::engine_records::ReadCounts::default();

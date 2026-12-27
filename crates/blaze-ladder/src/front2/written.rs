@@ -34,7 +34,6 @@ use blaze_own::{Alloc, cap::Vec as CapVec};
 use blaze_surface::Range;
 use blaze_typeck::{Name, PNode, PTy, PortableTys};
 
-use crate::guarded::guard;
 
 use super::preds::segment_args;
 use super::types::{Bounded, Builder, Env, Heads, Why, intern, path_texts, path_texts_of};
@@ -57,7 +56,7 @@ enum Subject {
 
 /// The trait bounds written on `subject` in `v`'s header, as the types that name them, in
 /// writing order; `?Trait` and `!Trait` declare nothing of the subject and are left out.
-fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::TypeId>, alloc: Alloc<'_>) -> Result<(), Why>
+fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::TypeId>, _alloc: Alloc<'_>) -> Result<(), Why>
 {
     let mut lists = CapVec::new();
     let lists = &mut lists;
@@ -101,7 +100,7 @@ fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::Ty
 impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// Whether `tr` or one of its supertraits (through theirs, a work list) declares an
     /// associated type `name`: by name only, from the heads; no argument is read.
-    fn declares(&self, tr: LibKey, name: Name, r: Range, alloc: Alloc<'_>) -> Result<bool, Why> {
+    fn declares(&self, tr: LibKey, name: Name, r: Range, _alloc: Alloc<'_>) -> Result<bool, Why> {
         let mut todo = CapVec::new();
         let todo = &mut todo;
         todo.push(tr);

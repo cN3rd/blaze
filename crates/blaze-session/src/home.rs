@@ -13,10 +13,10 @@ use blaze_ids::producer::{Producers, Row};
 
 /// A file at a fixed path whose bytes are another form than this build's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Older {
-    pub file: &'static str,
-    pub found: [u8; 4],
-    pub writes: &'static [u8; 4],
+pub(crate) struct Older {
+    pub(crate) file: &'static str,
+    pub(crate) found: [u8; 4],
+    pub(crate) writes: &'static [u8; 4],
 }
 
 impl fmt::Display for Older {
@@ -35,7 +35,7 @@ impl fmt::Display for Older {
 
 /// `bytes` when they are form `magic` (or too short to name a form, which the reader refuses
 /// as torn); [`Older`] when their first four bytes name another.
-pub fn current<'b>(file: &'static str, bytes: &'b [u8], magic: &'static [u8; 4]) -> Result<&'b [u8], Older> {
+pub(crate) fn current<'b>(file: &'static str, bytes: &'b [u8], magic: &'static [u8; 4]) -> Result<&'b [u8], Older> {
     if let &[a, b, c, d, ..] = bytes {
         let found = [a, b, c, d];
         if &found != magic {
@@ -116,7 +116,7 @@ impl RecordVersions {
 /// `blaze_lint::RuleSet::id`) joins the `FileItems` tool (whether it lists lint units) and the
 /// `Lint` tool (which rules a unit's findings are of): another step or another added rule is
 /// another key for those two kinds alone (rule 65).
-pub fn tools(producers: &Producers, lints: blaze_lint::RuleSet) -> [Tool; blaze_drive::key::KINDS] {
+pub(crate) fn tools(producers: &Producers, lints: blaze_lint::RuleSet) -> [Tool; blaze_drive::key::KINDS] {
     tools_with_versions(producers, lints, RecordVersions::CURRENT)
 }
 
@@ -168,7 +168,7 @@ pub(crate) fn tools_with_versions(
 /// The new engine's tools (engine_store.rs `tools`) are these per kind, so the same holds there.
 /// The separate rows are the seam for future per-function code identities. Today each row
 /// derives from the running binary's build ID and build configuration.
-pub fn row_of(kind: Kind) -> Row {
+pub(crate) fn row_of(kind: Kind) -> Row {
     match kind {
         Kind::Expansion => Row::Expander,
         Kind::BodyCheck => Row::BodyChecker,

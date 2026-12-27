@@ -135,9 +135,9 @@ pub enum BodyFinding {
 #[derive(Debug)]
 pub struct CallError {
     /// The call's range in the item's text.
-    pub at: Range,
+    pub(crate) at: Range,
     pub path: Box<str, Global>,
-    pub why: Box<str, Global>,
+    pub(crate) why: Box<str, Global>,
 }
 
 /// Whether a body call's finding is a program error ([`CallError`]). Builtins can report an included
@@ -146,8 +146,8 @@ pub struct CallError {
 /// the call naming the path and D60, blaze-cli include_outside_tests.rs), `compile_error!`, an
 /// unset `env!`. Every include failure is named (no `..`), so a new kind is decided. A rule
 /// that did not match may be the expander's own gap: it stays a finding of a refused body.
-pub fn call_error(why: &blaze_zir::body::by_name::NotExpanded<'_>) -> bool {
-    use blaze_expand::{Diagnostic as D, ExpandError, IncludeFailure as I};
+pub(crate) fn call_error(why: &blaze_zir::body::by_name::NotExpanded<'_>) -> bool {
+    use blaze_expand::{Diagnostic as D, IncludeFailure as I};
     use blaze_zir::body::by_name::{Failure, NotExpanded};
     matches!(
         why,
@@ -485,7 +485,7 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
 pub struct Body<'n> {
     pub item: LibKey,
     pub owner: ItemKey,
-    pub module: LibKey,
+    pub(crate) module: LibKey,
     /// The body's lowering: its view spells the body's names ([`Spelling::of`]).
     pub lowered: ZirBody<'static, 'n>,
     pub typeck: blaze_typeck::zir::Guarded<'static, TypeckBody>,
@@ -496,21 +496,21 @@ pub struct Body<'n> {
     /// lowered: read with it, `tys.view(&store.tys)`. A record is answered from `Store::tys`
     /// alone, which never holds a body's type, whatever bodies were checked before.
     pub tys: OwnTys<'static>,
-    pub params: OwnedVec<'static, (Name, u32)>,
-    pub self_: SelfTy,
+    pub(crate) params: OwnedVec<'static, (Name, u32)>,
+    pub(crate) self_: SelfTy,
     /// The traits in scope at `module`, checker keys, sorted.
-    pub traits: OwnedVec<'static, ItemKey>,
+    pub(crate) traits: OwnedVec<'static, ItemKey>,
     /// The traits in scope at each block whose list is not `traits`: the blocks' `use`s
     /// ([`super::block_traits`]).
-    pub blocks: super::block_traits::BlockTraits,
+    pub(crate) blocks: super::block_traits::BlockTraits,
     /// Each written type that names nothing (E0412, [`TypeMiss`]): converted as the error type,
     /// reported by the check beside its own findings (front2 check.rs `check_rounds_as`).
     pub type_misses: OwnedVec<'static, TypeMiss>,
     /// Rewritten item text produced by comptime `inline for` unrolling (`None` for ordinary bodies).
-    pub expanded_text: Option<&'n str>,
+    pub(crate) expanded_text: Option<&'n str>,
     /// Original generic owner and concrete ground arguments for a monomorphized `inline for`
     /// specialization (`None` for ordinary bodies).
-    pub param_subst: Option<(ItemKey, OwnedVec<'static, PTy>)>,
+    pub(crate) param_subst: Option<(ItemKey, OwnedVec<'static, PTy>)>,
 }
 
 impl<'n> Body<'n> {
@@ -1987,7 +1987,7 @@ enum TypesInto<'t> {
 /// head it needs: a head it would still need is a refusal), for a driver that reads every
 /// body and record from one table (the run path's seam). The returned body's own `tys` is
 /// empty: its types are `into`'s.
-pub fn lower_again<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mut Keys, store: &mut Store<'n>, body: &Body<'n>, into: &mut PortableTys<'static>) -> Result<Body<'n>, BodyError> {
+pub(crate) fn lower_again<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mut Keys, store: &mut Store<'n>, body: &Body<'n>, into: &mut PortableTys<'static>) -> Result<Body<'n>, BodyError> {
     if let Some(text) = body.expanded_text {
         let subst = body.param_subst.as_ref().map(|(orig, args)| (*orig, args.as_slice()));
         return lower_body_with_text(names, prepared, keys, store, body.item, body.owner, text, subst, Some(into));
@@ -3075,7 +3075,7 @@ mod legacy_const_read_tests {
     #[test]
     fn anonymous_constants_read_macros_at_the_enclosing_declaration() {
         use crate::front2::anon::{Ask, HeadOwner, file_asked};
-        use crate::guarded::Covariant;
+
         use blaze_typeck::{PNode, UintTy};
 
         let (names, sized, frame) = world_of(
@@ -3263,7 +3263,7 @@ mod closure_param_regions_tests {
 
     use super::{CapVec, Store, TypeckBody, lower_fn, lower_member};
     use crate::front2::Front2;
-    use crate::guarded::Covariant;
+
     use crate::refusal::SourceFile;
 
     #[test]

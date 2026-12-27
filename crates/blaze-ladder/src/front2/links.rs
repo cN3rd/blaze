@@ -12,7 +12,6 @@
 //!
 //! A new stage: it changes what no existing producer makes, so no key domain is bumped.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedSet as _;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_expand::AttrLiteralError;
@@ -35,18 +34,18 @@ use crate::guarded::Covariant;
 /// The kind of a `#[link]` library (Reference, items.extern.attributes.link: `dylib` is the
 /// default when `kind` is not given).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum LinkKind { Dylib, Static, Framework }
+pub(crate) enum LinkKind { Dylib, Static, Framework }
 
 /// The modifiers that change what goes on the link line (NATIVE.md 3.2): `+whole-archive` pulls
 /// every member, `+verbatim` names the file itself. `bundle` and `as-needed` are accepted and
 /// change nothing in one image.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Modifiers { pub whole_archive: bool, pub verbatim: bool }
+pub(crate) struct Modifiers { pub(crate) whole_archive: bool, pub(crate) verbatim: bool }
 
 /// One `#[link(..)]` that holds under the crate's cfg, on the extern block at `block` (an
 /// item index of its text's outline: item-relative, rule 71).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct LinkDecl<'a> { pub name: &'a str, pub kind: LinkKind, pub modifiers: Modifiers, pub block: ItemIndex }
+pub struct LinkDecl<'a> { pub name: &'a str, pub(crate) kind: LinkKind, pub(crate) modifiers: Modifiers, pub(crate) block: ItemIndex }
 
 /// What [`crate_links`] gives.
 pub struct CrateLinks<'a> {
@@ -64,7 +63,7 @@ pub struct CrateLinks<'a> {
 }
 
 impl<'a> CrateLinks<'a> {
-    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new(_alloc: Alloc<'a>) -> Self {
         Self {
             decls: Vec::new(),
             foreign: Vec::new(),
@@ -92,7 +91,7 @@ pub struct CrateInit<'a> {
 pub struct CrateExport<'a> {
     pub name: &'a str,
     pub item: ItemKey,
-    pub ident: &'a str,
+    pub(crate) ident: &'a str,
 }
 
 /// Which text of a crate an entry is in, as a refusal names it: a file by the path `file!()`
@@ -227,7 +226,7 @@ fn spot(at: At, item: ItemIndex) -> Spot {
 
 /// The entries of the crate's texts an attribute macro takes as its input (blaze-scope
 /// lower.rs `item`: a `CallSrc` of shape `Attr` whose place is the entry), sorted.
-fn taken_inputs<'a>(c: &CrateNames<'a>, alloc: Alloc<'a>) -> Result<Vec<Spot>, LinksError<'a>> {
+fn taken_inputs<'a>(c: &CrateNames<'a>, _alloc: Alloc<'a>) -> Result<Vec<Spot>, LinksError<'a>> {
     let mut out = Vec::new();
     for src in c.tables.calls.values() {
         let Some(place) = src.place.as_ref() else { continue };
@@ -733,7 +732,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// parent chain ends at the text's top (an outline's parent precedes its child), so the
     /// walk is bounded by `at`.
     fn item_path(&self, text: &'a str, outline: &Outline, at: ItemIndex) -> Result<&'a str, LinksError<'a>> {
-        let alloc = self.bump.alloc();
+        let _alloc = self.bump.alloc();
         let mut names = Vec::new();
         let mut next = Some(at);
         while let Some(i) = next {
@@ -1023,7 +1022,7 @@ impl<'a, 'c> Gather<'a, 'c> {
 
     /// The attribute rows of a lowered item, their texts cut from `item_text` (so they live as
     /// long as the crate's text, not the lowering).
-    fn written<'s>(&self, low: &ZirBody<'_, '_>, item_text: &'a str, at: ItemIndex, alloc: Alloc<'s>) -> Result<Vec<Written<'a>>, LinksError<'a>> {
+    fn written<'s>(&self, low: &ZirBody<'_, '_>, item_text: &'a str, at: ItemIndex, _alloc: Alloc<'s>) -> Result<Vec<Written<'a>>, LinksError<'a>> {
         let v = low.view();
         let bad = self.attr_err(at, "an attribute row the signature's lowering does not hold");
         let mut out = Vec::new();
@@ -1039,7 +1038,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// An extern block: off by its `cfg`, or each of its `#[link]`s that holds pushed as a
     /// decl. Gives whether it is off.
     fn extern_block(&mut self, item_text: &'a str, at: ItemIndex) -> Result<bool, LinksError<'a>> {
-        let out_alloc = self.bump.alloc();
+        let _out_alloc = self.bump.alloc();
         let mut decls = Vec::new();
         let off = self.with_lower(item_text, at, |low, alloc| {
             if low.view().cfg_out() {
@@ -1148,7 +1147,7 @@ impl<'a, 'c> Gather<'a, 'c> {
 
     /// The top-level comma-separated entries of a `#[link(..)]` list, each trimmed, empty ones
     /// (a trailing comma) dropped. Strings and nested groups are passed over whole.
-    fn split_list<'s>(&self, inner: &'a str, at: ItemIndex, alloc: Alloc<'s>) -> Result<Vec<&'a str>, LinksError<'a>> {
+    fn split_list<'s>(&self, inner: &'a str, at: ItemIndex, _alloc: Alloc<'s>) -> Result<Vec<&'a str>, LinksError<'a>> {
         let mut out = Vec::new();
         let mut depth = 0u32;
         let mut in_str = false;
@@ -1427,7 +1426,7 @@ mod exports_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, Bump, Covariant, CrateLinks, Edition, Entry, Erased, Gather, ItemIndex, KeyFor,
+        Alloc, Bump, CrateLinks, Edition, Entry, Erased, Gather, ItemIndex, KeyFor,
         LinkDecl, LinkKind, LinksError, Modifiers, RowRefusal, String, SymbolWhy, TextOf, ValueRow,
         cut, declares_no_symbol, has_extern_word, scope_links,
     };

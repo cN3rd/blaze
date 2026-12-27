@@ -61,7 +61,7 @@ fn a_snapshot_after_a_phase_commit_reads_its_records_from_eight_threads() {
                         for i in 0..=RECORDS {
                             let n = (i + t * 3 + round) % (RECORDS + 1);
                             let got = snapshot.get(&CasKey(key(n).0)).expect("a snapshot read");
-                            match want.get((n as usize)) {
+                            match want.get(n as usize) {
                                 Some(bytes) => assert_eq!(got, Some(bytes.as_slice()), "thread {t}, record {n}"),
                                 None => assert_eq!(got, None, "thread {t}, record {n}: committed after the take"),
                             }

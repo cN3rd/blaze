@@ -1,7 +1,6 @@
 //! Commit one complete Names/Heads partition. The answer must retain clean frames too,
 //! including empty slots, so the next edit can reopen the same partition.
 
-use blaze_own::cap::VecCompat;
 use blaze_build::compiled_world::{
     EnqueueError, ShardId, ShardItem, ShardSet, ShardSetBuilder,
 };

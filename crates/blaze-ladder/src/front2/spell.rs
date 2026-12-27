@@ -34,7 +34,7 @@ const INLINE_CAP: usize = 24;
 
 /// A name hash the body's lowering holds no text for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Unspelled(pub Name);
+pub struct Unspelled(pub(crate) Name);
 
 enum Entries<'b> {
     Inline {
@@ -62,7 +62,7 @@ impl<'b> Spelling<'b> {
     }
 
     /// Like [`Spelling::of`], allocating any overflow table in `alloc`.
-    pub fn of_in(view: &ZirBodyView<'b>, alloc: Alloc<'static>) -> Result<Spelling<'b>, Why> {
+    pub(crate) fn of_in(view: &ZirBodyView<'b>, alloc: Alloc<'static>) -> Result<Spelling<'b>, Why> {
         Self::read(view, alloc, Why::from)
     }
 
@@ -102,7 +102,7 @@ impl<'b> Spelling<'b> {
     /// The spelling of no body: only the synthetic heads ([`FIXED`]). For a world that asks
     /// questions over ground types and resolves no written path (front2/const_project.rs: a
     /// projection normalized for a constant's layout); any name it is asked is [`Unspelled`].
-    pub fn fixed() -> Spelling<'static> {
+    pub(crate) fn fixed() -> Spelling<'static> {
         Spelling { entries: Entries::Inline { entries: [(Name(0), ""); INLINE_CAP], len: 0 } }
     }
 
@@ -120,7 +120,7 @@ impl<'b> Spelling<'b> {
 
 /// Why a name could not be spelled from an item's own text ([`spell_in_item`]).
 #[derive(Debug)]
-pub enum ItemUnspelled {
+pub(crate) enum ItemUnspelled {
     /// The names library holds no text for the item.
     NoText(LibKey),
     /// Its head did not lower (heads.rs `lower`).
@@ -135,7 +135,7 @@ pub enum ItemUnspelled {
 /// carries that the body never wrote (E0063's unwritten field, named by the ADT's head). The
 /// item's head is lowered again from its text and read as a body's is ([`Spelling::of_in`]),
 /// its table in `alloc` (scratch: gone when this returns).
-pub fn spell_in_item<'n, S: NamesSource<'n>>(names: S, item: LibKey, n: Name, alloc: Alloc<'static>) -> Result<Box<str>, ItemUnspelled> {
+pub(crate) fn spell_in_item<'n, S: NamesSource<'n>>(names: S, item: LibKey, n: Name, alloc: Alloc<'static>) -> Result<Box<str>, ItemUnspelled> {
     let text = names.text_of(item).ok_or(ItemUnspelled::NoText(item))?.text;
     super::heads::with_lowered(names, item, text, |view| {
         let spell = Spelling::of_in_typed(view, alloc, item).map_err(ItemUnspelled::Names)?;

@@ -20,7 +20,6 @@
 //!   [`SuiteFront`] sharing, refusal enrichment, adaptive frame resets, and warm-frame panic
 //!   retry.
 
-use blaze_own::cap::VecCompat;
 #[path = "tile_worker.rs"]
 mod tile_worker;
 
@@ -512,7 +511,7 @@ fn enrich_refusal_from_maker<'n, G, T>(
 /// (Rule 19).
 #[derive(Debug)]
 pub(crate) struct WorkerInitError {
-    pub message: String<SharedAlloc<'static>>,
+    pub(crate) message: String<SharedAlloc<'static>>,
 }
 
 impl WorkerInitError {
@@ -533,8 +532,8 @@ impl core::error::Error for WorkerInitError {}
 /// Per-epoch front-end parts produced by [`WorkerSource::open_epoch`] and handed to
 /// [`construct_maker_of_start`] inside `code_pool::worker`.
 pub(crate) struct WorkerEpochParts<'w, T> {
-    pub names: NamesRecords<'w>,
-    pub typing: T,
+    pub(crate) names: NamesRecords<'w>,
+    pub(crate) typing: T,
 }
 
 /// Source of per-epoch `NamesRecords`, `Typing`, builder settings, and optional AIR
@@ -608,11 +607,11 @@ pub(crate) trait WorkerSource: Sync {
 /// Pre-fetched inputs for computing a row's `built_lir_cache_key` BLAKE3 hash off the
 /// coordinator thread (Rules 16, 21).
 pub(crate) struct LirKeySpec {
-    pub producer_digest: LtoProducerId,
-    pub machine: ExportLtoMachine,
-    pub symbol: [u8; 32],
-    pub body_key: [u8; 32],
-    pub reads: Vec<blaze_ladder::body_ids::Read, SharedAlloc<'static>>,
+    pub(crate) producer_digest: LtoProducerId,
+    pub(crate) machine: ExportLtoMachine,
+    pub(crate) symbol: [u8; 32],
+    pub(crate) body_key: [u8; 32],
+    pub(crate) reads: Vec<blaze_ladder::body_ids::Read, SharedAlloc<'static>>,
 }
 
 impl LirKeySpec {
@@ -630,9 +629,9 @@ impl LirKeySpec {
 /// Cached store entry whose read-list verification (`Maker::verify`) was deferred onto a
 /// parallel worker (Rule 16).
 pub(crate) struct VerifyCandidate {
-    pub key: CodeKey,
-    pub under: CodeKey,
-    pub entry_bytes: Vec<u8, SharedAlloc<'static>>,
+    pub(crate) key: CodeKey,
+    pub(crate) under: CodeKey,
+    pub(crate) entry_bytes: Vec<u8, SharedAlloc<'static>>,
 }
 
 /// Explicit worker-side verification directive for [`CompileRequest`].
@@ -650,15 +649,15 @@ pub(crate) enum WorkerVerify {
 
 /// One unit of Tier-0 compilation or deferred verification dispatched to a `code_pool` worker.
 pub(crate) struct CompileRequest<G> {
-    pub row: usize,
-    pub symbol: [u8; 32],
-    pub order: Order,
-    pub proof: G,
-    pub name: Vec<u8, SharedAlloc<'static>>,
-    pub enclosers: LocalEnclosers,
-    pub lir_key_spec: Option<LirKeySpec>,
-    pub verify: WorkerVerify,
-    pub code_flight: Option<(std::path::PathBuf, CodeKey, bool)>,
+    pub(crate) row: usize,
+    pub(crate) symbol: [u8; 32],
+    pub(crate) order: Order,
+    pub(crate) proof: G,
+    pub(crate) name: Vec<u8, SharedAlloc<'static>>,
+    pub(crate) enclosers: LocalEnclosers,
+    pub(crate) lir_key_spec: Option<LirKeySpec>,
+    pub(crate) verify: WorkerVerify,
+    pub(crate) code_flight: Option<(std::path::PathBuf, CodeKey, bool)>,
 }
 
 /// Successful completion of one [`CompileRequest`].
@@ -681,29 +680,29 @@ pub(crate) enum CompileError {
 
 /// Completed Tier-0 work item returned from a `code_pool` worker to its coordinator.
 pub(crate) struct CompileOutcome<B = ()> {
-    pub row: usize,
-    pub symbol: [u8; 32],
-    pub result: Result<CompileSuccess, CompileError>,
-    pub adopted_handoff: bool,
-    pub pending: Option<B>,
-    pub lir_bytes: Option<Vec<u8, SharedAlloc<'static>>>,
+    pub(crate) row: usize,
+    pub(crate) symbol: [u8; 32],
+    pub(crate) result: Result<CompileSuccess, CompileError>,
+    pub(crate) adopted_handoff: bool,
+    pub(crate) pending: Option<B>,
+    pub(crate) lir_bytes: Option<Vec<u8, SharedAlloc<'static>>>,
     /// Sorted normal-block direct callees from this Tier-0 make, when available.
-    pub wave_calls: Option<Vec<[u8; 32], SharedAlloc<'static>>>,
+    pub(crate) wave_calls: Option<Vec<[u8; 32], SharedAlloc<'static>>>,
     /// Publish only after the coordinator accepts this result with `Walk::finish`.
-    pub poly_artifact: Option<blaze_ladder::code_records::PolyCanonicalArtifact>,
-    pub content_key: Option<CodeKey>,
-    pub built_lir_key: Option<[u8; 32]>,
-    pub dep_body_ir: Option<DepBodyIrRecord>,
+    pub(crate) poly_artifact: Option<blaze_ladder::code_records::PolyCanonicalArtifact>,
+    pub(crate) content_key: Option<CodeKey>,
+    pub(crate) built_lir_key: Option<[u8; 32]>,
+    pub(crate) dep_body_ir: Option<DepBodyIrRecord>,
     /// Hits for this job alone, even when the worker keeps its maker across jobs.
-    pub quotient_hits: u64,
-    pub make_ns: u64,
-    pub verify_ns: u64,
-    pub sizes: Option<MakeSizes>,
+    pub(crate) quotient_hits: u64,
+    pub(crate) make_ns: u64,
+    pub(crate) verify_ns: u64,
+    pub(crate) sizes: Option<MakeSizes>,
 }
 
 pub(in crate::code_pool) struct WorkerDone<B> {
-    pub worker: usize,
-    pub outcome: CompileOutcome<B>,
+    pub(crate) worker: usize,
+    pub(crate) outcome: CompileOutcome<B>,
 }
 
 /// Tier-1 opt optimization work item dispatched to a persistent per-epoch Tier-1 worker.
@@ -732,27 +731,27 @@ pub(crate) enum TierUpWork<'t, G> {
 
 /// Zero-frontend Tier-1 opt work item for [`CachedLirTierPool`] (`FromCachedLir` only).
 pub(crate) struct CachedLirWork<'t> {
-    pub slot: Slot,
-    pub symbol: [u8; 32],
-    pub base_key: [u8; 32],
-    pub blzlir_bytes: &'t [u8],
+    pub(crate) slot: Slot,
+    pub(crate) symbol: [u8; 32],
+    pub(crate) base_key: [u8; 32],
+    pub(crate) blzlir_bytes: &'t [u8],
 }
 
 /// Completed Tier-1 opt tier-up outcome returned to the JIT coordinator.
 #[derive(Clone, Copy)]
 pub(crate) struct TierUpOutcome<'t> {
-    pub worker: TierUpWorkerId,
-    pub slot: Slot,
-    pub symbol: [u8; 32],
-    pub base_key: [u8; 32],
-    pub compiled: Option<([u8; 32], &'t [u8])>,
-    pub built_lir: Option<([u8; 32], &'t [u8])>,
+    pub(crate) worker: TierUpWorkerId,
+    pub(crate) slot: Slot,
+    pub(crate) symbol: [u8; 32],
+    pub(crate) base_key: [u8; 32],
+    pub(crate) compiled: Option<([u8; 32], &'t [u8])>,
+    pub(crate) built_lir: Option<([u8; 32], &'t [u8])>,
     /// Deterministic sorted `(callee_symbol, blzlir_digest)` pairs for every callee spliced into
     /// this opt record by `inline_guided_with_cache` (Rule 21 cache-key inputs).
-    pub inlined_callees: &'t [([u8; 32], [u8; 32])],
+    pub(crate) inlined_callees: &'t [([u8; 32], [u8; 32])],
     /// Interrupted by shutdown, worker failure or panic. Persist any captured
     /// LIR, but never cache a transient failure as a permanent no-tierup.
-    pub cancelled: bool,
+    pub(crate) cancelled: bool,
 }
 
 /// Lock-free sharded append-and-drain collector for program `BZAIR01` CAS keys observed on worker
@@ -967,18 +966,6 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
     #[inline]
     pub(crate) fn with_world_image(mut self, world: Option<WorldImage<'f>>) -> Self {
         self.world = world.map(|image| SharedWorld::new(image, self.heap.shared()));
-        self
-    }
-
-    #[inline]
-    pub(crate) fn with_make_watch(mut self, watch: MakeWatch<'static>) -> Self {
-        self.make_watch = watch;
-        self
-    }
-
-    #[inline]
-    pub(crate) fn with_epoch_budget(mut self, budget: WorkerEpochBudget) -> Self {
-        self.epoch_budget = budget;
         self
     }
 
@@ -2186,22 +2173,22 @@ impl SuiteFront {
 /// (used identically by `test_drive` test suites and `test_bins` helper binaries).
 #[derive(Clone, Copy)]
 pub(crate) struct SuiteSource<'s> {
-    pub crates: RunCrates<'s>,
-    pub builder: Builder,
-    pub make_watch: MakeWatch<'static>,
-    pub front: &'s SuiteFront,
-    pub impl_shelf: Option<&'s dyn ShelfSource>,
+    pub(crate) crates: RunCrates<'s>,
+    pub(crate) builder: Builder,
+    pub(crate) make_watch: MakeWatch<'static>,
+    pub(crate) front: &'s SuiteFront,
+    pub(crate) impl_shelf: Option<&'s dyn ShelfSource>,
 }
 
 /// One compilation request sent to a multi-suite worker.
 pub(crate) struct SuiteRequest {
-    pub suite: SuiteId,
-    pub order: Order,
-    pub name: Vec<u8, SharedAlloc<'static>>,
-    pub proof: Runnable,
-    pub entry: Option<ItemKey>,
-    pub start: MakerStart,
-    pub enclosers: LocalEnclosers,
+    pub(crate) suite: SuiteId,
+    pub(crate) order: Order,
+    pub(crate) name: Vec<u8, SharedAlloc<'static>>,
+    pub(crate) proof: Runnable,
+    pub(crate) entry: Option<ItemKey>,
+    pub(crate) start: MakerStart,
+    pub(crate) enclosers: LocalEnclosers,
 }
 
 /// Completion sent back from a multi-suite worker to [`super::sched::MultiSuitePool`].
@@ -2256,7 +2243,7 @@ pub(in crate::code_pool) struct SuiteMakersCache<M> {
 }
 
 impl<M> SuiteMakersCache<M> {
-    pub(in crate::code_pool) fn new(alloc: Alloc<'static>, cap: usize) -> Self {
+    pub(in crate::code_pool) fn new(_alloc: Alloc<'static>, cap: usize) -> Self {
         Self { kept: blaze_own::cap::Vec::new(), cap: cap.max(1), evicted: false }
     }
 

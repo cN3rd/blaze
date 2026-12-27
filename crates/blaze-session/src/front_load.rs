@@ -22,6 +22,7 @@
 //!   call and key) or a damaged row is answered none and filed in [`StoreLoad::unserved`].
 
 use blaze_own::BoxSliceCompat;
+#[cfg(test)]
 use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 
@@ -51,28 +52,28 @@ use crate::work::FileEdition;
 /// One crate's names and items sections, read from its `CrateScope` record, each 16-aligned.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CrateRecords<'n> {
-    pub key: CrateItemKey,
+    pub(crate) key: CrateItemKey,
     /// Present checkout surfaces in the drive record's read list, sorted by
     /// subject. A directory module's surface identifies the slot that owns its bodies.
-    pub file_slots: &'n [blaze_ids::ContentId],
-    pub names: &'n [u8],
+    pub(crate) file_slots: &'n [blaze_ids::ContentId],
+    pub(crate) names: &'n [u8],
     /// The names section's one form check this process (rule 74): every later read of `names`
     /// opens it from here, in O(1), with no check again.
-    pub names_proof: Verified<'n>,
+    pub(crate) names_proof: Verified<'n>,
     /// The exports (`BZCS`) section's verification proof (rule 74), enabling zero-copy
     /// `DepRecord::open` for record-backed D189 `BodyDeps` without re-verifying bytes.
-    pub exports_proof: blaze_scope::scope_record::Verified<'n>,
-    pub items: &'n [u8],
+    pub(crate) exports_proof: blaze_scope::scope_record::Verified<'n>,
+    pub(crate) items: &'n [u8],
     /// The items section's one form and UTF-8 check this process (rule 74): every later job or
     /// stretch opens `ItemsRecord` from here in O(1), with no re-check of columns or strings.
-    pub items_proof: VerifiedItems<'n>,
+    pub(crate) items_proof: VerifiedItems<'n>,
     /// The items section's edition, read by its one check at the load ([`checked_records`]):
     /// what a reader that needs only the edition takes, never opening the section again (a
     /// proc-macro caller's edition, run_names.rs; before 2026-11-18 every names-records build
     /// opened every crate's items section for it, re-checking its strings).
-    pub edition: blaze_surface::Edition,
+    pub(crate) edition: blaze_surface::Edition,
     /// The call directory. Text and origin columns stay in their own store records.
-    pub expansions: ExpansionTexts<'n>,
+    pub(crate) expansions: ExpansionTexts<'n>,
 }
 
 /// Why a crate's sections could not be served (rule: blaze-cli front_load.rs).
@@ -116,6 +117,7 @@ impl core::fmt::Display for LoadError {
     }
 }
 
+#[cfg(test)]
 /// The sections of a `CrateScope` record's `payload` copied 16-aligned into `bump` when the
 /// caller's `payload` does not live for `'n`.
 pub(crate) fn crate_records<'n>(name: Name, payload: &[u8], key: CrateItemKey, bump: Bump<'n>) -> Result<CrateRecords<'n>, LoadError> {
@@ -127,6 +129,7 @@ pub(crate) fn crate_records<'n>(name: Name, payload: &[u8], key: CrateItemKey, b
     checked_records(name, key, exports, names, items, expansions, bump.alloc())
 }
 
+#[cfg(test)]
 /// Zero-copy twin of [`crate_records`] when `payload` lives for `'n` (e.g. store `mmap`):
 /// borrows each 16-byte-aligned section directly in place with zero copy.
 pub(crate) fn crate_records_in_place<'n>(name: Name, payload: &'n [u8], key: CrateItemKey, bump: Bump<'n>) -> Result<CrateRecords<'n>, LoadError> {
@@ -202,6 +205,7 @@ pub(crate) fn checked_records_lazy<'n>(
     Ok(CrateRecords { key, file_slots: &[], names, names_proof, exports_proof, items, items_proof, edition, expansions })
 }
 
+#[cfg(test)]
 /// The crate `key`'s sections from the record `input` names, read from `store` by its key
 /// (`input.at`) in place and copied into `alloc` ([`crate_records`]). Expansion text records are
 /// opened later by `StoreLoad::expansion`.
@@ -2345,6 +2349,7 @@ impl<'n> StoreLoad<'n> {
         Self::from_parts(crates, packages, texts, None, None, None, bump, alloc)
     }
 
+    #[cfg(test)]
     /// Both (the merge of two lanes, 2026-11-18): the snapshot for lazy expansion texts and
     /// the outlines for current file ranges. The engine's Bodies path passes both.
     #[expect(clippy::too_many_arguments, reason = "test and driver loader inputs, each one handle")]
@@ -2537,7 +2542,7 @@ impl<'n> StoreLoad<'n> {
         if self.first_expansion.get().is_none() {
             self.first_expansion.set(Some((key, record)));
         } else {
-            { let alloc = self.stretch.alloc();
+            { let _alloc = self.stretch.alloc();
                 self.local_expansions.borrow_mut().0.insert(key, record);
             }
         }
@@ -2731,11 +2736,9 @@ pub(crate) mod tests {
     //! Prints `front load: N items equal over the store`.
 
     use blaze_own::BoxSliceCompat;
-use blaze_own::cap::VecCompat;
 use super::{
         Alloc, Bump, CachedPackFileItems, CliError, CrateItemKey, CrateRecords, CratesFrom,
-        Deadline, ExpansionEntry, ExpansionReadError, ExpansionRecord, ExpansionRecordsError,
-        FileEdition, HeadsSnaps, InFlightGuard, Input, ItemKey, ItemsRecordError, Key, Load,
+        Deadline, ExpansionEntry, ExpansionReadError, ExpansionRecord, ExpansionRecordsError, HeadsSnaps, InFlightGuard, Input, ItemKey, ItemsRecordError, Key, Load,
         LoadError, MOST_CACHED_EXPANSIONS, MOST_CACHED_EXPANSION_BYTES, Monotonic, Name,
         OpenByNeed, OpenedExpansion, OwnedPackRecord, PackFile, PackOutlineKey, PackagePath, SLOT_CONTENDED,
         SLOT_EMPTY, SLOT_IN_FLIGHT, SLOT_READY, ScopeRecords, SharedExpansionCache,
@@ -3717,7 +3720,7 @@ use super::{
     /// command cache and the committed snapshot between the two launches.
     fn checkout_runs(text: &str, ask: impl for<'n> Fn(&'n Records<'n>, &'n Frame, CrateItemKey)) {
         use core::sync::atomic::Ordering;
-        use crate::store::{CommandStore, Facts, Home};
+        use crate::store::{CommandStore, Facts};
 
         const PATH: &str = "/0/app/lib.rs";
         struct Checkout<'t>(&'t str);
@@ -4089,7 +4092,7 @@ use super::{
     #[test]
     fn cached_pack_file_items_singleflight_outlines_exactly_once_across_8_threads() {
         use core::sync::atomic::{AtomicUsize, Ordering};
-        use crate::store::{CommandStore, Facts, Home};
+        use crate::store::{CommandStore, Facts};
 
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
@@ -4430,7 +4433,7 @@ use super::{
         ).expect("macro fixture");
         let payloads = payloads(&names);
         // Force raw encoding independently of compression thresholds and origin formats.
-        let alloc = heap.alloc();
+        let _alloc = heap.alloc();
         let mut raw = blaze_own::cap::Vec::new();
         ({ ExpansionRecord::write_raw("raw", &[], &mut raw) }).expect("raw record");
         let raw_key = blaze_scope::expansion_records::record_key(raw.as_slice());

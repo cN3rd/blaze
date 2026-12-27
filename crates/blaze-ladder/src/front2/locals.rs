@@ -174,7 +174,7 @@ impl LocalKind {
     }
 
     /// Its plain Rust name, for a gap or a refusal.
-    pub fn form(self) -> &'static str {
+    pub(crate) fn form(self) -> &'static str {
         match self {
             LocalKind::Fn => "a fn in a block",
             LocalKind::Const => "a const in a block",
@@ -217,7 +217,7 @@ impl LocalKind {
     /// ([`super::block_traits`]). A `mod` and an `extern crate` are too: a path whose first
     /// segment names one is read at the block's module, where the solver continues into the
     /// module's items or the crate's root.
-    pub fn in_block_module(self) -> bool {
+    pub(crate) fn in_block_module(self) -> bool {
         matches!(self, LocalKind::Struct | LocalKind::Enum | LocalKind::Union | LocalKind::TypeAlias | LocalKind::Trait | LocalKind::Mod | LocalKind::ExternCrate)
     }
 
@@ -225,7 +225,7 @@ impl LocalKind {
     /// names library: one a macro call in the body wrote (the scan of the body's text does
     /// not see it), or one in the body of an item that is itself local to a body (that item
     /// has front2's derived key, not the library's; owed).
-    pub fn unplaced(self) -> &'static str {
+    pub(crate) fn unplaced(self) -> &'static str {
         match self {
             LocalKind::Struct => "a struct in a block that a macro call wrote or that is in a local item's body",
             LocalKind::Enum => "an enum in a block that a macro call wrote or that is in a local item's body",
@@ -242,7 +242,7 @@ impl LocalKind {
 
     /// The outline entry its head is made from (as the names library's for a module item);
     /// `None` for a kind whose head the store does not make here.
-    pub fn detail(self) -> Option<ItemDetail> {
+    pub(crate) fn detail(self) -> Option<ItemDetail> {
         Some(match self {
             LocalKind::Fn => ItemDetail::Fn { body_holds_items: true },
             LocalKind::Const => ItemDetail::Const { body_holds_items: true },
@@ -257,7 +257,7 @@ impl LocalKind {
 
 /// The namespace a body path's first segment is looked up in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LocalNs {
+pub(crate) enum LocalNs {
     Value,
     Type,
 }
@@ -274,51 +274,51 @@ pub struct Row<'n> {
     /// Where it is in the enclosing item, item-relative (an expansion's: its outermost call).
     pub range: Range,
     /// A `use`'s path to what it binds, and whether written with a leading `::`; empty else.
-    pub path: &'n [&'n str],
-    pub abs: bool,
+    pub(crate) path: &'n [&'n str],
+    pub(crate) abs: bool,
     /// A `use`'s path's first segment's mark, when a macro wrote it (the row's text's marks,
     /// [`LocalHead::marks`]): a `$crate` or opaque `crate` there names the MACRO's crate (the
     /// Reference, "Macros By Example", "Hygiene"; blaze-scope `to_path_marked`, the one reading,
     /// as a module's `use` is read). tracing's `debug!` writes `use $crate::__macro_support::
     /// Callsite as _;` in the block it expands to: `tracing`'s, not the calling crate's. `None`
     /// for a path written in a file, an unmarked word, and every row but a `use`'s.
-    pub first_mark: Option<blaze_expand::origin_column::TextMark>,
+    pub(crate) first_mark: Option<blaze_expand::origin_column::TextMark>,
     /// For a struct, enum, union or type alias ([`LocalKind::in_block_module`]) written in
     /// the body's own text: its block's module in the names library, which binds its name
     /// (checked when kept). A path that names the item is resolved AT this module by the one
     /// name solver, whose answer carries the item's one key (the library's). `None`: the
     /// library made no such module ([`LocalKind::unplaced`]); for every other kind, unused.
-    pub module: Option<LibKey>,
+    pub(crate) module: Option<LibKey>,
 }
 
 /// A block of a body that is a module of the names library (blaze-scope blocks.rs): where
 /// its braces are in the body's text, and the module's key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BlockModule {
+pub(crate) struct BlockModule {
     /// The offset of its `{` in the body's text.
-    pub open: u32,
+    pub(crate) open: u32,
     /// The offset after its `}`.
-    pub close: u32,
-    pub module: LibKey,
+    pub(crate) close: u32,
+    pub(crate) module: LibKey,
 }
 
 /// A body's local items: each block's parent, and the rows.
 #[derive(Clone, Copy, Debug)]
 pub struct BodyLocals<'n> {
-    pub parents: &'n [Option<u32>],
+    pub(crate) parents: &'n [Option<u32>],
     pub rows: &'n [Row<'n>],
     /// The body's blocks that are modules holding a kept struct, enum, union or alias (and
     /// the blocks around them), in the order their `{` is written: a type written at an
     /// offset of the body's text is read at the LAST of these that holds the offset (the
     /// innermost), else at the body's module (body.rs `BodyTypes::env_at`).
-    pub blocks: &'n [BlockModule],
+    pub(crate) blocks: &'n [BlockModule],
     /// Each block scope's module, by `ScopeId` (super::scope_table): the one answer to "which
     /// module is this block" for every reader.
     pub scopes: &'n [super::scope_table::ScopeAt],
     /// Where a block's own names are read (D189 S3): the crate's block modules under
     /// `BlockScopes::Modules`, the body's `BodyScope` record under `Bodies` ([`BodyScopes`]).
     /// The one seam every reader of a block's direct names takes (scope_table `direct_name_in`).
-    pub names_of_blocks: super::scope_table::BlockNames<'n, 'n>,
+    pub(crate) names_of_blocks: super::scope_table::BlockNames<'n, 'n>,
 }
 
 /// Each body's `BodyScope` record under `BlockScopes::Bodies` (D189 S3), by the body's checker
@@ -361,7 +361,7 @@ pub enum NoBodyScope {
 
 impl NoBodyScope {
     /// The refusal's words, naming the cause (the body is named by the refusal's item).
-    pub fn form(self) -> &'static str {
+    pub(crate) fn form(self) -> &'static str {
         match self {
             NoBodyScope::NoLibraryBody => "a body the names library holds no item for, under --block-scopes=bodies (D189 S3)",
             NoBodyScope::NotHeld => "a body its crate's solve did not hold, under --block-scopes=bodies (D189 S3)",
@@ -379,28 +379,28 @@ impl NoBodyScope {
 /// names its own body sees beyond its own).
 #[derive(Clone, Copy, Debug)]
 pub struct LocalHead<'n> {
-    pub lib: LibKey,
-    pub kind: LocalKind,
+    pub(crate) lib: LibKey,
+    pub(crate) kind: LocalKind,
     pub text: &'n str,
     /// The enclosing body's module: where the item's own body is lowered (its `module_path!()`,
     /// its macro host), its names found first among the blocks around it ([`Locals::find`]).
-    pub module: LibKey,
+    pub(crate) module: LibKey,
     /// The module of the block it is declared in (super::scope_table `ScopeAt::module`): where
     /// the names its HEAD writes are read. The Reference, "Statements", "Item declarations":
     /// the item's scope is the block, and "Names", "Scopes", "Item scopes": a block's items are
     /// in scope in the whole block, so `unsafe fn do_call<F, R>(data: *mut Data<F, R>)` beside
     /// `union Data<F, R>` in one fn body (the pinned std's `panicking::catch_unwind`) names the
     /// block's `Data`, which the body's module does not hold.
-    pub names_at: LibKey,
-    pub enclosing: ItemKey,
-    pub scope: u32,
+    pub(crate) names_at: LibKey,
+    pub(crate) enclosing: ItemKey,
+    pub(crate) scope: u32,
     /// Where it is in its enclosing body's text (blaze-zir `ZirBodyView::site`): `text`'s own range
     /// when written there, else (`copied`) the outermost macro call whose expansion wrote it.
-    pub range: Range,
+    pub(crate) range: Range,
     /// `text` is a copy of an expansion's words (a macro call in the enclosing body wrote the
     /// item: tracing's `event!` its callsite `static`), not a slice of the enclosing text at
     /// `range`: what a `line!()` in it places by (front2 body_host.rs `BodyAt::fixed`).
-    pub copied: bool,
+    pub(crate) copied: bool,
     /// The marks of `text`'s words when a macro wrote the enclosing item (front2 item_site.rs):
     /// the enclosing body's own ([`Enclosing::marks`]), of which `text` is a slice. Its head,
     /// its generics and its own body read every path by them, so a `$crate` the expansion
@@ -410,16 +410,16 @@ pub struct LocalHead<'n> {
     /// lowered body's marks of the words it copies (`ZirBodyView::marks_in`,
     /// `mark_site::column_of_copy`). `None` for a text of a file, and for a copy with no
     /// marked word.
-    pub marks: Option<TextMarks<'n>>,
+    pub(crate) marks: Option<TextMarks<'n>>,
 }
 
 /// A body names a local item of a form whose record this front end does not make yet: the
 /// item, its form, and where it is in its enclosing item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalGap {
-    pub item: LibKey,
+    pub(crate) item: LibKey,
     pub form: &'static str,
-    pub range: Range,
+    pub(crate) range: Range,
 }
 
 impl core::fmt::Display for LocalGap {
@@ -430,18 +430,18 @@ impl core::fmt::Display for LocalGap {
 
 /// The body being kept: whose it is and the text it was lowered from.
 #[derive(Clone, Copy)]
-pub struct Enclosing<'n> {
+pub(crate) struct Enclosing<'n> {
     /// The body's checker key.
-    pub owner: ItemKey,
+    pub(crate) owner: ItemKey,
     /// Its item (a member's: its container).
-    pub item: LibKey,
-    pub krate: usize,
-    pub module: LibKey,
+    pub(crate) item: LibKey,
+    pub(crate) krate: usize,
+    pub(crate) module: LibKey,
     /// The text the body was lowered from.
-    pub text: &'n str,
+    pub(crate) text: &'n str,
     /// The marks of `text`'s words when a macro wrote the body's item (`Site::marks` in
     /// body.rs; `text` is a slice of their text); `None` for a text of a file.
-    pub marks: Option<TextMarks<'n>>,
+    pub(crate) marks: Option<TextMarks<'n>>,
 }
 
 /// The names library's key of the body `owner` whose text is `text`, lowered under `item` (a
@@ -505,16 +505,16 @@ pub(super) fn owner_scanned_text<'n, S: NamesSource<'n>>(names: S, owner_item: L
 /// modules when [`Self::expansion`] is `Some`).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct HeadAnon<'n> {
-    pub owner_item: LibKey,
-    pub expr_offset: u32,
-    pub expr_len: u32,
-    pub prefix: u32,
+    pub(crate) owner_item: LibKey,
+    pub(crate) expr_offset: u32,
+    pub(crate) expr_len: u32,
+    pub(crate) prefix: u32,
     /// When `Some`, the expression came from expanding a type macro in `owner_item`'s head:
     /// `(call_key, exp_text, root_call_offset)`.
-    pub expansion: Option<(LibKey, &'n str, u32)>,
+    pub(crate) expansion: Option<(LibKey, &'n str, u32)>,
     /// Leaf substitutions applied to the expression text (`const_inherent`/`const_qpath`),
     /// mapping byte offsets past `prefix` back to byte offsets in the original expression slice.
-    pub edits: &'n [super::anon::TextEdit],
+    pub(crate) edits: &'n [super::anon::TextEdit],
 }
 
 /// Where textual macro lookup starts for a synthetic constant.
@@ -571,7 +571,7 @@ fn covariant<'s, 'l: 's>(locals: &'s Locals<'l>) -> &'s Locals<'s> {
 }
 
 impl<'n> Locals<'n> {
-    pub fn new(frame: &'n Frame, alloc: Alloc<'static>) -> Locals<'n> {
+    pub(crate) fn new(frame: &'n Frame, alloc: Alloc<'static>) -> Locals<'n> {
         Locals {
             frame,
             bodies: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
@@ -586,7 +586,7 @@ impl<'n> Locals<'n> {
         }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let Locals { frame: _, bodies, heads, foreign, anons, head_anons, block_owners, copies: _, planted, body_scopes } = self;
         bodies.clear();
         heads.clear();
@@ -655,7 +655,7 @@ impl<'n> Locals<'n> {
 
     /// Reads every body kept after this under `BlockScopes::Bodies`: its block names from its
     /// `BodyScope` record (D189 S3). Never called under `Modules`.
-    pub fn read_body_scopes(&mut self, scopes: &'n (dyn BodyScopes + 'n)) {
+    pub(crate) fn read_body_scopes(&mut self, scopes: &'n (dyn BodyScopes + 'n)) {
         self.body_scopes = Some(scopes);
     }
 
@@ -664,7 +664,7 @@ impl<'n> Locals<'n> {
     /// key is never filed at two places.
     pub(super) fn file_anon(&mut self, key: ItemKey, owner: ItemKey, scope: u32) {
         let maps = self.anons.get().1;
-        { let alloc = maps;
+        { let _alloc = maps;
             self.anons.insert(key, (owner, scope));
         }
     }
@@ -711,7 +711,7 @@ impl<'n> Locals<'n> {
             (None, _) | (Some(_), None) => None,
         };
         let maps = self.head_anons.get().1;
-        { let alloc = maps;
+        { let _alloc = maps;
             self.head_anons.insert(key, HeadAnon { owner_item: owner.item, expr_offset: owner.offset, expr_len: owner.len, prefix, expansion, edits });
         }
     }
@@ -728,13 +728,13 @@ impl<'n> Locals<'n> {
     }
 
     /// The scope table's planted bug (`Planted::None` but in that test).
-    pub fn planted(&self) -> super::scope_table::Planted {
+    pub(crate) fn planted(&self) -> super::scope_table::Planted {
         self.planted
     }
 
     /// Where the names written in block `scope` of the body `owner` are read
     /// (super::scope_table); `None` when the body kept no local items.
-    pub fn scope_at(&self, owner: ItemKey, scope: u32) -> Option<super::scope_table::ScopeAt> {
+    pub(crate) fn scope_at(&self, owner: ItemKey, scope: u32) -> Option<super::scope_table::ScopeAt> {
         self.bodies.get().0.get(&owner)?.scopes.get(usize::try_from(scope).ok()?).copied()
     }
 
@@ -742,7 +742,7 @@ impl<'n> Locals<'n> {
     /// it: its block's ABI as written and whether it is declared `safe`. `None` for every
     /// other item. The code builder asks this of a callee with no body (with the `#[lang]`
     /// and `#[link_name]` of its head's text, [`Locals::head`]).
-    pub fn foreign(&self, key: ItemKey) -> Option<LocalForeign<'n>> {
+    pub(crate) fn foreign(&self, key: ItemKey) -> Option<LocalForeign<'n>> {
         self.foreign.get().0.get(&key).copied()
     }
 
@@ -769,7 +769,7 @@ impl<'n> Locals<'n> {
     }
 
     /// The body (`ItemKey`) whose lowered block owns the block module `module`.
-    pub fn block_owner(&self, module: LibKey) -> Option<ItemKey> {
+    pub(crate) fn block_owner(&self, module: LibKey) -> Option<ItemKey> {
         self.block_owners.get().0.get(&module).copied()
     }
 
@@ -777,7 +777,7 @@ impl<'n> Locals<'n> {
     /// key (a `use` row's key is its body's: [`Self::keep`]): for a refusal's message (rule
     /// 19), never for a check. One body's rows hold its own key: the answer is the one match
     /// (a `use` tree of several leaves is several rows at one range: the first).
-    pub fn row_of_gap(&self, gap: &LocalGap) -> Option<(ItemKey, Row<'n>)> {
+    pub(crate) fn row_of_gap(&self, gap: &LocalGap) -> Option<(ItemKey, Row<'n>)> {
         self.bodies.iter()
             .filter_map(|(&owner, b)| b.rows.iter().find(|r| r.key == gap.item && r.range == gap.range).map(|r| (owner, *r)))
             .min_by_key(|(owner, _)| *owner)
@@ -792,7 +792,7 @@ impl<'n> Locals<'n> {
     /// Keeps the local items of the body `at` lowered to `view`, once per body: their rows in
     /// the frame, their keys filed in `keys`. A body with none keeps nothing. `alloc` holds
     /// the `use` trees' scratch.
-    pub fn keep<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, at: Enclosing<'n>, view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Result<(), HeadError> {
+    pub(crate) fn keep<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, at: Enclosing<'n>, view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Result<(), HeadError> {
         if self.bodies.contains_key(&at.owner) {
             return Ok(());
         }
@@ -973,10 +973,10 @@ impl<'n> Locals<'n> {
                         let key = super::nested_exports::local_key(crate_key, parent, kind.tag(), d.name, ordinal);
                         rows.push(Row { scope: s, kind, name: d.name, key, range, path: &[], abs: false, first_mark: None, module: None });
                         let ck = keys.local(key, kind).map_err(HeadError::key)?;
-                        { let alloc = maps;
+                        { let _alloc = maps;
                             self.heads.insert(ck, LocalHead { lib: key, kind, text: d.text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied: from.is_none(), marks });
                         }
-                        { let alloc = maps;
+                        { let _alloc = maps;
                             self.foreign.insert(ck, LocalForeign { kind: d.kind, abi, safe: d.safe, wasm_import: d.wasm_import });
                         }
                     }
@@ -1028,7 +1028,7 @@ impl<'n> Locals<'n> {
                 let key = super::nested_exports::local_key(crate_key, parent, kind.tag(), name, ordinal);
                 rows.push(Row { scope: s, kind, name, key, range, path: &[], abs: false, first_mark: None, module: in_module });
                 let ck = keys.local(key, kind).map_err(HeadError::key)?;
-                { let alloc = maps;
+                { let _alloc = maps;
                     self.heads.insert(ck, LocalHead { lib: key, kind, text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied, marks });
                 }
             }
@@ -1046,13 +1046,13 @@ impl<'n> Locals<'n> {
         let scopes: &'n [super::scope_table::ScopeAt] = self.copy_slice(&table.scopes);
         for scope in scopes.iter() {
             if let Some(m) = scope.own() {
-                { let alloc = maps;
+                { let _alloc = maps;
                     self.block_owners.insert(m, at.owner);
                 }
             }
         }
         for block in blocks.iter() {
-            { let alloc = maps;
+            { let _alloc = maps;
                 self.block_owners.insert(block.module, at.owner);
             }
         }
@@ -1069,7 +1069,7 @@ impl<'n> Locals<'n> {
                 None => super::scope_table::BlockNames::Modules,
             },
         };
-        { let alloc = maps;
+        { let _alloc = maps;
             self.bodies.insert(at.owner, BodyLocals { parents, rows, blocks, scopes, names_of_blocks });
         }
         Ok(())
@@ -1318,7 +1318,7 @@ impl<'n> Locals<'n> {
     /// signature or unblocked initializer, which has no enclosing `Expr::Block` in its own view)—at
     /// the declaring block `(h.enclosing, h.scope)` of that local item (`LocalHead`). `None` for a
     /// non-local item's signature.
-    pub fn scope_or_declared(&self, owner: ItemKey, scope: Option<u32>) -> Option<(ItemKey, u32)> {
+    pub(crate) fn scope_or_declared(&self, owner: ItemKey, scope: Option<u32>) -> Option<(ItemKey, u32)> {
         match scope {
             Some(s) => Some((owner, s)),
             None => self.head(owner).map(|h| (h.enclosing, h.scope)),
@@ -1328,12 +1328,12 @@ impl<'n> Locals<'n> {
     /// The local item `name` names in `ns`, written in block `scope` of the body `owner`: the
     /// block's items, then each enclosing block's (innermost first); where the body is itself
     /// a local item's, then the blocks around its declaration. `None`: the module's names.
-    pub fn find(&self, owner: ItemKey, scope: Option<u32>, name: &str, ns: LocalNs) -> Option<Row<'n>> {
+    pub(crate) fn find(&self, owner: ItemKey, scope: Option<u32>, name: &str, ns: LocalNs) -> Option<Row<'n>> {
         self.find_matching(owner, scope, name, ns, |_| true)
     }
 
     /// Like [`Self::find`], returning the innermost matching row for which `accept` returns `true`.
-    pub fn find_matching(&self, owner: ItemKey, scope: Option<u32>, name: &str, ns: LocalNs, mut accept: impl FnMut(&Row<'n>) -> bool) -> Option<Row<'n>> {
+    pub(crate) fn find_matching(&self, owner: ItemKey, scope: Option<u32>, name: &str, ns: LocalNs, mut accept: impl FnMut(&Row<'n>) -> bool) -> Option<Row<'n>> {
         let mut body = owner;
         let mut at = scope;
         // Each step out leaves a local item's body or a body's anonymous constant: at most as
@@ -1365,7 +1365,7 @@ impl<'n> Locals<'n> {
 
     /// The local item's head, if `key` is one: its kind's outline entry, text and the module
     /// its head's names are read at ([`LocalHead::names_at`]: its block's).
-    pub fn head_of(&self, key: LibKey) -> Option<Result<(ItemDetail, &'n str, LibKey), HeadError>> {
+    pub(crate) fn head_of(&self, key: LibKey) -> Option<Result<(ItemDetail, &'n str, LibKey), HeadError>> {
         let h = self.heads.get().0.get(&checker_of(key))?;
         Some(match h.kind.detail() {
             Some(d) => Ok((d, h.text, h.names_at)),

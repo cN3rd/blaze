@@ -17,12 +17,10 @@
 
 use blaze_own::BoxCompat;
 use blaze_own::VecIntoGlobal;
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::VecInCompat;
 use blaze_drive::unit_graph_task::{self, SessionEntry, UnitGraphInputs, UnitGraphSession, Unheld};
 use blaze_drive::{Kind, Locate, Name, Part, Task, TaskFailure, Want, Why};
 use blaze_fetch::SourceId;
-use blaze_fetch::pack::PackView;
 use blaze_ids::ContentId;
 use blaze_manifest::layout;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
@@ -319,11 +317,11 @@ pub(crate) const TRIPLE: &str = match TargetTriple::host() {
 /// Selected package reachability masks for scoping lockfile and external-dependency checks
 /// when `-p` / `--package` narrows the command to a subset of workspace members.
 #[derive(Clone, Copy)]
-pub struct ScopeReach<'a> {
-    pub members: &'a [bool],
-    pub path_packages: &'a [bool],
-    pub root_members: &'a [bool],
-    pub include_root_dev: bool,
+pub(crate) struct ScopeReach<'a> {
+    pub(crate) members: &'a [bool],
+    pub(crate) path_packages: &'a [bool],
+    pub(crate) root_members: &'a [bool],
+    pub(crate) include_root_dev: bool,
 }
 
 /// Whether any in-scope member or local path package names a dependency outside the checkout's
@@ -332,7 +330,7 @@ pub struct ScopeReach<'a> {
 /// and [`members_lock`] synthesizes the exact lock from the already-read manifests (units.rs `lay`).
 /// When `scope` is `Some`, unrelated workspace members' registry/git deps or dev-deps never force
 /// reading `Cargo.lock` for a pure-workspace leaf crate.
-pub fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReach<'_>>) -> bool {
+pub(crate) fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReach<'_>>) -> bool {
     if scope.is_none() && !units.outside_patches.is_empty() {
         return true;
     }
@@ -402,7 +400,7 @@ pub fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReach<'_>>)
 /// writes it. Made from the manifests (already the layout's reads), so no file is read: a stale
 /// `Cargo.lock` beside such a workspace is never one, and the world (names.rs) is the toolchain's
 /// crates and the local packages.
-pub fn members_lock<'f>(units: &layout::Units<'_>, frame: &'f Frame) -> &'f [u8] {
+pub(crate) fn members_lock<'f>(units: &layout::Units<'_>, frame: &'f Frame) -> &'f [u8] {
     let total = units.members.len() + units.path_packages.len();
     let mut order: Vec<(bool, usize), &Frame> = Vec::with_capacity_in(total, frame);
     order.extend((0..units.members.len()).map(|i| (false, i)));
@@ -466,15 +464,15 @@ pub fn members_lock<'f>(units: &layout::Units<'_>, frame: &'f Frame) -> &'f [u8]
 /// One checkout path package matched to its lock entry: a workspace member (`PathKind::Member`)
 /// or a non-member path package (`PathKind::External`, from `[patch.*]` or excluded/transitive
 /// path dependencies).
-pub struct CheckoutDir {
-    pub id: LockId,
-    pub dir: blaze_unit_graph::Text<'static>,
-    pub kind: blaze_world::PathKind,
+pub(crate) struct CheckoutDir {
+    pub(crate) id: LockId,
+    pub(crate) dir: blaze_unit_graph::Text<'static>,
+    pub(crate) kind: blaze_world::PathKind,
 }
 
 /// The members (and non-member checkout path packages) as the layout read them, before the lock
 /// is matched: each one's facts, its toolchain line dropped, and the workspace's resolver.
-pub struct Members {
+pub(crate) struct Members {
     packages: std::vec::Vec<Package<'static>, std::alloc::Global>,
     /// Each member's directory, anchor-relative (`""` for the root's own package), in
     /// `packages`' order: the names world reads each member's files under its own.
@@ -491,17 +489,17 @@ pub struct Members {
 impl Members {
     /// The facts of `units`' members and non-member path packages, on the process's `heap` (they
     /// live as long as the command).
-    pub fn of(units: &layout::Units<'_>, heap: &'static blaze_own::Heap) -> Members {
+    pub(crate) fn of(units: &layout::Units<'_>, heap: &'static blaze_own::Heap) -> Members {
         let mut packages = std::vec::Vec::with_capacity_in(units.members.len(), std::alloc::Global);
         let mut dirs = Vec::with_capacity_in(units.members.len(), heap.alloc());
         for member in units.members.iter() {
-            let mut package = Package::from_member(member, heap.alloc());
+            let package = Package::from_member(member, heap.alloc());
             packages.push(package);
             dirs.push(blaze_unit_graph::Text::from_str_in(member.dir.as_str(), heap.alloc()));
         }
         let mut path_packages = Vec::with_capacity_in(units.path_packages.len(), heap.alloc());
         for pkg in units.path_packages.iter() {
-            let mut package = Package::from_member(pkg, heap.alloc());
+            let package = Package::from_member(pkg, heap.alloc());
             let version = pkg.version.as_ref().map(|v| blaze_unit_graph::Text::from_str_in(v.as_str(), heap.alloc()));
             let dir = blaze_unit_graph::Text::from_str_in(pkg.dir.as_str(), heap.alloc());
             path_packages.push((package, version, dir));
@@ -520,7 +518,7 @@ impl Members {
     /// unreachable workspace member absent from `Cargo.lock` (`(None, None)`) is skipped instead
     /// of failing lock binding for the active `-p` / `--package` selection; every in-scope member
     /// (and any ambiguous duplicate entry) must still match uniquely.
-    pub fn locked(self, lock: &Lock<'_>, reachable_members: Option<&[bool]>) -> Result<Parts, Unlocked> {
+    pub(crate) fn locked(self, lock: &Lock<'_>, reachable_members: Option<&[bool]>) -> Result<Parts, Unlocked> {
         let resolver = self.resolver.map_err(|NoResolver| Unlocked::Resolver { written: self.written.unwrap_or_default() })?;
         let alloc = *self.dirs.allocator();
         let mut members = std::vec::Vec::with_capacity_in(self.packages.len(), std::alloc::Global);
@@ -582,7 +580,7 @@ impl Members {
 
 /// Why the graph has no job this command: a finding on the root manifest (`LOCK_UNREAD`).
 #[derive(Debug)]
-pub enum Unlocked {
+pub(crate) enum Unlocked {
     /// The workspace's `resolver` is none cargo knows.
     Resolver { written: std::string::String },
     /// A member with no path entry of its name in `Cargo.lock`, or more than one.
@@ -600,7 +598,7 @@ impl core::fmt::Display for Unlocked {
 
 /// The members (and matched non-member checkout path packages) matched to the lock, with the
 /// resolver.
-pub struct Parts {
+pub(crate) struct Parts {
     members: std::vec::Vec<(LockId, Package<'static>), std::alloc::Global>,
     path_packages: Vec<(LockId, Package<'static>), Alloc<'static>>,
     outside_patches: Vec<OutsidePatch<'static>, Alloc<'static>>,
@@ -612,15 +610,15 @@ pub struct Parts {
 
 impl Parts {
     /// Each checkout path package's lock entry, directory (anchor-relative), and kind.
-    pub fn member_dirs(&self) -> &[CheckoutDir] {
+    pub(crate) fn member_dirs(&self) -> &[CheckoutDir] {
         &self.dirs
     }
 }
 
 /// The job's inputs and what its entries mapped, for the command.
-pub struct Graph<'f> {
+pub(crate) struct Graph<'f> {
     /// The job's source (`unit_graph_task::source`), handed in `Start`.
-    pub source: ContentId,
+    pub(crate) source: ContentId,
     inputs: UnitGraphInputs<'f, 'static>,
     /// The records mapped so far, by key, sorted: a re-entry or `names::world_with_mapped` maps
     /// nothing again.
@@ -637,7 +635,7 @@ impl<'f> Graph<'f> {
     /// apply is said on the graph's record, never dropped (rule 3). Under no `--target` the host
     /// takes the target's flags, so the target's are said.
     #[expect(clippy::too_many_arguments, reason = "graph task constructor taking target and host descriptions")]
-    pub fn of(
+    pub(crate) fn of(
         parts: Parts,
         lockfile: &Lockfile<'f>,
         workspace_read: ContentId,
@@ -658,7 +656,7 @@ impl<'f> Graph<'f> {
     /// scripts), `host` (both from [`target_of`], each asked for its unit's kind);
     /// `workspace_read` is the units' source.
     #[expect(clippy::too_many_arguments, reason = "graph task constructor taking target and host descriptions")]
-    pub fn new(
+    pub(crate) fn new(
         parts: Parts,
         lockfile: &Lockfile<'f>,
         workspace_read: ContentId,
@@ -699,7 +697,7 @@ impl<'f> Graph<'f> {
     }
 
     /// Each checkout path package's lock entry, directory (anchor-relative), and kind.
-    pub fn member_dirs(&self) -> &[CheckoutDir] {
+    pub(crate) fn member_dirs(&self) -> &[CheckoutDir] {
         &self.dirs
     }
 
@@ -733,12 +731,6 @@ impl<'f> Graph<'f> {
     pub(crate) fn inputs(&self) -> &UnitGraphInputs<'f, 'static> {
         &self.inputs
     }
-
-    /// The graph source is the standing proof's graph half. It is derived from the lock bytes,
-    /// layout reads, target and host cfg, and the request ask by `unit_graph_task::source`.
-    pub(crate) fn plan_source(&self) -> ContentId {
-        self.source
-    }
 }
 
 /// The finding number of the rustflags blaze does not apply (blaze-manifest rustflags.rs
@@ -752,9 +744,9 @@ const CARGO_CONFIG: [&str; 2] = [".cargo/config", ".cargo/config.toml"];
 
 /// A unit's target with the rustflags cargo gives it ([`target_of`]): its description, whose cfg
 /// holds the flags' `--cfg`s (so its key moves with them, rule 21), and what was chosen.
-pub struct Targeted {
-    pub desc: TargetDesc<'static>,
-    pub flags: blaze_manifest::rustflags::Chosen<'static>,
+pub(crate) struct Targeted {
+    pub(crate) desc: TargetDesc<'static>,
+    pub(crate) flags: blaze_manifest::rustflags::Chosen<'static>,
 }
 
 /// The `rustflags` of the checkout's cargo config (blaze-manifest rustflags.rs), each file read
@@ -764,7 +756,7 @@ pub struct Targeted {
 /// (relative to its `.cargo/`, merged under it in order; an absent one that is not `optional` is
 /// refused). Not read yet, and so not applied: the config files of folders above the anchor and
 /// `$CARGO_HOME/config.toml`.
-pub fn rustflags_config(
+pub(crate) fn rustflags_config(
     root: &Path,
     workspace_dir: &str,
     stamps: &impl crate::sweep::Stamps,
@@ -821,17 +813,6 @@ pub fn rustflags_config(
     }
     config.read(file, text).map_err(|error| refused(&error))?;
     Ok(config)
-}
-
-/// This build's host target as the pinned toolchain states it, for a unit of `kind`, with the
-/// rustflags cargo gives that unit (no `--target`). Delegates to [`target_of_for`].
-pub fn target_of(
-    env: &crate::fetch::FetchEnv<'_>, config: &blaze_manifest::rustflags::RustflagsConfig<'_>, program: blaze_manifest::layout::panic::ProfilePanic, kind: &blaze_unit_graph::UnitKind<'_>, frame: &Frame,
-) -> Result<Targeted, CliError> {
-    let Some(host) = TargetTriple::host() else {
-        return Err(CliError::Text { what: "this build's machine has no target triple the toolchain is cut for" });
-    };
-    target_of_for(env, config, program, kind, host, false, frame)
 }
 
 /// Target `target` as the pinned toolchain states it, for a unit of `kind`, with the rustflags
@@ -980,22 +961,6 @@ impl Records<'static> for Mapped<'_, '_> {
             }
         }
     }
-}
-
-/// One entry of the `UnitGraph` task (stateless entry point: allocates transient state in a
-/// scratch frame rather than the global heap).
-pub(crate) fn run<'f, 'b>(lockfile: &mut Lockfile<'f>, graph: &mut Graph<'f>, task: &Task<'_>, env: &FetchEnv<'_>, _frame: &'f Frame, held: &'b Frame) -> Result<Did<'b>, CliError> {
-    let scratch = Frame::new(blaze_mem::Tag::Other).map_err(|_| CliError::Text { what: "a scratch frame for the dependency graph could not be reserved" })?;
-    let erased = blaze_own::Erased::new(&scratch);
-    let scratch_alloc = erased.handle();
-    let mut session = match UnitGraphSession::new(&graph.inputs, lockfile.lock, PackView::open_source_put, scratch_alloc) {
-        Ok(session) => session,
-        Err(error) => {
-            let words = blaze_own::format_in!(held, "the dependency graph: {error}");
-            return Ok(Did::FailedSaying(TaskFailure { name: task.name, why: Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" } }, held_str(words.as_str(), held.arena())));
-        }
-    };
-    run_session(lockfile, graph, &mut session, task, env, held, scratch_alloc)
 }
 
 /// Advances an existing stateful [`UnitGraphSession`] by one discovery wave, keeping parsed

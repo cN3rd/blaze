@@ -2,7 +2,7 @@ use super::{Facts, Home, HomeRoot};
 use super::plain_place::after_answer;
 use super::roots::{self, RootName};
 use blaze_cas::plain::{Liveness, Settings};
-use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
+use blaze_keyed::kind::{Namespace, ReservedTag};
 use blaze_ids::ContentId;
 
 fn home() -> (tempfile::TempDir, Home) {

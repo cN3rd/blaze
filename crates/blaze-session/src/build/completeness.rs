@@ -8,7 +8,6 @@ use blaze_ladder::front2::project_records::{Listing, list_crate_with};
 use blaze_ladder::front2::source::NamesSource;
 use blaze_ladder::run::make_one::NamesRecords;
 use blaze_mem::Frame;
-use blaze_own::cap::VecCompat;
 use blaze_text::{PutDisplay as _, Show, Writes as _, show_with};
 use std::io::Write as _;
 use std::path::Path;
@@ -22,7 +21,7 @@ use crate::{
     run_names::{RunCrates, names_in},
 };
 
-use super::error::{ErrorText, Ignore};
+use super::error::ErrorText;
 
 #[derive(Default)]
 pub(super) struct JitAuditReport {
@@ -141,22 +140,22 @@ mod jit_tests {
 
 #[derive(Default)]
 pub(super) struct Stats {
-    pub target_bodies_total: usize,
-    pub claimed_and_typed: usize,
-    pub reused: usize,
-    pub timed_out: usize,
-    pub errors: usize,
+    pub(crate) target_bodies_total: usize,
+    pub(crate) claimed_and_typed: usize,
+    pub(crate) reused: usize,
+    pub(crate) timed_out: usize,
+    pub(crate) errors: usize,
 }
 
 pub(super) struct Drain<'a> {
-    pub root: &'a Path,
-    pub crates: RunCrates<'a>,
-    pub package: &'a str,
-    pub shared: &'a SharedLazyFront,
+    pub(crate) root: &'a Path,
+    pub(crate) crates: RunCrates<'a>,
+    pub(crate) package: &'a str,
+    pub(crate) shared: &'a SharedLazyFront,
     pub impl_shelf: Option<&'a dyn blaze_ladder::front2::buckets::ShelfSource>,
-    pub frame: &'a Frame,
-    pub err: &'a mut (dyn std::io::Write + Send),
-    pub heap: &'static blaze_own::Heap,
+    pub(crate) frame: &'a Frame,
+    pub(crate) err: &'a mut (dyn std::io::Write + Send),
+    pub(crate) heap: &'static blaze_own::Heap,
 }
 
 struct Claim<'a> {

@@ -28,7 +28,6 @@
 //! Its outlives results are its own findings, as an item initializer's are
 //! ([`FlowOf::is_nested`] is `false`).
 
-use blaze_own::cap::VecCompat;
 use blaze_borrow::lower::{
     ClosureFlow, Refusal, lower, lower_async, lower_async_fn, lower_closure_as_fn_once, lower_closure_external, lower_const_block,
 };
@@ -39,12 +38,12 @@ use blaze_typeck as tc;
 use blaze_typeck::borrow_air::{AdtFacts, CallBounds, CalleeFacts, External, Facts, FieldRegion, Need, ParamOrigin, Requirement, Shape};
 
 use super::borrows::{BorrowLangs, ReadBy};
-use crate::guarded::{Covariant, guard};
+use crate::guarded::guard;
 
 /// Which flow of a body: its own, or the body of one of its closures or async blocks (by the
 /// expression that makes it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FlowOf {
+pub(crate) enum FlowOf {
     Owner,
     Closure(tc::ExprId),
     AsyncBlock(tc::ExprId),
@@ -57,7 +56,7 @@ impl FlowOf {
     /// root block of an `async fn` (`view.root` of a body with a coroutine) is not: its
     /// placeholders are the fn's signature's (blaze-borrow coroutine.rs `async_fn_root`),
     /// so its outlives result is the fn's own finding, as a fn body's is.
-    pub fn is_nested(self, view: &tc::BodyView<'_>) -> bool {
+    pub(crate) fn is_nested(self, view: &tc::BodyView<'_>) -> bool {
         match self {
             FlowOf::Owner | FlowOf::ConstBlock(_) => false,
             FlowOf::AsyncBlock(e) if view.coroutine.is_some() && e == view.root => false,
@@ -68,7 +67,7 @@ impl FlowOf {
 
 /// The body's facts, saying that closure and async block bodies are checked on their own
 /// (module doc: only `borrows_of`, which checks each, asks with these).
-pub struct NestedFacts<'f, 'a> {
+pub(crate) struct NestedFacts<'f, 'a> {
     facts: ReadBy<'f, 'a>,
     /// Each closure's requirements, from its own flow checked first ([`Requirements`]): two
     /// columns sorted by (closure, requirement), `needs[i]` closure `closures[i]`'s.
@@ -78,12 +77,12 @@ pub struct NestedFacts<'f, 'a> {
 
 impl<'f, 'a> NestedFacts<'f, 'a> {
     /// No closure's requirements known: what a caller that checks no closure first asks with.
-    pub fn new(facts: ReadBy<'f, 'a>) -> NestedFacts<'f, 'a> {
+    pub(crate) fn new(facts: ReadBy<'f, 'a>) -> NestedFacts<'f, 'a> {
         NestedFacts { facts, closures: &[], needs: &[] }
     }
 
     /// With the requirements of every closure checked so far.
-    pub fn with_requirements(facts: ReadBy<'f, 'a>, requirements: &'f Requirements) -> NestedFacts<'f, 'a> {
+    pub(crate) fn with_requirements(facts: ReadBy<'f, 'a>, requirements: &'f Requirements) -> NestedFacts<'f, 'a> {
         NestedFacts { facts, closures: &requirements.closures, needs: &requirements.needs }
     }
 }
@@ -96,13 +95,13 @@ impl<'f, 'a> NestedFacts<'f, 'a> {
 /// is mapped through blaze-borrow `requirement` into this table, which the making flow's
 /// lowering emits at the closure expression (`Facts::closure_requirements`). A result that maps
 /// to none (the environment's reference, the closure's signature) stays `NestedOutlives`.
-pub struct Requirements {
+pub(crate) struct Requirements {
     closures: Vec<tc::ExprId>,
     needs: Vec<Requirement>,
 }
 
 impl<'a> Requirements {
-    pub fn new_in(alloc: Alloc<'a>) -> Requirements {
+    pub(crate) fn new_in(_alloc: Alloc<'a>) -> Requirements {
         Requirements {
             closures: Vec::new(),
             needs: Vec::new(),
@@ -110,7 +109,7 @@ impl<'a> Requirements {
     }
 
     /// Files closure `closure`'s requirement `r` (each once, the columns kept sorted).
-    pub fn add(&mut self, closure: tc::ExprId, r: Requirement) {
+    pub(crate) fn add(&mut self, closure: tc::ExprId, r: Requirement) {
         let (lo, hi) = run_of(&self.closures, closure);
         let Some(run) = self.needs.as_slice().get(lo..hi) else { return };
         let at = match run.binary_search(&r) {
@@ -121,12 +120,6 @@ impl<'a> Requirements {
             self.closures.insert(at, closure);
             self.needs.insert(at, r);
         }
-    }
-
-    /// Closure `closure`'s requirements, in order.
-    pub fn of(&self, closure: tc::ExprId) -> &[Requirement] {
-        let (lo, hi) = run_of(&self.closures, closure);
-        self.needs.as_slice().get(lo..hi).unwrap_or(&[])
     }
 }
 
@@ -142,7 +135,7 @@ fn run_of(closures: &[tc::ExprId], closure: tc::ExprId) -> (usize, usize) {
 /// every maker is lowered with the requirements of what it makes (lane B14: async blocks in the
 /// one mechanism of closures, rule 30; a closure inside an async block, or an async block inside
 /// a closure, either way).
-pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Vec<FlowOf> {
+pub(crate) fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Vec<FlowOf> {
     // Span length is normally enough, but macro expansion can give two nested expressions
     // overlapping ranges.  The owner must still be lowered after every body it contains, so
     // order by strict containment depth first and use length only as the stable tie-breaker.
@@ -172,7 +165,7 @@ pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Vec<
 
 /// Order (start, end, length, expression) by strict containment depth in O(n log n).
 /// Reuse the first two columns for depth and descending end rank.
-fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)], alloc: Alloc<'_>) {
+fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)], _alloc: Alloc<'_>) {
     if rows.is_empty() {
         return;
     }
@@ -226,7 +219,7 @@ fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)], alloc: Alloc<'_>) {
 
 /// A closure's flow with what each of its placeholders stands for in its owner
 /// (blaze-borrow `lower_closure_external`): its requirements are mapped through these.
-pub fn closure_flow_of<'a>(
+pub(crate) fn closure_flow_of<'a>(
     view: &tc::BodyView<'_>,
     done: &tc::Checked<'_>,
     closure: tc::ExprId,
@@ -240,7 +233,7 @@ pub fn closure_flow_of<'a>(
 /// proves the enclosing consumer only ever invokes the closure once (e.g. `scope.may_overlap`
 /// taking `impl FnOnce(&Cx) -> Result<T, E> + Send`), so `ByValue` captures like `bufs_chunk:
 /// &mut [u8]` are owned locals instead of borrowed through `External::Env`.
-pub fn closure_flow_of_as_fn_once<'a>(
+pub(crate) fn closure_flow_of_as_fn_once<'a>(
     view: &tc::BodyView<'_>,
     done: &tc::Checked<'_>,
     closure: tc::ExprId,
@@ -421,7 +414,7 @@ impl blaze_borrow::lower::LowerFacts for NestedFacts<'_, '_> {
 /// The item-relative range of the closure, async block or const block `of` is the flow of,
 /// when it is a nested one (`FlowOf::is_nested`) or a const block's; `None` for the owner's
 /// flow: where a refusal of that flow is (borrows.rs `BorrowVerdict::within`).
-pub fn nested_range(view: &tc::BodyView<'_>, of: FlowOf) -> Option<(u32, u32)> {
+pub(crate) fn nested_range(view: &tc::BodyView<'_>, of: FlowOf) -> Option<(u32, u32)> {
     match of {
         FlowOf::Closure(e) | FlowOf::AsyncBlock(e) if of.is_nested(view) => view.expr_ranges.get(e.ix()).map(|r| (r.start, r.end)),
         FlowOf::ConstBlock(e) => view.expr_ranges.get(e.ix()).map(|r| (r.start, r.end)),
@@ -432,7 +425,7 @@ pub fn nested_range(view: &tc::BodyView<'_>, of: FlowOf) -> Option<(u32, u32)> {
 /// The flow after `at` in the body's order: the owner's first, then each closure, async block
 /// and const block in expression order. `None` after the last. One pass over the expressions in
 /// all.
-pub fn next_nested(view: &tc::BodyView<'_>, at: FlowOf) -> Option<FlowOf> {
+pub(crate) fn next_nested(view: &tc::BodyView<'_>, at: FlowOf) -> Option<FlowOf> {
     let from = match at {
         FlowOf::Owner => 0,
         FlowOf::Closure(e) | FlowOf::AsyncBlock(e) | FlowOf::ConstBlock(e) => e.ix() + 1,
@@ -454,7 +447,7 @@ pub fn next_nested(view: &tc::BodyView<'_>, at: FlowOf) -> Option<FlowOf> {
 
 /// Lowers flow `of` of the body: the owner's (an `async fn`'s with its suspensions), a
 /// closure's, an async block's or a const block's.
-pub fn flow_of<'a>(
+pub(crate) fn flow_of<'a>(
     of: FlowOf,
     usage: Option<ClosureEnvUse>,
     view: &tc::BodyView<'_>,
@@ -496,7 +489,7 @@ pub fn flow_of<'a>(
 /// `FnOnce`-consumed capture position (`External::Capture(pos)`) or a genuinely non-escaping
 /// `Fn`/`FnMut` environment borrow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClosureEnvUse {
+pub(crate) enum ClosureEnvUse {
     /// Proven consumed at most once via `FnOnce` (never `Fn` or `FnMut`): passed directly as a
     /// by-value argument to a callee whose clauses on that parameter require `FnOnce` and no
     /// `Fn`/`FnMut`, owned-coerced to `dyn FnOnce`, or invoked immediately as an rvalue call.
@@ -571,14 +564,14 @@ fn peel_to_dyn(tys: tc::PTys<'_>, mut ty: tc::PTy, facts: &ReadBy<'_, '_>) -> Op
 /// `peer.and_then(|peer| self.ends.get_mut(peer))`) can soundly promote its `External::Env`
 /// origin to its owner capture position (`External::Capture(pos)`), while an `Fn`/`FnMut`
 /// closure stays non-escaping (E0521).
-pub fn classify_closure_env_use<'a>(
+pub(crate) fn classify_closure_env_use<'a>(
     closure: tc::ExprId,
     view: &tc::BodyView<'_>,
     done: &tc::Checked<'_>,
     store: &super::heads::Store<'_>,
     langs: &BorrowLangs,
     facts: &ReadBy<'_, '_>,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> ClosureEnvUse {
     let Some(row) = done.closures.column::<0>().iter().position(|&c| c == closure) else {
         return ClosureEnvUse::Unknown;
@@ -851,7 +844,7 @@ pub(crate) fn apply_closure_env<'a>(
     usage: ClosureEnvUse,
     externals: &mut [(Origin, External)],
     forbid_env_escape: &mut Vec<Origin>,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> bool {
     if env_caps.is_empty() {
         return true;
@@ -915,7 +908,7 @@ pub(crate) fn apply_closure_env<'a>(
 /// Rewrites `ByMutRef` `External::Env` entries in `externals` to `External::Capture(pos)` when
 /// `closure` is proven `FnOnceOnly`, and records truly non-escaping `External::Env` origins
 /// (`ByValue` captures, or `ByMutRef` captures of `FnOrFnMut` closures) into `forbid_env_escape`.
-pub fn prepare_closure_env<'a>(
+pub(crate) fn prepare_closure_env<'a>(
     closure: tc::ExprId,
     done: &tc::Checked<'_>,
     usage: ClosureEnvUse,
@@ -946,13 +939,13 @@ pub fn prepare_closure_env<'a>(
 /// borrowed from a `ByValue` capture owned by the closure (dangling even for `FnOnce`), or a
 /// `&mut` capture reborrowed through `&'env mut self` in a closure used as `Fn`/`FnMut`
 /// (rustc: "captured variable cannot escape `FnMut` closure body").
-pub fn env_escapes_closure<'a>(
+pub(crate) fn env_escapes_closure<'a>(
     externals: &[(Origin, External)],
     known: &[(Origin, Origin)],
     forbid_env_escape: &[Origin],
     from: Origin,
     into: Origin,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> bool {
     let end = |o: Origin| externals.iter().find(|(x, _)| *x == o).map(|&(_, w)| w);
     let owner_names = |w: Option<External>| {
@@ -1190,7 +1183,7 @@ fn non_local_bound(
 /// - Late -> Owner / Late -> Late: propagates `from` downward to its loosest owner-side lower
 ///   bound `L` in `known` (`from: L`), returning `None` when none exists (so `escapes_closure`
 ///   reports E0521 for `Late -> Owner`, and unpropagatable `Late -> Late` stays `NestedOutlives`).
-pub fn propagate_nested_requirement<'a>(
+pub(crate) fn propagate_nested_requirement<'a>(
     externals: &[(Origin, External)],
     known: &[(Origin, Origin)],
     from: Origin,
@@ -1219,8 +1212,8 @@ pub fn propagate_nested_requirement<'a>(
 #[cfg(test)]
 mod env_tests {
     use super::{
-        Alloc, BoundDirection, ClosureEnvUse, Covariant, External, Need, Origin, Requirement, Vec,
-        apply_closure_env, env_escapes_closure, guard, non_local_bound, order_nested,
+        Alloc, BoundDirection, ClosureEnvUse, External, Need, Origin, Requirement, Vec,
+        apply_closure_env, env_escapes_closure, non_local_bound, order_nested,
         propagate_nested_requirement, tc,
     };
 

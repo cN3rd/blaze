@@ -16,7 +16,6 @@
 //!    its direct dependents decrement `remaining_deps` and wake immediately into the `Heap4`
 //!    worklist — zero fixed-wavefront barriers waiting on slow siblings.
 
-use blaze_own::BoxCompat;
 use blaze_own::cap::VecInCompat;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::alloc::Global;

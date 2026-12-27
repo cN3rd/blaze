@@ -75,7 +75,7 @@ impl<'n> Side<'n> {
         Self { program, state, checks: CheckCount::default() }
     }
 
-    fn make(&mut self, item: ItemKey, name: &[u8], alloc: Alloc<'static>) -> EntryBuffer<'static> {
+    fn make(&mut self, item: ItemKey, name: &[u8], _alloc: Alloc<'static>) -> EntryBuffer<'static> {
         let mut bytes = EntryBuffer::new();
         make_instance(&mut self.program, &mut SecondCheck, &mut self.state, &mut self.checks, item, name, &mut bytes)
             .unwrap_or_else(|e| panic!("make instance {item:?}: {e}"));

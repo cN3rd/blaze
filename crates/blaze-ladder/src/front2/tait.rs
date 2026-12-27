@@ -44,18 +44,18 @@ use super::types::{Builder, Env, Heads, Why, intern, intern_list, return_impls};
 /// The bit an opaque's owner row (`Store::opaques`: owner key, index) sets in its index when
 /// the owner is a type alias, not a fn: the `j`th `impl Trait` of alias `a` is `(checker_of(a),
 /// ALIAS_OPAQUE | j)`. A fn has far fewer than 2^31 return opaques, so no fn's index has it.
-pub const ALIAS_OPAQUE: u32 = 1 << 31;
+pub(crate) const ALIAS_OPAQUE: u32 = 1 << 31;
 
 /// Why an auto trait of an alias's opaque is not answered: its hidden type is its defining
 /// fns', which are not checked for it here (module doc). The words front2/opaque_auto.rs's
 /// refusal carries.
-pub const HIDDEN_OWED: &str = "an auto trait of a type alias's `impl Trait` (type_alias_impl_trait): its hidden type is fixed by the fns written `#[define_opaque(..)]` with the alias, which this front end does not check for it yet";
+pub(crate) const HIDDEN_OWED: &str = "an auto trait of a type alias's `impl Trait` (type_alias_impl_trait): its hidden type is fixed by the fns written `#[define_opaque(..)]` with the alias, which this front end does not check for it yet";
 
 /// An alias whose type writes [`ALIAS_OPAQUE`] or more `impl`s (rule 18: the numbering's cap).
 const TOO_MANY: &str = "a type alias with more than 2^31 `impl Trait` types";
 
 /// Whether an opaque owner row's `index` is an alias's ([`ALIAS_OPAQUE`]).
-pub fn of_alias(index: u32) -> bool {
+pub(crate) fn of_alias(index: u32) -> bool {
     index & ALIAS_OPAQUE != 0
 }
 
@@ -97,9 +97,9 @@ fn identity(tys: &mut PortableTys<'_>, generics: u32, consts: &[(u32, PTy)], all
 /// One opaque of an alias, ready to file: its key, its owner row's index (with
 /// [`ALIAS_OPAQUE`]) and its predicates.
 pub(super) struct AliasOpaque {
-    pub key: ItemKey,
-    pub index: u32,
-    pub preds: Preds,
+    pub(crate) key: ItemKey,
+    pub(crate) index: u32,
+    pub(crate) preds: Preds,
 }
 
 /// The bounds of each of `opaques` ([`alias_opaques`]) of alias `alias`, read in the alias's
@@ -153,7 +153,7 @@ pub enum DefinerMiss {
 
 impl DefinerMiss {
     /// The words of the refusal.
-    pub fn form(self) -> &'static str {
+    pub(crate) fn form(self) -> &'static str {
         match self {
             DefinerMiss::NotAnswered => "this front end does not find a type alias's defining fn",
             DefinerMiss::NoLibraryKey => "the type alias has no library key: it is no item the names hold",
@@ -181,7 +181,7 @@ impl DefinerMiss {
 /// crate per command ([`Definers`] keeps the crate's answer): N aliases of one crate cost one
 /// read of its fns, and the memo holds one row per `#[define_opaque]` path that names a type.
 /// It runs only when a layout meets an alias's opaque.
-pub fn defining_fn<'n, S: NamesSource<'n>>(definers: &Definers<'_>, names: S, alias: LibKey) -> Result<LibKey, DefinerMiss> {
+pub(crate) fn defining_fn<'n, S: NamesSource<'n>>(definers: &Definers<'_>, names: S, alias: LibKey) -> Result<LibKey, DefinerMiss> {
     let krate = names.crate_of(alias).ok_or(DefinerMiss::NoCrate)?;
     let mut crates = definers.crates.borrow_mut();
     let at = match crates.iter().position(|row| row.0 == krate) {
@@ -198,18 +198,18 @@ pub fn defining_fn<'n, S: NamesSource<'n>>(definers: &Definers<'_>, names: S, al
 /// Each crate's `(type, the first fn whose #[define_opaque] names it)` rows, made the first time
 /// [`defining_fn`] asks about one of the crate's aliases (or why the crate could not be read).
 /// One per command, held by the program (program.rs `Front2Program`, lazy `LazyProgram`).
-pub struct Definers<'a> {
+pub(crate) struct Definers<'a> {
     crates: core::cell::RefCell<Vec<(usize, Result<Vec<(LibKey, LibKey), Alloc<'a>>, DefinerMiss>), Alloc<'a>>>,
     alloc: Alloc<'a>,
 }
 
 impl<'a> Definers<'a> {
     /// No crate read yet.
-    pub fn new_in(alloc: Alloc<'a>) -> Definers<'a> {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> Definers<'a> {
         Definers { crates: core::cell::RefCell::new(Vec::new_in(alloc)), alloc }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.crates.get_mut().clear();
     }
 }

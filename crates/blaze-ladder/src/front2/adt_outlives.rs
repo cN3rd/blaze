@@ -20,13 +20,11 @@
 //! - in an ADT (`Mode::Adt`) `'static` is no target (RFC 2093: `T: 'static` is never
 //!   inferred; it stays an ADT's own declared bound); in a signature (`Mode::Fn`) it is.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use blaze_typeck::regions::Region;
 
-use crate::guarded::Covariant;
 use super::adt_variance::{LaidNode, child_of, is_late};
 
 /// Whose requirements a walk computes.
@@ -55,8 +53,8 @@ pub enum OutlivesRefusal {
 /// `(long, short)` (`'long: 'short`).
 #[derive(Clone, Copy, Debug)]
 pub struct Requirements<'r> {
-    pub params: &'r [(u32, Region)],
-    pub regions: &'r [(Region, Region)],
+    pub(crate) params: &'r [(u32, Region)],
+    pub(crate) regions: &'r [(Region, Region)],
 }
 
 /// The requirements of the ADTs a walk meets.
@@ -71,17 +69,17 @@ pub struct OutlivesBuf {
 }
 
 impl<'a> OutlivesBuf {
-    pub fn new_in(alloc: Alloc<'a>) -> Self {
+    pub fn new_in(_alloc: Alloc<'a>) -> Self {
         OutlivesBuf { params: Vec::new(), regions: Vec::new() }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.params.clear();
         self.regions.clear();
     }
 
     /// `T_p: r`.
-    pub fn param(&mut self, p: u32, r: Region) {
+    pub(crate) fn param(&mut self, p: u32, r: Region) {
         if let Err(at) = self.params.binary_search(&(p, r)) {
             { 
                 self.params.insert(at, (p, r));
@@ -90,7 +88,7 @@ impl<'a> OutlivesBuf {
     }
 
     /// `long: short`; a trivial one (`'x: 'x`, `'static: 'x`) is not kept.
-    pub fn region(&mut self, long: Region, short: Region) {
+    pub(crate) fn region(&mut self, long: Region, short: Region) {
         if long == short || long == Region::Static {
             return;
         }
@@ -127,7 +125,7 @@ pub fn requirements_of(laid: &[LaidNode], col: &[Region], mode: Mode, req: &dyn 
 
 /// A declared `subject: region` (a where-clause or a parameter's bound) of an ADT, its subject
 /// laid as `laid` over `col`: its components outlive `region` ('static kept: it is declared).
-pub fn declared(laid: &[LaidNode], col: &[Region], region: Region, out: &mut OutlivesBuf) {
+pub(crate) fn declared(laid: &[LaidNode], col: &[Region], region: Region, out: &mut OutlivesBuf) {
     if !laid.is_empty() {
         outlives(laid, col, 0, region, Mode::Fn, out);
     }

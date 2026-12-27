@@ -4,6 +4,7 @@ use blaze_drive::{Kind, Name};
 use blaze_engine::pages::Kept;
 use blaze_engine::{Cause, CellId};
 use blaze_mem::{Frame, Tag};
+#[cfg(not(test))]
 use std::io::Write as _;
 use std::path::Path;
 

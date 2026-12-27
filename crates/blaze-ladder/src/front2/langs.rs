@@ -12,7 +12,7 @@ use super::index::Index;
 use crate::resolve::{Kind, Ns};
 
 /// The lang items that are traits: what `TraitDef::lang` may be.
-pub const TRAITS: [LangItem; 62] = [
+pub(crate) const TRAITS: [LangItem; 62] = [
     LangItem::Sized,
     LangItem::MetaSized,
     LangItem::PointeeSized,
@@ -78,7 +78,7 @@ pub const TRAITS: [LangItem; 62] = [
 ];
 
 /// The trait lang item `#[lang = "name"]` declares, if `name` is one.
-pub fn trait_lang(name: &str) -> Option<LangItem> {
+pub(crate) fn trait_lang(name: &str) -> Option<LangItem> {
     TRAITS.iter().copied().find(|&l| lang_name(l) == Some(name))
 }
 
@@ -101,7 +101,7 @@ pub enum Mark {
 }
 
 /// The `#[lang]` name of `item`, if the library marks it so ([`mark`]).
-pub fn lang_name(item: LangItem) -> Option<&'static str> {
+pub(crate) fn lang_name(item: LangItem) -> Option<&'static str> {
     match mark(item) {
         Mark::Lang(n) | Mark::LangOrCorePath(n, _) => Some(n),
         Mark::CorePath(_) | Mark::CoreFn(_) => None,
@@ -111,7 +111,7 @@ pub fn lang_name(item: LangItem) -> Option<&'static str> {
 /// The lang trait and the method name of `which` (`FnOnce::call_once`): the one map the run's
 /// builder world (run.rs `FrontAdts`) and both constant evaluator worlds (`ConstsWorld`,
 /// run.rs `FrontConsts`) answer `fn_trait_method` by, so all three name one item (rule 30).
-pub fn fn_trait_method(which: blaze_build::FnTrait) -> (LangItem, &'static str) {
+pub(crate) fn fn_trait_method(which: blaze_build::FnTrait) -> (LangItem, &'static str) {
     match which {
         blaze_build::FnTrait::Fn => (LangItem::Fn, "call"),
         blaze_build::FnTrait::FnMut => (LangItem::FnMut, "call_mut"),
@@ -120,7 +120,7 @@ pub fn fn_trait_method(which: blaze_build::FnTrait) -> (LangItem, &'static str) 
 }
 
 /// Why a lang item has no answer: a gap, never the program's "no such lang item".
-pub type NoAnswer = &'static str;
+pub(crate) type NoAnswer = &'static str;
 
 /// The library item for `item`, for the items the checker asks with [`World::lang_item`]:
 /// `Ok(None)` when the program's crates hold none (a `no_core` program).

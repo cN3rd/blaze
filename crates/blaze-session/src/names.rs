@@ -31,7 +31,6 @@
 use blaze_own::BoxCompat;
 use blaze_own::BoxSliceCompat;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::string::String;
 
@@ -63,7 +62,7 @@ mod scope;
 
 pub(crate) mod sections {
     pub(crate) use blaze_cli_records::sections::{
-        ALIGN, FORM, HEAD, MAGIC, SECTIONS, Section, Sections, SectionsError, cell_of, next_section, sections,
+        ALIGN, FORM, HEAD, MAGIC, SECTIONS, Section, Sections, SectionsError, next_section, sections,
     };
 
     pub(crate) fn write(unresolved: u32, parts: [&[u8]; SECTIONS]) -> blaze_own::Box<[u8], super::Global> {
@@ -79,8 +78,8 @@ pub(crate) mod sections {
     /// The crate a test watches and its payload once read.
     #[cfg(test)]
     pub(crate) struct Watched {
-        pub krate: &'static str,
-        pub payload: std::vec::Vec<u8>,
+        pub(crate) krate: &'static str,
+        pub(crate) payload: std::vec::Vec<u8>,
     }
 
     /// Tests: the first payload WRITTEN with a non-empty tests section, kept for the test to look at
@@ -470,7 +469,7 @@ pub(crate) fn check_stage1_unsafe_policy(
 
 /// Why the names world of a command could not be made.
 #[derive(Debug)]
-pub enum NamesError {
+pub(crate) enum NamesError {
     /// The unit graph record does not decode.
     Graph(blaze_unit_graph::record::RecordRefused),
     /// No lock was read this command.
@@ -792,14 +791,6 @@ pub(crate) enum NeededBy {
 }
 
 impl NeededBy {
-    fn span(self) -> &'static str {
-        match self {
-            NeededBy::NamesTask => "names: make the world (needed by a names task)",
-            NeededBy::ScriptJob => "names: make the world (needed by a script job)",
-            NeededBy::ModuleLookup => "names: make the world (needed by a build script's module lookup)",
-            NeededBy::ReflectElision => "names: make the world (needed by reflect patch planning)",
-        }
-    }
 }
 
 /// Why the world a request's crate list stands for was not made by need (rule 19): what needed
@@ -927,7 +918,7 @@ pub(crate) struct Opened {
 impl<'m> Folder<'m> {
     /// The sources store opened read only, with `checkout`'s context and any already-mapped
     /// source records from unit-graph discovery.
-    fn of(checkout: &'static Reader, env: &FetchEnv<'_>, opened: &'static Opened, pre_mapped: &'m [(ContentId, &'static [u8])]) -> Result<Folder<'m>, NamesError> {
+    fn of(_checkout: &'static Reader, env: &FetchEnv<'_>, opened: &'static Opened, pre_mapped: &'m [(ContentId, &'static [u8])]) -> Result<Folder<'m>, NamesError> {
         let sources = crate::fetch::sources_dir(env).map_err(NamesError::SourcesDir)?;
         Ok(Folder { store: sources, heap: env.heap.alloc(), opened, pre_mapped })
     }
@@ -1800,7 +1791,7 @@ pub(crate) fn place_pieces(message: &[u8]) -> Result<(Option<(&str, u64, blaze_s
 /// answers from the list, so a request whose names, scripts and proc macros all stand makes no
 /// world and decodes no graph; the list's rows are in the world's order, so a row is the made
 /// world's crate index.
-pub struct Names<'f> {
+pub(crate) struct Names<'f> {
     /// The list, its bytes held to the command's end (the command's heap).
     list: CrateList<'static>,
     /// Its bytes: what the graph's record is sealed with (engine_units.rs `discover`).
@@ -1844,8 +1835,8 @@ pub struct Names<'f> {
     /// (names/scope.rs `prepare`) and lent to every names and body job.
     procs: core::cell::Cell<Option<&'static crate::proc_runner::ProcRunner<'static>>>,
     /// Crates whose names were resolved this command, and the unresolved paths among them.
-    pub resolved: u32,
-    pub unresolved: u64,
+    pub(crate) resolved: u32,
+    pub(crate) unresolved: u64,
     /// Policy governing `unsafe`, FFI/ABI escapes, and `asm!` in non-blessed crates (Rule 21:
     /// folded into non-blessed `CrateScope` source keys by [`parts`]).
     unsafe_policy: UnsafePolicy,
@@ -2177,11 +2168,6 @@ impl<'f> Names<'f> {
         );
     }
 
-    /// The active unsafe policy for this command.
-    pub(crate) fn unsafe_policy(&self) -> UnsafePolicy {
-        self.unsafe_policy
-    }
-
     /// Sets the active unsafe policy before `CrateScope` keys are planned by [`parts`] (Rule 21).
     pub(crate) fn set_unsafe_policy(&mut self, policy: UnsafePolicy) {
         self.unsafe_policy = policy;
@@ -2459,17 +2445,6 @@ impl Names<'_> {
     pub(crate) fn script_module(&self, subject: ContentId) -> Option<ModuleAt> {
         let at = self.modules.partition_point(|module| module.subject < subject);
         self.modules.get(at).filter(|module| module.subject == subject).copied()
-    }
-
-    /// How many of the answers these names give from the list differ from the made world's,
-    /// crate by crate (0 when they agree; `None` while no world was made): each crate's key,
-    /// subject, label, script part, module (subject, placement, root) and public word; the runs
-    /// (subject, unit, side, name, version and the `links` producers the graph's closure names);
-    /// the proc-macro subjects. The planners' seam's oracle: run on every world made by need
-    /// ([`Names::made_or_make`]) and, under test, on every world discovered ([`world`]); its
-    /// controls in tests/engine_ready_edit_tests.rs.
-    pub(crate) fn list_differences(&self) -> Option<Option<ListDiffers>> {
-        self.world.get().map(|made| self.differences_from(made))
     }
 
     /// [`Names::list_differences`] against `made`, before it is kept: `None` when they agree,
@@ -3279,8 +3254,8 @@ mod unresolved_tests {
     #[test]
     fn parallel_scope_record_is_byte_identical_to_serial() {
         use blaze_id::CrateItemKey;
-        use blaze_mem::{Frame, Root, RootOpts, Tag};
-        use blaze_own::{Erased, SharedAlloc};
+        use blaze_mem::{Frame, Tag};
+        use blaze_own::Erased;
         use blaze_scope::crate_scope::resolve_crate_verified_with;
         use blaze_scope::graph::Sysroot;
         use blaze_scope::prepares::Prepares;
@@ -3700,4 +3675,4 @@ pub(crate) fn resolve_with_prepares(
     (resolution, scope_bytes)
 }
 
-pub(crate) use scope::{DepExports, FindingText, Resolution, SCOPE_FRAME, SCOPE_JOBS, ScopeJob, SharedPrepares, hand_payload, resolve, sysroot_given};
+pub(crate) use scope::{DepExports, FindingText, Resolution, SCOPE_FRAME, SCOPE_JOBS, ScopeJob, SharedPrepares, hand_payload, sysroot_given};

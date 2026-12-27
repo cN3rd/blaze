@@ -24,7 +24,6 @@ use core::ptr::NonNull;
 use blaze_own::{Alloc, AllocFailure};
 use blaze_own::cap::Vec;
 
-use crate::guarded::Covariant;
 
 /// The program's command line: its name, then its arguments, and the same as C's `argc` and
 /// `argv`.
@@ -58,9 +57,9 @@ struct Buffers {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CArgs {
     /// The count of arguments, the program's name included: never negative.
-    pub argc: i32,
+    pub(crate) argc: i32,
     /// `argc + 1` pointers, each to a NUL-ended string, the last null.
-    pub argv: NonNull<*const u8>,
+    pub(crate) argv: NonNull<*const u8>,
 }
 
 /// Exclusive access to the writable C buffers for one invocation.
@@ -139,26 +138,8 @@ impl<'a> Argv<'a> {
         }
     }
 
-    /// The count of arguments, the program's name included.
-    pub fn len(&self) -> usize {
-        self.rest.len() + 1
-    }
-
-    /// Never: the program's name is always there.
-    pub fn is_empty(&self) -> bool {
-        false
-    }
-
-    /// Argument `at`, 0 being the program's name.
-    pub fn get(&self, at: usize) -> Option<&'a str> {
-        match at {
-            0 => Some(self.name),
-            _ => self.rest.get(at - 1).copied(),
-        }
-    }
-
     /// Every argument in order, the program's name first: what a hosted program's `Args` reads.
-    pub fn strings(&self) -> impl Iterator<Item = &'a str> + '_ {
+    pub(crate) fn strings(&self) -> impl Iterator<Item = &'a str> + '_ {
         core::iter::once(self.name).chain(self.rest.iter().copied())
     }
 

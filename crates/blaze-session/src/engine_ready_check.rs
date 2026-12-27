@@ -507,7 +507,7 @@ impl<'a> TaskKind<'a> for LintKind<'_, '_, 'a, '_> {
         Err(Refusal::CannotPlan { kind: Kind::Lint, ask })
     }
 
-    fn run(&self, cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
+    fn run(&self, _cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
         let name = task.planned.name;
         // Wait until this file's `FileItems` row is final (unrecorded peek): in Tick 1 `FileItems`
         // runs and merges in sub-millisecond time while `Lint` and `BodyCheck` park in O(1); in
@@ -578,7 +578,7 @@ impl<'a> TaskKind<'a> for BodyKind<'_, '_, '_, 'a> {
         Err(Refusal::CannotPlan { kind: Kind::BodyCheck, ask })
     }
 
-    fn run(&self, cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
+    fn run(&self, _cx: &(), src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a> {
         let name = task.planned.name;
         // A row the setup decided (no check to run): the phase path's same row.
         if let Some((done, standing)) = self.sink.decided(src, task, out.alloc()) {

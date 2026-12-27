@@ -45,7 +45,6 @@
 //! verdict reads that. The reader of opened records is [`RegionTable`] / [`RegionReader`]
 //! (`RegionFacts`).
 
-use blaze_own::cap::VecCompat;
 use blaze_build::layout::{IntRepr, ReprAttrs};
 use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, ItemKey as LibKey};
@@ -330,7 +329,7 @@ pub struct OpaqueOrigin {
 
 impl OpaqueOrigin {
     /// The ordinal in the owner's syntax (the alias bit belongs only to the owner row).
-    pub fn ordinal(self) -> u32 {
+    pub(crate) fn ordinal(self) -> u32 {
         self.index & !super::tait::ALIAS_OPAQUE
     }
 
@@ -559,7 +558,7 @@ pub enum HeadRef<'h, 'n> {
 
 /// One associated type's regions state in a trait record (form 37): absent until the trait's
 /// members are made, else laid, softly refused, or its item head refused.
-pub enum AssocRegions {
+pub(crate) enum AssocRegions {
     None,
     Laid(FiledRegions),
     Unlaid(Unlaid),
@@ -567,7 +566,7 @@ pub enum AssocRegions {
 }
 
 impl AssocRegions {
-    pub fn as_ref(&self) -> AssocRegionsRef<'_> {
+    pub(crate) fn as_ref(&self) -> AssocRegionsRef<'_> {
         match self {
             AssocRegions::None => AssocRegionsRef::None,
             AssocRegions::Laid(r) => AssocRegionsRef::Laid(r),
@@ -579,7 +578,7 @@ impl AssocRegions {
 
 /// Borrowed form of [`AssocRegions`].
 #[derive(Clone, Copy)]
-pub enum AssocRegionsRef<'h> {
+pub(crate) enum AssocRegionsRef<'h> {
     None,
     Laid(&'h FiledRegions),
     Unlaid(Unlaid),
@@ -588,33 +587,33 @@ pub enum AssocRegionsRef<'h> {
 
 /// One associated type's side rows of a trait (form 9): what the store files beside the trait's
 /// members, by the trait and the name.
-pub struct AssocSide {
-    pub name: Name,
+pub(crate) struct AssocSide {
+    pub(crate) name: Name,
     /// Its own type and const parameter count (`Maps::assoc_generics`).
-    pub generics: Option<u32>,
+    pub(crate) generics: Option<u32>,
     /// Its outlives where clauses (`Maps::assoc_where`).
-    pub where_: Option<AssocWhere>,
+    pub(crate) where_: Option<AssocWhere>,
     /// Its own const parameters (`Maps::assoc_consts`).
-    pub consts: Option<OwnedVec<'static, (u32, PTy)>>,
+    pub(crate) consts: Option<OwnedVec<'static, (u32, PTy)>>,
     /// Its item bounds (form 11: `type A: B;` and the implied `Sized`, `Self` the alias), filed
     /// by the trait's members under the associated type's own key (`Store::preds`); none until
     /// the members are made.
-    pub bounds: Option<HeadPreds>,
+    pub(crate) bounds: Option<HeadPreds>,
     /// Its item-bound regions state (form 37), filed under the associated type's own key
     /// (`Store::regions`); `AssocRegions::None` until the members are made.
-    pub regions: AssocRegions,
+    pub(crate) regions: AssocRegions,
 }
 
 /// Where a trait's [`AssocSide`] rows are read from: the store's maps, or a decoded head's own.
 #[derive(Clone, Copy)]
-pub enum AssocSides<'h, 'n> {
+pub(crate) enum AssocSides<'h, 'n> {
     Store { store: &'h Store<'n>, trait_: LibKey },
     Rows(&'h [AssocSide]),
 }
 
 impl AssocSides<'_, '_> {
     /// `name`'s rows: its parameter count, outlives clauses and own const parameters.
-    pub fn of(&self, name: Name) -> (Option<u32>, Option<AssocWhere>, Option<&[(u32, PTy)]>) {
+    pub(crate) fn of(&self, name: Name) -> (Option<u32>, Option<AssocWhere>, Option<&[(u32, PTy)]>) {
         match *self {
             AssocSides::Store { store, trait_ } => (
                 store.maps.assoc_generics.get(&(trait_, name)).copied(),
@@ -630,7 +629,7 @@ impl AssocSides<'_, '_> {
 
     /// `name`'s item bounds (form 11), filed under its key (`item`, from the trait's members
     /// part) by the members' making.
-    pub fn bounds(&self, name: Name, item: Option<ItemKey>) -> Option<&Preds> {
+    pub(crate) fn bounds(&self, name: Name, item: Option<ItemKey>) -> Option<&Preds> {
         match *self {
             AssocSides::Store { store, .. } => item.and_then(|k| store.preds.get(&k)),
             AssocSides::Rows(rows) => rows.iter().find(|r| r.name == name).and_then(|r| r.bounds.as_deref()),
@@ -638,7 +637,7 @@ impl AssocSides<'_, '_> {
     }
 
     /// `name`'s item-bound regions state (form 37), filed under its key (`item`).
-    pub fn regions(&self, name: Name, item: Option<ItemKey>) -> AssocRegionsRef<'_> {
+    pub(crate) fn regions(&self, name: Name, item: Option<ItemKey>) -> AssocRegionsRef<'_> {
         match *self {
             AssocSides::Store { store, .. } => match item {
                 None => AssocRegionsRef::None,
@@ -690,7 +689,7 @@ impl<'h> HeadRef<'h, '_> {
 
     /// Whether its kind holds regions (D148): such a head is recorded with them laid or
     /// refused by name, never with neither (front2 tables/head.rs form 11).
-    pub fn holds_regions(&self) -> bool {
+    pub(crate) fn holds_regions(&self) -> bool {
         match *self {
             HeadRef::Fn { .. } | HeadRef::Adt { .. } | HeadRef::Ctor { .. } | HeadRef::Trait { .. } | HeadRef::Impl { .. } | HeadRef::Opaque { .. } => true,
             HeadRef::FnRefused { .. } | HeadRef::Alias { .. } | HeadRef::AliasRefused { .. } | HeadRef::TraitAlias { .. } => false,
@@ -700,11 +699,11 @@ impl<'h> HeadRef<'h, '_> {
 
 /// A decoded head's clauses, in its allocator: kept out of the frames that decode, match and
 /// file heads, as [`FiledRegions`] is (a `Preds` is ~250 bytes, in five variants).
-pub type HeadPreds = blaze_own::Box<Preds, Mem>;
+pub(crate) type HeadPreds = blaze_own::Box<Preds, Mem>;
 
 /// Maximum stack footprint of a [`Head`] between `decode_retaining` and `file_frozen`.
 /// Function metadata, clauses and regions grow independently behind allocator-owned boxes.
-pub const HEAD_MOST: usize = 768;
+pub(crate) const HEAD_MOST: usize = 768;
 const _: () = assert!(size_of::<Head<'static>>() <= HEAD_MOST);
 const _: () = assert!(size_of::<blaze_own::Box<FnHead<'static>, Mem>>() <= 16);
 const _: () = assert!(size_of::<Option<HeadPreds>>() <= 16);
@@ -829,7 +828,7 @@ impl<'n> Head<'n> {
 /// filed it (`Store::fn_gaps`), or the text a record held. The record holds the text (the
 /// `Why`'s `Debug`, as `Maps::alias_gaps` keeps an alias's), so two builders write equal bytes.
 #[derive(Clone, Copy)]
-pub enum GapWhy<'h> {
+pub(crate) enum GapWhy<'h> {
     Made(&'h super::types::Why),
     Text(&'h [u8]),
 }
@@ -895,7 +894,7 @@ fn life_ref<T>(l: &Option<Result<T, LifeRefusal>>) -> Option<Result<&T, LifeRefu
 }
 
 /// Every head the store has made, by where it is filed, sorted (no map order leaves here).
-pub fn heads_in<'a>(store: &Store<'_>, alloc: Alloc<'a>) -> OwnedVec<'a, HeadAt> {
+pub fn heads_in<'a>(store: &Store<'_>, _alloc: Alloc<'a>) -> OwnedVec<'a, HeadAt> {
     let mut out = Vec::new();
     for &k in store.fns.keys() {
         out.push(HeadAt::Fn(k));
@@ -1028,17 +1027,6 @@ pub fn from_store<'h, 'n>(store: &'h Store<'n>, at: HeadAt) -> Result<HeadRef<'h
     })
 }
 
-/// An ADT's lifetime part, copied into `alloc`.
-pub fn copy_adt_life(l: &AdtLife, alloc: Mem) -> AdtLife {
-    AdtLife {
-        lifetimes: l.lifetimes,
-        variances: <[_]>::to_vec(&l.variances),
-        bounds: <[_]>::to_vec(&l.bounds),
-        fields: <[_]>::to_vec(&l.fields),
-        field_ends: <[_]>::to_vec(&l.field_ends),
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Writing.
 
@@ -1093,7 +1081,7 @@ pub fn reader_digest(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'_>) -> 
 }
 
 /// The semantic digest over the same types and defining cells as the record writer.
-pub fn reader_digest_with_origins(
+pub(crate) fn reader_digest_with_origins(
     head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
 ) -> Result<ContentId, HeadRecordError> {
@@ -1111,7 +1099,7 @@ pub fn regions_digest(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'_>) ->
 }
 
 /// [`regions_digest`] over the same types and defining cells as the record writer.
-pub fn regions_digest_with_origins(
+pub(crate) fn regions_digest_with_origins(
     head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: Alloc<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
 ) -> Result<ContentId, HeadRecordError> {
@@ -1171,7 +1159,7 @@ pub struct EncodeScratch<'b> {
 }
 
 impl<'b> EncodeScratch<'b> {
-    pub fn new_in(alloc: Alloc<'b>) -> EncodeScratch<'b> {
+    pub(crate) fn new_in(alloc: Alloc<'b>) -> EncodeScratch<'b> {
         EncodeScratch {
             terms: RecordBytes::new_in(alloc),
             body: RecordBytes::new_in(alloc),
@@ -2718,7 +2706,7 @@ impl Out<'_, '_, '_, '_> {
                 self.write_node(t, node)?;
                 let at = self.count;
                 self.count = at.checked_add(1).filter(|&c| c <= MOST_TERMS).ok_or(E::TooBig { what: "a head's terms" })?;
-                { let alloc = self.alloc;
+                { let _alloc = self.alloc;
                     self.seen.insert(t, at);
                 }
             } else {
@@ -3036,7 +3024,7 @@ pub fn decode_with_origins<'n>(
 
 /// As [`decode_with_origins`], keeping the decoded [`Head`] boxed in `alloc` to avoid placing
 /// a large enum value on the stack during small-stack body checks.
-pub fn decode_with_origins_boxed<'n>(
+pub(crate) fn decode_with_origins_boxed<'n>(
     bytes: &[u8],
     text: Option<&'n str>,
     tys: &PortableTys<'_>,
@@ -3051,7 +3039,7 @@ pub fn decode_with_origins_boxed<'n>(
 }
 
 /// Verifies that `text` matches a frozen `FnHead`'s recorded length and `TEXT_DOMAIN` digest.
-pub fn verify_fn_text(text: &str, want_len: u32, text_prefix: Option<u32>, want: [u8; 32]) -> bool {
+pub(crate) fn verify_fn_text(text: &str, want_len: u32, text_prefix: Option<u32>, want: [u8; 32]) -> bool {
     if text_prefix.map_or_else(|| u32::try_from(text.len()).ok(), Some) != Some(want_len) {
         return false;
     }
@@ -3077,7 +3065,7 @@ pub fn decode_with_origins_boxed_inline<'n>(
 
 /// As [`decode_with_origins_boxed_inline`], delegating fn-text digest verification to
 /// `verify_text` so a stretch can verify each immutable `(key, prefix, want, text)` once (rule 74).
-pub fn decode_with_origins_boxed_inline_verified<'n>(
+pub(crate) fn decode_with_origins_boxed_inline_verified<'n>(
     bytes: &[u8],
     text: Option<&'n str>,
     tys: &PortableTys<'_>,
@@ -3160,7 +3148,7 @@ impl<'s, const N: usize> SmallPTys<N> {
         }
     }
 
-    fn reserve(&mut self, additional: usize, alloc: Alloc<'s>) {
+    fn reserve(&mut self, additional: usize, _alloc: Alloc<'s>) {
         match self {
             Self::Inline { len, buf } => {
                 let needed = len.saturating_add(additional);
@@ -3178,7 +3166,7 @@ impl<'s, const N: usize> SmallPTys<N> {
         }
     }
 
-    fn push(&mut self, value: PTy, alloc: Alloc<'s>) {
+    fn push(&mut self, value: PTy, _alloc: Alloc<'s>) {
         match self {
             Self::Inline { len, buf } => {
                 if let Some(slot) = buf.get_mut(*len) {
@@ -3858,7 +3846,7 @@ impl<'r> In<'r, '_, '_, '_> {
     }
 
     fn record_field_names(&mut self, schema: blaze_typeck::RecordSchema, n: u32) -> Option<()> {
-        let alloc = self.scratch_alloc;
+        let _alloc = self.scratch_alloc;
         {
             let capacity = self.accept(usize::try_from(n).map_err(|_| E::TooBig { what: "a record's field names" }))?.min(INITIAL_ROWS);
             let mut names = CapVec::with_capacity(capacity);
@@ -5117,7 +5105,7 @@ struct FiledParts {
 }
 
 /// The most bytes a [`FiledRegions`] takes inline: one box (its pointer and allocator).
-pub const FILED_REGIONS_MOST: usize = 16;
+pub(crate) const FILED_REGIONS_MOST: usize = 16;
 const _: () = assert!(size_of::<FiledRegions>() <= FILED_REGIONS_MOST);
 const _: () = assert!(size_of::<Option<FiledRegions>>() <= FILED_REGIONS_MOST);
 // Negative controls use the inline payloads directly, independent of which variant is largest.
@@ -5130,7 +5118,7 @@ impl FiledRegions {
     /// [`Arity`] its `RegionCol::lay` calls read: only the nodes under its columns are asked).
     /// Refused by name: a `Param` past the head's count, clauses not in `nth` order, fields not
     /// in (variant, field) order, a node `facts` does not know, one item given two counts.
-    pub fn new<F: Arity + ?Sized>(regions: HeadRegions<Mem>, facts: &F, tys: PTys<'_>, alloc: Mem) -> Result<FiledRegions, HeadRecordError> {
+    pub(crate) fn new<F: Arity + ?Sized>(regions: HeadRegions<Mem>, facts: &F, tys: PTys<'_>, alloc: Mem) -> Result<FiledRegions, HeadRecordError> {
         check_parts(&regions)?;
         let mut arity = ArityTable {
             adts: CapVec::new(),
@@ -5179,7 +5167,7 @@ impl FiledRegions {
 
     /// The counts its columns were laid by (and, restored, read back by): a walk of a type
     /// under one of its columns counts by these, never by what the store has made since.
-    pub fn arity(&self) -> &dyn Arity {
+    pub(crate) fn arity(&self) -> &dyn Arity {
         &self.parts.arity
     }
 }
@@ -5375,7 +5363,7 @@ fn regions_fit_head(head: HeadRef<'_, '_>, r: &HeadRegions<Mem>, tys: PTys<'_>) 
 }
 
 /// The checker key a head's regions are filed and asked under: the key [`RegionFacts`] takes.
-pub fn regions_key(at: HeadAt) -> ItemKey {
+pub(crate) fn regions_key(at: HeadAt) -> ItemKey {
     match at {
         HeadAt::Fn(k) | HeadAt::Ctor(k) | HeadAt::Impl(k) | HeadAt::Opaque(k) => k,
         HeadAt::Adt(lib) | HeadAt::Trait(lib) | HeadAt::Alias(lib) | HeadAt::TraitAlias(lib) => checker_of(lib),
@@ -5384,7 +5372,7 @@ pub fn regions_key(at: HeadAt) -> ItemKey {
 
 /// The version an opened record had when it was of another form: what [`RegionTable::file_form`]
 /// files, so a reader names the cause while the head is rebuilt.
-pub fn form_of(e: &HeadRecordError) -> Option<u32> {
+pub(crate) fn form_of(e: &HeadRecordError) -> Option<u32> {
     match *e {
         E::Version { found, .. } => Some(found),
         E::NotThisRecord | E::Short { .. } | E::Byte { .. } | E::Order { .. } | E::Trailing { .. }
@@ -5408,7 +5396,7 @@ pub struct RegionTable {
 }
 
 impl RegionTable {
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let RegionTable { made, refused, forms, unlaid } = self;
         made.clear();
         refused.clear();
@@ -5460,7 +5448,7 @@ pub enum Unlaid {
 impl Unlaid {
     /// How many detail bytes follow the kind byte in a frozen cell's entry
     /// ([`Unlaid::detail`]): a cause byte, a part tag, a part index (u32 LE).
-    pub const DETAIL: usize = 6;
+    pub(crate) const DETAIL: usize = 6;
 
     /// One of each kind (`NotLaid` by one cause and part: its detail is round-tripped on its
     /// own).
@@ -5479,7 +5467,7 @@ impl Unlaid {
     ];
 
     /// The name a reader is told.
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Unlaid::NotLaid { why, .. } => why.text(),
             Unlaid::Counts => "a lifetime count the region walk was not given, or its column refused (types.rs `RegionRefusal::Regions`)",
@@ -5496,7 +5484,7 @@ impl Unlaid {
     }
 
     /// Its kind's byte in a frozen cell's directory (its detail follows: [`Unlaid::detail`]).
-    pub const fn byte(self) -> u8 {
+    pub(crate) const fn byte(self) -> u8 {
         match self {
             Unlaid::NotLaid { .. } => 0,
             Unlaid::Form => 1,
@@ -5514,7 +5502,7 @@ impl Unlaid {
 
     /// Its detail in a frozen cell's directory: `NotLaid`'s cause byte, its part's tag and
     /// index (u32 LE); zeros for every other kind.
-    pub const fn detail(self) -> [u8; Unlaid::DETAIL] {
+    pub(crate) const fn detail(self) -> [u8; Unlaid::DETAIL] {
         match self {
             Unlaid::NotLaid { why, part } => {
                 let (tag, n) = part.bytes();
@@ -5528,7 +5516,7 @@ impl Unlaid {
 
     /// The refusal of kind byte `b` and detail `detail`, or `None` for a byte no kind writes or
     /// a detail its kind does not (one form per refusal: the bytes are canonical).
-    pub fn of_bytes(b: u8, detail: [u8; Unlaid::DETAIL]) -> Option<Unlaid> {
+    pub(crate) fn of_bytes(b: u8, detail: [u8; Unlaid::DETAIL]) -> Option<Unlaid> {
         let kind = Unlaid::ALL.into_iter().find(|u| u.byte() == b)?;
         match kind {
             Unlaid::NotLaid { .. } => {
@@ -5570,7 +5558,7 @@ impl RegionTable {
     }
 
     /// Files `item`'s regions; a refusal or old form filed before is taken back (it is made now).
-    pub fn file(&self, item: ItemKey, regions: FiledRegions) -> Result<(), super::rows::RowsError> {
+    pub(crate) fn file(&self, item: ItemKey, regions: FiledRegions) -> Result<(), super::rows::RowsError> {
         self.made.insert(item, regions)?;
         self.refused.remove(&item);
         self.forms.remove(&item);
@@ -5581,7 +5569,7 @@ impl RegionTable {
     /// Files that `item`'s head is filed whole and its regions are refused, of kind `kind`, for
     /// `what` (its name, or a restore's own detail): a reader is told so by name
     /// ([`UnreadWhy::Refused`]), never the head's error.
-    pub fn file_unlaid(&self, item: ItemKey, kind: Unlaid, what: &'static str) -> Result<(), super::rows::RowsError> {
+    pub(crate) fn file_unlaid(&self, item: ItemKey, kind: Unlaid, what: &'static str) -> Result<(), super::rows::RowsError> {
         self.unlaid.insert(item, (kind, what))?;
         self.made.remove(&item);
         self.refused.remove(&item);
@@ -5602,12 +5590,12 @@ impl RegionTable {
     }
 
     /// Whether `item`'s head was filed as refused.
-    pub fn is_refused(&self, item: ItemKey) -> bool {
+    pub(crate) fn is_refused(&self, item: ItemKey) -> bool {
         self.refused.contains_key(&item)
     }
 
     /// Files that `item`'s record was of form `found`: reported and rebuilt, never migrated.
-    pub fn file_form(&self, item: ItemKey, found: u32) -> Result<(), super::rows::RowsError> {
+    pub(crate) fn file_form(&self, item: ItemKey, found: u32) -> Result<(), super::rows::RowsError> {
         self.forms.insert(item, found)?;
         Ok(())
     }
@@ -5711,7 +5699,7 @@ impl RegionFacts for RegionReader<'_, '_> {
 // ---- Pillar #1 (`BZFZ` / `BZHV`): Self-describing `DefOrigin`, 32 B `FnRowFacts`, `ObjectTrait`, zero-copy `HeadView<'m>` ----
 
 /// Magic tag identifying a Pillar #1 zero-copy extended head record (`BZHV`).
-pub const EXTENDED_HEAD_MAGIC: [u8; 4] = *b"BZHV";
+pub(crate) const EXTENDED_HEAD_MAGIC: [u8; 4] = *b"BZHV";
 
 /// Current version of the `BZHV` extended head envelope.
 /// Version 4 uses byte 25 of each 36-byte variant row for the cold marker.
@@ -5722,12 +5710,12 @@ pub const EXTENDED_HEAD_MAGIC: [u8; 4] = *b"BZHV";
 pub const EXTENDED_HEAD_VERSION: u32 = 8;
 
 /// Sentinel stored in [`FnRowFacts::c_variadic`] and [`FnRowFacts::intrinsic`] when absent.
-pub const FN_ROW_NONE: u32 = u32::MAX;
+pub(crate) const FN_ROW_NONE: u32 = u32::MAX;
 
 /// Self-describing item origin carried in `BZFZ` / `HeadView` so codegen never inverts 128-bit
 /// `ItemKey` hashes via crate-wide scans (`NoAdt` / `BodyError::NoHead` elimination).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DefOrigin<'m> {
+pub(crate) enum DefOrigin<'m> {
     /// A module-level library item keyed directly by its 32-byte [`LibKey`].
     Item(LibKey),
     /// A member of a trait or impl container, with its exact member kind, UTF-8 name slice, and
@@ -5755,8 +5743,9 @@ fn split_array<const N: usize>(bytes: &[u8]) -> Option<([u8; N], &[u8])> {
 }
 
 impl<'m> DefOrigin<'m> {
+    #[cfg(test)]
     /// Encodes this origin deterministically in little-endian bytes into `out`.
-    pub fn encode_into(&self, out: &mut RecordBytes<'_>) -> Result<(), HeadRecordError> {
+    pub(crate) fn encode_into(&self, out: &mut RecordBytes<'_>) -> Result<(), HeadRecordError> {
         match *self {
             DefOrigin::Item(lib) => {
                 out.push(0);
@@ -5784,7 +5773,7 @@ impl<'m> DefOrigin<'m> {
     }
 
     /// Decodes a [`DefOrigin<'m>`] zero-copy from the front of `bytes`, returning `(origin, rest)`.
-    pub fn decode(bytes: &'m [u8]) -> Result<(DefOrigin<'m>, &'m [u8]), HeadRecordError> {
+    pub(crate) fn decode(bytes: &'m [u8]) -> Result<(DefOrigin<'m>, &'m [u8]), HeadRecordError> {
         let (&tag, rest) = bytes.split_first().ok_or_else(|| E::Short { what: "DefOrigin tag", at: 0 })?;
         match tag {
             0 => {
@@ -5856,7 +5845,7 @@ fn member_kind_of_byte(byte: u8) -> Result<super::keys::MemberKind, HeadRecordEr
 /// Function kind tag stored in [`FnRowFacts::kind`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(u8)]
-pub enum FnRowKind {
+pub(crate) enum FnRowKind {
     Free = 0,
     Trait = 1,
     Impl = 2,
@@ -5867,7 +5856,7 @@ pub enum FnRowKind {
 }
 
 impl FnRowKind {
-    pub const fn to_byte(self) -> u8 {
+    pub(crate) const fn to_byte(self) -> u8 {
         match self {
             FnRowKind::Free => 0,
             FnRowKind::Trait => 1,
@@ -5879,7 +5868,7 @@ impl FnRowKind {
         }
     }
 
-    pub const fn from_byte(byte: u8) -> Option<FnRowKind> {
+    pub(crate) const fn from_byte(byte: u8) -> Option<FnRowKind> {
         match byte {
             0 => Some(FnRowKind::Free),
             1 => Some(FnRowKind::Trait),
@@ -5897,31 +5886,31 @@ impl FnRowKind {
 /// eliminating `LazyProgram::row` (`symbols_of` / `head_abi` / `placed_fn` / `intrinsic_rule`).
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct FnRowFacts {
+pub(crate) struct FnRowFacts {
     /// [`FnRowKind`] discriminant (`0..=6`).
-    pub kind: u8,
+    pub(crate) kind: u8,
     /// [`blaze_build::Abi`] discriminant, or `u8::MAX` for an ABI the builder does not support.
-    pub abi: u8,
+    pub(crate) abi: u8,
     /// Non-unwinding state (`0=may unwind`, `1=nounwind`, `2=unsaid`).
-    pub nounwind: u8,
+    pub(crate) nounwind: u8,
     /// `#[track_caller]` (`0=false`, `1=true`).
-    pub track_caller: u8,
+    pub(crate) track_caller: u8,
     /// `#[rustc_std_internal_symbol]` / std internal (`0=false`, `1=true`).
-    pub is_std_internal: u8,
+    pub(crate) is_std_internal: u8,
     /// Allocator shim tag (`0=none`, `1..` allocator shim id).
-    pub alloc_shim: u8,
+    pub(crate) alloc_shim: u8,
     /// Intrinsic category (`0=none`, `1=Table`, `2=Target`).
-    pub intrinsic_kind: u8,
+    pub(crate) intrinsic_kind: u8,
     /// Declaration mode, including for readers that never decode the embedded head.
-    pub fn_mode: tc::FnMode,
+    pub(crate) fn_mode: tc::FnMode,
     /// Raw `blaze_lir::func::FnAttrs` bitmask.
-    pub fn_attrs: u32,
+    pub(crate) fn_attrs: u32,
     /// Declared parameter count for C-variadic foreign fns ([`FN_ROW_NONE`] when not variadic).
-    pub c_variadic: u32,
+    pub(crate) c_variadic: u32,
     /// Intrinsic ordinal ([`FN_ROW_NONE`] when `intrinsic_kind == 0`).
-    pub intrinsic: u32,
+    pub(crate) intrinsic: u32,
     /// Trait/impl owner ordinal for `Trait` / `Impl` kinds (`0` otherwise).
-    pub owner_index: u32,
+    pub(crate) owner_index: u32,
     using_caps: u16,
     reserved: [u8; 6],
 }
@@ -5930,7 +5919,7 @@ const _: () = assert!(core::mem::size_of::<FnRowFacts>() == 32);
 
 impl FnRowFacts {
     /// Derives [`FnRowFacts`] from a lowered [`FnHead`].
-    pub fn from_fn_head(head: &FnHead<'_>, is_static: bool, is_const: bool) -> FnRowFacts {
+    pub(crate) fn from_fn_head(head: &FnHead<'_>, is_static: bool, is_const: bool) -> FnRowFacts {
         let kind = if is_static {
             FnRowKind::Static
         } else if is_const {
@@ -5969,21 +5958,21 @@ impl FnRowFacts {
     }
 
     #[inline]
-    pub const fn row_kind(self) -> Option<FnRowKind> {
+    pub(crate) const fn row_kind(self) -> Option<FnRowKind> {
         FnRowKind::from_byte(self.kind)
     }
 
-    pub const fn fn_using_caps(self) -> blaze_air::const_eval_seam::ConstUsingCaps {
+    pub(crate) const fn fn_using_caps(self) -> blaze_air::const_eval_seam::ConstUsingCaps {
         blaze_air::const_eval_seam::ConstUsingCaps::from_bits(self.using_caps)
     }
 
     #[inline]
-    pub const fn abi_enum(self) -> Option<blaze_build::Abi> {
+    pub(crate) const fn abi_enum(self) -> Option<blaze_build::Abi> {
         blaze_build::Abi::from_byte(self.abi)
     }
 
     #[inline]
-    pub const fn nounwind_opt(self) -> Option<bool> {
+    pub(crate) const fn nounwind_opt(self) -> Option<bool> {
         match self.nounwind {
             0 => Some(false),
             1 => Some(true),
@@ -5992,27 +5981,27 @@ impl FnRowFacts {
     }
 
     #[inline]
-    pub const fn is_track_caller(self) -> bool {
+    pub(crate) const fn is_track_caller(self) -> bool {
         self.track_caller != 0
     }
 
     #[inline]
-    pub const fn lir_attrs(self) -> blaze_lir::func::FnAttrs {
+    pub(crate) const fn lir_attrs(self) -> blaze_lir::func::FnAttrs {
         blaze_lir::func::FnAttrs(self.fn_attrs)
     }
 
     #[inline]
-    pub const fn c_variadic_count(self) -> Option<u32> {
+    pub(crate) const fn c_variadic_count(self) -> Option<u32> {
         if self.c_variadic == FN_ROW_NONE { None } else { Some(self.c_variadic) }
     }
 
     #[inline]
-    pub const fn is_std_internal_fn(self) -> bool {
+    pub(crate) const fn is_std_internal_fn(self) -> bool {
         self.is_std_internal != 0
     }
 
     /// Canonical 32-byte little-endian encoding (zero uninitialized padding).
-    pub const fn to_le_bytes(self) -> [u8; 32] {
+    pub(crate) const fn to_le_bytes(self) -> [u8; 32] {
         let [fa_0, fa_1, fa_2, fa_3] = self.fn_attrs.to_le_bytes();
         let [cv_0, cv_1, cv_2, cv_3] = self.c_variadic.to_le_bytes();
         let [iv_0, iv_1, iv_2, iv_3] = self.intrinsic.to_le_bytes();
@@ -6036,7 +6025,7 @@ impl FnRowFacts {
     }
 
     /// Strictly verifies and decodes a 32-byte little-endian [`FnRowFacts`].
-    pub fn from_le_bytes(b: [u8; 32]) -> Result<FnRowFacts, HeadRecordError> {
+    pub(crate) fn from_le_bytes(b: [u8; 32]) -> Result<FnRowFacts, HeadRecordError> {
         let [
             kind, abi, nounwind, track_caller, is_std_internal, alloc_shim, intrinsic_kind, mode,
             fa_0, fa_1, fa_2, fa_3,
@@ -6093,63 +6082,22 @@ impl FnRowFacts {
 
 /// Zero-copy view of a trait's vtable slot table encoded inside a [`HeadView<'m>`] (`BZHV`).
 #[derive(Clone, Copy, Debug)]
-pub struct ObjectTraitView<'m> {
-    pub shape: ContentId,
+pub(crate) struct ObjectTraitView<'m> {
+    pub(crate) shape: ContentId,
     supers_raw: &'m [u8],
     methods_raw: &'m [u8],
 }
 
 impl<'m> ObjectTraitView<'m> {
-    /// Number of direct supertraits in declaration order.
-    #[inline]
-    pub fn super_count(&self) -> usize {
-        self.supers_raw.len() / 24
-    }
-
-    /// Reads direct supertrait `index` (`0..super_count()`).
-    pub fn super_at(&self, index: usize) -> Option<blaze_build::vtable::ObjectSuper> {
-        let off = index.checked_mul(24)?;
-        let row = self.supers_raw.get(off..off.checked_add(24)?)?;
-        let (k, rest) = split_array(row)?;
-        let (start, rest) = split_array(rest)?;
-        let (len, _) = split_array(rest)?;
-        let start = u32::from_le_bytes(start);
-        let len = u32::from_le_bytes(len);
-        Some(blaze_build::vtable::ObjectSuper {
-            trait_: ItemKey(u128::from_le_bytes(k)),
-            args: List { start, len },
-        })
-    }
-
-    /// Number of methods in declaration order.
-    #[inline]
-    pub fn method_count(&self) -> usize {
-        self.methods_raw.len() / 20
-    }
-
-    /// Reads method `index` (`0..method_count()`).
-    pub fn method_at(&self, index: usize) -> Option<blaze_build::vtable::ObjectMethod> {
-        use blaze_build::vtable::{MethodDispatch, ObjectMethod};
-        let off = index.checked_mul(20)?;
-        let row = self.methods_raw.get(off..off.checked_add(20)?)?;
-        let (k, rest) = split_array(row)?;
-        let dispatch = match *rest.first()? {
-            0 => MethodDispatch::None,
-            1 => MethodDispatch::Direct,
-            2 => MethodDispatch::ByValueShim,
-            _ => return None,
-        };
-        Some(ObjectMethod { item: ItemKey(u128::from_le_bytes(k)), dispatch })
-    }
 }
 
 /// Zero-copy view of an ADT's layout summary encoded inside a [`HeadView<'m>`] (`BZHV`).
 #[derive(Clone, Copy, Debug)]
-pub struct AdtHeadView<'m> {
-    pub kind: tc::AdtKind,
-    pub generics: u32,
-    pub repr: ReprAttrs,
-    pub valid: blaze_build::layout::ValidRange,
+pub(crate) struct AdtHeadView<'m> {
+    pub(crate) kind: tc::AdtKind,
+    pub(crate) generics: u32,
+    pub(crate) repr: ReprAttrs,
+    pub(crate) valid: blaze_build::layout::ValidRange,
     variants_raw: &'m [u8],
     fields_raw: &'m [u8],
     discrs_raw: &'m [u8],
@@ -6159,16 +6107,16 @@ pub struct AdtHeadView<'m> {
 
 impl<'m> AdtHeadView<'m> {
     #[inline]
-    pub fn variant_count(&self) -> usize {
+    pub(crate) fn variant_count(&self) -> usize {
         self.variants_raw.len() / 36
     }
 
-    pub fn variant_non_exhaustive(&self, index: usize) -> Option<bool> {
+    pub(crate) fn variant_non_exhaustive(&self, index: usize) -> Option<bool> {
         let at = index.checked_mul(36)?.checked_add(26)?;
         Some(*self.variants_raw.get(at)? != 0)
     }
 
-    pub fn variant_at(&self, index: usize) -> Option<tc::Variant> {
+    pub(crate) fn variant_at(&self, index: usize) -> Option<tc::Variant> {
         let off = index.checked_mul(36)?;
         let row = self.variants_raw.get(off..off.checked_add(36)?)?;
         let (k, rest) = split_array(row)?;
@@ -6195,11 +6143,11 @@ impl<'m> AdtHeadView<'m> {
     }
 
     #[inline]
-    pub fn field_count(&self) -> usize {
+    pub(crate) fn field_count(&self) -> usize {
         self.fields_raw.len() / 12
     }
 
-    pub fn field_at(&self, index: usize) -> Option<tc::Field> {
+    pub(crate) fn field_at(&self, index: usize) -> Option<tc::Field> {
         let off = index.checked_mul(12)?;
         let row = self.fields_raw.get(off..off.checked_add(12)?)?;
         let (name, rest) = split_array(row)?;
@@ -6210,7 +6158,7 @@ impl<'m> AdtHeadView<'m> {
     }
 
     #[inline]
-    pub fn discriminant(&self, variant: u32) -> Option<i128> {
+    pub(crate) fn discriminant(&self, variant: u32) -> Option<i128> {
         let idx = usize::try_from(variant).ok()?;
         let off = idx.checked_mul(16)?;
         let row = self.discrs_raw.get(off..off.checked_add(16)?)?;
@@ -6221,24 +6169,24 @@ impl<'m> AdtHeadView<'m> {
 
     /// Number of embedded `TyWords` nodes in this ADT's local portable type table.
     #[inline]
-    pub fn ty_node_count(&self) -> usize {
+    pub(crate) fn ty_node_count(&self) -> usize {
         self.ty_nodes_raw.len() / HEAD_TY_BYTES
     }
 
     /// Decodes local type node `index` (`0..ty_node_count()`).
-    pub fn ty_node_at(&self, index: usize) -> Option<PNode> {
+    pub(crate) fn ty_node_at(&self, index: usize) -> Option<PNode> {
         let off = index.checked_mul(HEAD_TY_BYTES)?;
         read_head_ty(self.ty_nodes_raw.get(off..off.checked_add(HEAD_TY_BYTES)?)?.try_into().ok()?)
     }
 
     /// Number of embedded `u32` list words in this ADT's local portable type table.
     #[inline]
-    pub fn ty_list_count(&self) -> usize {
+    pub(crate) fn ty_list_count(&self) -> usize {
         self.ty_lists_raw.len() / 4
     }
 
     /// Reads local type list entry `index` (`0..ty_list_count()`).
-    pub fn ty_list_at(&self, index: usize) -> Option<PTy> {
+    pub(crate) fn ty_list_at(&self, index: usize) -> Option<PTy> {
         let off = index.checked_mul(4)?;
         let (row, _) = split_array(self.ty_lists_raw.get(off..)?)?;
         Some(PTy(u32::from_le_bytes(row)))
@@ -6247,7 +6195,7 @@ impl<'m> AdtHeadView<'m> {
 
 /// Kind of head held by a zero-copy [`HeadView<'m>`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HeadViewKind {
+pub(crate) enum HeadViewKind {
     Fn,
     Adt,
     Ctor,
@@ -6260,40 +6208,43 @@ pub enum HeadViewKind {
     FnRefused,
 }
 
+#[cfg(test)]
 /// Input bundle for [`encode_extended_head`] (`BZHV` zero-copy envelope).
 #[derive(Clone, Copy)]
-pub struct ExtendedHeadInput<'a> {
-    pub key: ItemKey,
-    pub kind: HeadViewKind,
-    pub origin: DefOrigin<'a>,
-    pub fn_facts: Option<FnRowFacts>,
-    pub export_symbol: Option<&'a str>,
-    pub link_symbol: Option<&'a str>,
-    pub object_trait: Option<ObjectTraitInput<'a>>,
-    pub adt: Option<AdtHeadInput<'a>>,
-    pub raw_bzhd: &'a [u8],
+pub(crate) struct ExtendedHeadInput<'a> {
+    pub(crate) key: ItemKey,
+    pub(crate) kind: HeadViewKind,
+    pub(crate) origin: DefOrigin<'a>,
+    pub(crate) fn_facts: Option<FnRowFacts>,
+    pub(crate) export_symbol: Option<&'a str>,
+    pub(crate) link_symbol: Option<&'a str>,
+    pub(crate) object_trait: Option<ObjectTraitInput<'a>>,
+    pub(crate) adt: Option<AdtHeadInput<'a>>,
+    pub(crate) raw_bzhd: &'a [u8],
 }
 
+#[cfg(test)]
 /// Trait-object vtable shape input for [`ExtendedHeadInput`].
 #[derive(Clone, Copy)]
-pub struct ObjectTraitInput<'a> {
-    pub shape: ContentId,
-    pub supers: &'a [blaze_build::vtable::ObjectSuper],
-    pub methods: &'a [blaze_build::vtable::ObjectMethod],
+pub(crate) struct ObjectTraitInput<'a> {
+    pub(crate) shape: ContentId,
+    pub(crate) supers: &'a [blaze_build::vtable::ObjectSuper],
+    pub(crate) methods: &'a [blaze_build::vtable::ObjectMethod],
 }
 
+#[cfg(test)]
 /// ADT layout summary input for [`ExtendedHeadInput`].
 #[derive(Clone, Copy)]
-pub struct AdtHeadInput<'a> {
-    pub kind: tc::AdtKind,
-    pub generics: u32,
-    pub repr: ReprAttrs,
-    pub valid: blaze_build::layout::ValidRange,
-    pub variants: &'a [tc::Variant],
-    pub variant_non_exhaustive: &'a [bool],
-    pub fields: &'a [tc::Field],
-    pub discrs: &'a [i128],
-    pub tys: PTys<'a>,
+pub(crate) struct AdtHeadInput<'a> {
+    pub(crate) kind: tc::AdtKind,
+    pub(crate) generics: u32,
+    pub(crate) repr: ReprAttrs,
+    pub(crate) valid: blaze_build::layout::ValidRange,
+    pub(crate) variants: &'a [tc::Variant],
+    pub(crate) variant_non_exhaustive: &'a [bool],
+    pub(crate) fields: &'a [tc::Field],
+    pub(crate) discrs: &'a [i128],
+    pub(crate) tys: PTys<'a>,
 }
 
 /// Zero-copy verified view over an mmap'd head record (`BZHD` or extended `BZHV` with
@@ -6301,7 +6252,7 @@ pub struct AdtHeadInput<'a> {
 ///
 /// `Copy`, `Send + Sync`. Opening uses temporary storage to validate the embedded head.
 #[derive(Clone, Copy, Debug)]
-pub struct HeadView<'m> {
+pub(crate) struct HeadView<'m> {
     bytes: &'m [u8],
     key: ItemKey,
     kind: HeadViewKind,
@@ -6318,12 +6269,12 @@ impl<'m> HeadView<'m> {
     /// Opens an extended zero-copy `BZHV` head record in place
     /// (Rule 24: legacy `BZHD` fallback deleted; all `HeadView` records use `BZHV`).
     #[inline]
-    pub fn open(bytes: &'m [u8]) -> Result<HeadView<'m>, HeadRecordError> {
+    pub(crate) fn open(bytes: &'m [u8]) -> Result<HeadView<'m>, HeadRecordError> {
         HeadView::open_extended(bytes)
     }
 
     /// Opens and strictly verifies an extended `BZHV` record in place.
-    pub fn open_extended(bytes: &'m [u8]) -> Result<HeadView<'m>, HeadRecordError> {
+    pub(crate) fn open_extended(bytes: &'m [u8]) -> Result<HeadView<'m>, HeadRecordError> {
         let short = || E::Short { what: "BZHV header", at: 0 };
         let (hdr, mut rest) = split_bytes(bytes, 28).ok_or_else(short)?;
         let (magic, hdr) = split_bytes(hdr, 4).ok_or_else(short)?;
@@ -6413,52 +6364,52 @@ impl<'m> HeadView<'m> {
     }
 
     #[inline]
-    pub const fn bytes(&self) -> &'m [u8] {
+    pub(crate) const fn bytes(&self) -> &'m [u8] {
         self.bytes
     }
 
     #[inline]
-    pub const fn key(&self) -> ItemKey {
+    pub(crate) const fn key(&self) -> ItemKey {
         self.key
     }
 
     #[inline]
-    pub const fn kind(&self) -> HeadViewKind {
+    pub(crate) const fn kind(&self) -> HeadViewKind {
         self.kind
     }
 
     #[inline]
-    pub const fn origin(&self) -> Option<DefOrigin<'m>> {
+    pub(crate) const fn origin(&self) -> Option<DefOrigin<'m>> {
         self.origin
     }
 
     #[inline]
-    pub const fn fn_facts(&self) -> Option<FnRowFacts> {
+    pub(crate) const fn fn_facts(&self) -> Option<FnRowFacts> {
         self.fn_facts
     }
 
     #[inline]
-    pub const fn export_symbol(&self) -> Option<&'m str> {
+    pub(crate) const fn export_symbol(&self) -> Option<&'m str> {
         self.export_symbol
     }
 
     #[inline]
-    pub const fn link_symbol(&self) -> Option<&'m str> {
+    pub(crate) const fn link_symbol(&self) -> Option<&'m str> {
         self.link_symbol
     }
 
     #[inline]
-    pub const fn object_trait(&self) -> Option<ObjectTraitView<'m>> {
+    pub(crate) const fn object_trait(&self) -> Option<ObjectTraitView<'m>> {
         self.object_trait
     }
 
     #[inline]
-    pub const fn adt(&self) -> Option<AdtHeadView<'m>> {
+    pub(crate) const fn adt(&self) -> Option<AdtHeadView<'m>> {
         self.adt
     }
 
     #[inline]
-    pub const fn raw_bzhd(&self) -> &'m [u8] {
+    pub(crate) const fn raw_bzhd(&self) -> &'m [u8] {
         self.raw_bzhd
     }
 }
@@ -6482,8 +6433,9 @@ fn check_embedded_head(bytes: &[u8], key: ItemKey, kind: HeadViewKind, facts: Op
     Ok(())
 }
 
+#[cfg(test)]
 /// Encodes one extended zero-copy `BZHV` head record into `alloc`.
-pub fn encode_extended_head<'a>(input: &ExtendedHeadInput<'_>, alloc: Alloc<'a>) -> Result<RecordBytes<'a>, HeadRecordError> {
+pub(crate) fn encode_extended_head<'a>(input: &ExtendedHeadInput<'_>, alloc: Alloc<'a>) -> Result<RecordBytes<'a>, HeadRecordError> {
     check_embedded_head(input.raw_bzhd, input.key, input.kind, input.fn_facts)?;
     let mut out = RecordBytes::new_in(alloc);
     let mut flags: u8 = 0;
@@ -6580,6 +6532,7 @@ fn bzhd_kind_of_view(kind: HeadViewKind) -> u8 {
     }
 }
 
+#[cfg(test)]
 fn write_utf8_slice(out: &mut RecordBytes<'_>, s: &str, what: &'static str) -> Result<(), HeadRecordError> {
     let len = u32::try_from(s.len()).map_err(|_| E::TooBig { what })?;
     out.extend_from_slice(&len.to_le_bytes());
@@ -6637,6 +6590,7 @@ fn decode_object_trait_view<'m>(bytes: &'m [u8]) -> Result<(ObjectTraitView<'m>,
     Ok((ObjectTraitView { shape: ContentId(shape), supers_raw, methods_raw }, tail))
 }
 
+#[cfg(test)]
 fn encode_adt_head_input(out: &mut RecordBytes<'_>, owner: ItemKey, adt: &AdtHeadInput<'_>) -> Result<(), HeadRecordError> {
     crate::front_words::check_repr(adt.repr).map_err(|what| E::Shape { what })?;
     AdtRow::validate_variants(owner, adt.kind, adt.variants, adt.variant_non_exhaustive, adt.fields.len(), *out.allocator())
@@ -7016,7 +6970,7 @@ fn decode_adt_head_view<'m>(bytes: &'m [u8], owner: ItemKey) -> Result<(AdtHeadV
         blaze_mem::frame::task(blaze_mem::Tag::Parse, |frame| {
             let rows = variants_raw.chunks_exact(36).len();
             let alloc = blaze_own::Erased::new(frame);
-            let alloc = alloc.handle();
+            let _alloc = alloc.handle();
             let mut keys = {
                 let keys = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows)
                     .map_err(|cause| E::table(tc::CheckError::Limit(tc::Limit::Allocation(blaze_own::AllocFailure::from(cause)))))?;
@@ -7055,9 +7009,9 @@ mod region_tests {
     use blaze_own::cap::VecInCompat;
 use super::{
         AdtHeadInput, AdtRow, Arity, AssocSides, CapVec, ClauseRegions, CoherenceMarks, ContentId,
-        Count, Covariant, CtorSig, DefOrigin, E, EncodeScratch, ExtendedHeadInput, FiledRegions,
+        Count, CtorSig, DefOrigin, E, EncodeScratch, ExtendedHeadInput, FiledRegions,
         FnHead, FnRowFacts, Head, HeadRecordError, HeadRef, HeadRegions, HeadView, HeadViewKind,
-        ItemKey, LibKey, LifetimeParams, List, Mem, Name, NotLaidWhy, OwnedVec, PNode, PTy,
+        ItemKey, LibKey, LifetimeParams, List, Mem, Name, NotLaidWhy, PNode, PTy,
         PortableTys, ROutlives, RRegion, RecordBytes, RegionCol, RegionError, RegionFacts,
         RegionTable, RegionsUnread, ReprAttrs, SelfTy, SigPart, SuperLifetime, SuperLifetimes,
         TraitHead, UintTy, Unlaid, UnreadWhy, VERSION, checker_of, decode, decode_adt_head_view,

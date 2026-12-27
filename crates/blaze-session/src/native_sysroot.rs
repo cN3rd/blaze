@@ -21,7 +21,6 @@
 use blaze_own::cap::SharedSliceIn;
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
@@ -1862,7 +1861,7 @@ impl Par for SysrootPar {
         let par_workers = usize::try_from(self.workers.get()).unwrap_or(1)
             .min(std::thread::available_parallelism().map_or(1, |n| n.get()));
         if files.len() < 2 || par_workers <= 1 {
-            for &(path, text) in files {
+            for &(_path, text) in files {
                 let file_defaults = defaults;
                 out.push(blaze_zir::file_items::outline_with_defaults(
                     text,

@@ -23,7 +23,7 @@ const LABEL: usize = 96;
 
 /// A name kept without allocating: the first [`LABEL`] bytes written, cut at a char boundary.
 #[derive(Clone, Copy)]
-pub struct Label {
+pub(crate) struct Label {
     bytes: [u8; LABEL],
     len: usize,
 }
@@ -85,7 +85,7 @@ struct ScopeSections {
 /// The records a command made, by kind: each one handed to the machine, which files it in the
 /// store (work.rs `answer_batch`). A filed failure is a record too, with no payload.
 #[derive(Clone, Copy)]
-pub struct Records {
+pub(crate) struct Records {
     kinds: [KindRecords; KINDS],
     scope: ScopeSections,
 }
@@ -98,6 +98,7 @@ impl Records {
         }
     }
 
+    #[cfg(test)]
     /// A record of `kind` with `payload` bytes was made; `name` names its task, asked only when
     /// the record is its kind's largest so far.
     pub(crate) fn made(&mut self, kind: Kind, payload: usize, name: impl FnOnce() -> Label) {
@@ -111,6 +112,7 @@ impl Records {
         }
     }
 
+    #[cfg(test)]
     /// A `CrateScope` record of `payload` bytes with these section lengths (in
     /// [`Section::ALL`]'s order); `name` names its crate, asked only when it is the largest so far.
     pub(crate) fn scope(&mut self, parts: [usize; SECTIONS], payload: usize, name: impl FnOnce() -> Label) {
@@ -126,11 +128,6 @@ impl Records {
             s.parts = parts;
             s.of = name();
         }
-    }
-
-    /// A `CrateScope` payload that is not of the sections' form.
-    pub(crate) fn scope_unread(&mut self) {
-        self.scope.unread += 1;
     }
 }
 
@@ -169,19 +166,11 @@ struct FrameRow {
 /// task resolved on the pool and then answered here ended two frames, and a file's body job is
 /// one frame for all the file's `BodyCheck` tasks.
 #[derive(Clone, Copy, Default, Debug)]
-pub struct TaskFrames {
+pub(crate) struct TaskFrames {
     kinds: [FrameRow; KINDS],
 }
 
 impl TaskFrames {
-    /// A frame a task of `kind` ran in ended with `used` bytes used.
-    pub(crate) fn ended(&mut self, kind: Kind, used: usize) {
-        let row = &mut self.kinds[kind.index()];
-        let used = (used as u64);
-        row.frames += 1;
-        row.summed += used;
-        row.most = row.most.max(used);
-    }
 }
 
 impl fmt::Display for TaskFrames {

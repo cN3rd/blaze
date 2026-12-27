@@ -35,14 +35,13 @@
 //! name where it is made (program.rs `object_tables`, `Front2Refusal::ObjectTrait`), so the
 //! program never holds a table this walk did not fill.
 
-use blaze_own::cap::VecCompat;
 use super::{Coerced, Global, HashMap, ItemKey, Met, PNode, Records, Shape, Vec, supertrait_closure, tc};
 use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::{String, Vec as CapVec}};
 use crate::front2::heads::Want;
 use crate::front2::keys::{Origin, checker_of};
 use crate::front2::program::method_dispatch;
-use crate::guarded::{Covariant, dedup_sorted, guard};
+use crate::guarded::dedup_sorted;
 
 /// How a trait fn was met (a bit of `Met::how`, beside `AT_INSTANCE`, `AT_OBJECT` and
 /// `BY_BUILDER`): a slot of a table some coercion makes. Asked at the shapes coerced to a
@@ -70,7 +69,7 @@ pub(super) struct Tables {
 
 impl Default for Tables {
     fn default() -> Self {
-        let alloc = Alloc::global();
+        let _alloc = Alloc::global();
         Self { slots: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), shapes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 }

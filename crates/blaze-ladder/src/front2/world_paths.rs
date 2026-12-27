@@ -24,7 +24,7 @@ pub(super) enum SmallPathBuf<'a> {
 
 impl<'a> SmallPathBuf<'a> {
     #[inline]
-    fn with_capacity(cap: usize, alloc: Alloc<'_>) -> Self {
+    fn with_capacity(cap: usize, _alloc: Alloc<'_>) -> Self {
         if cap <= 8 {
             Self::Inline { buf: [""; 8], len: 0 }
         } else {
@@ -33,7 +33,7 @@ impl<'a> SmallPathBuf<'a> {
     }
 
     #[inline]
-    fn push(&mut self, value: &'a str, alloc: Alloc<'_>) {
+    fn push(&mut self, value: &'a str, _alloc: Alloc<'_>) {
         match self {
             Self::Inline { buf, len } => {
                 if let Some(slot) = buf.get_mut(*len) {
@@ -432,7 +432,7 @@ const MOST_ALIAS_NODES: u32 = 4096;
 /// `lower_holes`, so several holes in one argument stay apart). An alias of an alias is already its aliased type here: the head
 /// of an alias is made with every alias in it substituted (types.rs `path_ty`). `None`: any
 /// other aliased type (a tuple, a reference, a projection), or one past [`MOST_ALIAS_NODES`].
-pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: PTy, alloc: Alloc<'a>) -> Option<(blaze_typeck::ItemKey, OwnedVec<'a, PTy>)> {
+pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: PTy, _alloc: Alloc<'a>) -> Option<(blaze_typeck::ItemKey, OwnedVec<'a, PTy>)> {
     let PNode::Adt(adt, args) = *view.get(ty)? else { return None };
     let args = view.list(args).ok()?;
     // Unused const parameters contribute no nodes. Keep large indices sparse.
@@ -495,11 +495,11 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
 /// Result of expanding a block-local `use` binding (following chained local `use` rows and
 /// block-module items).
 pub(super) struct ExpandedLocalUse<'a, 'l> {
-    pub abs: bool,
-    pub segments: SmallPathBuf<'a>,
-    pub module: blaze_id::ItemKey,
-    pub dollar: Option<blaze_id::CrateItemKey>,
-    pub local_type: Option<super::locals::Row<'l>>,
+    pub(crate) abs: bool,
+    pub(crate) segments: SmallPathBuf<'a>,
+    pub(crate) module: blaze_id::ItemKey,
+    pub(crate) dollar: Option<blaze_id::CrateItemKey>,
+    pub(crate) local_type: Option<super::locals::Row<'l>>,
 }
 
 /// Rewrites a path starting at a block-local `use` row `row` (followed by `tail`), following
@@ -590,12 +590,12 @@ pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource
 /// Resolution of a body path through block-local items, block-local `use` / glob `use`, hygiene
 /// marks, and the module resolver (mirroring [`BodyWorld::path`]).
 pub(super) struct ResolvedBodyPath {
-    pub target: crate::resolve::Target,
+    pub(crate) target: crate::resolve::Target,
     /// Segments consumed in the WRITTEN path (after subtracting any local-`use` / glob prefix).
-    pub consumed: u32,
+    pub(crate) consumed: u32,
     /// Matches [`BodyWorld::path`]'s `plain`: read directly at the body's module with no block
     /// item, block `use`, glob `use`, foreign mark, or `$crate`.
-    pub plain: bool,
+    pub(crate) plain: bool,
 }
 
 /// Resolves a written body path `texts` (starting at `::` when `abs`) in `ns`, honoring block-local
@@ -735,12 +735,12 @@ where
 /// The body's conversion's side of a path through a type alias ([`fixed_alias`]): what
 /// `blaze_typeck::zir::Types::alias_args` answers for front2.
 pub(super) struct AliasPaths<'a, 'b, 'l, H: super::types::Heads, S> {
-    pub builder: &'a super::types::Builder<'b, H, S>,
-    pub env: &'a super::types::Env<'b>,
+    pub(crate) builder: &'a super::types::Builder<'b, H, S>,
+    pub(crate) env: &'a super::types::Env<'b>,
     /// The body's own items, and whose body it is: a first segment one of them names is
     /// not the module's alias.
-    pub locals: &'a super::locals::Locals<'l>,
-    pub owner: blaze_typeck::ItemKey,
+    pub(crate) locals: &'a super::locals::Locals<'l>,
+    pub(crate) owner: blaze_typeck::ItemKey,
 }
 
 impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'_, '_, '_, H, S> {

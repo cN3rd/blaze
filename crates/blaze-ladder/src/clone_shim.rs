@@ -166,7 +166,7 @@ pub(crate) fn language_default_method_adt<P: FrontEnd>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LanguageFrom {
     /// The lang trait's `from`.
-    pub from: ItemKey,
+    pub(crate) from: ItemKey,
 }
 
 /// Recognizes a call to `From::from` where `Self` is a structural union `Dst` and `T` is a strict
@@ -200,7 +200,7 @@ pub(crate) fn language_from<P: FrontEnd>(program: &P, called: Instance, ground: 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LanguageFnPtr {
     /// The `FnPtr` trait method (`addr`, `as_ptr`, or `from_ptr`).
-    pub item: ItemKey,
+    pub(crate) item: ItemKey,
 }
 
 /// Whether `item` is one of the builtin `FnPtr` trait methods (`addr`, `as_ptr`, `from_ptr`).
@@ -245,7 +245,7 @@ impl From<BuildError> for NoteError {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CloneShim {
     /// The trait's `clone`.
-    pub clone: ItemKey,
+    pub(crate) clone: ItemKey,
     /// `Self`.
     me: PTy,
     rule: CopyRule,
@@ -255,8 +255,8 @@ pub(crate) struct CloneShim {
 /// can change its ABI without changing its name, even if both versions are Copy.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ClonePlan {
-    pub bytes: bool,
-    pub key_args: List,
+    pub(crate) bytes: bool,
+    pub(crate) key_args: List,
 }
 
 /// Follow the same by-value edges as layout's parts. Append each identity and
@@ -496,7 +496,7 @@ impl Clones {
             program.holds(caller, trait_, ty, ground)
         })?;
         let mut copies = self.copies.borrow_mut();
-        { let alloc = copies.get().1;
+        { let _alloc = copies.get().1;
             copies.insert(shim.me, (plan, caller));
         }
         Ok(())
@@ -556,7 +556,7 @@ impl Clone for u32 {
 ";
 
     fn run_edition(front: NewFront<'static>, body: &str) -> Result<u8, crate::run::RunError> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let _alloc = blaze_own::testing::heap().alloc();
         let text = {
             let mut text = blaze_own::cap::String::with_capacity(PRELUDE.len() + body.len());
             text.push_str(PRELUDE);

@@ -24,7 +24,7 @@ use crate::run::{NewFront, RunError};
 
 /// The toolchain crates a program may name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Library {
+pub(crate) enum Library {
     /// None: a `#![no_core]` root that names no toolchain crate by `extern crate`, or no shelf.
     None,
     /// The toolchain's library on the shelf (`crates::Toolchain::open`).
@@ -39,7 +39,7 @@ const NAMEABLE: [&str; 3] = ["core", "alloc", "std"];
 /// `alloc` holds the root's outline for the length of the call.
 /// `panic` is the program's strategy (its inputs' carrier): the root's `cfg(panic)` is derived
 /// from it, never the target list's.
-pub fn library_of(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, panic: blaze_build::Panic, alloc: Alloc<'_>) -> Result<Library, RunError> {
+pub(crate) fn library_of(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, panic: blaze_build::Panic, alloc: Alloc<'_>) -> Result<Library, RunError> {
     if new.shelf.is_none() {
         return Ok(Library::None);
     }
@@ -57,7 +57,7 @@ pub fn library_of(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, panic
 /// a toolchain crate: any root that is not `#![no_core]`, and a `no_core` root that writes
 /// `extern crate core|alloc|std`. The one rule [`library_of`] and blaze-cli's names task (which
 /// sysroot crates a workspace crate is handed) both take, so the run and the check agree.
-pub fn root_names_toolchain(text: &str, edition: blaze_surface::Edition, cfg: &blaze_scope::task::Cfg<'_, '_>, alloc: Alloc<'_>) -> bool {
+pub(crate) fn root_names_toolchain(text: &str, edition: blaze_surface::Edition, cfg: &blaze_scope::task::Cfg<'_, '_>, alloc: Alloc<'_>) -> bool {
     let outline = blaze_zir::file_items::outline_auto_extensions(text, edition, blaze_zir::Bodies::Skipped, alloc);
     let attrs = blaze_scope::task::file_attrs(cfg, &outline, text, alloc);
     if !attrs.no_core {

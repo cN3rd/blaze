@@ -7,7 +7,6 @@ use blaze_drive::condition::OVER_CAP_RULE;
 use blaze_drive::Print;
 use blaze_own::{Alloc, cap::String};
 use blaze_run::guarded::GuardedVec;
-use crate::guarded::{Guarded, guard};
 use blaze_report::Severity;
 use blaze_report::frame::plain::{self, Plain, PlainClosing, View};
 use blaze_report::frame::words::{self, Area, HelpKind, WordsError};
@@ -42,13 +41,13 @@ impl<W: std::io::Write> RenderOutput for std::sync::Mutex<W> {
 
 /// What a command has drawn so far: the terminal's abilities it draws for (built once in main,
 /// `blaze_report::frame::detect`), the counts its closing line says, and the files they were in.
-pub struct Shown<'f> {
-    pub caps: Caps,
-    pub counts: Counts,
+pub(crate) struct Shown<'f> {
+    pub(crate) caps: Caps,
+    pub(crate) counts: Counts,
     /// The view the command prints in (D70), chosen once at its edge.
-    pub view: View,
+    pub(crate) view: View,
     /// `--fix`'s first check: its findings are listed, nothing is printed.
-    pub quiet: bool,
+    pub(crate) quiet: bool,
     /// `blaze run`'s check: when the check has zero errors, zero warnings, and zero unchecked
     /// items, omit the stage-coverage note and closing summary so a clean run prints only its
     /// program's output.
@@ -58,52 +57,52 @@ pub struct Shown<'f> {
     pub(crate) output_only: bool,
     pub(crate) replay_fixes: GuardedVec<&'f str>,
     /// The request's findings, placed in today's text, with their ids and fixes.
-    pub listed: GuardedVec<Listed<'f>>,
+    pub(crate) listed: GuardedVec<Listed<'f>>,
     /// The ids of the findings printed with a fix: the plain closing line's command.
-    pub fixes: GuardedVec<Id>,
+    pub(crate) fixes: GuardedVec<Id>,
     /// The checkout's absolute path: a frame's header links to `root/path`.
     root: &'f str,
     /// The files drawn in, by their name's subject: one count a file, whichever stage found it.
     files: GuardedVec<blaze_ids::ContentId>,
     /// How many bodies said their types were not checked (body_types.rs): the types stage then
     /// did not run, whatever else was found (main.rs `close`).
-    pub types_unchecked: u32,
+    pub(crate) types_unchecked: u32,
     /// Each item the check could not check, with its cause (not_checked/items.rs `keep`): the
     /// cause lines, the summary line and the exit status (main.rs `close`). Its words are the
     /// listed finding's, borrowed: a row here is three borrows, nothing copied.
-    pub unchecked: GuardedVec<crate::not_checked::items::Unchecked<'f>>,
+    pub(crate) unchecked: GuardedVec<crate::not_checked::items::Unchecked<'f>>,
     /// How many bodies said their moves and borrows were not checked (body_types.rs
     /// `BORROWS_NOT_CHECKED`): with `BORROWS_ARE_ERRORS`, the borrows stage then did not run.
-    pub borrows_unchecked: u32,
+    pub(crate) borrows_unchecked: u32,
     /// Each task not run because an input it reads could not be made (work.rs `NOT_RUN`), with
     /// its cause (not_checked/tasks.rs `keep`): one line a cause and the exit status (main.rs
     /// `close`); never drawn or counted one by one.
-    pub not_run: GuardedVec<crate::not_checked::tasks::NotRun<'f>>,
+    pub(crate) not_run: GuardedVec<crate::not_checked::tasks::NotRun<'f>>,
     /// The command's lint step (lints.rs `lints_of`): a lint finding's level is its levels' at
     /// print time (rule 81), never stored. `Step::Rust` until the command sets it.
-    pub lints: blaze_lint::Step,
+    pub(crate) lints: blaze_lint::Step,
     /// `--each`: every finding that is only a consequence (a task waiting on a failed one, an
     /// item or a body not checked) drawn one by one, as well as counted under its cause. Off,
     /// they are counted and grouped only, and never placed in their files.
-    pub each: bool,
+    pub(crate) each: bool,
     /// `--verbose` / `-v`: print verbose diagnostic notes (such as per-file `no unit checks this
     /// file` plan notes for cfg-excluded modules). Off by default so normal cfg-gated files stay
     /// quiet while still recorded in the profile.
-    pub verbose: bool,
+    pub(crate) verbose: bool,
     /// The items not checked because a task failed (not_checked/waited.rs), as the lines under
     /// the failures counted them, and how many failures' lines counted any: the summary line
     /// counts them beside the items not checked for their own causes (main.rs `close`), so it
     /// never reads better than the truth.
-    pub behind: crate::not_checked::Behind,
+    pub(crate) behind: crate::not_checked::Behind,
     /// Invoked subcommand and relevant user flags/passthrough args (without leading `"blaze "`),
     /// e.g. `"test"`, `"run -- seize"`, `"build -p app"`. Threaded into remedy hints and hashed
     /// into [`Shown::presentation`].
-    pub command: &'f str,
+    pub(crate) command: &'f str,
 }
 
 impl<'f> Shown<'f> {
     /// The plain views are lines whatever the terminal draws: their bytes are the same anywhere.
-    pub fn new(caps: Caps, view: View, root: &'f str, frame: &'f Frame) -> Shown<'f> {
+    pub(crate) fn new(caps: Caps, view: View, root: &'f str, frame: &'f Frame) -> Shown<'f> {
         let caps = if view == View::Person { caps } else { Caps::LINES };
         Shown {
             caps,
@@ -193,7 +192,7 @@ pub(crate) fn code_of(area: Area, rule: u16) -> &'static str {
 }
 
 /// The area a request's finding's rule is numbered in.
-pub fn area_of(finding: &Print<'_>) -> Area {
+pub(crate) fn area_of(finding: &Print<'_>) -> Area {
     match finding.rule {
         OVER_CAP_RULE
         | blaze_drive::task::MODULE_FILE_AMBIGUOUS_RULE
@@ -261,7 +260,7 @@ fn counted<'f>(wanted: &Wanted<'f>, finding: &Print<'_>, no_text: blaze_ids::Con
 /// file), never by the sizes of their files or frames. (Before: each finding kept four copies
 /// of its file and two outlines in the command's frame, and blaze's own 3,487 findings filled
 /// its 64 MiB: drive.md.)
-pub struct Scratch {
+pub(crate) struct Scratch {
     file: Frame,
     one: Frame,
     limit: usize,
@@ -281,10 +280,10 @@ pub struct Scratch {
 /// for all of them); before, each place lexed its item's text to the file's end again
 /// (`TokenPlace::to_bytes`, 144 of 951 samples of tempo's edit run).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Placing {
-    pub placed: u32,
-    pub drawn: u32,
-    pub lexed: u32,
+pub(crate) struct Placing {
+    pub(crate) placed: u32,
+    pub(crate) drawn: u32,
+    pub(crate) lexed: u32,
 }
 
 /// The print path's memory (the tail's bound): it is STREAMED, so what it holds at once is one
@@ -297,20 +296,20 @@ pub struct Placing {
 /// per-finding lists (`Listed`, `Wanted`, the one-of-two set) are not here: they are the
 /// findings' own size, counted apart (engine_lines.rs `Tail`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Held {
+pub(crate) struct Held {
     /// Both frames' bytes together at their most.
-    pub peak: usize,
+    pub(crate) peak: usize,
     /// The most one file's work took (its text and outlines).
-    pub file: usize,
+    pub(crate) file: usize,
     /// The largest file text read (a part of `file`).
-    pub text: usize,
+    pub(crate) text: usize,
     /// The most one finding's drawing (or placing) took.
-    pub line: usize,
+    pub(crate) line: usize,
 }
 
 impl Held {
     /// The least any printer of these lines holds at once: one file's work and one line.
-    pub fn floor(&self) -> usize {
+    pub(crate) fn floor(&self) -> usize {
         self.file.saturating_add(self.line)
     }
 
@@ -421,19 +420,19 @@ const FILE_ARENA: &str = "the frame for one file's findings";
 
 impl Scratch {
     /// Two frames of `limit` bytes each, reserved: no memory is taken until used.
-    pub fn new(limit: usize) -> Result<Scratch, CliError> {
+    pub(crate) fn new(limit: usize) -> Result<Scratch, CliError> {
         let frame = |what| Frame::with_reserve(limit, blaze_mem::Tag::Other).map_err(|_| CliError::Text { what });
         Ok(Scratch { file: frame("the frame for one file's findings could not be reserved")?, one: frame("the frame for one finding's drawing could not be reserved")?, limit, held: Held::default(), from: (0, 0), placing: Placing::default() })
     }
 
     /// What placing and drawing did so far ([`Placing`]).
-    pub fn placing(&self) -> Placing {
+    pub(crate) fn placing(&self) -> Placing {
         self.placing
     }
 
     /// The frame of one drawing, emptied: for a drawing that reads no file of its own. The
     /// drawing before it is measured first.
-    pub fn one(&mut self) -> &Frame {
+    pub(crate) fn one(&mut self) -> &Frame {
         self.held.saw(&self.file, &self.one, self.from, 0);
         emptied(&mut self.one);
         self.from.1 = self.one.used();
@@ -441,7 +440,7 @@ impl Scratch {
     }
 
     /// What the frames held at their most so far, and the floor under it.
-    pub fn held(&self) -> Held {
+    pub(crate) fn held(&self) -> Held {
         let mut held = self.held;
         held.saw(&self.file, &self.one, self.from, 0);
         held
@@ -480,7 +479,7 @@ fn path_shown(path: &str) -> (blaze_own::FixedString<PATH_SHOWN>, bool) {
 
 /// Why a command's findings were not all printed: each names the file (rule 19).
 #[derive(Debug)]
-pub enum DrawError {
+pub(crate) enum DrawError {
     /// The work on one file's findings panicked (its message is the panic hook's, above this):
     /// the frames it had are named with what they held, because the one cause that is not a
     /// bug of blaze is a file whose outline or drawing does not fit them (rule 20).
@@ -541,17 +540,17 @@ impl core::fmt::Display for DrawError {
 
 /// A finding of the request before any file is read: where it will be placed.
 #[derive(Clone, Copy)]
-pub struct Wanted<'f> {
+pub(crate) struct Wanted<'f> {
     /// The file it is drawn in ([`file_of`], or its message's: names.rs `place_pieces`).
-    pub path: Option<&'f str>,
-    pub place: Place,
+    pub(crate) path: Option<&'f str>,
+    pub(crate) place: Place,
     /// Its words' pieces, kept with it.
-    pub words: &'f [u8],
+    pub(crate) words: &'f [u8],
 }
 
 /// How a finding's item is found in its file's text as it is today.
 #[derive(Clone, Copy)]
-pub enum Place {
+pub(crate) enum Place {
     /// The item's start, as the finding's task read it.
     At(u32),
     /// The item's chain, in the outline of this edition (a crate's unresolved path).
@@ -763,7 +762,7 @@ pub(crate) fn place_listed<'f>(root: &Path, prints: &[Print<'_>], wanted: &[Want
 /// its name and words with no excerpt, its file's text neither needed nor compared. A run of
 /// only such findings reads nothing, so a file that cannot be taken as text never fails the
 /// drawing of the finding that says so (rule 20).
-pub fn file_findings<'f>(root: &Path, path: Option<&str>, which: impl Iterator<Item = usize> + Clone, shown: &mut Shown<'f>, scratch: &mut Scratch, out: &impl RenderOutput) -> Result<(), CliError> {
+pub(crate) fn file_findings<'f>(root: &Path, path: Option<&str>, which: impl Iterator<Item = usize> + Clone, shown: &mut Shown<'f>, scratch: &mut Scratch, out: &impl RenderOutput) -> Result<(), CliError> {
     // `--fix`'s first check prints nothing: nothing is read for it either. Nor for a run of
     // unplaced findings alone (above): none has an excerpt.
     let placed = |at: usize| shown.listed[at].path.is_some();
@@ -811,11 +810,12 @@ pub fn file_findings<'f>(root: &Path, path: Option<&str>, which: impl Iterator<I
     }
 }
 
+#[cfg(test)]
 /// A listed finding printed in the command's view: drawn for a person (its frame, or off a
 /// terminal its line), or the agent's or JSON's plain lines. Its rule's words come from
 /// blaze-report's table, its arguments the message's pieces between 0x1F bytes. `text` is its
 /// file's, as it was listed in (unread for a finding of no file, or a quiet command).
-pub fn finding<'f>(l: &Listed<'f>, text: &[u8], shown: &mut Shown<'f>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
+pub(crate) fn finding<'f>(l: &Listed<'f>, text: &[u8], shown: &mut Shown<'f>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
     finding_about(l, text, None, shown, frame, out)
 }
 
@@ -1073,7 +1073,7 @@ pub(crate) fn report_caps(color: blaze_report::frame::Choice) -> Result<Caps, Cl
 
 /// A note about the command, not about a place in a file: one quiet line after the findings,
 /// drawn by blaze-report (`frame::note`), in the findings' stream.
-pub fn note(words: &str, shown: &Shown<'_>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
+pub(crate) fn note(words: &str, shown: &Shown<'_>, frame: &Frame, out: &impl RenderOutput) -> Result<(), CliError> {
     note_from(shown, frame, out, || blaze_ids::ContentId::of("blaze-cli rendered note 1", words.as_bytes()), || Ok(words))
 }
 
@@ -1134,30 +1134,12 @@ pub(crate) fn stage_notes(not: &[&'static str], shown: &Shown<'_>, frame: &Frame
     Ok(())
 }
 
-/// `--fix` refused (fix.rs `Refusal`): one line, `refused: <words>` (JSON: `{"refused": ..}`).
-pub fn refused(words: &str, shown: &Shown<'_>, frame: &Frame, out: &mut impl std::io::Write) -> Result<(), CliError> {
-    let erased = blaze_own::Erased::new(frame);
-    let mut line = String::new();
-    { let alloc = erased.handle();
-        match shown.view {
-            View::Json => plain::json_refused(&mut line, words, alloc),
-            View::Person | View::Agent => {
-                line.push_str("refused: ");
-                line.push_str(words);
-                line.push_str("\n");
-            }
-        }
-    }
-    out.write_all(line.as_bytes()).map_err(CliError::Out)?;
-    Ok(())
-}
-
 /// The command's last line: `1 error · 1 file checked · 1.1 ms`, or `ok · 14 files checked ·
 /// 0.5 ms · nothing changed`. Not after a `run` whose program ran: its output is the output.
 /// `tail`, when given, ends the same line: what the command typed did not do (`blaze test`'s
 /// tests, not built).
 #[expect(clippy::too_many_arguments, reason = "each argument a different fact of the one line")]
-pub fn closing(
+pub(crate) fn closing(
     shown: &Shown<'_>,
     checked: u32,
     nanos: u64,

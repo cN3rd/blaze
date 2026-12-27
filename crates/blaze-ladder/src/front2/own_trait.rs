@@ -32,7 +32,7 @@ use super::source::NamesSource;
 /// A member's container whose head the store does not hold: the member's own head is made
 /// with its container's, so this is a store read out of order, refused by the container's key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NoContainer(pub ItemKey);
+pub(crate) struct NoContainer(pub(crate) ItemKey);
 
 impl core::fmt::Display for NoContainer {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -43,7 +43,7 @@ impl core::fmt::Display for NoContainer {
 /// The trait in scope in a body because of its `container` (a member fn's or associated
 /// constant's `FnHead::container`): the trait itself for a trait's member, the implemented
 /// trait for a trait impl's member, none for an inherent impl's member or a free item.
-pub fn of_member<'n, S: NamesSource<'n>>(
+pub(crate) fn of_member<'n, S: NamesSource<'n>>(
     names: S,
     keys: &Keys,
     store: &Store<'_>,

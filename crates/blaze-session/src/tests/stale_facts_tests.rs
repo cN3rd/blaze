@@ -6,7 +6,7 @@
 //! of `src/b.rs`, the undo clears it.
 
 use super::{
-    Checked, MANIFEST, SHELF_CFG, View, check_opts, engine_check_tests, fix,
+    Checked, MANIFEST, SHELF_CFG, View, engine_check_tests,
     graph, install_shelf, lang_shelf, write,
 };
 use super::engine_check_tests::TestWorld;

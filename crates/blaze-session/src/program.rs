@@ -18,13 +18,13 @@ use crate::CliError;
 /// What `blaze run` hands the program: the specific capabilities the launcher uses (`fs`, `env`,
 /// `host`, `clock`, `out`, `err`), which program (`-p`, `--bin`: run_package.rs), whether `--open`
 /// asked to open the Explore web page, and the words after `--`.
-pub struct Launch<'a> {
-    pub select: crate::run_package::Select<'a>,
-    pub open: blaze_run::viewer::OpenExplore,
-    pub live: bool,
-    pub pgo_profile: Option<&'a str>,
-    pub args: &'a [&'a str],
-    pub grants_wire: Option<&'a str>,
+pub(crate) struct Launch<'a> {
+    pub(crate) select: crate::run_package::Select<'a>,
+    pub(crate) open: blaze_run::viewer::OpenExplore,
+    pub(crate) live: bool,
+    pub(crate) pgo_profile: Option<&'a str>,
+    pub(crate) args: &'a [&'a str],
+    pub(crate) grants_wire: Option<&'a str>,
 }
 
 pub(crate) fn encode_launch_grants_wire_parts(
@@ -194,27 +194,13 @@ pub(crate) fn run<'h>(
     .map_err(move |error| CliError::OwnProcess(blaze_own::Box::new_in(error, heap.alloc())))
 }
 
-/// The exit status of `blaze run` and `blaze test` for every failure before the program starts
-/// (the manifest, a finding, the build, the start; main.rs `main` and `close`), and when blaze
-/// stopped it at a function that is not built ([`CliError::Ran`]): the tool's own failure (D86,
-/// the ladder's L6), as `env`, `timeout` and `xargs` say it. The program's own status passes
-/// through unchanged, and 101 stays a Rust program's panic.
-pub(crate) const NOT_RUN: u8 = 125;
-
 /// The `dev` profile's `overflow-checks` (decision D101), which `blaze run` builds the program
 /// with and `blaze check` finds what that build refuses with: on, unless the workspace root's
 /// manifest (`Cargo.toml` at `root`, the checkout's root, where the layout reads the workspace
 /// from; a member's own `[profile]` is not read, as cargo reads only the root's) says otherwise
 /// under `[profile.dev]` (blaze-manifest `layout::profile`).
-pub fn dev_overflow(root: &Path, frame: &Frame) -> Result<OverflowChecks, CliError> {
+pub(crate) fn dev_overflow(root: &Path, frame: &Frame) -> Result<OverflowChecks, CliError> {
     profile_overflow(root, BuiltinProfile::Dev, frame)
-}
-
-/// The `release` profile's `overflow-checks` (decision D101), which `blaze export` builds the
-/// program with: off, unless the workspace root's manifest explicitly enables it under
-/// `[profile.release]`.
-pub fn release_overflow(root: &Path, frame: &Frame) -> Result<OverflowChecks, CliError> {
-    profile_overflow(root, BuiltinProfile::Release, frame)
 }
 
 fn profile_overflow(root: &Path, which: BuiltinProfile, frame: &Frame) -> Result<OverflowChecks, CliError> {
@@ -234,14 +220,8 @@ fn profile_overflow(root: &Path, which: BuiltinProfile, frame: &Frame) -> Result
 /// root's manifest says `[profile.dev] panic = "abort"` (Rust's rule: no `panic` key unwinds;
 /// blaze-manifest `layout::panic`, which refuses any other value naming the manifest, the
 /// profile and the value). Not read for a test build (blaze-world `panic::TEST_PROFILE`).
-pub fn dev_profile_panic(root: &Path, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
+pub(crate) fn dev_profile_panic(root: &Path, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
     profile_panic(root, BuiltinProfile::Dev, frame)
-}
-
-/// The `release` profile's `panic` (UNWIND.md 3.1), which `blaze export` reads from
-/// `[profile.release]` in the workspace root's manifest (`unwind` unless `panic = "abort"`).
-pub fn release_profile_panic(root: &Path, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
-    profile_panic(root, BuiltinProfile::Release, frame)
 }
 
 fn profile_panic(root: &Path, which: BuiltinProfile, frame: &Frame) -> Result<panic::ProfilePanic, CliError> {
@@ -257,6 +237,6 @@ fn profile_panic(root: &Path, which: BuiltinProfile, frame: &Frame) -> Result<pa
 
 /// The program's strategy for the record run of `blaze run` (`own_process::run_own`'s caller
 /// passes it): the target-side program unit's, a binary, by blaze-world's one function.
-pub fn dev_panic(root: &Path, frame: &Frame) -> Result<blaze_ladder::run::Panic, CliError> {
+pub(crate) fn dev_panic(root: &Path, frame: &Frame) -> Result<blaze_ladder::run::Panic, CliError> {
     Ok(blaze_ladder::panic_strategy::of_profile(dev_profile_panic(root, frame)?))
 }

@@ -15,10 +15,9 @@
 //! THE CONTROL (rule 23): the planted [`Owning::Outermost`] (every read to the outermost owner,
 //! as one recorder a head task kept) breaks (a) on the same fixture.
 
-use blaze_own::cap::VecCompat;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::{Covariant, dedup_sorted};
+use crate::guarded::dedup_sorted;
 
 use super::head::{ConstValues, SeededHeads, SeededHeadsOpts, StoreConsts, head_task, want_bytes};
 use super::head_tests::{CORE_AT, Src, a, cells, own_wants, world_of};
@@ -152,7 +151,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
     }
     let own: u32 = source.cells().map(own_wants).sum();
     let (lowered, reentered, eval_lowered) = (source.lowered, source.reentered, source.eval_lowered);
-    let (past_own, made) = { let alloc = g;
+    let (past_own, made) = { let _alloc = g;
         let mut past_own = Vec::new();
         past_own.extend(source.lowered_each().filter(|(w, n)| *n > own_wants(*w)).map(|(w, n)| (w, n, own_wants(w))));
         let mut made = Vec::new();
@@ -160,7 +159,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
         (past_own, made)
     };
     let mut bytes = Vec::new();
-    { let alloc = g;
+    { let _alloc = g;
         for (w, record) in source.frozen_from(0) {
             bytes.push((w, <[_]>::to_vec(record)));
         }
@@ -181,7 +180,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
 
 /// `w`'s reads in `recorder`, sorted, each once.
 fn owned(recorder: &OwnedRecorder<'static>, w: Want) -> Reads {
-    let alloc = a();
+    let _alloc = a();
     let mut out = Vec::new();
     recorder.reads_of(w, &mut |one| { out.push(one) }).unwrap_or_else(|e| panic!("the reads of {w:?}: {e}"));
     out
@@ -213,7 +212,7 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
     let (names, sized, frame) = world_of(SHARED);
     let app = cells(names);
     assert!(app.len() >= 10, "the fixture's cells: {}", app.len());
-    let mut reversed = { let alloc = a();
+    let mut reversed = { let _alloc = a();
         <[_]>::to_vec(&app)
     };
     reversed.reverse();
@@ -226,7 +225,7 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
         assert!(forward.reads_of(w) == Some((n, e)), "ORACLE: {w:?}'s reads from the source shared in key order differ from its reads alone");
         assert!(backward.reads_of(w) == Some((n, e)), "ORACLE: {w:?}'s reads from the source shared in reversed order differ from its reads alone");
         // No read dropped or invented: alone, every owner's list adds up to the plain set.
-        let mut union = { let alloc = a();
+        let mut union = { let _alloc = a();
             let mut union = Vec::new();
             for (_, n, _) in alone.reads.iter() {
                 union.extend_from_slice(n);
@@ -318,7 +317,7 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
     let (names, sized, frame) = world_of(SHARED);
     let app = cells(names);
     let run = shared(names, sized, frame, &app, Owning::Each);
-    let mut kept = { let alloc = a();
+    let mut kept = { let _alloc = a();
         let mut kept = Vec::new();
         kept.extend(run.reads.iter().map(|(w, _, _)| want_bytes(*w)));
         kept
@@ -328,7 +327,7 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
     dedup_sorted(&mut kept);
     assert_eq!(kept.len(), all, "ORACLE: the shared source kept a cell twice (frozen twice); cells lowered past their own wants (cell, lowered, own): {:?}", &run.past_own[..]);
     assert!(run.lowered >= run.own, "ORACLE: the shared source lowered fewer wants than its cells' own ({} against {})", run.lowered, run.own);
-    let mut distinct = { let alloc = a();
+    let mut distinct = { let _alloc = a();
         <[_]>::to_vec(&run.asked)
     };
     distinct.sort_unstable();

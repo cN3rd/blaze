@@ -48,7 +48,7 @@ use super::world_items::{BodyWorld, Fill, Gap};
 
 /// Why a trait's constant was not selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SelectWhy {
+pub(crate) enum SelectWhy {
     /// No impl of the trait holds for `Self` at these arguments (the solver's `NoImpl`).
     NoImpl,
     /// The solver refused with this error (an overlap, a question the world has no answer
@@ -62,11 +62,11 @@ pub enum SelectWhy {
 /// at `Self` = `self_ty` (`None`: the arguments hold no `Self`), and why no definition was
 /// selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ConstSelectRefused {
-    pub constant: ItemKey,
-    pub trait_: ItemKey,
-    pub self_ty: Option<tc::PNode>,
-    pub why: SelectWhy,
+pub(crate) struct ConstSelectRefused {
+    pub(crate) constant: ItemKey,
+    pub(crate) trait_: ItemKey,
+    pub(crate) self_ty: Option<tc::PNode>,
+    pub(crate) why: SelectWhy,
 }
 
 impl core::fmt::Display for ConstSelectRefused {

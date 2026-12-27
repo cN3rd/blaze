@@ -26,7 +26,6 @@ use super::check::{CheckFail, Records, const_eval_fail, const_nested_fail, eval_
 use super::locals::LocalNs;
 use super::source::NamesSource;
 use super::types::Heads as _;
-use crate::guarded::Covariant;
 
 /// Local patched copies of `body.tys` and `body.typeck.type_lists` held across rounds of
 /// `check_body` when one or more deferred `BodyConst` gaps have been evaluated.

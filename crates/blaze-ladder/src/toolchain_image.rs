@@ -29,28 +29,26 @@
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
 use core::marker::PhantomData;
 use core::cmp::Ordering;
 use core::fmt;
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, AllocFailure, Brand, BrandedAlloc, DropWith, Erased};
+use blaze_own::{Alloc, AllocFailure, Brand, BrandedAlloc, DropWith};
 use blaze_own::cap::{CompactVec, Vec};
-use crate::guarded::{Covariant, guard};
 use blaze_typeck::ItemKey;
 
 /// Magic header identifying a `BZTI01` zero-copy toolchain image.
-pub const TOOLCHAIN_IMAGE_MAGIC: [u8; 8] = *b"BZTI01\0\0";
+pub(crate) const TOOLCHAIN_IMAGE_MAGIC: [u8; 8] = *b"BZTI01\0\0";
 
 /// Format version of `BZTI01` toolchain images.
-pub const TOOLCHAIN_IMAGE_VERSION: u32 = 2;
+pub(crate) const TOOLCHAIN_IMAGE_VERSION: u32 = 2;
 
 /// BLAKE3 domain tag for whole-image integrity verification (Rule 21, Rule 74).
-pub const TOOLCHAIN_IMAGE_CHECKSUM_DOMAIN: &str = "blaze-ladder toolchain-image BZTI01 1";
+pub(crate) const TOOLCHAIN_IMAGE_CHECKSUM_DOMAIN: &str = "blaze-ladder toolchain-image BZTI01 1";
 
 /// Upper bound on directory entries accepted in a single toolchain image (Rule 18).
-pub const MAX_TOOLCHAIN_IMAGE_ENTRIES: u32 = 1 << 22;
+pub(crate) const MAX_TOOLCHAIN_IMAGE_ENTRIES: u32 = 1 << 22;
 
 const HEADER_LEN: usize = 32;
 const HEADER_LEN_U32: u32 = 32;
@@ -61,7 +59,7 @@ const CHECKSUM_LEN: usize = 32;
 /// Content category of an entry inside a `BZTI01` toolchain image.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(u8)]
-pub enum EntryKind {
+pub(crate) enum EntryKind {
     /// Pre-parsed / pre-indexed item head metadata.
     Head = 0,
     /// Checked `BZAIR01` body.
@@ -73,7 +71,7 @@ pub enum EntryKind {
 impl EntryKind {
     /// Encodes `self` into its stable wire discriminant without `as` casts.
     #[inline]
-    pub const fn to_byte(self) -> u8 {
+    pub(crate) const fn to_byte(self) -> u8 {
         match self {
             EntryKind::Head => 0,
             EntryKind::Air => 1,
@@ -83,7 +81,7 @@ impl EntryKind {
 
     /// Decodes a wire discriminant byte, rejecting unknown values.
     #[inline]
-    pub const fn from_byte(byte: u8) -> Option<EntryKind> {
+    pub(crate) const fn from_byte(byte: u8) -> Option<EntryKind> {
         match byte {
             0 => Some(EntryKind::Head),
             1 => Some(EntryKind::Air),
@@ -95,7 +93,7 @@ impl EntryKind {
 
 /// Typed errors from building or verifying a `BZTI01` toolchain image (Rule 3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ToolchainImageError {
+pub(crate) enum ToolchainImageError {
     /// Leading 8 bytes do not match [`TOOLCHAIN_IMAGE_MAGIC`].
     BadMagic,
     /// Header version does not equal [`TOOLCHAIN_IMAGE_VERSION`].
@@ -191,7 +189,7 @@ struct StagedEntry {
 /// Owns buffers tied to `'id`. Pass `&BrandedAlloc<'id, A>` for mutations and teardown.
 /// Encoding borrows the staged data and can use an independent allocator. Release the builder via
 /// [`DropWith::drop_with`] or [`Self::free`].
-pub struct ToolchainImageBuilder<'id> {
+pub(crate) struct ToolchainImageBuilder<'id> {
     entries: CompactVec<StagedEntry>,
     payloads: CompactVec<u8>,
     brand: PhantomData<Brand<'id>>,
@@ -200,24 +198,24 @@ pub struct ToolchainImageBuilder<'id> {
 impl<'id> ToolchainImageBuilder<'id> {
     /// Creates an empty builder without allocating.
     #[inline]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self { entries: CompactVec::new(), payloads: CompactVec::new(), brand: PhantomData }
     }
 
     /// Number of staged entries.
     #[inline]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Returns `true` iff no entries have been staged.
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
     /// Stages one content-addressed toolchain entry. Insertion order does not affect encoded bytes.
-    pub fn try_push(
+    pub(crate) fn try_push(
         &mut self,
         kind: EntryKind,
         key: ItemKey,
@@ -239,7 +237,7 @@ impl<'id> ToolchainImageBuilder<'id> {
             .checked_add(payload_len)
             .ok_or(ToolchainImageError::SizeOverflow { what: "payload slab total" })?;
 
-        let prev_payload_len = self.payloads.len();
+        let _prev_payload_len = self.payloads.len();
         let staged = StagedEntry { kind, key, content_id, payload_start, payload_len };
         { 
             self.payloads.try_extend_from_slice(payload).map_err(ToolchainImageError::Alloc)?;
@@ -252,7 +250,7 @@ impl<'id> ToolchainImageBuilder<'id> {
     /// a whole-image BLAKE3 checksum trailer.
     ///
     /// Rejects duplicate `(EntryKind, ItemKey)` keys with [`ToolchainImageError::DuplicateEntry`].
-    pub fn try_encode<'a>(&self, alloc: Alloc<'a>) -> Result<Vec<u8>, ToolchainImageError>
+    pub(crate) fn try_encode<'a>(&self, _alloc: Alloc<'a>) -> Result<Vec<u8>, ToolchainImageError>
 {
         let entry_count = u32::try_from(self.entries.len())
             .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry count" })?;
@@ -392,17 +390,6 @@ impl<'id> ToolchainImageBuilder<'id> {
 
         Ok(out)
     }
-
-    /// Releases all backing buffers using `alloc`.
-    #[inline]
-    
-    pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
-        let Self { entries, payloads, brand: _ } = self;
-        let erased = Erased::new(alloc.alloc());
-        let alloc = erased.handle();
-        let _payloads = payloads;
-        drop(entries);
-    }
 }
 
 impl Default for ToolchainImageBuilder<'_> {
@@ -414,13 +401,13 @@ impl Default for ToolchainImageBuilder<'_> {
 
 /// Borrowed view of one verified directory entry and its payload bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ToolchainImageEntry<'b> {
-    pub kind: EntryKind,
-    pub key: ItemKey,
-    pub content_id: ContentId,
-    pub offset: u32,
-    pub len: u32,
-    pub payload: &'b [u8],
+pub(crate) struct ToolchainImageEntry<'b> {
+    pub(crate) kind: EntryKind,
+    pub(crate) key: ItemKey,
+    pub(crate) content_id: ContentId,
+    pub(crate) offset: u32,
+    pub(crate) len: u32,
+    pub(crate) payload: &'b [u8],
 }
 
 /// Proof-carrying zero-copy view over a verified `BZTI01` mmap slice (Rule 74).
@@ -429,7 +416,7 @@ pub struct ToolchainImageEntry<'b> {
 /// strictly ascending directory ordering, valid entry kinds, zero reserved bytes, and in-bounds
 /// payload spans once. Subsequent [`Self::lookup`] calls allocate zero bytes and run in O(log N).
 #[derive(Clone, Copy, Debug)]
-pub struct VerifiedToolchainImage<'b> {
+pub(crate) struct VerifiedToolchainImage<'b> {
     directory: &'b [u8],
     payloads: &'b [u8],
     entry_count: u32,
@@ -438,7 +425,7 @@ pub struct VerifiedToolchainImage<'b> {
 
 impl<'b> VerifiedToolchainImage<'b> {
     /// Verifies `bytes` once and returns a zero-copy proof-carrying view (Rule 74).
-    pub fn open(bytes: &'b [u8]) -> Result<Self, ToolchainImageError> {
+    pub(crate) fn open(bytes: &'b [u8]) -> Result<Self, ToolchainImageError> {
         let min_len = HEADER_LEN + CHECKSUM_LEN;
         if bytes.len() < min_len {
             return Err(ToolchainImageError::Truncated { what: "header and checksum" });
@@ -577,24 +564,18 @@ impl<'b> VerifiedToolchainImage<'b> {
 
     /// Number of verified entries in this image.
     #[inline]
-    pub const fn len(&self) -> u32 {
+    pub(crate) const fn len(&self) -> u32 {
         self.entry_count
     }
 
     /// Returns `true` iff this image contains zero entries.
     #[inline]
-    pub const fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.entry_count == 0
     }
 
-    /// Verified whole-image BLAKE3 checksum.
-    #[inline]
-    pub const fn checksum(&self) -> ContentId {
-        self.checksum
-    }
-
     /// Zero-allocation O(log N) binary search over the verified directory table.
-    pub fn lookup(&self, kind: EntryKind, key: ItemKey) -> Option<(ContentId, &'b [u8])> {
+    pub(crate) fn lookup(&self, kind: EntryKind, key: ItemKey) -> Option<(ContentId, &'b [u8])> {
         let mut lo: u32 = 0;
         let mut hi: u32 = self.entry_count;
         while lo < hi {
@@ -619,7 +600,7 @@ impl<'b> VerifiedToolchainImage<'b> {
     }
 
     /// Returns the verified directory entry at `index` in zero-copy form.
-    pub fn get(&self, index: u32) -> Option<ToolchainImageEntry<'b>> {
+    pub(crate) fn get(&self, index: u32) -> Option<ToolchainImageEntry<'b>> {
         if index >= self.entry_count {
             return None;
         }
@@ -686,11 +667,11 @@ fn read_bytes_32(bytes: &[u8], offset: usize, what: &'static str) -> Result<[u8;
 #[cfg(test)]
 mod tests {
     use super::{
-        BrandedAlloc, CHECKSUM_LEN, ContentId, DIR_ENTRY_LEN, DropWith, EntryKind, HEADER_LEN,
+        BrandedAlloc, CHECKSUM_LEN, ContentId, DIR_ENTRY_LEN, EntryKind, HEADER_LEN,
         ItemKey, TOOLCHAIN_IMAGE_CHECKSUM_DOMAIN, ToolchainImageBuilder, ToolchainImageError,
         VerifiedToolchainImage,
     };
-    use blaze_own::LinearGuard;
+
 
     fn sample_id(tag: u8) -> ContentId {
         ContentId::of("blaze-ladder toolchain-image test sample 1", &[tag])
@@ -699,7 +680,7 @@ mod tests {
     #[test]
     fn round_trip_encode_open_and_lookup_all_kinds() {
         let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |alloc| {
+        BrandedAlloc::scope(heap, |_alloc| {
             let mut builder = ToolchainImageBuilder::new();
             assert!(builder.is_empty());
 
@@ -755,7 +736,7 @@ mod tests {
     #[test]
     fn deterministic_byte_for_byte_regardless_of_insertion_order() {
         let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |alloc| {
+        BrandedAlloc::scope(heap, |_alloc| {
             let items: [(EntryKind, ItemKey, ContentId, &[u8]); 6] = [
                 (EntryKind::Head, ItemKey(10), sample_id(10), b"alpha"),
                 (EntryKind::Head, ItemKey(20), sample_id(20), b"beta-123"),
@@ -794,7 +775,7 @@ mod tests {
     #[test]
     fn rejects_duplicate_entries_on_encode() {
         let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |alloc| {
+        BrandedAlloc::scope(heap, |_alloc| {
             let mut builder = ToolchainImageBuilder::new();
             let k = ItemKey(0xCAFE);
             assert_eq!(builder.try_push(EntryKind::Air, k, sample_id(1), b"a"), Ok(()));
@@ -807,7 +788,7 @@ mod tests {
     #[test]
     fn rejects_corruption_truncation_bad_magic_and_unsorted_directory() {
         let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |alloc| {
+        BrandedAlloc::scope(heap, |_alloc| {
             let mut builder = ToolchainImageBuilder::new();
             assert_eq!(builder.try_push(EntryKind::Head, ItemKey(1), sample_id(1), b"one"), Ok(()));
             assert_eq!(builder.try_push(EntryKind::PolyCode, ItemKey(2), sample_id(2), b"two-bytes"), Ok(()));
@@ -863,7 +844,7 @@ mod tests {
     #[test]
     fn empty_image_round_trips() {
         let heap = blaze_own::testing::heap().alloc();
-        BrandedAlloc::scope(heap, |alloc| {
+        BrandedAlloc::scope(heap, |_alloc| {
             let builder = ToolchainImageBuilder::new();
             let encoded = crate::must_ok({ let alloc = heap; builder.try_encode(alloc) }, "encode empty image");
             drop(builder);

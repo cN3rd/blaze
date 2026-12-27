@@ -19,16 +19,16 @@ use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 /// The bytes of one stub.
-pub const LEN: usize = 40;
+pub(crate) const LEN: usize = 40;
 /// Where the stub's two literal words are: the address of the run's [`Stops`], then of
 /// [`stopped`]. Placement fills them (place.rs `Target::Stops`, `Target::Stop`).
-pub const STOPS_AT: u32 = 24;
-pub const STOP_AT: u32 = 32;
+pub(crate) const STOPS_AT: u32 = 24;
+pub(crate) const STOP_AT: u32 = 32;
 
 /// Stub `stub`'s code (AArch64, position-independent; the same bytes on any machine): a jump
 /// to [`stopped`] with the run's `Stops` in `x0` and `stub` in `x1`. Its caller's arguments
 /// are dropped: nothing reads them.
-pub const fn code(stub: u32) -> [u8; LEN] {
+pub(crate) const fn code(stub: u32) -> [u8; LEN] {
     let words: [u32; 6] = [
         // ldr x0, #24 (the first literal word)
         0x5800_0000 | (6 << 5),
@@ -60,14 +60,14 @@ pub const fn code(stub: u32) -> [u8; LEN] {
 /// What [`enter`] keeps of its caller for [`leave`]: `x19` to `x28`, `x29`, `x30`, `sp`, `d8`
 /// to `d15` (every register a callee preserves in the AArch64 procedure call standard).
 #[repr(C, align(16))]
-pub struct Jump([u64; 21]);
+pub(crate) struct Jump([u64; 21]);
 
 /// How the program was left: `stopped` is 0 when its entry returned (`value` is then what it
 /// returned in `x0`), 1 when a stub was called (`value` is the stub's number).
 #[repr(C)]
-pub struct Left {
-    pub value: u64,
-    pub stopped: u64,
+pub(crate) struct Left {
+    pub(crate) value: u64,
+    pub(crate) stopped: u64,
 }
 
 /// Calls `function(first, second)` (C convention, two integer-class words) after keeping the
@@ -154,10 +154,10 @@ pub(crate) unsafe extern "C" fn leave(jump: *const Jump, value: u64) -> ! {
 }
 
 /// The status of a process a stub ended from a thread that is not the entry's (below).
-pub const OTHER_THREAD_STATUS: i32 = 101;
+pub(crate) const OTHER_THREAD_STATUS: i32 = 101;
 
 /// One run's stops: where its entry was called from, and each stub's refusal in words.
-pub struct Stops {
+pub(crate) struct Stops {
     jump: UnsafeCell<Jump>,
     /// The thread [`Stops::run`] is on (`pthread_self`, as an integer); 0 before a run.
     #[cfg(target_arch = "aarch64")]
@@ -167,7 +167,7 @@ pub struct Stops {
 }
 
 impl Stops {
-    pub fn new(said: Box<[Box<str>]>) -> Stops {
+    pub(crate) fn new(said: Box<[Box<str>]>) -> Stops {
         Stops {
             jump: UnsafeCell::new(Jump([0; 21])),
             #[cfg(target_arch = "aarch64")]
@@ -192,7 +192,7 @@ impl Stops {
     /// integer-class parameters (none, bstd's host table, or a C `main`'s `argc` and `argv`),
     /// whose stubs were placed with this `Stops`' address; whatever `first` and `second` point
     /// to stays alive until this returns; one run at a time uses a `Stops`.
-    pub unsafe fn run(&self, function: usize, first: usize, second: usize) -> Option<Left> {
+    pub(crate) unsafe fn run(&self, function: usize, first: usize, second: usize) -> Option<Left> {
         #[cfg(target_arch = "aarch64")]
         {
             // SAFETY: `pthread_self` has no precondition.
@@ -221,7 +221,7 @@ impl Stops {
 /// `stops` must point to the live, unmoved `Stops` of the current run. On
 /// the entry thread its jump buffer must belong to the active `enter`,
 /// and leaving must not skip any Rust frames requiring drop.
-pub unsafe extern "C" fn stopped(stops: *const Stops, stub: u64) -> ! {
+pub(crate) unsafe extern "C" fn stopped(stops: *const Stops, stub: u64) -> ! {
     // SAFETY: `stops` is the first literal word of a stub, which placement filled with the
     // address of the `Stops` the placed program owns (place.rs `Placed`), alive as long as
     // its code is mapped; only its `Sync` parts are read from another thread.

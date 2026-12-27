@@ -28,7 +28,6 @@
 //! filed for an earlier question is not read again, its digest is kept), so a body's read list
 //! takes the rows of each impl question it asked whatever body asked it first.
 
-use blaze_own::cap::VecCompat;
 use blaze_id::ContentId;
 use blaze_scope::items_record::buckets::{BucketKey, Head, NOT_FILED, NotFiled};
 
@@ -86,7 +85,7 @@ pub(super) struct ImplsCellReplay {
 }
 
 impl ImplsCellReplay {
-    pub(super) fn empty_in(alloc: blaze_own::Alloc<'static>) -> Self {
+    pub(super) fn empty_in(_alloc: blaze_own::Alloc<'static>) -> Self {
         Self {
             cells: CapVec::new(),
             root_crates: CapVec::new(),
@@ -193,7 +192,7 @@ fn int_bits_head(signed: bool, width: core::num::NonZeroU8) -> Result<(Head, Sha
 pub(super) fn heads_of_with_lib(
     shape: Shape,
     lib: &dyn Fn(ItemKey) -> Option<LibKey>,
-    alloc: blaze_own::Alloc<'static>,
+    _alloc: blaze_own::Alloc<'static>,
 ) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
     let mut out = CapVec::new();
     match classify_shape_head(&shape) {
@@ -253,7 +252,7 @@ impl BucketIndex {
     /// impls this call filed; refused by name where a bucket the question reads cannot be
     /// asked (no library key for its trait or self type, a crate with no key), never an empty
     /// filing that would answer "no impl" (D193 point 5).
-    pub fn admit_asked<'n, S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, home: Homes, ask: Ask) -> Result<usize, AdmitError> {
+    pub(crate) fn admit_asked<'n, S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, home: Homes, ask: Ask) -> Result<usize, AdmitError> {
         if !self.is_lazy() || self.no_rows || !names.has_buckets() {
             return Ok(0);
         }
@@ -394,7 +393,7 @@ impl BucketIndex {
     /// [`Buckets::admit`] files a crate's rows: by the row (`file_row`: the reader's names
     /// resolve what the writer's did not), else by the header's text.
     fn file_unfiled<'n, S: NamesSource<'n>>(&mut self, names: S, krate: usize, rows: &[(ImplRow<'n>, NotFiled)]) {
-        let mut plain = { let alloc = self.indexed.alloc;
+        let mut plain = { let _alloc = self.indexed.alloc;
             CapVec::with_capacity(rows.len())
         };
         for (row, why) in rows.iter() {
@@ -440,7 +439,7 @@ impl BucketIndex {
 
     /// What the answered trait question read, sorted: each (crate, bucket) with its digest
     /// (module docs). Empty before the question is asked, and where no bucket index is read.
-    pub fn trait_reads(&self, trait_: ItemKey, shape: Shape) -> OwnedVec<'static, BucketRead> {
+    pub(crate) fn trait_reads(&self, trait_: ItemKey, shape: Shape) -> OwnedVec<'static, BucketRead> {
         let mut out: OwnedVec<'static, BucketRead> = Vec::new();
         self.with_trait_reads(trait_, shape, |own, shared| {
             let extra = shared.map_or(0, |(u, t)| u.len() + t.len());
@@ -457,13 +456,13 @@ impl BucketIndex {
     }
 
     /// What the answered inherent question at `shape` read, sorted.
-    pub fn inherent_reads(&self, shape: Shape) -> &[BucketRead] {
+    pub(crate) fn inherent_reads(&self, shape: Shape) -> &[BucketRead] {
         self.indexed.inherent_reads.get(&shape).map_or(&[], |entry| entry.own.as_slice())
     }
 
     /// Every question answered by bucket, sorted: what a real check asked, to be asked again
     /// of another source (tests/front2_tables_core.rs).
-    pub fn asked(&self) -> Vec<Ask, Global> {
+    pub(crate) fn asked(&self) -> Vec<Ask, Global> {
         let mut out: Vec<Ask, Global> = Vec::with_capacity_in(self.indexed.trait_reads.len() + self.indexed.inherent_reads.len(), Global);
         out.extend(self.indexed.trait_reads.keys().map(|(t, s)| Ask::Trait(*t, *s)));
         out.extend(self.indexed.inherent_reads.keys().map(|s| Ask::Inherent(*s)));
@@ -473,29 +472,29 @@ impl BucketIndex {
 
     /// How many impls were filed from a bucket of an items record: no impl row decoded to file
     /// them, no text opened.
-    pub fn filed_from_index(&self) -> u32 {
+    pub(crate) fn filed_from_index(&self) -> u32 {
         self.indexed.from_index
     }
 
     /// How many (crate, bucket) pairs were looked up in their crate's items record: each at
     /// most once per [`Buckets`], whatever questions read it, so N questions over one bucket
     /// look it up once.
-    pub fn bucket_lookups(&self) -> u32 {
+    pub(crate) fn bucket_lookups(&self) -> u32 {
         self.indexed.lookups
     }
 
     /// How many questions [`Buckets::admit_asked`] answered by bucket.
-    pub fn bucket_asks(&self) -> u32 {
+    pub(crate) fn bucket_asks(&self) -> u32 {
         self.indexed.asks
     }
 
     /// How many crates were asked by bucket (each had its unfiled list filed).
-    pub fn crates_asked(&self) -> usize {
+    pub(crate) fn crates_asked(&self) -> usize {
         self.indexed.unfiled.len()
     }
 
     /// The crates asked by bucket, by index, sorted (what [`Self::crates_asked`] counts).
-    pub fn crates_asked_sorted(&self) -> OwnedVec<'static, usize> {
+    pub(crate) fn crates_asked_sorted(&self) -> OwnedVec<'static, usize> {
         let mut out = Vec::new();
         out.extend(self.indexed.unfiled.keys().copied());
         out.sort_unstable();
@@ -504,7 +503,7 @@ impl BucketIndex {
 
     /// The unfiled impls met in the crates asked, by why their record's writer did not file
     /// them: (class, count), in [`NotFiled`]'s order.
-    pub fn not_filed(&self) -> [(&'static str, u32); NOT_FILED.len()] {
+    pub(crate) fn not_filed(&self) -> [(&'static str, u32); NOT_FILED.len()] {
         let mut out = [("", 0u32); NOT_FILED.len()];
         for (slot, pair) in out.iter_mut().zip(NOT_FILED.into_iter().zip(self.indexed.not_filed)) {
             *slot = pair;

@@ -113,7 +113,7 @@ where
         return formatted;
     }
     let lib_path = {
-        let alloc = lib_paths.1;
+        let _alloc = lib_paths.1;
         *lib_paths.0.entry(tabled).or_insert_with(|| {
             let lib = records.key_beginning(tabled.0.to_be_bytes())?;
             let item = blaze_ladder::front2::item_shown::ItemShown::of_lib(records, lib);
@@ -579,7 +579,7 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
     shared: SharedAlloc<'static>,
 ) -> String<SharedAlloc<'static>> {
     let cached = {
-        let alloc = shared.local();
+        let _alloc = shared.local();
         lib_paths.entry(tabled).or_insert_with(|| {
             let lib = records.key_beginning(tabled.0.to_be_bytes())?;
             let item = blaze_ladder::front2::item_shown::ItemShown::of_lib(records, lib);

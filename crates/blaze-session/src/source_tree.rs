@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 pub(crate) use blaze_cas::lthash::LtHash;
 use blaze_ids::ContentId;
-use blaze_own::{DropWith, Heap, LinearGuard};
+use blaze_own::Heap;
 use blaze_zir::Edition;
 use blaze_mem::Frame;
 use parking_lot::RwLock;
@@ -329,7 +329,7 @@ impl WorkspaceOverlay {
             );
             self.stats.overlay_delta_hits += 1;
             self.stats.drained_files += 1;
-            self.stats.drained_items += (items.len() as u64);
+            self.stats.drained_items += items.len() as u64;
             rows.push(DeltaRow {
                 #[cfg(test)]
                 path,
@@ -586,7 +586,7 @@ impl SourceTree {
         // A local tree answers only files supplied explicitly by a caller.
         match self.lookup_visible_file(&guard, norm) {
             Lookup::Hit(Some((bytes, meta))) => Lookup::Hit(Some(virtual_file_meta(
-                (bytes.len() as u64),
+                bytes.len() as u64,
                 &meta.content_id,
                 meta.stamp,
             ))),
@@ -791,7 +791,7 @@ impl SourceTree {
                         .map(|(name, is_dir)| (name.as_str(), *is_dir));
                     let (flags, id) = sweep::listing_id(Some(filtered));
                     let stamp = if flags & sweep::ABSENT == 0 {
-                        Some(virtual_stamp((entries.len() as u64), &id))
+                        Some(virtual_stamp(entries.len() as u64, &id))
                     } else {
                         None
                     };
@@ -813,7 +813,7 @@ impl SourceTree {
             Lookup::Hit(Some((bytes, meta))) => {
                 let stamp = meta
                     .stamp
-                    .or_else(|| Some(virtual_stamp((bytes.len() as u64), &meta.content_id)));
+                    .or_else(|| Some(virtual_stamp(bytes.len() as u64, &meta.content_id)));
                 Lookup::Hit(Some((stamp, meta.content_id)))
             }
             Lookup::Hit(None) => Lookup::Hit(None),
@@ -966,9 +966,8 @@ fn virtual_dir_meta(dir: &str) -> sweep::Stat {
 #[cfg(test)]
 mod tests {
     use super::{
-        ActiveSourceTreeGuard, Arc, BTreeMap, BTreeSet, BaseTree, CheckoutBinding,
-        ContentId, Edition, ItemDelta, Lookup, LtHash, RustFile, SourceTree,
-        active_source_tree, file_contribution, sweep,
+        ActiveSourceTreeGuard, Arc, BTreeMap, BaseTree,
+        ContentId, Edition, ItemDelta, LtHash, RustFile, SourceTree, file_contribution, sweep,
     };
     use blaze_own::testing::heap as test_heap;
 

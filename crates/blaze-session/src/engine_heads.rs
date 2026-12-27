@@ -1494,7 +1494,7 @@ impl HeadsStage {
 /// answer keeps (`record`), so every body reads one shelf holding every crate. A crate whose
 /// task failed, or that has no row, is left off: a body asking it fails naming the crate
 /// (buckets/records.rs `NoTables`), never answered from less (rule 3).
-pub(crate) fn complete(store: &mut dyn crate::store::Store<'_>, names: &NamesStage<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, shelf: &mut ImplShelf, record: &dyn Fn(Name) -> Result<Option<Key>, CliError>, view: View<'_, '_>, frame: &Frame) -> Result<u32, CliError> {
+pub(crate) fn complete(store: &mut dyn crate::store::Store<'_>, names: &NamesStage<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, shelf: &mut ImplShelf, record: &dyn Fn(Name) -> Result<Option<Key>, CliError>, view: View<'_, '_>, _frame: &Frame) -> Result<u32, CliError> {
     let Some(world) = names.names.as_ref() else { return Ok(0) };
     let mut read_back = 0u32;
     let list = world.list();
@@ -2024,6 +2024,7 @@ pub(crate) fn no_units_out(name: Name) -> ContentId {
     ContentId::of(HEAD_NO_UNIT_DOMAIN, &name.subject.0)
 }
 
+#[cfg(test)]
 /// The cell of a head in the task of the outline entry that covers it: by what the entry's text
 /// names it (the want's kind, the item's name, an impl fn's name), never by its checker key. A
 /// crate's item keys are of the unit that holds it: `b`'s view of `a` (a dependency's unit) keys
@@ -2560,12 +2561,12 @@ pub(crate) struct Owners<'s> {
 impl<'s> Owners<'s> {
     /// `over`: the crates the readers' records are opened over, in their order; `listings`: the
     /// request's table ([`HeadsStage::listings`]).
-    pub(crate) fn new(subjects: &'s Subjects, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, g: Alloc<'static>) -> Owners<'s> {
+    pub(crate) fn new(subjects: &'s Subjects, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, _g: Alloc<'static>) -> Owners<'s> {
         Owners { subjects, body_indexes: None, over, listings, filled: blaze_own::cap::Vec::new() }
     }
 
     /// Share the immutable file inventory and the member's reader-order prefix index.
-    pub(crate) fn for_bodies(subjects: &'s SubjectDigests<'s>, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, g: Alloc<'static>, first: &'s FirstByPrefix) -> Owners<'s> {
+    pub(crate) fn for_bodies(subjects: &'s SubjectDigests<'s>, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, _g: Alloc<'static>, first: &'s FirstByPrefix) -> Owners<'s> {
         Owners { subjects: subjects.rows, body_indexes: Some((subjects, first)), over, listings, filled: blaze_own::cap::Vec::new() }
     }
 
@@ -2869,7 +2870,7 @@ pub(crate) struct SubjectDigests<'s> {
 }
 
 impl<'s> SubjectDigests<'s> {
-    pub(crate) fn new(rows: &'s Subjects, alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new(rows: &'s Subjects, _alloc: SharedAlloc<'static>) -> Self {
         Self { rows, slots: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
@@ -3642,11 +3643,13 @@ impl ListingsShown {
         }
     }
 
+    #[cfg(test)]
     /// The listings held, sorted by key.
     pub(crate) fn shown(&self) -> &[(ContentId, ContentId, ContentId)] {
         &self.rows[..usize::from(self.len)]
     }
 
+    #[cfg(test)]
     /// The listing under (`krate`, `files`): its rows' digest, if held.
     pub(crate) fn at(&self, krate: ContentId, files: ContentId) -> Option<ContentId> {
         self.shown().iter().find(|(k, f, _)| *k == krate && *f == files).map(|(_, _, digest)| *digest)

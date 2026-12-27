@@ -24,7 +24,6 @@
 //! owned_reads_tests.rs shows a cell's reads from a shared source equal its reads from a source
 //! that froze it alone, and that the plant breaks the equality.
 
-use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 
 use blaze_id::ItemKey;
@@ -54,9 +53,9 @@ pub trait ReadOwners {
 }
 
 /// The most owners one recorder keeps (rule 18): a job's distinct cells.
-pub const MOST_OWNERS: usize = 1 << 20;
+pub(crate) const MOST_OWNERS: usize = 1 << 20;
 /// The deepest owner stack: a head task's own cell, then a source's whole making stack.
-pub const MOST_DEPTH: usize = MOST_MAKING + 1;
+pub(crate) const MOST_DEPTH: usize = MOST_MAKING + 1;
 
 /// Who a read is kept under: the rule, or the planted bug of the tests.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -154,23 +153,27 @@ impl<'a> OwnedRecorder<'a> {
         }
     }
 
+    #[cfg(test)]
     /// How many binding cell keys it derived: one per distinct binding read.
-    pub fn binding_keys_derived(&self) -> u64 {
+    pub(crate) fn binding_keys_derived(&self) -> u64 {
         self.binding_keys.borrow().derived()
     }
 
+    #[cfg(test)]
     /// Reads offered so far, repeats too.
-    pub fn offered(&self) -> u64 {
+    pub(crate) fn offered(&self) -> u64 {
         self.offered.get()
     }
 
+    #[cfg(test)]
     /// How many owners it keeps.
-    pub fn owners(&self) -> usize {
+    pub(crate) fn owners(&self) -> usize {
         self.slots.borrow().len()
     }
 
+    #[cfg(test)]
     /// Whether `cell` owns a read (was entered and read something, or was entered at all).
-    pub fn has(&self, cell: Want) -> bool {
+    pub(crate) fn has(&self, cell: Want) -> bool {
         self.by_owner.borrow().contains_key(&want_bytes(cell))
     }
 
@@ -261,7 +264,7 @@ impl<'a> OwnedRecorder<'a> {
             self.broken.set(Some(OwnedError::Owners { most: MOST_OWNERS }));
             return None;
         };
-        { let alloc = self.alloc;
+        { let _alloc = self.alloc;
             slots.push(Slot { reads: Vec::new(), mod_blooms: Vec::new(), full: false });
             self.by_owner.borrow_mut().insert(key, at);
         }
@@ -323,7 +326,7 @@ impl ReadOwners for OwnedRecorder<'_> {
 }
 
 impl OwnedRecorder<'_> {
-    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>, alloc: Alloc<'_>) {
+    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>, _alloc: Alloc<'_>) {
         self.offered.set(self.offered.get().saturating_add(1));
         if self.broken.get().is_some() {
             return;
@@ -450,7 +453,7 @@ impl ReadOwners for BothOwners<'_, '_> {
 #[cfg(test)]
 mod mod_bloom_tests {
     use super::{
-        BothOwners, Covariant, ItemKey, NameCell, Namespace, OwnedError, OwnedRecorder,
+        BothOwners, ItemKey, NameCell, Namespace, OwnedError, OwnedRecorder,
         OwnedRecorderOpts, Owning, ReadOwners, ReadSink, TableRead, Vec, Want,
     };
     use blaze_id::ContentId;

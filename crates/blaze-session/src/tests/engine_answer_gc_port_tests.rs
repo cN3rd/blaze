@@ -1,7 +1,7 @@
 use super::{ContentId, Key};
 use crate::store::{Facts, Home, HomeRoot};
 use blaze_cas::plain::{Liveness, Settings};
-use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
+use blaze_keyed::kind::{Namespace, ReservedTag};
 
 #[test]
 fn multi_hop_engine_answer_survives_gc_and_recovers_evicted_payloads() {

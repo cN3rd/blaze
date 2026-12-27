@@ -16,7 +16,6 @@
 #![feature(btreemap_alloc)]
 #![feature(str_as_str)]
 
-pub use blaze_build::compiled_world;
 
 pub mod argv;
 pub mod body_ids;
@@ -25,8 +24,9 @@ mod class_chain;
 mod clone_shim;
 pub mod code_records;
 pub mod crates;
-pub mod declared_names;
-pub mod direct_comptime;
+pub(crate) mod declared_names;
+#[cfg(test)]
+pub(crate) mod direct_comptime;
 mod emit_class;
 mod fn_item_resolve;
 mod fn_shim;
@@ -47,10 +47,11 @@ pub mod resolve;
 pub mod run;
 pub mod scope;
 pub mod seam;
-pub mod stub;
+pub(crate) mod stub;
 pub mod symbols;
 pub mod tls_index;
-pub mod toolchain_image;
+#[cfg(test)]
+pub(crate) mod toolchain_image;
 pub mod trap;
 
 #[cfg(test)]

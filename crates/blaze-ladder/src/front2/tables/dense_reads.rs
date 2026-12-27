@@ -5,7 +5,6 @@ use core::hash::{BuildHasher, Hash};
 use core::mem::size_of;
 
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::Covariant;
 
 use super::recorder::{MOST_READS, ReadKey, TableRead};
 
@@ -24,7 +23,7 @@ pub(super) struct CoarseBitset {
 }
 
 impl<'a> CoarseBitset {
-    fn new(alloc: Alloc<'a>) -> Self {
+    fn new(_alloc: Alloc<'a>) -> Self {
         Self { inline: [0; INLINE_WORDS], spill: Vec::new(), touched: Vec::new() }
     }
 
@@ -83,7 +82,7 @@ pub(super) struct DenseReadIndex<K> {
 }
 
 impl<'a, K: Copy + Eq + Hash> DenseReadIndex<K> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Self {
+    pub(super) fn new(_alloc: Alloc<'a>) -> Self {
         Self {
             inline: None,
             small: 0,
@@ -227,7 +226,7 @@ impl<'a> BodyReadScratch {
     }
 
     /// Heap capacity in bytes, including retained empty buffers.
-    pub fn bytes(&self) -> u64 {
+    pub(crate) fn bytes(&self) -> u64 {
         self.seen.bytes() + self.mapped.bytes() + self.coarse.bytes()
     }
 

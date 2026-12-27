@@ -37,7 +37,7 @@ pub enum AdtUnmade {
 /// A [`HeadError`] by its variant; an item's own refusal ([`HeadError::Item`]) with its
 /// [`Why`]'s variant and the item-relative range it names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HeadClass {
+pub(crate) enum HeadClass {
     NoText,
     Cfg,
     NotAHead(&'static str),
@@ -54,7 +54,7 @@ pub enum HeadClass {
 /// A [`Why`] by its variant (the boxed words stay with the error; the variant and the range
 /// name the class and the place).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WhyClass {
+pub(crate) enum WhyClass {
     Need,
     Unsupported(&'static str),
     Program,
@@ -78,7 +78,7 @@ fn range_of(r: &Range) -> Option<(u32, u32)> {
 impl HeadClass {
     /// The class of `e`: every variant named, no catch-all (a new variant is a compile error
     /// here, so it gets its own name).
-    pub fn of(e: &HeadError) -> HeadClass {
+    pub(crate) fn of(e: &HeadError) -> HeadClass {
         match e {
             HeadError::NoText(_) => HeadClass::NoText,
             HeadError::Cfg(_) => HeadClass::Cfg,

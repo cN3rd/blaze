@@ -23,7 +23,6 @@ use blaze_drive::record::Stored as Record;
 use blaze_engine::StoredPages;
 use blaze_id::CrateItemKey;
 use blaze_ladder::front2::buckets::{ShelfError, ShelfSource, check_framed, impl_tables_name};
-use blaze_own::SharedAlloc;
 
 use crate::engine_answer::Stored;
 
@@ -90,7 +89,7 @@ pub(crate) struct StoredShelf<'p, 'a> {
 }
 
 impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
-    pub(crate) fn new(stored: &'p Stored<'a>, heap: &'static blaze_own::Heap) -> StoredShelf<'p, 'a> {
+    pub(crate) fn new(stored: &'p Stored<'a>, _heap: &'static blaze_own::Heap) -> StoredShelf<'p, 'a> {
         StoredShelf {
             stored,
             found: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),

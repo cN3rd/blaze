@@ -35,7 +35,7 @@ pub enum FnLang {
 
 /// The symbol of bstd's hosted entry, `extern "C" fn(*const HostTable) -> i32`
 /// (crates/blaze-std/src/wire.rs): a program exporting it is started by the host.
-pub const HOSTED_START: &str = "bstd_hosted_start";
+pub(crate) const HOSTED_START: &str = "bstd_hosted_start";
 
 /// Where an item is: its file and its first byte there. A refusal's range is relative to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +46,7 @@ pub struct At {
 
 /// The value of an integer, byte or char literal's text (`0x2a`, `42u8`, `b'*'`, `'*'`), sign
 /// dropped; `None` for what is no such literal.
-pub fn int_value(text: &str) -> Option<u128> {
+pub(crate) fn int_value(text: &str) -> Option<u128> {
     let text = text.trim().trim_start_matches('-').trim();
     if let Some(quoted) = text.strip_prefix("b'") {
         let inner = quoted.strip_suffix('\'')?;
@@ -314,11 +314,11 @@ pub enum FnKind {
 /// pattern, sorted (ids ascend as they are pushed).
 #[derive(Default)]
 pub struct LitTexts {
-    pub text: String,
-    pub exprs: Vec<tc::ExprId, Global>,
-    pub expr_ranges: Vec<tc::Range, Global>,
-    pub pats: Vec<tc::PatId, Global>,
-    pub pat_ranges: Vec<tc::Range, Global>,
+    pub(crate) text: String,
+    pub(crate) exprs: Vec<tc::ExprId, Global>,
+    pub(crate) expr_ranges: Vec<tc::Range, Global>,
+    pub(crate) pats: Vec<tc::PatId, Global>,
+    pub(crate) pat_ranges: Vec<tc::Range, Global>,
 }
 
 /// The plain name of an item kind the front end refuses.
@@ -522,7 +522,7 @@ mod tests {
     #[test]
     fn repr_resolves_zir_hints_using_original_tokens() {
         use super::{ReprAttrs, repr_parts};
-        use blaze_own::DropWith;
+
         use blaze_zir::{ZirFile, repr_flags};
 
         let alloc = blaze_own::testing::heap().alloc();

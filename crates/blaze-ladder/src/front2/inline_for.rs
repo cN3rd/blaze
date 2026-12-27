@@ -9,7 +9,6 @@
 //!   (`specialize_generic_inline_fors`), creating a specialized `FnHead` + unrolled `Body` +
 //!   `Checked` and reaching every newly discovered callee.
 
-use blaze_own::cap::VecCompat;
 use blaze_build::layout::{LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, Tail, ValidRange};
 use blaze_driver::world_hooks::FnAuthority;
 use hashbrown::HashMap as Map;
@@ -38,32 +37,32 @@ use super::spell::Spelling;
 use super::types::{Heads as _, SelfTy};
 
 /// Maximum nested `inline for` unrolling rounds per body.
-pub const MAX_UNROLL_ROUNDS: usize = 8;
+pub(crate) const MAX_UNROLL_ROUNDS: usize = 8;
 
 /// Maximum specialization worklist rounds across generic `inline for` functions.
-pub const MAX_SPEC_ROUNDS: usize = 32;
+pub(crate) const MAX_SPEC_ROUNDS: usize = 32;
 
 /// Maximum nodes compared/walked in one type traversal (bounds iterative worklists).
 pub(super) const MAX_TY_WALK: usize = 4096;
 
 /// One tabled specialization of a generic `inline for` function on `Front2Program`.
-pub struct SpecRow {
-    pub orig: ItemKey,
-    pub args: OwnedVec<'static, PTy>,
-    pub row: usize,
+pub(crate) struct SpecRow {
+    pub(crate) orig: ItemKey,
+    pub(crate) args: OwnedVec<'static, PTy>,
+    pub(crate) row: usize,
 }
 
 /// One specialized generic `inline for` body before it is tabled on `Front2Program`.
-pub struct SpecializedBody<'n> {
-    pub orig: ItemKey,
-    pub args: OwnedVec<'static, PTy>,
-    pub spec_key: ItemKey,
-    pub body: Body<'n>,
-    pub checked: Checked<'static>,
+pub(crate) struct SpecializedBody<'n> {
+    pub(crate) orig: ItemKey,
+    pub(crate) args: OwnedVec<'static, PTy>,
+    pub(crate) spec_key: ItemKey,
+    pub(crate) body: Body<'n>,
+    pub(crate) checked: Checked<'static>,
 }
 
 /// Structural equality of two `PTy` argument slices stored in possibly distinct `PTys` tables.
-pub fn args_equal(
+pub(crate) fn args_equal(
     a_tys: PTys<'_>,
     a_args: &[PTy],
     b_tys: PTys<'_>,
@@ -210,7 +209,7 @@ pub fn args_equal(
 }
 
 /// Checks whether `root` in `tys` contains no generic parameters, inference holes, or errors.
-pub fn is_ground_ty(tys: PTys<'_>, root: PTy, alloc: Alloc<'_>) -> bool {
+pub(crate) fn is_ground_ty(tys: PTys<'_>, root: PTy, alloc: Alloc<'_>) -> bool {
     {
         let mut stack = Vec::with_capacity(16);
         let mut kids = Vec::new();
@@ -255,7 +254,7 @@ impl Extend<PTy> for TypeChildren<'_, '_> {
 
 /// Copies `root` from `from` into `into`, optionally substituting `Param(i)` / `ConstParam(i)`
 /// with `subst[i]` (already in `into`), registering record schemas as met.
-pub fn copy_ty_into(
+pub(crate) fn copy_ty_into(
     from: PTys<'_>,
     root: PTy,
     into: &mut PortableTys<'static>,
@@ -3095,7 +3094,7 @@ fn expanded_body_preserves_infrastructure_failures() {
 }
 
 /// Iteratively unrolls concrete loops in place. Generic loops remain for specialization.
-pub fn expand_concrete_body<'n, S: NamesSource<'n>>(
+pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     prepared: &Prepares<'n>,
     body: &mut Body<'n>,
@@ -3472,7 +3471,7 @@ pub fn expand_concrete_body<'n, S: NamesSource<'n>>(
 /// Checks `body`, iteratively unrolling any concrete `inline for` loops before running the final
 /// `check_body`. If all remaining `inline for` iterables depend on generic parameters, checks
 /// the body as-is so generic specialization can expand each concrete call site later.
-pub fn unroll_concrete_body<'n, S: NamesSource<'n>>(
+pub(crate) fn unroll_concrete_body<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     prepared: &Prepares<'n>,
     body: &mut Body<'n>,
@@ -4604,7 +4603,7 @@ fn specialize_one_imported<'n, S: NamesSource<'n>>(
 /// `ground_args` (interned in `ground_tys`), unrolling all now-concrete `inline for` loops
 /// and checking the resulting monomorphic body. Returns `Ok(None)` if `ground_args` is empty
 /// or contains a non-ground type.
-pub fn specialize_one_generic_inline_for<'n, S: NamesSource<'n>>(
+pub(crate) fn specialize_one_generic_inline_for<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     prepared: &Prepares<'n>,
     orig_key: ItemKey,
@@ -4636,7 +4635,7 @@ type ConcreteCall = (ItemKey, Vec<PTy>);
 /// Discovers every concrete call `(callee, concrete_args)` targeting any reached generic
 /// `inline for` function, specializes & unrolls each concrete instance, and reaches all newly
 /// discovered callees into `census`.
-pub fn specialize_generic_inline_fors<'n>(
+pub(crate) fn specialize_generic_inline_fors<'n>(
     r: &mut Records<'_, 'n>,
     prepared: &Prepares<'n>,
     mains: &[Body<'n>],
@@ -4839,12 +4838,11 @@ pub fn specialize_generic_inline_fors<'n>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+
 use super::{
-        AggShape, Alloc, Covariant, FieldLayouts, FieldSpec, InlineForKind, InlineForSpellings,
-        ItemKey, Mutbl, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, fields_meta_site,
-        format_into, parse_tag_attr_str, render_fields_unrolled, render_zip_unrolled,
-        retain_outermost_sites, synth_spec_key, tc, with_adt_spellings, write_ascii_lower,
+        AggShape, Alloc, FieldLayouts, FieldSpec, InlineForKind,
+        ItemKey, Mutbl, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, fields_meta_site, parse_tag_attr_str, render_fields_unrolled, render_zip_unrolled,
+        retain_outermost_sites, synth_spec_key, tc, write_ascii_lower,
         write_kebab_case, write_screaming_case, write_snake_case, zip_fields_match,
     };
     use crate::refusal::SourceFile;

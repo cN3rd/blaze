@@ -44,7 +44,7 @@ use super::world_items::{BodyWorld, Fill, Gap};
 
 /// Why a projection reached by a constant's types was not normalized.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProjectionWhy {
+pub(crate) enum ProjectionWhy {
     /// The solver refused (its error), or gave no type (`None`).
     Solver(Option<tc::ResolveError>),
     /// The trait is not an item of a library (a trait declared in a body): no world is made
@@ -57,12 +57,12 @@ pub enum ProjectionWhy {
 
 /// The projection `<self_ty as trait_>::name` that has no ground form, and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProjectionRefused {
-    pub trait_: ItemKey,
-    pub name: tc::Name,
+pub(crate) struct ProjectionRefused {
+    pub(crate) trait_: ItemKey,
+    pub(crate) name: tc::Name,
     /// `Self`'s node at the asked arguments (`None`: no arguments).
-    pub self_ty: Option<tc::PNode>,
-    pub why: ProjectionWhy,
+    pub(crate) self_ty: Option<tc::PNode>,
+    pub(crate) why: ProjectionWhy,
 }
 
 impl core::fmt::Display for ProjectionRefused {

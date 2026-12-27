@@ -1,9 +1,11 @@
 //! Bounded chunk walks over disjoint ranges and mutable slices.
 
 use std::num::NonZeroU32;
+#[cfg(test)]
 use std::ops::Range;
 
-pub fn for_each_range<E>(
+#[cfg(test)]
+pub(crate) fn for_each_range<E>(
     len: usize,
     grain: usize,
     mut work: impl FnMut(Range<usize>) -> Result<(), E>,
@@ -14,17 +16,7 @@ pub fn for_each_range<E>(
     Ok(())
 }
 
-pub fn for_each_range_with<S, E>(
-    len: usize,
-    grain: usize,
-    init: impl FnOnce() -> Result<S, E>,
-    mut work: impl FnMut(Range<usize>, &mut S) -> Result<(), E>,
-) -> Result<(), E> {
-    let mut state = init()?;
-    for_each_range(len, grain, |range| work(range, &mut state))
-}
-
-pub fn for_each_mut<T, E>(
+pub(crate) fn for_each_mut<T, E>(
     items: &mut [T],
     grain: usize,
     mut work: impl FnMut(usize, &mut [T]) -> Result<(), E>,
@@ -35,7 +27,7 @@ pub fn for_each_mut<T, E>(
     Ok(())
 }
 
-pub fn for_each_mut_with<T, S, E>(
+pub(crate) fn for_each_mut_with<T, S, E>(
     items: &mut [T],
     grain: usize,
     init: impl FnOnce() -> Result<S, E>,
@@ -45,7 +37,7 @@ pub fn for_each_mut_with<T, S, E>(
     for_each_mut(items, grain, |base, slice| work(base, slice, &mut state))
 }
 
-pub fn balanced_grain(len: usize, workers: NonZeroU32, min_grain: usize) -> usize {
+pub(crate) fn balanced_grain(len: usize, workers: NonZeroU32, min_grain: usize) -> usize {
     let leaves = (workers.get() as usize).saturating_mul(4).min(512).max(1);
     len.div_ceil(leaves).max(min_grain.max(1))
 }

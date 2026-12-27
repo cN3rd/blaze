@@ -50,7 +50,6 @@
 //! FLOOR (rule 67): a hit costs one hash of the key's inputs and one get; the floor of a miss
 //! is clang's own time on the misses spread over the workers, plus laying the package once.
 
-use blaze_own::cap::VecCompat;
 use core::fmt::{self, Display};
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::io::{Read as _, Write as _};
@@ -66,7 +65,6 @@ use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use indexmap::IndexMap as OrderMap;
 use blaze_ids::{ContentId, Hasher};
-use blaze_ladder::Covariant;
 use blaze_own::Alloc;
 use blaze_own::cap::String;
 use blaze_proc_macro::clang_shelf::{EnsureClangShelfOpts, ShelfMode, ensure_clang_shelf};
@@ -1088,7 +1086,7 @@ impl<'a, 'p> ProducerIndex<'a, 'p> {
 fn dep_out<'p>(index: &mut ProducerIndex<'_, 'p>, guest: &str) -> Result<(ScriptIn<'p>, [u8; 32]), DepOut> {
     let out_dir_of = |script: &ScriptIn<'p>| crate::scripts::payload_parts(script.payload).and_then(|(_, record)| OutputsRef::open(record).ok());
     if !index.by_out.0.contains_key(guest) {
-        { let alloc = index.by_out.1;
+        { let _alloc = index.by_out.1;
             for &(at, script) in index.scripts.by_ref() {
                 let Some(opened) = out_dir_of(&script) else { continue };
                 let out = opened.out_dir();
@@ -1101,7 +1099,7 @@ fn dep_out<'p>(index: &mut ProducerIndex<'_, 'p>, guest: &str) -> Result<(Script
     }
     let r = *index.by_out.0.get(guest).ok_or(DepOut::NoProducer)?;
     if !index.by_crate.0.contains_key(&r) {
-        { let alloc = index.by_crate.1;
+        { let _alloc = index.by_crate.1;
             for &(at, built) in index.done.by_ref() {
                 index.by_crate.0.entry(at).or_insert(built);
                 if at == r {
@@ -1900,10 +1898,6 @@ mod checkout_tests {
 
         fn path(&self) -> &Path {
             self.0.as_path()
-        }
-
-        fn path_str(&self) -> &str {
-            self.0.to_str().expect("temp dir path is UTF-8")
         }
 
         fn write(&self, rel: &str, bytes: &[u8]) {

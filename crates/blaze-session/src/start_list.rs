@@ -205,10 +205,6 @@ pub(crate) struct Values {
 }
 
 impl Values {
-    /// The row's value bytes.
-    pub(crate) fn bytes(&self) -> &[u8] {
-        &self.bytes[..usize::from(self.len)]
-    }
 
     /// `values` cut into rows of at most [`VALUES_ROW`] bytes, in order; none for none.
     pub(crate) fn rows(values: &[u8]) -> impl ExactSizeIterator<Item = Values> + '_ {
@@ -282,21 +278,21 @@ impl AsRef<[u8; 32]> for Certificate {
 /// handed from main.rs's `Effect::StartProgram` site.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Today {
-    pub certificate: Certificate,
-    pub name: ListName,
+    pub(crate) certificate: Certificate,
+    pub(crate) name: ListName,
     /// The certificate's run tables (run_ids.rs `table_key`, run_names.rs `inputs_key`): read
     /// by the next run under this certificate, so named by the program root beside the list
     /// (store/roots.rs `keep_program`). Each certificate's root has its own lease.
-    pub tables: [CasKey; 2],
+    pub(crate) tables: [CasKey; 2],
 }
 
 /// One row: a function instance the parent answered, the code record's key it had then, and
 /// the record's id (its file in the records folder).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Row {
-    pub symbol: Symbol,
-    pub key: CodeKey,
-    pub record: RecordId,
+    pub(crate) symbol: Symbol,
+    pub(crate) key: CodeKey,
+    pub(crate) record: RecordId,
 }
 
 /// ONE FIRST ANSWER of a list as its writer hands it (finding 10): `data` (what its answer sent
@@ -311,10 +307,10 @@ pub(crate) struct Row {
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Group<'g> {
-    pub data: &'g [Datum],
-    pub named: &'g [Symbol],
-    pub values: &'g [u8],
-    pub code: Row,
+    pub(crate) data: &'g [Datum],
+    pub(crate) named: &'g [Symbol],
+    pub(crate) values: &'g [u8],
+    pub(crate) code: Row,
 }
 
 impl Group<'static> {
@@ -521,6 +517,7 @@ impl<'a> Rows {
     }
 }
 
+#[cfg(test)]
 /// The list of `groups` under `certificate` with the run's `head`, its bytes onto the end of
 /// `out` (the module's tables). Equal inputs, equal bytes; the bytes are [`VERSION`]'s, row for
 /// row (a group's data rows, its named rows, its values rows, its code row). Groups past
@@ -802,8 +799,8 @@ pub(crate) fn read<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> Result<ListView<'b>
     if open > 0 {
         return Err(ReadError::Dangling { rows: open });
     }
-    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in((count as usize), foldhash::fast::FixedState::default(), alloc);
-    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in((count as usize), foldhash::fast::FixedState::default(), alloc);
+    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in(count as usize, foldhash::fast::FixedState::default(), alloc);
+    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in(count as usize, foldhash::fast::FixedState::default(), alloc);
     for group in view.groups() {
         if !seen.insert(group.code().symbol.0) {
             return Err(ReadError::Twice { symbol: group.code().symbol });

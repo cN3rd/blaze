@@ -5,7 +5,6 @@
 //! accept `failure_policy: FailurePolicy` explicitly so no deep walk or runner can silently revert
 //! to fail-fast during a large sweep.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -16,7 +15,7 @@ use blaze_typeck::ItemKey;
 
 /// Hard cap on individually stored failure entries in [`WalkFailureCollector`] (Rule 18).
 /// Total failure count is still tracked accurately via `AtomicUsize` past this cap.
-pub const MAX_RECORDED_FAILURES: usize = 4_096;
+pub(crate) const MAX_RECORDED_FAILURES: usize = 4_096;
 
 /// Maximum sample function names displayed per unique crash signature in [`WalkFailureCollector::format_dedup_report`].
 const MAX_FUNCTIONS_PER_SIGNATURE: usize = 8;
@@ -27,7 +26,7 @@ const MAX_FUNCTIONS_PER_SIGNATURE: usize = 8;
 /// Intentionally does NOT derive `Default` so every internal API takes `failure_policy` explicitly.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-pub enum FailurePolicy {
+pub(crate) enum FailurePolicy {
     /// Continue scanning all remaining reachable items/tests after a failure or panic, reporting
     /// every failure grouped by deduplicated signature before exiting non-zero.
     KeepGoing = 0,
@@ -36,8 +35,9 @@ pub enum FailurePolicy {
 }
 
 impl FailurePolicy {
+    #[cfg(test)]
     /// Parses CLI `--on-failure=<POLICY>` strictly (Rule 3: refuses unknown spellings).
-    pub fn parse(raw: &str) -> Option<Self> {
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
         match raw {
             "keep-going" => Some(Self::KeepGoing),
             "fail-fast" => Some(Self::FailFast),
@@ -46,7 +46,7 @@ impl FailurePolicy {
     }
 
     #[inline]
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::KeepGoing => "keep-going",
             Self::FailFast => "fail-fast",
@@ -54,7 +54,7 @@ impl FailurePolicy {
     }
 
     #[inline]
-    pub const fn to_test_fail_fast(self) -> blaze_run::plan::FailFast {
+    pub(crate) const fn to_test_fail_fast(self) -> blaze_run::plan::FailFast {
         match self {
             Self::KeepGoing => blaze_run::plan::FailFast::Off,
             Self::FailFast => blaze_run::plan::FailFast::On,
@@ -62,7 +62,7 @@ impl FailurePolicy {
     }
 
     #[inline]
-    pub const fn from_test_fail_fast(ff: blaze_run::plan::FailFast) -> Self {
+    pub(crate) const fn from_test_fail_fast(ff: blaze_run::plan::FailFast) -> Self {
         match ff {
             blaze_run::plan::FailFast::Off => Self::KeepGoing,
             blaze_run::plan::FailFast::On => Self::FailFast,
@@ -84,7 +84,7 @@ struct WalkFailureEntry {
 ///
 /// Tracks total failures via lock-free [`AtomicUsize`] and stores up to [`MAX_RECORDED_FAILURES`]
 /// `(ItemKey, symbol_name, message)` records for deterministic deduplicated crash reporting.
-pub struct WalkFailureCollector {
+pub(crate) struct WalkFailureCollector {
     total_failures: CachePadded<AtomicUsize>,
     overflow_dropped: CachePadded<AtomicUsize>,
     allocation_dropped: AtomicUsize,
@@ -93,7 +93,7 @@ pub struct WalkFailureCollector {
 }
 
 impl WalkFailureCollector {
-    pub fn new_in(alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(alloc: SharedAlloc<'static>) -> Self {
         Self {
             total_failures: CachePadded::new(AtomicUsize::new(0)),
             overflow_dropped: CachePadded::new(AtomicUsize::new(0)),
@@ -105,7 +105,7 @@ impl WalkFailureCollector {
 
     /// Records one failing `(item, symbol, symbol_name, message)` entry and returns the updated
     /// total failure count.
-    pub fn record(
+    pub(crate) fn record(
         &self,
         item: ItemKey,
         symbol: [u8; 32],
@@ -137,18 +137,18 @@ impl WalkFailureCollector {
     }
 
     #[inline]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.total_failures.load(Ordering::Acquire)
     }
 
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Formats a crisp, deterministic deduplicated crash report grouped by panic/error signature
     /// (descending by hit count, tie-broken lexicographically) and returns `(total_failures, unique_signatures)`.
-    pub fn format_dedup_report(
+    pub(crate) fn format_dedup_report(
         &self,
         policy: FailurePolicy,
         out: &mut impl fmt::Write,
@@ -244,7 +244,7 @@ fn normalize_signature(raw: &str) -> &str {
 }
 
 /// Extracts a human-readable message from an arbitrary `std::panic::catch_unwind` payload.
-pub fn panic_payload_message(payload: &(dyn core::any::Any + Send)) -> &str {
+pub(crate) fn panic_payload_message(payload: &(dyn core::any::Any + Send)) -> &str {
     if let Some(s) = payload.downcast_ref::<&str>() {
         s
     } else if let Some(s) = payload.downcast_ref::<std::string::String>() {
@@ -260,7 +260,7 @@ pub fn panic_payload_message(payload: &(dyn core::any::Any + Send)) -> &str {
 /// - `FailurePolicy::FailFast`: records the first failing/panicking item and stops immediately.
 /// Returns the number of items attempted.
 #[cfg(test)]
-pub fn run_sweep_with_policy<I, F>(
+pub(crate) fn run_sweep_with_policy<I, F>(
     items: &[I],
     policy: FailurePolicy,
     collector: &WalkFailureCollector,

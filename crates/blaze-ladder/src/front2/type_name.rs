@@ -31,7 +31,7 @@ use super::item_shown::{shown_segments, write_impl_shown};
 use super::keys::{Keys, MemberKind, Origin, checker_of};
 use super::locals::LocalKind;
 use super::source::{MemberWant, NamesSource};
-use crate::guarded::{format_into, guard};
+use crate::guarded::format_into;
 
 struct ImplWriter<'s, 'a>(&'s mut String, Alloc<'a>);
 

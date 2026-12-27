@@ -126,17 +126,6 @@ fn item_cells_in<'a, A: core::alloc::Allocator + Copy>(
 
 const HEADS_DOMAIN: &str = "blaze-cli engine outline heads 1";
 
-/// The digest of every `Signature` part of an outline record, in order ([`HEADS`]).
-pub(crate) fn heads_of<A: core::alloc::Allocator + Copy>(record: &Record<A>) -> ContentId {
-    let mut h = blaze_ids::Hasher::new(HEADS_DOMAIN);
-    for part in record.parts.iter() {
-        if let (blaze_drive::Kind::Signature, blaze_drive::Locate::Source(source)) = (part.name.kind, part.locate) {
-            h.update(&part.name.subject.0).update(&source.0);
-        }
-    }
-    h.finish()
-}
-
 /// A `CrateScope` task's mark that it defines every cell of its record's cell table
 /// (blaze-scope names_cells.rs, the payload's `cells` section) beside its [`WHOLE`] cell: what
 /// lets a body keep a names read as its cell (engine_bodies.rs `widen`). A crate that defines

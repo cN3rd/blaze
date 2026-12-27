@@ -77,7 +77,6 @@
 //! (its own failure note's words) with what hangs from it.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::cell::RefCell;
 
@@ -518,6 +517,7 @@ impl<'m> Last<'m, '_> {
         self.blocks.binary_search_by_key(&name, |(at, _)| *at).ok().map(|at| self.blocks[at].1)
     }
 
+    #[cfg(test)]
     /// The stored refusal of the body `name` (a failure, an unchecked item or a refused borrow
     /// check), when the last request noted one: what `blaze why` says a standing refusal is
     /// (FR1: a refused body stands on its reads until one moves). A query over the block's
@@ -712,6 +712,7 @@ pub(crate) fn decode_in_frame<'b, 'a>(bytes: &'b [u8], frame: &'b Frame, alloc: 
     decode_raw(raw, alloc)
 }
 
+#[cfg(test)]
 /// The record `bytes` (raw `BEFB`/`BEFC` zero-copy, or `BZR1`-compressed), every block and entry
 /// checked. Prefer [`decode_in_frame`] on hot command paths so decompressed buffers are reclaimed
 /// with the command's frame.
@@ -765,6 +766,7 @@ pub(crate) fn head_notes<'m>(block: &'m [u8], each: &mut dyn FnMut(&'m str)) -> 
     Ok(())
 }
 
+#[cfg(test)]
 /// Each noted finding of `block`, in order (D164): the records a view or a test queries
 /// (tests/world_run.rs `noted`), read from the stored record, so a certificate's answer gives
 /// the same findings as the request that wrote it.
@@ -836,9 +838,6 @@ pub(crate) enum Rendering {
 }
 
 impl Rendering {
-    pub(crate) fn puts(self) -> u32 {
-        u32::from(matches!(self, Self::Published { .. }))
-    }
 }
 
 impl fmt::Display for Rendering {
@@ -2482,6 +2481,7 @@ impl<'m, 'f> ViewSlot<'m, 'f> {
         }
     }
 
+    #[cfg(test)]
     /// Entry point for the existing page-form certificate. A matching stream never
     /// opens the semantic lines record. A damaged semantic record takes the command's
     /// ordinary named Unreadable path before any bytes have been transferred.

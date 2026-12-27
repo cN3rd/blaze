@@ -24,12 +24,11 @@
 //! `blaze_zir::item_chain`; tests/front2_project_records.rs passes a chain without the
 //! enclosing entries' part and asserts the collision of two members of one name is refused.
 
-use blaze_own::cap::VecCompat;
 use blaze_zir::file_items::Outline;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::{Covariant, guard};
+use crate::guarded::guard;
 use blaze_scope::resolve::{At, Names};
 use blaze_surface::{FileItemsView, Item, ItemIndex, ItemKind};
 
@@ -133,7 +132,7 @@ pub enum Listing {
 /// Every body of the program's own crate (crate 0) over `names`, sorted by [`BodyRef`]: each
 /// free fn with a body, then each fn member of each impl and trait. A free fn's row that is
 /// also filed as a member is one body, the member.
-pub fn list_bodies<'n, 'a, S: BodySource<'n>>(names: S, alloc: Alloc<'a>) -> Vec<Listed<'n>> {
+pub(crate) fn list_bodies<'n, 'a, S: BodySource<'n>>(names: S, alloc: Alloc<'a>) -> Vec<Listed<'n>> {
     list_with(names, Listing::Fns, alloc)
 }
 
@@ -145,20 +144,6 @@ pub fn list_with<'n, 'a, S: BodySource<'n>>(names: S, listing: Listing, alloc: A
 /// Lists a crate's bodies in a shared names world.
 pub fn list_crate_with<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, alloc: Alloc<'a>) -> Vec<Listed<'n>> {
     list_in(names, krate, listing, None, alloc)
-}
-
-/// [`list_with`] of the items written in the files `files` alone (indexes of the program's own
-/// crate, any order): each fn, initializer and impl or trait member whose item (or container)
-/// is written in one of them ([`BodySource::written_in`], which reads no text), so an item of another
-/// file is never asked for its text. The one listing (rule 30): every listed body is the one
-/// [`list_with`] lists, with the same `at` and `entry`, for the bodies whose item or container is
-/// in `files`. A member's text is inside its container's text, one text per file or expansion,
-/// so a free row also filed as a member is in the same file as its container and is dropped as
-/// [`list_with`] drops it. A body a macro wrote at module level is placed in its expansion, in no
-/// file, and is not listed here (blaze-cli engine_member_rows.rs keeps what a check asks of
-/// those bodies, by the crate's records).
-pub fn list_files_with<'n, 'a, S: BodySource<'n>>(names: S, listing: Listing, files: &[u32], alloc: Alloc<'a>) -> Vec<Listed<'n>> {
-    list_in(names, 0, listing, Some(files), alloc)
 }
 
 /// The one listing of [`list_with`] and [`list_files_with`]: `files` `None` lists every item.
@@ -305,7 +290,7 @@ impl core::fmt::Display for ChainError<'_> {
 }
 
 /// How an entry's chain is computed: `blaze_zir::item_chain`, or a test's planted bug.
-pub type ChainOf<'c> = &'c dyn Fn(&Outline, &Item, &str) -> ContentId;
+pub(crate) type ChainOf<'c> = &'c dyn Fn(&Outline, &Item, &str) -> ContentId;
 
 /// The program's own bodies by (file, chain), sorted: a lookup is one binary search.
 pub struct ByChain<'n> {
@@ -358,7 +343,7 @@ impl<'n> ByChain<'n> {
 /// The index of `listed` (from [`list_bodies`] over the same `names`) by (file, chain), each
 /// chain computed by `chain` from the body's entry in its file's outline. Each file is
 /// outlined at most once; the rows and any outline made live in `alloc`.
-pub fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], chain: ChainOf<'_>, alloc: Alloc<'n>) -> Result<ByChain<'n>, ChainError<'n>> {
+pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], chain: ChainOf<'_>, alloc: Alloc<'n>) -> Result<ByChain<'n>, ChainError<'n>> {
     let mut placed = Vec::new();
     let mut unplaced = 0u32;
     for l in listed {
@@ -497,7 +482,7 @@ fn chain_rows<'n>(
 /// are refused with [`ChainError::Collision`]. Multiple distinct `BodyRef`s at the exact same
 /// `(file, chain, entry)` — produced when one physical file is mounted in multiple modules of the
 /// same crate via `#[path = "..."]` — are all preserved in deterministic `BodyRef` order.
-fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: u32, alloc: Alloc<'n>) -> Result<ByChain<'n>, ChainError<'n>> {
+fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: u32, _alloc: Alloc<'n>) -> Result<ByChain<'n>, ChainError<'n>> {
     rows.sort_unstable_by(|a, b| (a.0, &a.1.0, a.3, a.2).cmp(&(b.0, &b.1.0, b.3, b.2)));
     for pair in rows.windows(2) {
         if let [first, second] = pair {
@@ -513,8 +498,8 @@ fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: 
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of};
+
+use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
 
     fn key(byte: u8) -> LibKey {
         LibKey(ContentId([byte; 32]))

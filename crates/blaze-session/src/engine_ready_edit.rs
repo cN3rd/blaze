@@ -68,6 +68,7 @@ pub(crate) enum Driver {
 }
 
 impl Driver {
+    #[cfg(test)]
     pub(crate) fn parse(word: &str) -> Option<Driver> {
         match word {
             "phases" => Some(Driver::Phases),
@@ -755,12 +756,6 @@ impl Moved {
             None => blaze_engine::CellDelta::all(self.id),
         }
     }
-}
-
-/// The page that holds `name`'s row, cells and reader lists, read in place (never a header
-/// shard).
-pub(crate) fn page<'s, 'a>(stored: &'s Stored<'a>, name: Name) -> Result<Option<&'s VerifiedPage<'a>>, CliError> {
-    page_for(stored, name, blaze_engine::Ask::Unsaid)
 }
 
 /// [`page`] asked for `ask`'s purpose (engine_answer.rs `AskedByKind` tells asks by it).

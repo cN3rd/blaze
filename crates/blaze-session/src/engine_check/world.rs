@@ -2,7 +2,6 @@
 //! until the join. No frame packing, store lookup or drive-record decoding on this path.
 
 use blaze_own::cap::VecInCompat;
-use blaze_int::idx;
 use blaze_build::compiled_world::{
     CompiledWorldBuf, CompiledWorldBuilder, CompiledWorldView, HeadRow, NameRow, OutlineRow,
     item_key_from_content_id,
@@ -188,12 +187,12 @@ impl Final {
 impl<'a, Image> World<'a, Image> {
     pub(crate) fn head(&self, key: Key) -> Option<&'a [u8]> {
         let id = self.view.lookup_item(item_key_from_content_id(key.0))?;
-        (self.rows.get((id.0 as usize))?.0 == key).then(|| self.view.head_bytes(id))?
+        (self.rows.get(id.0 as usize)?.0 == key).then(|| self.view.head_bytes(id))?
     }
 
     pub(super) fn part(&self, key: Key) -> Option<Part> {
         let id = self.view.lookup_item(item_key_from_content_id(key.0))?;
-        let &(full, part) = self.rows.get((id.0 as usize))?;
+        let &(full, part) = self.rows.get(id.0 as usize)?;
         (full == key).then_some(part)?
     }
 }

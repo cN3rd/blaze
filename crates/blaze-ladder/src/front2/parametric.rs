@@ -5,13 +5,14 @@
 
 use core::cell::Cell;
 
+#[cfg(test)]
 use blaze_build::intrinsics::Which;
 use blaze_build::parametric_mono::{HeadParametricOracle, TargetAbi};
 use blaze_effects::Args;
 use blaze_ids::{ContentId, Hasher};
 use blaze_surface::Range;
 use blaze_typeck::{ItemKey, Name, PNode, PTy};
-pub use blaze_typeck::parametric::{ParametricBitMask as ParametricHeadFlags, type_index};
+pub(crate) use blaze_typeck::parametric::{ParametricBitMask as ParametricHeadFlags, type_index};
 use blaze_typeck::parametric::{
     LayoutDependenceMask, NominalIntrinsicKind, NominalOptOutMask, ParametricBodyEvidence, ParametricCalleeSummary,
     ParametricBodyUse, ParametricDecl, ParametricIntrinsic, ParametricProof, ParametricViolation,
@@ -28,19 +29,19 @@ const _: [(); 8] = [(); core::mem::size_of::<ParametricHeadFlags>()];
 
 /// Active attribute after cfg expansion. Keep the argument text only until name resolution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParametricAttr<'a> {
+pub(crate) enum ParametricAttr<'a> {
     Unmarked,
     All(Range),
     Named(&'a str, Range),
 }
 
 impl<'a> ParametricAttr<'a> {
-    pub fn recognizes(path: &str) -> bool {
+    pub(crate) fn recognizes(path: &str) -> bool {
         is_blaze_attr(path, "parametric") || path.trim() == "parametric"
     }
 
     /// Read one recognized attribute using the same ZIR argument forms as effects.
-    pub fn read(&mut self, args: Args<'a>, site: Range) -> Result<(), Why> {
+    pub(crate) fn read(&mut self, args: Args<'a>, site: Range) -> Result<(), Why> {
         if *self != Self::Unmarked {
             return Err(Why::Program("duplicate #[blaze::parametric]".into(), site));
         }
@@ -62,7 +63,7 @@ impl<'a> ParametricAttr<'a> {
     }
 
     /// Resolve a required subset against the same names as a written parameter type.
-    pub fn required(
+    pub(crate) fn required(
         self, arity: usize, params: &[(Name, u32)], consts: &[(u32, PTy)],
     ) -> Result<ParametricHeadFlags, ParametricViolation> {
         let mut flags = ParametricHeadFlags::from_raw(0);
@@ -146,40 +147,45 @@ impl<'a> ParametricAttr<'a> {
 }
 
 /// Companion of one immutable function row. A failed recheck revokes any earlier proof.
-pub struct ParametricHead {
+pub(crate) struct ParametricHead {
     key: ItemKey,
     decl: ParametricDecl,
     proof: Cell<Option<ParametricProof>>,
 }
 
 impl ParametricHead {
-    pub fn declaration(&self) -> ParametricDecl {
+    #[cfg(test)]
+    pub(crate) fn declaration(&self) -> ParametricDecl {
         self.decl
     }
 
+    #[cfg(test)]
     /// Supply the resolved uses of this exact body, including nested type arguments.
     /// An unmarked declaration has no required bits and gets the same inference pass.
-    pub fn check(&self, evidence: ParametricBodyEvidence<'_>) -> Result<ParametricProof, ParametricViolation> {
+    pub(crate) fn check(&self, evidence: ParametricBodyEvidence<'_>) -> Result<ParametricProof, ParametricViolation> {
         self.proof.set(None);
         let proof = check_parametric_body(self.decl, evidence)?;
         self.proof.set(Some(proof));
         Ok(proof)
     }
 
-    pub fn parametric_flags(&self) -> ParametricHeadFlags {
+    #[cfg(test)]
+    pub(crate) fn parametric_flags(&self) -> ParametricHeadFlags {
         self.proof.get().map_or(ParametricHeadFlags::from_raw(0), |p| p.parametric)
     }
 
+    #[cfg(test)]
     /// Extend the existing head reader digest with the separate eight-byte proof column.
     /// No record is available before checking or after a failed check.
-    pub fn checked_record(&self, reader_digest: ContentId) -> Option<(ContentId, [u8; 8])> {
+    pub(crate) fn checked_record(&self, reader_digest: ContentId) -> Option<(ContentId, [u8; 8])> {
         let bytes = self.proof.get()?.parametric.to_le_bytes();
         let mut h = Hasher::new("blaze-ladder parametric head 1");
         h.id(&reader_digest).update(&self.key.0.to_le_bytes()).update(&bytes);
         Some((h.finish(), bytes))
     }
 
-    pub fn callee_summary(&self, name: Name) -> ParametricCalleeSummary {
+    #[cfg(test)]
+    pub(crate) fn callee_summary(&self, name: Name) -> ParametricCalleeSummary {
         ParametricCalleeSummary {
             name,
             parametric: self.parametric_flags(),
@@ -187,7 +193,8 @@ impl ParametricHead {
         }
     }
 
-    pub fn oracle(&self, target: TargetAbi) -> HeadParametricOracle {
+    #[cfg(test)]
+    pub(crate) fn oracle(&self, target: TargetAbi) -> HeadParametricOracle {
         HeadParametricOracle::new(self.key, target, self.decl.arity, self.parametric_flags())
     }
 }
@@ -199,7 +206,8 @@ impl FnHead<'_> {
         core::ptr::from_ref(self).addr()
     }
 
-    pub fn parametric_flags(&self, store: &Store<'_>) -> ParametricHeadFlags {
+    #[cfg(test)]
+    pub(crate) fn parametric_flags(&self, store: &Store<'_>) -> ParametricHeadFlags {
         store.parametric.get(&self.parametric_row())
             .filter(|head| store.fns.get(&head.key).is_some_and(|live| core::ptr::eq(live, self)))
             .map_or(ParametricHeadFlags::from_raw(0), ParametricHead::parametric_flags)
@@ -207,13 +215,15 @@ impl FnHead<'_> {
 }
 
 impl<'n> Store<'n> {
+    #[cfg(test)]
     /// Absent for synthetic or frozen rows without local declaration metadata.
-    pub fn parametric_head(&self, key: ItemKey) -> Option<&ParametricHead> {
+    pub(crate) fn parametric_head(&self, key: ItemKey) -> Option<&ParametricHead> {
         self.parametric.get(&self.fns.get(&key)?.parametric_row()).filter(|head| head.key == key)
     }
 
     // These ordinary core functions wrap intrinsics. Resolve the defining module
     // and inherent receiver even when a caller imported the function under an alias.
+    #[cfg(test)]
     fn reflection_wrapper(
         &self,
         front: &super::Front2<'n, impl NamesSource<'n>>,
@@ -246,10 +256,11 @@ impl<'n> Store<'n> {
         None
     }
 
+    #[cfg(test)]
     /// Consume the checker's resolved substitutions. The producer supplies evidence
     /// for observations outside `Checked::callees` (including indirect dispatch and
     /// function values), or Incomplete if it cannot account for them.
-    pub fn check_parametric_calls(
+    pub(crate) fn check_parametric_calls(
         &self,
         body: &blaze_typeck::BodyView<'_>,
         checked: &blaze_typeck::Checked<'_>,
@@ -328,6 +339,7 @@ impl<'n> Store<'n> {
     }
 }
 
+#[cfg(test)]
 /// Reuse the exhaustive canonicalization table. Other operations go through the
 /// unproved-callee rule, even when a same-named regular function has a proof.
 fn classify(which: Which) -> Option<ParametricIntrinsic> {

@@ -876,7 +876,7 @@ fn resolve_member_lint_level(
 ) -> Result<UnusedDepLevel, CliError> {
     let mut level = base_level;
     for &path_str in root_paths {
-        let frame: &Frame = match scratch {
+        let _frame: &Frame = match scratch {
             Some(f) => {
                 f.reset();
                 f

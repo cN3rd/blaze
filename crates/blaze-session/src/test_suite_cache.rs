@@ -36,7 +36,7 @@ use blaze_ladder::body_ids::{
     instance_key,
 };
 use blaze_ladder::body_ids::is_synthetic_item_key;
-use blaze_ladder::code_records::statics::{STATIC_ENTRY_MAGIC, each_static_named, each_vtable_datum, entry_record};
+use blaze_ladder::code_records::statics::{each_static_named, each_vtable_datum, entry_record};
 use blaze_ladder::code_records::{Builder, CodeKey, CodeStore, PolyCanonicalArtifact, content_key};
 use blaze_ladder::code_records::reads::Verdict;
 use blaze_ladder::run::make_one::{ByKind, MOST_WALKED, MakeWatch, NamesRecords};
@@ -45,7 +45,6 @@ use blaze_ladder::run::RunError as LadderRunError;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::{BYTES_PART_MOST, Symbol};
-use blaze_ladder::Covariant;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, SharedAlloc};
 use crate::guarded::{Scratch as CapScratch, dedup_sorted, guard};
@@ -120,10 +119,10 @@ fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> CapScratch<u8> {
 
 /// Cached `EnteredFn` identity computed once per walked function or static in the suite.
 pub(crate) struct CachedEntered {
-    pub symbol: FnName,
-    pub code_key: [u8; 32],
-    pub tabled: ItemKey,
-    pub name: CapScratch<u8>,
+    pub(crate) symbol: FnName,
+    pub(crate) code_key: [u8; 32],
+    pub(crate) tabled: ItemKey,
+    pub(crate) name: CapScratch<u8>,
 }
 
 /// Cached static or vtable datum resolved once per suite.
@@ -140,18 +139,18 @@ struct CachedDatum {
 
 /// Cached function publication resolved once per suite.
 pub(crate) struct CachedPub {
-    pub key: CodeKey,
-    pub record: RecordId,
-    pub bytes: CapScratch<u8>,
-    pub declares: CapScratch<Symbol>,
-    pub named: CapScratch<Symbol>,
-    pub values: Vec<u8>,
-    pub lands: bool,
-    pub purity: Result<(), NotKept>,
-    pub purity_detail: Option<String>,
-    pub entered: Option<CachedEntered>,
-    pub unkeyed: bool,
-    pub tabled: Option<ItemKey>,
+    pub(crate) key: CodeKey,
+    pub(crate) record: RecordId,
+    pub(crate) bytes: CapScratch<u8>,
+    pub(crate) declares: CapScratch<Symbol>,
+    pub(crate) named: CapScratch<Symbol>,
+    pub(crate) values: Vec<u8>,
+    pub(crate) lands: bool,
+    pub(crate) purity: Result<(), NotKept>,
+    pub(crate) purity_detail: Option<String>,
+    pub(crate) entered: Option<CachedEntered>,
+    pub(crate) unkeyed: bool,
+    pub(crate) tabled: Option<ItemKey>,
 }
 
 /// Where a cached `RecordId`'s bytes live (for crash report disassembly).
@@ -164,9 +163,9 @@ enum CachedRecord {
 /// Counts produced by one `ensure_cached` call (for signal report `FirstCall` accounting).
 #[derive(Clone, Copy, Default)]
 pub(crate) struct StepCounts {
-    pub made: usize,
-    pub found: usize,
-    pub unkeyed: usize,
+    pub(crate) made: usize,
+    pub(crate) found: usize,
+    pub(crate) unkeyed: usize,
 }
 
 use crate::test_cache::is_closed_verified_entry;
@@ -351,15 +350,15 @@ pub(crate) enum RetryDecision {
 /// Payload for submitting a cold row to `CodeRelay` from the child's turn.
 #[derive(Clone, Copy)]
 pub(crate) struct NeedAsk {
-    pub row: usize,
-    pub epoch: u64,
-    pub symbol: [u8; 32],
-    pub key: Option<CodeKey>,
-    pub order: Order,
-    pub proof: Runnable,
-    pub entry: Option<ItemKey>,
-    pub start: MakerStart,
-    pub enclosers: LocalEnclosers,
+    pub(crate) row: usize,
+    pub(crate) epoch: u64,
+    pub(crate) symbol: [u8; 32],
+    pub(crate) key: Option<CodeKey>,
+    pub(crate) order: Order,
+    pub(crate) proof: Runnable,
+    pub(crate) entry: Option<ItemKey>,
+    pub(crate) start: MakerStart,
+    pub(crate) enclosers: LocalEnclosers,
 }
 
 /// What a child must wait for when `SuiteCache::ensure_cached` hits a cold miss under
@@ -404,7 +403,7 @@ pub(crate) struct ChildSent<'a> {
     told: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
     sent_records: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
     /// Index into `SuiteCache::warm_order` already pre-published to this impure child.
-    pub warm_cursor: usize,
+    pub(crate) warm_cursor: usize,
 }
 
 impl<'a> ChildSent<'a> {
@@ -2049,21 +2048,21 @@ pub(crate) enum ChildAnswer {
 /// Short-lived per-serve [`Resolve`] adapter over [`SuiteCache`] for one child turn.
 /// Borrows `cache` strictly inside `publication` (never across `.await`, rule 27).
 pub(crate) struct ChildResolver<'r, 'c, 'h, 'a> {
-    pub cache: &'r RefCell<SuiteCache<'h>>,
-    pub child: &'r mut ChildSent<'a>,
-    pub roots: &'r Roots,
-    pub test_entry: [u8; 32],
-    pub codes: Codes,
-    pub ids: &'r ReadableRunIds<'h>,
-    pub store: &'r mut dyn CodeStore,
-    pub watch: &'r dyn Watch,
-    pub tally: &'r mut Tally,
-    pub keep: &'r mut Result<(), NotKept>,
-    pub keep_detail: &'r mut Option<String>,
-    pub entered_fns: &'r mut Vec<EnteredFn>,
-    pub cache_alloc: Alloc<'c>,
-    pub alloc: Alloc<'a>,
-    pub requested: Option<ChildAnswer>,
+    pub(crate) cache: &'r RefCell<SuiteCache<'h>>,
+    pub(crate) child: &'r mut ChildSent<'a>,
+    pub(crate) roots: &'r Roots,
+    pub(crate) test_entry: [u8; 32],
+    pub(crate) codes: Codes,
+    pub(crate) ids: &'r ReadableRunIds<'h>,
+    pub(crate) store: &'r mut dyn CodeStore,
+    pub(crate) watch: &'r dyn Watch,
+    pub(crate) tally: &'r mut Tally,
+    pub(crate) keep: &'r mut Result<(), NotKept>,
+    pub(crate) keep_detail: &'r mut Option<String>,
+    pub(crate) entered_fns: &'r mut Vec<EnteredFn>,
+    pub(crate) cache_alloc: Alloc<'c>,
+    pub(crate) alloc: Alloc<'a>,
+    pub(crate) requested: Option<ChildAnswer>,
     // Reusable scratch buffers backing `Resolved::Record` slices.
     declares: CapScratch<Symbol>,
     data: CapScratch<Datum>,
@@ -2387,7 +2386,7 @@ mod purity_module_tests {
 #[cfg(test)]
 mod preflight_tests {
     use super::{
-        Alloc, BuildKeyHasher, CachedDatum, CachedPub, CapScratch, ChildSent, CodeKey, Covariant, Datum, Map,
+        Alloc, BuildKeyHasher, CachedDatum, CachedPub, CapScratch, ChildSent, CodeKey, Datum, Map,
         Needs, RecordId, Symbol, Vec, preflight_entry_wire_bytes,
     };
     use crate::run_parent::wire_out;

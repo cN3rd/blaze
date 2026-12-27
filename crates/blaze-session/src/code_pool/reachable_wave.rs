@@ -149,7 +149,7 @@ impl Locality {
         if let Some(location) = lookup(item) {
             return location;
         }
-        let krate = ((item.0 >> 64) as u64);
+        let krate = (item.0 >> 64) as u64;
         if job.enclosers.locals().contains(&item) {
             for &parent in job.enclosers.enclosers().iter().rev() {
                 if parent.0 >> 64 == item.0 >> 64 {
@@ -167,7 +167,7 @@ impl Locality {
 
 /// The C shim's Rust entry is main. Exports, personality routines and old
 /// profile hits are not evidence of execution in this run.
-pub(crate) struct ReachableRoots(pub Option<Key>);
+pub(crate) struct ReachableRoots(pub(crate) Option<Key>);
 
 impl ReachableRoots {
     pub(crate) fn new(start: &impl Start) -> Self {
@@ -475,7 +475,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     fn home(&self, location: Locality, workers: u32) -> JitWorkerId {
         let hash = FixedState::default().hash_one((location.krate, location.module));
         // Remainder is strictly below the u32 worker count.
-        JitWorkerId(((hash % u64::from(workers.max(1))) as u32))
+        JitWorkerId((hash % u64::from(workers.max(1))) as u32)
     }
 
     // One coordinator owns all deques. No worker waits on a peer or holds

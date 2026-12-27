@@ -39,7 +39,7 @@ use blaze_own::cap::Vec as CapVec;
 use blaze_typeck::ItemKey;
 
 use crate::code_records::{Callee, CodeRecordError, EncodedRecord, InstanceNames, KeyParts, RecordRun, make_entry};
-use crate::guarded::{Covariant, OwnedVec, guard};
+use crate::guarded::OwnedVec;
 use crate::place::PlaceError;
 use crate::run::RunError;
 use crate::seam::FrontEnd;
@@ -55,7 +55,7 @@ const ENDER_SYMBOL_DOMAIN: &str = "blaze-ladder thread-local ender symbol 1";
 const ENDER_DOMAIN: &str = "blaze-ladder thread-local ender body 1";
 
 /// How a walk's [`crate::code_records::Met`] names the thread-local ender.
-pub const ENDER_NAME: &str = "the thread-local ender";
+pub(crate) const ENDER_NAME: &str = "the thread-local ender";
 
 /// The run's numbering of its thread-locals: `order[i]` is the thread-local of index `i`.
 pub(crate) struct TlsVars {
@@ -106,7 +106,7 @@ impl TlsVars {
         program: &P,
         values: &[(ItemKey, DataRecord<Global>)],
     ) -> Result<(DataRecord<Global>, OwnedVec<'static, (ItemKey, DataRecord<Global>)>), RunError> {
-        let alloc = Alloc::global();
+        let _alloc = Alloc::global();
         let mut found = CapVec::new();
         for (key, record) in values.iter().chain(program.static_records()) {
             if program.static_item(*key).is_some_and(|s| s.thread_local) {
@@ -235,7 +235,7 @@ fn root_word(_key: u64) -> Result<u64, u64> {
 /// storage of `index::DESC_BYTES` bytes. Publish only after success and keep it live
 /// without conflicting accesses throughout the run and all thread destructors.
 #[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))))]
-pub unsafe fn create_key(desc: u64, ender: u64) -> Result<(), PlaceError> {
+pub(crate) unsafe fn create_key(desc: u64, ender: u64) -> Result<(), PlaceError> {
     let Ok(ender) = usize::try_from(ender) else { return Err(PlaceError::NoEnder) };
     if ender == 0 {
         return Err(PlaceError::NoEnder);
@@ -288,7 +288,7 @@ pub unsafe fn create_key(desc: u64, ender: u64) -> Result<(), PlaceError> {
 /// As on supported hosts, pass exclusive, initialized, writable, 8-aligned
 /// `TlsDesc` storage and a C thread-table destructor live through thread exit.
 #[cfg(not(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))))]
-pub unsafe fn create_key(_desc: u64, _ender: u64) -> Result<(), PlaceError> {
+pub(crate) unsafe fn create_key(_desc: u64, _ender: u64) -> Result<(), PlaceError> {
     Err(PlaceError::NotThisMachine)
 }
 
@@ -300,7 +300,7 @@ pub fn tls_ender_symbol() -> Symbol {
 /// The ender's own key parts: as the getter's (code_records.rs `getter_parts`), made by
 /// blaze-build's `tls::index::ender` from no text: its body digest is that generator's form
 /// ([`ENDER_DOMAIN`]) and the C functions it calls (`ENDER_IMPORTS`); no ground facts.
-pub fn ender_parts() -> KeyParts {
+pub(crate) fn ender_parts() -> KeyParts {
     let mut body = Hasher::new(ENDER_DOMAIN);
     for name in index::ENDER_IMPORTS {
         body.part(name.as_bytes());

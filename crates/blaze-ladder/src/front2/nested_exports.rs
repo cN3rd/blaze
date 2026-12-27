@@ -50,7 +50,6 @@
 //!
 //! A new stage: no existing producer's output changes, no key domain is bumped.
 
-use blaze_own::cap::VecCompat;
 
 use std::boxed::Box;
 use std::vec::Vec;
@@ -122,7 +121,7 @@ pub enum Unkeyed {
 
 impl Unkeyed {
     /// The reason's words, for a refusal.
-    pub fn words(self) -> &'static str {
+    pub(crate) fn words(self) -> &'static str {
         match self {
             Unkeyed::NoLibrary => "an export declared in a block, read without its item's library key",
             Unkeyed::AfterCall => "an export declared in a block after a statement macro call of the same body: its key is read from the body's lowering, which is not done here yet",
@@ -133,7 +132,7 @@ impl Unkeyed {
 
 /// What kind of text an enclosing entry is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Form {
+pub(crate) enum Form {
     /// A fn's, const's or static's whole text: its blocks are scanned.
     Body,
     /// A module's, impl's or trait's whole text, written in a block: its outline is read.
@@ -142,36 +141,36 @@ pub enum Form {
 
 /// A text the walk reads: the top item, or an item declared inside one it read.
 #[derive(Clone, Copy, Debug)]
-pub struct Encloser<'a> {
+pub(crate) struct Encloser<'a> {
     /// Its name as written (`impl` for an impl, `_` for `const _`).
-    pub name: &'a str,
+    pub(crate) name: &'a str,
     /// The encloser it is written in (an index of [`Walk::bodies`]); `None` for the top.
-    pub parent: Option<u32>,
+    pub(crate) parent: Option<u32>,
     /// Its own item key (the top's library key, a local item's derived key).
-    pub key: Result<LibKey, Unkeyed>,
-    pub text: &'a str,
-    pub form: Form,
+    pub(crate) key: Result<LibKey, Unkeyed>,
+    pub(crate) text: &'a str,
+    pub(crate) form: Form,
 }
 
 /// What an export is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExportForm {
+pub(crate) enum ExportForm {
     Fn,
     Static,
 }
 
 /// One export declared inside the top item.
 #[derive(Clone, Copy, Debug)]
-pub struct NestedExport<'a> {
+pub(crate) struct NestedExport<'a> {
     /// `export_name`'s value, else the identifier (`r#` dropped): the Reference, [abi.no_mangle].
-    pub symbol: &'a str,
-    pub form: ExportForm,
-    pub name: &'a str,
+    pub(crate) symbol: &'a str,
+    pub(crate) form: ExportForm,
+    pub(crate) name: &'a str,
     /// Its whole text, attributes included.
-    pub text: &'a str,
-    pub key: Result<LibKey, Unkeyed>,
+    pub(crate) text: &'a str,
+    pub(crate) key: Result<LibKey, Unkeyed>,
     /// The encloser it is declared in (an index of [`Walk::bodies`]).
-    pub within: u32,
+    pub(crate) within: u32,
 }
 
 /// One fn, static or const declared inside the top item, exported or not: what
@@ -179,19 +178,19 @@ pub struct NestedExport<'a> {
 /// front2/program/lazy/locate.rs). Its key is derived by the one rule ([`local_key`]).
 #[derive(Clone, Copy, Debug)]
 pub struct NestedLocal<'a> {
-    pub name: &'a str,
-    pub kind: LocalKind,
+    pub(crate) name: &'a str,
+    pub(crate) kind: LocalKind,
     pub key: Result<LibKey, Unkeyed>,
     /// The encloser it is declared in (an index of [`Walk::bodies`]).
-    pub within: u32,
+    pub(crate) within: u32,
 }
 
 /// The walk's answer: every text read, and every export found, in walk order (each body's
 /// exports in its row order; a body after the body it is declared in). `locals`: empty but in
 /// [`walk_every`].
 pub struct Walk<'a> {
-    pub bodies: CapVec<Encloser<'a>>,
-    pub exports: CapVec<NestedExport<'a>>,
+    pub(crate) bodies: CapVec<Encloser<'a>>,
+    pub(crate) exports: CapVec<NestedExport<'a>>,
     pub locals: CapVec<NestedLocal<'a>>,
 }
 
@@ -276,11 +275,13 @@ struct Walker<'a, 'c> {
     out: Walk<'a>,
 }
 
+#[cfg(test)]
 /// Every export declared inside `top`, by a work list over the texts in it (module comment).
-pub fn walk<'a, 'c>(top: Top<'a>, reading: Reading<'a, 'c>) -> Result<Walk<'a>, NestedRefusal> {
+pub(crate) fn walk<'a, 'c>(top: Top<'a>, reading: Reading<'a, 'c>) -> Result<Walk<'a>, NestedRefusal> {
     walk_in(top, reading, blaze_zir::detect_verification_enabled(top.text), false, false, None)
 }
 
+#[cfg(test)]
 /// Every block-local export (`#[no_mangle]` / `#[export_name]`) declared inside `top`, with
 /// optional `top_body` for a member item's body (`(container_lib, member_checker_key)`).
 /// Unrelated unreadable `extern` blocks (e.g. foreign types or macro calls in unwritten blocks)
@@ -349,7 +350,7 @@ fn walk_in<'a, 'c>(
 }
 
 impl<'a> Walk<'a> {
-    fn encloser(&self, i: u32, alloc: Alloc<'a>) -> Result<Encloser<'a>, NestedRefusal> {
+    fn encloser(&self, i: u32, _alloc: Alloc<'a>) -> Result<Encloser<'a>, NestedRefusal> {
         usize::try_from(i).ok().and_then(|index| self.bodies.as_slice().get(index)).copied().ok_or_else(|| NestedRefusal::Attr {
             path: String::new(),
             why: "an encloser outside the walk's body list",
@@ -372,7 +373,7 @@ impl<'a> Walk<'a> {
 
     /// The whole path of an item named `last` declared in `within`: the enclosers' names from
     /// the top, then `last` (none when empty: the path of `within` itself), joined by `::`.
-    pub fn path(&self, within: u32, last: &str, alloc: Alloc<'a>) -> Result<String, NestedRefusal> {
+    pub(crate) fn path(&self, within: u32, last: &str, alloc: Alloc<'a>) -> Result<String, NestedRefusal> {
         let mut out = String::new();
         for (n, &i) in self.line(within, alloc)?.iter().enumerate() {
             if n > 0 {
@@ -390,13 +391,13 @@ impl<'a> Walk<'a> {
 
     /// The keys of the bodies around an export, outermost first (the top's library key first):
     /// each must be lowered, in this order, before the export's own head is kept.
-    pub fn chain(&self, export: &NestedExport<'a>, alloc: Alloc<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
+    pub(crate) fn chain(&self, export: &NestedExport<'a>, alloc: Alloc<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
         self.chain_to(export.within, alloc)
     }
 
     /// The keys of the bodies from the top to encloser `within`, outermost first: what is
     /// lowered, in this order, before an item declared in `within` is kept.
-    pub fn chain_to(&self, within: u32, alloc: Alloc<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
+    pub(crate) fn chain_to(&self, within: u32, alloc: Alloc<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
         let mut keys: CapVec<LibKey> = CapVec::new();
         for &i in self.line(within, alloc)?.iter() {
             match self.encloser(i, alloc)?.key {
@@ -698,7 +699,7 @@ fn rule_refusal(top: &str, refusal: NestedRefusal) -> Front2Refusal {
 }
 
 /// Crate 0's free fns, consts and statics whose text can hold an export, in key order.
-fn tops<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>) -> Result<CapVec<LibKey>, Front2Refusal> {
+fn tops<'n, S: NamesSource<'n>>(names: S, _alloc: Alloc<'n>) -> Result<CapVec<LibKey>, Front2Refusal> {
     let mut keys = CapVec::new();
     let listed = names.each_item(0, &mut |key, _module| {
         if matches!(names.kind_of_item(key), Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)) && names.member_owner(key).is_none() {

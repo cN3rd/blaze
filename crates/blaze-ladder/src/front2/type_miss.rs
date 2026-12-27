@@ -25,7 +25,7 @@ use crate::resolve::{Kind, Ns, Paths};
 
 /// Whether the names library DECIDED that the path names nothing (the module docs: only then
 /// is a miss the program's error). [`TypeMiss::of`] maps exactly these reasons to words.
-pub fn decided(e: PathError) -> bool {
+pub(crate) fn decided(e: PathError) -> bool {
     matches!(e.why, Why::NotFound | Why::Private | Why::Ambiguous | Why::NotAModule | Why::SuperPastRoot)
 }
 
@@ -36,8 +36,8 @@ pub fn decided(e: PathError) -> bool {
 pub struct TypeMiss {
     pub at: Range,
     pub name: Box<str, Global>,
-    pub miss: tc::PathMiss,
-    pub words: Box<str, Global>,
+    pub(crate) miss: tc::PathMiss,
+    pub(crate) words: Box<str, Global>,
 }
 
 impl TypeMiss {
@@ -46,13 +46,13 @@ impl TypeMiss {
     /// library did not decide, a path not written in the item's own text (an expansion's, past
     /// its end), a qualified path (`<T as Tr>::X`), or a prefix that does not resolve again here.
     /// `alloc` holds the path's segments while they are read (scratch: nothing kept).
-    pub fn of<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range, alloc: Alloc<'_>) -> Option<TypeMiss> {
+    pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range, alloc: Alloc<'_>) -> Option<TypeMiss> {
         TypeMiss::named(names, text, e, at, "type", alloc)
     }
 
     /// [`TypeMiss::of`] for a bound's trait path (rustc's E0405, "cannot find trait `Tr` in
     /// this scope"): the same rule, the same decided reasons, the words naming a trait.
-    pub fn of_trait<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range, alloc: Alloc<'_>) -> Option<TypeMiss> {
+    pub(crate) fn of_trait<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range, alloc: Alloc<'_>) -> Option<TypeMiss> {
         TypeMiss::named(names, text, e, at, "trait", alloc)
     }
 
@@ -96,17 +96,17 @@ impl TypeMiss {
     }
 
     /// The finding's range, in the checker's terms.
-    pub fn range(&self) -> tc::Range {
+    pub(crate) fn range(&self) -> tc::Range {
         tc::Range { start: self.at.start, end: self.at.end }
     }
 
     /// The miss of a written type as a fn's head keeps it ([`HeadMiss`]).
-    pub fn kept(&self) -> HeadMiss {
+    pub(crate) fn kept(&self) -> HeadMiss {
         self.kept_as(MissOf::Type)
     }
 
     /// The miss as a fn's head keeps it, a type's (E0412) or a bound's trait's (E0405).
-    pub fn kept_as(&self, of: MissOf) -> HeadMiss {
+    pub(crate) fn kept_as(&self, of: MissOf) -> HeadMiss {
         HeadMiss { at: self.at, words: self.words.clone(), of }
     }
 }
@@ -114,7 +114,7 @@ impl TypeMiss {
 /// What a head's miss failed to name: a written type (E0412), a bound's trait (E0405), or an
 /// invalid/unknown/duplicate field in a `.{...}` view type annotation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MissOf {
+pub(crate) enum MissOf {
     Type,
     Trait,
     ViewField,
@@ -122,7 +122,7 @@ pub enum MissOf {
 
 impl MissOf {
     /// Its finding's code.
-    pub fn code(self) -> tc::DiagCode {
+    pub(crate) fn code(self) -> tc::DiagCode {
         match self {
             MissOf::Type => tc::DiagCode::UnresolvedType,
             MissOf::Trait => tc::DiagCode::UnresolvedTrait,
@@ -140,19 +140,19 @@ impl MissOf {
 /// carries no [`tc::PathMiss`]: nothing reads a head's miss but its finding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadMiss {
-    pub at: Range,
-    pub words: Box<str>,
-    pub of: MissOf,
+    pub(crate) at: Range,
+    pub(crate) words: Box<str>,
+    pub(crate) of: MissOf,
 }
 
 impl HeadMiss {
     /// The finding's range, in the checker's terms.
-    pub fn range(&self) -> tc::Range {
+    pub(crate) fn range(&self) -> tc::Range {
         tc::Range { start: self.at.start, end: self.at.end }
     }
 
     /// The finding: its code, range and words.
-    pub fn finding(&self) -> (tc::DiagCode, tc::Range, Box<str>) {
+    pub(crate) fn finding(&self) -> (tc::DiagCode, tc::Range, Box<str>) {
         (self.of.code(), self.range(), self.words.clone())
     }
 }

@@ -21,10 +21,10 @@ use super::types::Why;
 
 /// What comes before the written text in a failed header's line: the census
 /// (blaze-real examples/tempo_front.rs `gap_class`) splits the class at it.
-pub const WRITTEN: &str = "; the header's path as written: ";
+pub(crate) const WRITTEN: &str = "; the header's path as written: ";
 
 /// What comes before the range when the range is not in the impl's header.
-pub const NOT_IN_HEADER: &str = "; the path's range is not in the impl's header: ";
+pub(crate) const NOT_IN_HEADER: &str = "; the path's range is not in the impl's header: ";
 
 /// The line a candidate impl `k` whose header failed with `e` is filed with, each item by its
 /// path ([`ItemShown`], rule 19): `item <k>: <why>` when `k`'s own header failed; `the head of
@@ -33,7 +33,7 @@ pub const NOT_IN_HEADER: &str = "; the path's range is not in the impl's header:
 /// that did not resolve in an impl's header (`k`'s or the needed impl's), the path as that
 /// header writes it ([`WRITTEN`]) or why it cannot be shown ([`NOT_IN_HEADER`]); in a needed
 /// item that is no impl, the range of its text.
-pub fn head_failed<'n, S: NamesSource<'n>>(names: S, k: LibKey, e: &HeadError) -> Box<str> {
+pub(crate) fn head_failed<'n, S: NamesSource<'n>>(names: S, k: LibKey, e: &HeadError) -> Box<str> {
     let HeadError::Item(item, why) = e else { return head_error_shown(names, e).into_boxed_str() };
     let mut out = if *item == k {
         format!("item {}: {why:?}", ItemShown::of_lib(names, k))
@@ -82,12 +82,4 @@ fn header_at(text: &str, header: &str) -> Option<usize> {
         }
     }
     text.find(header)
-}
-
-/// The text of a census class: `why` cut at [`WRITTEN`] into the reason and the written path.
-pub fn split_written(why: &str) -> (&str, Option<&str>) {
-    match why.rsplit_once(WRITTEN) {
-        Some((reason, path)) => (reason, Some(path)),
-        None => (why, None),
-    }
 }

@@ -39,26 +39,26 @@ pub(crate) mod covered;
 mod key_tests;
 
 /// The finding number of a body's type error: its arguments are the checker's code and words.
-pub const TYPES: u16 = 17;
+pub(crate) const TYPES: u16 = 17;
 /// The finding number of a body whose types were not checked to the end: its one argument says
 /// why. It is not an error of the program; it keeps `check` from saying `ok`.
-pub const TYPES_NOT_CHECKED: u16 = 18;
+pub(crate) const TYPES_NOT_CHECKED: u16 = 18;
 /// The finding number of a body's move or borrow finding (blaze-ladder front2/borrows.rs): its
 /// arguments are the code (`E0382`, `E0502`, .., or `outlives`) and the words; its range is
 /// item-relative. A NOTE while [`BORROWS_ARE_ERRORS`] is false (print.rs).
-pub const BORROWS: u16 = 19;
+pub(crate) const BORROWS: u16 = 19;
 /// The finding number of a body whose moves and borrows were not checked to the end (the flow
 /// lowering refused a form, a trait fact was unknown, the checker hit its bound): its one
 /// argument says why. Always a note, never a pass: with the flip it keeps the borrows stage
 /// "NOT checked".
-pub const BORROWS_NOT_CHECKED: u16 = 20;
+pub(crate) const BORROWS_NOT_CHECKED: u16 = 20;
 /// THE FLIP: whether a borrow finding ([`BORROWS`]) is an error of the program, and the
 /// borrows stage is counted as run when no body filed [`BORROWS_NOT_CHECKED`].
 /// Flipped to `true` under `OneRule` (`blaze-borrow` + `RegionSlots`) after both flow censuses
 /// read 0 refused and 0 false findings:
 /// - `bstd` (`flow_census`): `clean bodies 4305; borrow-checked whole 4305; refused 0; accepted 4305; findings 0 (in 0 bodies)`
 /// - `core` (`flow_census_core`): `clean bodies 2922; borrow-checked whole 2922; refused 0; accepted 2922; findings 0 (in 0 bodies)`
-pub const BORROWS_ARE_ERRORS: bool = true;
+pub(crate) const BORROWS_ARE_ERRORS: bool = true;
 
 /// The domain of a body part's source ([`body_source`]). 6: a body stopped by a failed head now
 /// places that head's cell to its owning `Signature` task before recording `Done::reads`
@@ -101,7 +101,7 @@ pub(crate) fn body_source(item: ContentId) -> ContentId {
 /// (`Global`, named: the command's own lifetime). `blaze run`'s parent reads its crates' records
 /// in place (engine_records.rs `EngineRecords`, run_names.rs).
 #[derive(Default)]
-pub struct Kept {
+pub(crate) struct Kept {
     /// The crate list of the `UnitGraph` input's out and its crate list (graph_payload.rs), opened (checked
     /// whole) once a command; `None` in the list when the world could not be made.
     list: Option<(ContentId, Option<CrateList<'static>>)>,
@@ -135,7 +135,7 @@ impl Kept {
     /// The crate list of the `UnitGraph` input `graph`, read and opened once a command (its
     /// bytes copied out of `scratch` into `Global`, named: the command's own lifetime). `None`:
     /// the graph's world could not be made (its record says why).
-    pub(crate) fn list(&mut self, store: &mut dyn Store<'_>, graph: &Input, scratch: &Frame) -> Result<Option<CrateList<'static>>, CliError> {
+    pub(crate) fn list(&mut self, store: &mut dyn Store<'_>, graph: &Input, _scratch: &Frame) -> Result<Option<CrateList<'static>>, CliError> {
         if let Some((_, list)) = self.list.filter(|(out, _)| *out == graph.out) {
             return Ok(list);
         }
@@ -490,6 +490,7 @@ pub(crate) struct SyncLazyTrees<'f> {
 }
 
 impl<'f> SyncLazyTrees<'f> {
+    #[cfg(test)]
     pub(crate) fn new(home_root: Option<crate::store::HomeRoot<'_>>, heap: &'static blaze_own::Heap, list: CrateList<'static>, frame: &'f Frame) -> SyncLazyTrees<'f> {
         let mut slots: Vec<Once<Result<CachedPack, &'static str>>, blaze_own::SharedAlloc<'static>> = Vec::with_capacity_in(list.trees(), heap.shared());
         slots.resize_with(list.trees(), Once::new);
@@ -566,6 +567,7 @@ impl<'f> SyncLazyTrees<'f> {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn open_tree_with(
         &self,
         dirs: Option<&SyncPackDirs>,
@@ -946,6 +948,7 @@ impl TreesSeen {
 }
 
 impl<'n> LazyTrees<'n> {
+    #[cfg(test)]
     /// `trees` slots, none opened, in `frame`; counted in `seen`.
     pub(crate) fn new(opener: &'n dyn OpenTree, trees: usize, seen: &'n TreesSeen, frame: &'n Frame) -> LazyTrees<'n> {
         let slots = frame.alloc_slice_fill_with(trees, |_| TreeSlot::new());
@@ -1087,7 +1090,7 @@ pub(crate) fn names_world<'f>(
 mod shared_pack_tests {
     use blaze_own::BoxCompat;
 use super::{
-        CachedPack, CheckoutCache, ContentId, Frame, PackHome, PackOrigin, PackView, Path,
+        CachedPack, CheckoutCache, ContentId, Frame, PackHome, PackOrigin, PackView,
         SyncPackDirs, TreeRow, body_source, open_row_shared, scope, seal_body_source,
     };
     use blaze_fetch::Mode;

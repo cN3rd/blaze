@@ -93,10 +93,10 @@ const BRK_DIV_OVERFLOW: u16 = 0xff01;
 const BRK_UNREACHABLE: u16 = 0xff02;
 
 /// The most callers a trap's line names; a deeper chain says so ([`WalkEnd::Cap`]).
-pub const MOST_CALLERS: usize = 32;
+pub(crate) const MOST_CALLERS: usize = 32;
 
 /// The most runs armed at once in one process (rule 18): a run past it is refused by name.
-pub const MOST_RUNS: usize = 64;
+pub(crate) const MOST_RUNS: usize = 64;
 
 /// How long an arm waits for another thread's install of the handler (two `sigaction` calls)
 /// to finish, in spins, before it is refused ([`TrapError::HandlerBusy`]).
@@ -119,7 +119,7 @@ pub enum TrapCode {
 }
 
 impl TrapCode {
-    pub const fn of(brk: u16) -> TrapCode {
+    pub(crate) const fn of(brk: u16) -> TrapCode {
         match brk {
             BRK_DIV_ZERO => TrapCode::DivByZero,
             BRK_DIV_OVERFLOW => TrapCode::DivOverflow,
@@ -130,7 +130,7 @@ impl TrapCode {
     }
 
     /// The `brk` immediate.
-    pub const fn brk(self) -> u16 {
+    pub(crate) const fn brk(self) -> u16 {
         match self {
             TrapCode::DivByZero => BRK_DIV_ZERO,
             TrapCode::DivOverflow => BRK_DIV_OVERFLOW,
@@ -154,15 +154,16 @@ impl core::fmt::Display for TrapCode {
     }
 }
 
+#[cfg(test)]
 /// The `brk` immediate of the AArch64 instruction `word`, when it is a `brk`: `blaze_code::a64`'s,
 /// its home.
-pub use blaze_code::a64::brk_code;
+pub(crate) use blaze_code::a64::brk_code;
 
 /// Addresses `lo..hi`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Bounds {
-    pub lo: usize,
-    pub hi: usize,
+pub(crate) struct Bounds {
+    pub(crate) lo: usize,
+    pub(crate) hi: usize,
 }
 
 impl Bounds {
@@ -173,7 +174,7 @@ impl Bounds {
 
 /// Why a frame-pointer walk stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum WalkEnd {
+pub(crate) enum WalkEnd {
     /// A record's return address is outside the placed code: the frame that entered the
     /// program (stub.rs `enter`). The normal end.
     Entered,
@@ -193,28 +194,29 @@ pub enum WalkEnd {
 
 /// The return addresses a walk read, innermost caller first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Walk {
+pub(crate) struct Walk {
     returns: [usize; MOST_CALLERS],
     count: usize,
     end: WalkEnd,
 }
 
 impl Walk {
-    pub fn returns(&self) -> &[usize] {
+    pub(crate) fn returns(&self) -> &[usize] {
         self.returns.split_at(self.count.min(self.returns.len())).0
     }
 
-    pub fn end(&self) -> WalkEnd {
+    pub(crate) fn end(&self) -> WalkEnd {
         self.end
     }
 }
 
+#[cfg(test)]
 /// Walks the frame records from `fp` (the trapping body's own record): each record's return
 /// address, while it is in `code`. `read` is asked ONLY for the two words of a record already
 /// checked to lie inside `stack`, aligned and above the record before it; every other frame
 /// pointer ends the walk with its [`WalkEnd`]. No allocation, no recursion, at most
 /// [`MOST_CALLERS`] + 1 records read: a signal handler's walk.
-pub fn walk(fp: usize, stack: Bounds, code: Bounds, read: &mut impl FnMut(usize) -> usize) -> Walk {
+pub(crate) fn walk(fp: usize, stack: Bounds, code: Bounds, read: &mut impl FnMut(usize) -> usize) -> Walk {
     let mut out = Walk { returns: [0; MOST_CALLERS], count: 0, end: WalkEnd::Entered };
     let mut fp = fp;
     // The lowest address the next record may start at: the stack's bottom, then the end of the
@@ -259,7 +261,7 @@ pub fn walk(fp: usize, stack: Bounds, code: Bounds, read: &mut impl FnMut(usize)
 
 /// Where an address of the placed code is: a body's slot and the offset in it, or no body.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Located {
+pub(crate) enum Located {
     Body { slot: u32, offset: u64 },
     /// In the code area but in no placed body (padding, or a body freed): its area offset.
     NoBody { area_offset: u64 },
@@ -268,23 +270,24 @@ pub enum Located {
 /// A trap's callers, innermost first, each at its CALL instruction (the return address
 /// minus 4), and why the walk stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Callers {
+pub(crate) struct Callers {
     frames: [Located; MOST_CALLERS],
     count: usize,
     end: WalkEnd,
 }
 
 impl Callers {
-    pub fn frames(&self) -> &[Located] {
+    pub(crate) fn frames(&self) -> &[Located] {
         self.frames.split_at(self.count.min(self.frames.len())).0
     }
 
-    pub fn end(&self) -> WalkEnd {
+    pub(crate) fn end(&self) -> WalkEnd {
         self.end
     }
 
+    #[cfg(test)]
     /// For tests and for a caller that read the chain some other way.
-    pub fn new(located: &[Located], end: WalkEnd) -> Callers {
+    pub(crate) fn new(located: &[Located], end: WalkEnd) -> Callers {
         let mut frames = [Located::NoBody { area_offset: 0 }; MOST_CALLERS];
         let count = located.len().min(MOST_CALLERS);
         for (frame, &location) in frames.iter_mut().zip(located) {
@@ -296,7 +299,7 @@ impl Callers {
 
 /// What the handler recorded of a trap on the run's own thread.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Caught {
+pub(crate) struct Caught {
     pc: usize,
     brk: u16,
     walk: Walk,
@@ -304,7 +307,7 @@ pub struct Caught {
 
 /// Why a trap could not be watched or located: each names what refused it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TrapError {
+pub(crate) enum TrapError {
     /// `sigaction` for SIGTRAP failed: its error number.
     Sigaction { errno: i32 },
     /// Another thread's install of the SIGTRAP handler did not finish within the bound.
@@ -337,7 +340,7 @@ impl std::error::Error for TrapError {}
 
 /// One run's watch: what the handler needs to take a trap on the run's thread, and where it
 /// leaves what it caught. Lives on the stack of `Placed::call` for the run.
-pub struct Watch {
+pub(crate) struct Watch {
     code: Bounds,
     #[cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
     stack: Bounds,
@@ -351,7 +354,7 @@ pub struct Watch {
 
 /// A [`Watch`] in the process's table: the handler takes this thread's traps in its code until
 /// it is disarmed or dropped.
-pub struct Armed<'w> {
+pub(crate) struct Armed<'w> {
     watch: &'w Watch,
     slot: &'static WatchSlot,
 }
@@ -375,7 +378,7 @@ static WATCHES: [WatchSlot; MOST_RUNS] = [const {
 impl Watch {
     /// A watch for a run on THIS thread of the code at `code`, leaving through `jump` (stub.rs
     /// `Stops::jump`). Reads this thread's stack bounds now: never in the handler.
-    pub fn new(code: Range<usize>, jump: *mut crate::stub::Jump) -> Result<Watch, TrapError> {
+    pub(crate) fn new(code: Range<usize>, jump: *mut crate::stub::Jump) -> Result<Watch, TrapError> {
         let stack = this_stack()?;
         #[cfg(not(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux"))))]
         let _ = (stack, jump);
@@ -399,7 +402,7 @@ impl Watch {
     /// the mapping and buffer live, and drop or disarm the guard before
     /// moving or dropping the watch. Forgetting the guard would leave a
     /// dangling pointer in the signal handler's table.
-    pub unsafe fn arm(&self) -> Result<Armed<'_>, TrapError> {
+    pub(crate) unsafe fn arm(&self) -> Result<Armed<'_>, TrapError> {
         if !cfg!(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux"))) {
             return Err(TrapError::NotThisSystem);
         }
@@ -443,7 +446,7 @@ impl Watch {
 
 impl Armed<'_> {
     /// Takes the watch out of the table: what the handler caught during the run, if anything.
-    pub fn disarm(self) -> Option<Caught> {
+    pub(crate) fn disarm(self) -> Option<Caught> {
         core::sync::atomic::compiler_fence(Ordering::SeqCst);
         // SAFETY: only the handler on this thread wrote the cell, and it ran to its end before
         // the run returned here (it resumed the thread at `leave`); nothing else holds it.
@@ -463,7 +466,7 @@ impl Drop for Armed<'_> {
 
 /// `caught` placed: the trap's code, its body's slot and offset, and its callers, each mapped
 /// by the launcher's own map of the code area (`Driver::placed`). Outside the handler.
-pub fn locate(driver: &blaze_launch_rt::Driver, caught: &Caught) -> Result<(TrapCode, u32, u64, Callers), TrapError> {
+pub(crate) fn locate(driver: &blaze_launch_rt::Driver, caught: &Caught) -> Result<(TrapCode, u32, u64, Callers), TrapError> {
     let base = driver.base();
     let at = |address: usize, kind: FrameKind| -> Located {
         let Some(offset) = address.checked_sub(base) else { return Located::NoBody { area_offset: 0 } };
@@ -503,9 +506,6 @@ pub struct Trap {
 type TrapText = (String, SharedAlloc<'static>);
 
 fn trap_text(alloc: SharedAlloc<'static>) -> TrapText {
-    fn release( (text, alloc): (String, SharedAlloc<'static>)) {
-        drop(text);
-    }
 
     (String::new(), alloc)
 }
@@ -513,7 +513,7 @@ fn trap_text(alloc: SharedAlloc<'static>) -> TrapText {
 impl Trap {
     /// The trap `code` at `offset` in the body of `slot`, called from `callers`; `paths` is each
     /// slot's function path, by slot (run.rs `Built::paths`).
-    pub fn new(code: TrapCode, slot: u32, offset: u64, callers: &Callers, paths: &[Box<str>], alloc: SharedAlloc<'static>) -> Trap {
+    pub(crate) fn new(code: TrapCode, slot: u32, offset: u64, callers: &Callers, paths: &[Box<str>], alloc: SharedAlloc<'static>) -> Trap {
         let mut function = trap_text(alloc);
         let mut line = trap_text(alloc);
         { let alloc = Alloc::from(alloc);

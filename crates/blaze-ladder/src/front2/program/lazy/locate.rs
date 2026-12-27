@@ -32,7 +32,7 @@
 //! searched.
 
 use super::super::{Alloc, Box, ItemKey, LibKey, MemberKind, Vec, checker_of, format};
-use super::{CapVec, Covariant, LazyProgram, LazyRefusal, Map, NamesSource, PositionSource, SharedLazyFront};
+use super::{CapVec, LazyProgram, LazyRefusal, Map, NamesSource, PositionSource, SharedLazyFront};
 
 use crate::front2::keys::{Keys, member_key_of, member_kind};
 use crate::front2::lower_made::{LowerTarget, lower_made};
@@ -46,9 +46,9 @@ pub(super) const MOST_SEARCHED: usize = 1 << 14;
 /// One member of a crate's containers, as [`LazyProgram::member_rows`] keys it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct MemberRow<'n> {
-    pub container: LibKey,
-    pub kind: MemberKind,
-    pub name: &'n str,
+    pub(crate) container: LibKey,
+    pub(crate) kind: MemberKind,
+    pub(crate) name: &'n str,
 }
 
 impl MemberRow<'_> {
@@ -68,26 +68,26 @@ impl MemberRow<'_> {
 /// What a crate's member rows were keyed to: each member's checker key, `None` where two
 /// members' keys are one (rule 21: refused when asked), and how many containers were read.
 pub(super) struct MemberIndex<'n> {
-    pub rows: Map<ItemKey, Option<MemberRow<'n>>, foldhash::fast::FixedState, Alloc<'n>>,
-    pub containers: u32,
+    pub(crate) rows: Map<ItemKey, Option<MemberRow<'n>>, foldhash::fast::FixedState, Alloc<'n>>,
+    pub(crate) containers: u32,
 }
 
 /// One body-local item derivation entry in [`LocalIndex`]: optional enclosing trait/impl member
 /// row to file first, plus the outermost-first lowering chain.
 #[derive(Clone)]
 pub(super) struct LocalEntry<'n> {
-    pub member: Option<(ItemKey, MemberRow<'n>)>,
-    pub chain: Chain<'n>,
+    pub(crate) member: Option<(ItemKey, MemberRow<'n>)>,
+    pub(crate) chain: Chain<'n>,
 }
 
 /// Per-crate cache of body-local item derivation chains built once on the first unhinted
 /// `locate_local` miss in a crate, eliminating repeated O(crate_fns) lex scans.
 pub(super) struct LocalIndex<'n> {
-    pub by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, Alloc<'n>>,
-    pub after_call: Vec<LocalEntry<'n>, Alloc<'n>>,
-    pub after_call_next: usize,
-    pub nested_queue: Vec<Chain<'n>, Alloc<'n>>,
-    pub read: usize,
+    pub(crate) by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, Alloc<'n>>,
+    pub(crate) after_call: Vec<LocalEntry<'n>, Alloc<'n>>,
+    pub(crate) after_call_next: usize,
+    pub(crate) nested_queue: Vec<Chain<'n>, Alloc<'n>>,
+    pub(crate) read: usize,
 }
 
 /// Narrow sans-IO seam for indexing crate members without reading member source text
@@ -169,7 +169,7 @@ fn probe_container_member<'n, C: MemberCatalog<'n>>(
 // Collect before reading members so the source never has to reenter its item iterator.
 type Containers<'n> = CapVec<(LibKey, ItemKind)>;
 
-fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: Alloc<'n>) -> Containers<'n> {
+fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: Alloc<'n>) -> Containers<'n> {
     let mut containers = CapVec::new();
     catalog.catalog_each_lang(krate, &mut |_, lib| match catalog.catalog_kind_of_item(lib) {
         Some(kind @ (ItemKind::Trait | ItemKind::Impl)) => { containers.push((lib, kind)) },
@@ -184,7 +184,7 @@ fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: Al
     containers
 }
 
-fn crate_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: Alloc<'n>) -> Option<Containers<'n>> {
+fn crate_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: Alloc<'n>) -> Option<Containers<'n>> {
     let mut containers = CapVec::new();
     let listed = catalog.catalog_each_item_kind(krate, &mut |lib, kind, ctor| {
         if matches!(kind, ItemKind::Trait | ItemKind::Impl) || (kind == ItemKind::Struct && ctor) {

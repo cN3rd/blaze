@@ -73,7 +73,7 @@ use blaze_own::cap::Vec;
 use blaze_own::{Alloc, Arena, Bump};
 
 use crate::front2::links::{CrateLinks, LinkKind};
-use crate::guarded::{Covariant, dedup_sorted, guard};
+use crate::guarded::dedup_sorted;
 
 /// The FORMAT number of the native library record: the form of its bytes (a Mach-O `MH_DYLIB`
 /// with the `__blaze_native_v1` descriptor of NATIVE.md 3.4). A change to that form says so here.
@@ -95,14 +95,14 @@ const STATIC_ONLY: &str = "`whole-archive` and `bundle` are only compatible with
 
 /// What the program's native library is made from.
 pub(crate) struct NativeInputs<'b, 'a> {
-    pub platform: Platform,
+    pub(crate) platform: Platform,
     /// The producer's id (D105), handed down from the entry.
-    pub producer: &'b ProducerId<Native>,
+    pub(crate) producer: &'b ProducerId<Native>,
     /// Reverse topological order, the program's crate first.
-    pub crates: &'b [CrateNative<'a>],
+    pub(crate) crates: &'b [CrateNative<'a>],
     /// The libraries [`asked`] names by an SDK stub, each resolved from the stub's bytes the
     /// caller read (macOS); empty on Linux, whose libraries need no read.
-    pub installs: &'b [Linked<'a>],
+    pub(crate) installs: &'b [Linked<'a>],
 }
 
 /// One library the link line asks for, by where its install name comes from, with the first
@@ -116,10 +116,10 @@ pub struct Asked<'a> {
 /// One crate of the program, as its native link sees it.
 pub(crate) struct CrateNative<'a> {
     /// `name@version`.
-    pub package: &'a str,
+    pub(crate) package: &'a str,
     /// The build script's outputs record and its id, when the crate has a script.
-    pub outputs: Option<(ContentId, OutputsRef<'a>)>,
-    pub links: &'a CrateLinks<'a>,
+    pub(crate) outputs: Option<(ContentId, OutputsRef<'a>)>,
+    pub(crate) links: &'a CrateLinks<'a>,
 }
 
 /// Why the program's native library was refused; each names the package, the line or the name,
@@ -156,6 +156,7 @@ pub enum NativeError<'a> {
     Descriptor(DescriptorError),
 }
 
+#[cfg(test)]
 /// The record's word names in word order, read from its own descriptor (main's ruling (a),
 /// 2026-11-16: a record is its own index). On a store hit and after a build alike: the call site
 /// pairs name i with the slot it declares for word i (`Down::Native.words`).
@@ -166,11 +167,11 @@ pub(crate) fn word_names<'r>(record: &'r [u8], platform: Platform) -> Result<Nam
 /// What one record holds, for the run's report.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct NativeSummary {
-    pub inputs: u32,
-    pub members: u32,
-    pub words: u32,
-    pub inits: u32,
-    pub imports: u32,
+    pub(crate) inputs: u32,
+    pub(crate) members: u32,
+    pub(crate) words: u32,
+    pub(crate) inits: u32,
+    pub(crate) imports: u32,
 }
 
 /// The key of the program's native library (NATIVE.md 3.1), computed before any work.
@@ -191,7 +192,7 @@ pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Resu
 
 /// Each library asked, resolved: as it came (Linux's sonames) or from `installs` (an SDK
 /// stub's), deduplicated by install name, in link order.
-fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], alloc: Alloc<'a>) -> Result<Vec<Linked<'a>>, NativeError<'a>>
+fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], _alloc: Alloc<'a>) -> Result<Vec<Linked<'a>>, NativeError<'a>>
 {
     let mut linked = Vec::<Linked<'a>>::new();
     linked.try_reserve_exact(asked.len()).map_err(|_| NativeError::Alloc)?;
@@ -333,7 +334,7 @@ fn platform_code(platform: Platform) -> u8 {
 }
 
 /// The link line of the program (NATIVE.md 3.2).
-fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<LinkLine<'a>, NativeError<'a>> {
+fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, _alloc: Alloc<'a>) -> Result<LinkLine<'a>, NativeError<'a>> {
     let platform = inputs.platform;
     let mut line = LinkLine { inputs: Vec::new(), libraries: Vec::new() };
     // The C library, which every program's image loads: asked by the program's crate.
@@ -539,7 +540,7 @@ fn add_library<'a>(line: &mut LinkLine<'a>, platform: Platform, package: &'a str
 fn sorted_names<'a>(
     crates: &[CrateNative<'a>],
     pick: impl Fn(&'a CrateLinks<'a>) -> &'a [&'a str],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Result<Vec<&'a str>, NativeError<'a>> {
     let mut names = Vec::new();
     for krate in crates {
@@ -556,7 +557,7 @@ fn sorted_names<'a>(
 /// sorted, unique: the native library needs each Rust word once whichever crate exports it. Two
 /// crates exporting one name are refused where the program is assembled (blaze-export
 /// `MergeError::TwoExports`, from the exports' items), not here.
-fn export_names<'a>(crates: &[CrateNative<'a>], alloc: Alloc<'a>) -> Result<Vec<&'a str>, NativeError<'a>> {
+fn export_names<'a>(crates: &[CrateNative<'a>], _alloc: Alloc<'a>) -> Result<Vec<&'a str>, NativeError<'a>> {
     let mut names = Vec::new();
     for krate in crates {
         for export in krate.links.exports.iter() {
@@ -636,7 +637,7 @@ fn key_of(inputs: &NativeInputs<'_, '_>, line: &LinkLine<'_>, linked: &[Linked<'
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, Bump, ContentId, Covariant, CrateLinks, CrateNative, InputKind, Library, LibraryKind,
+        Alloc, Bump, ContentId, CrateLinks, CrateNative, InputKind, Library, LibraryKind,
         Linked, Native, NativeError, NativeInputs, Origin, OutputsRef, Platform, ProducerId, Source,
         Vec, libraries, link_line, mangled, native_key,
     };
@@ -675,7 +676,7 @@ mod tests {
 
     /// Each `-l<name>` resolved for macOS from the stub text given: what the caller reads from
     /// the SDK and hands back as [`NativeInputs::installs`].
-    fn linked<'a>(stubs: &[(&'a str, &'a [u8])], alloc: Alloc<'a>) -> Vec<Linked<'a>> {
+    fn linked<'a>(stubs: &[(&'a str, &'a [u8])], _alloc: Alloc<'a>) -> Vec<Linked<'a>> {
         let mut out = Vec::new();
         for &(name, bytes) in stubs {
             let Ok(Source::Stub(at)) = libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name }) else {

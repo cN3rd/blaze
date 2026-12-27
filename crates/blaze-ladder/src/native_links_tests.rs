@@ -15,11 +15,10 @@ use blaze_own::{Alloc, Bump};
 
 use super::{ProgramCrate, Source, Table, open_table, program_image, program_key, program_libraries, table_digest, write_table};
 use crate::front2::links::{CrateLinks, LinkKind, text_links};
-use crate::guarded::Covariant;
 
 fn table_of<'a>(text: &'a str, bump: Bump<'a>) -> Vec<u8> {
     let links = text_links("app", text, &[], bump).unwrap_or_else(|e| panic!("the text's links: {e:?}"));
-    let alloc = bump.alloc();
+    let _alloc = bump.alloc();
     let mut out = Vec::new();
     ({ write_table(&links, &mut out) })
         .unwrap_or_else(|e| panic!("the table writes: {e:?}"));

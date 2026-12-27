@@ -36,20 +36,20 @@ use blaze_id::ItemKey as LibKey;
 use super::source::NamesSource;
 
 /// The attribute that makes an intrinsic's body no fallback: a backend must override it.
-pub const MUST_BE_OVERRIDDEN: &str = "rustc_intrinsic_must_be_overridden";
+pub(crate) const MUST_BE_OVERRIDDEN: &str = "rustc_intrinsic_must_be_overridden";
 
 /// What a `#[rustc_intrinsic]` fn's declaration says, from its signature's lowering.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Declared {
+pub(crate) struct Declared {
     /// The declaration has a body (`{ .. }`), not `;`.
-    pub has_body: bool,
+    pub(crate) has_body: bool,
     /// The declaration carries `#[rustc_intrinsic_must_be_overridden]`.
-    pub must_be_overridden: bool,
+    pub(crate) must_be_overridden: bool,
 }
 
 /// How a `#[rustc_intrinsic]` fn is built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Built {
+pub(crate) enum Built {
     /// As the table's row says (rule 1).
     Table(Which),
     /// From the declaration's own body, like any fn (rule 2).
@@ -58,7 +58,7 @@ pub enum Built {
 
 /// Why a `#[rustc_intrinsic]` fn the table does not name cannot be built (rule 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unbuilt {
+pub(crate) enum Unbuilt {
     /// Declared with no body: only the compiler can supply it.
     NoBody,
     /// Declared with a body, but `#[rustc_intrinsic_must_be_overridden]`: the body is a
@@ -76,7 +76,7 @@ impl fmt::Display for Unbuilt {
 }
 
 /// The rule (module docs) for the intrinsic `name` declared as `declared`.
-pub fn built(name: &str, declared: Declared) -> Result<Built, Unbuilt> {
+pub(crate) fn built(name: &str, declared: Declared) -> Result<Built, Unbuilt> {
     if let Ok(which) = Which::named(name) {
         return Ok(Built::Table(which));
     }
@@ -92,7 +92,7 @@ pub fn built(name: &str, declared: Declared) -> Result<Built, Unbuilt> {
 /// starts at its first attribute or doc line). An item written by a macro is in that
 /// expansion's text, which has no file of its own: said so, with its file when the source
 /// names one.
-pub fn declared_at<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Box<str> {
+pub(crate) fn declared_at<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Box<str> {
     let Some(place) = names.place_of(lib) else {
         return Box::from("(the names records give it no place)");
     };

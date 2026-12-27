@@ -66,7 +66,7 @@ use blaze_own::cap::Vec as CapVec;
 use blaze_own::Alloc;
 use blaze_typeck::{FloatTy, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys, PortableTys, UintTy};
 
-use crate::guarded::{Covariant, ExtendScratch, guard};
+use crate::guarded::ExtendScratch;
 
 // Form 2 (the shared forest): a symbol of form 1 (trees) is never equal to one of form 2, so a
 // record of an old home is never read as a new one's (rule 26: reported and rebuilt).
@@ -94,13 +94,13 @@ const REF: usize = 4;
 /// so no instance under rustc's default is refused here for size; past it, the maker's ground
 /// table alone would hold 16.7 million types for one instance. (Form 1 wrote trees: there the
 /// same number refused types whose DAG is small; tempo-hardfork's name passed it eightfold.)
-pub const NAME_MOST_NODES: u32 = 1 << 24;
+pub(crate) const NAME_MOST_NODES: u32 = 1 << 24;
 
 /// The most bytes one forest of a name holds (rule 18): 256 MiB. A node is at least 5 bytes, so
 /// [`NAME_MOST_NODES`] nodes of few children fit; a name is held about five times while it is
 /// declared and walked (the made entry, the declared list, the walk's arena, the step's copy),
 /// so one name past this would cost gigabytes before anything is built.
-pub const NAME_MOST_BYTES: usize = 1 << 28;
+pub(crate) const NAME_MOST_BYTES: usize = 1 << 28;
 
 const WITNESS_SPECIALIZATION_TAG: &[u8] = b"BLZWITNESS02";
 const WITNESS_OBSERVATION_TAG: &[u8] = b"BLZWITNESS01";
@@ -205,7 +205,7 @@ impl std::error::Error for SymbolError {}
 
 /// An item's identity for keys that must not move when its text does (the symbol's half of a
 /// key; a body's edit is in the body digest, code_records.rs).
-pub fn item_identity(item: ItemKey) -> ContentId {
+pub(crate) fn item_identity(item: ItemKey) -> ContentId {
     ContentId::of(ITEM_DOMAIN, &item.0.to_le_bytes())
 }
 
@@ -338,7 +338,7 @@ fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<
 }
 
 impl<'s> Forest {
-    fn new_in(scratch: Alloc<'s>) -> Forest {
+    fn new_in(_scratch: Alloc<'s>) -> Forest {
         Forest {
             spans: CapVec::new(),
             by_bytes: CapVec::new(),
@@ -619,7 +619,7 @@ pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>, scratch: Alloc
 
 /// One forest (the module doc's form) read at `r` and interned in `ground`: the list of its
 /// arguments.
-fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>, alloc: Alloc<'_>) -> Result<List, SymbolError>
+fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>, _alloc: Alloc<'_>) -> Result<List, SymbolError>
 {
     let bytes = r.left();
     let top = blaze_own::blaze_int::idx(r.count(REF)?);
@@ -773,7 +773,7 @@ pub fn tls_symbol(item: ItemKey) -> Symbol {
 
 /// The symbol of the vtable `table`: its principal's key, then the trees of its concrete type
 /// and of the trait's arguments after `Self`.
-pub fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Symbol, SymbolError> {
+pub(crate) fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Symbol, SymbolError> {
     let mut trees = CapVec::new();
     { let alloc = scratch;
         vtable_trees(table, ground, &mut trees, alloc)?;
@@ -784,7 +784,7 @@ pub fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: Alloc<'_>) -> 
 /// The forests a vtable's symbol and its declared row hold after the principal: its concrete
 /// type's, then the trait's arguments' after `Self`, appended to `out` (the module doc's form,
 /// each forest on its own; nobody decodes them: they are hashed and stored).
-pub fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+pub(crate) fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
 {
     encode_forest(&[table.concrete], ground, out, alloc)?;
     let args = ground.list(table.args).map_err(|_| SymbolError::NotGround { what: "a vtable's argument list past the ground table" })?;
@@ -800,7 +800,7 @@ pub fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, al
 
 /// The symbol of the vtable of `principal` whose trees are `trees` ([`vtable_trees`]): what a
 /// declared `Vtable` row (blaze-tier record/declared.rs) holds, hashed as [`vtable_symbol`] does.
-pub fn vtable_symbol_of_parts(principal: ItemKey, trees: &[u8], scratch: Alloc<'_>) -> Symbol {
+pub(crate) fn vtable_symbol_of_parts(principal: ItemKey, trees: &[u8], _scratch: Alloc<'_>) -> Symbol {
     { 
         let mut name = CapVec::with_capacity(16 + trees.len());
         name.extend_from_slice(&principal.0.to_le_bytes());
@@ -825,9 +825,9 @@ mod tests {
     //! ground tables, and decodes back to equal bytes. Each claim with its control.
 
     use super::{
-        Alloc, CapVec, Covariant, ExtendScratch, IntTy, ItemKey, List, Mutbl, NAME_MOST_NODES,
+        Alloc, CapVec, ExtendScratch, IntTy, ItemKey, List, Mutbl, NAME_MOST_NODES,
         PNode, PTy, PTys, PortableTys, Symbol, SymbolError, UintTy, decode_instance,
-        encode_instance_into, fn_symbol_of_name, guard,
+        encode_instance_into, fn_symbol_of_name,
     };
 
     const F: ItemKey = ItemKey(0xF001);

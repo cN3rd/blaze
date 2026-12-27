@@ -118,7 +118,7 @@ impl<'w> SharedWorld<'w> {
 
 // Checked edges exist before AIR. Take just their validated span and the two
 // lookup columns so the iterator can outlive the borrow of the bridge.
-pub struct Edges<'w, R, T> {
+pub(crate) struct Edges<'w, R, T> {
     span: core::ops::Range<u32>,
     refs: TableView<'w, R>,
     rows: TableView<'w, T>,
@@ -155,14 +155,15 @@ impl<'w> WorldImage<'w> {
     }
 }
 
-pub type AdtEdges<'w> = Edges<'w, WorldAdtId, AdtRow>;
-pub type CalleeEdges<'w> = Edges<'w, CalleeRefRow, CheckedBodyRow>;
-pub type OpaqueEdges<'w> = Edges<'w, WorldOpaqueId, OpaqueRow>;
-pub type ConstEdges<'w> = Edges<'w, WorldConstId, ConstRow>;
-pub type AirEdges<'w> = Edges<'w, WorldFnId, CheckedBodyRow>;
+pub(crate) type AdtEdges<'w> = Edges<'w, WorldAdtId, AdtRow>;
+pub(crate) type CalleeEdges<'w> = Edges<'w, CalleeRefRow, CheckedBodyRow>;
+pub(crate) type OpaqueEdges<'w> = Edges<'w, WorldOpaqueId, OpaqueRow>;
+pub(crate) type ConstEdges<'w> = Edges<'w, WorldConstId, ConstRow>;
+#[cfg(test)]
+pub(crate) type AirEdges<'w> = Edges<'w, WorldFnId, CheckedBodyRow>;
 
 impl<'w> WorldBridge<'w> {
-    pub fn adts(&self, id: WorldFnId) -> AdtEdges<'w> {
+    pub(crate) fn adts(&self, id: WorldFnId) -> AdtEdges<'w> {
         let columns = self.image.read(
             |v| (v.checked_body(id), v.fn_adt_refs(), v.adts()),
             |v| (v.checked_body(id), v.fn_adt_refs(), v.adts()),
@@ -170,7 +171,7 @@ impl<'w> WorldBridge<'w> {
         self.image.edges(columns, |b| (b.adt_start, b.adt_len), |r| r.0, |row| row.item_id)
     }
 
-    pub fn callees(&self, id: WorldFnId) -> CalleeEdges<'w> {
+    pub(crate) fn callees(&self, id: WorldFnId) -> CalleeEdges<'w> {
         let columns = self.image.read(
             |v| (v.checked_body(id), v.fn_callee_refs(), v.checked_bodies()),
             |v| (v.checked_body(id), v.fn_callee_refs(), v.checked_bodies()),
@@ -178,7 +179,7 @@ impl<'w> WorldBridge<'w> {
         self.image.edges(columns, |b| (b.callee_start, b.callee_len), |r| r.target_fn, |row| row.fn_item)
     }
 
-    pub fn opaques(&self, id: WorldFnId) -> OpaqueEdges<'w> {
+    pub(crate) fn opaques(&self, id: WorldFnId) -> OpaqueEdges<'w> {
         let columns = self.image.read(
             |v| (v.checked_body(id), v.fn_opaque_refs(), v.opaques()),
             |v| (v.checked_body(id), v.fn_opaque_refs(), v.opaques()),
@@ -186,7 +187,7 @@ impl<'w> WorldBridge<'w> {
         self.image.edges(columns, |b| (b.opaque_start, b.opaque_len), |r| r.0, |row| row.item_id)
     }
 
-    pub fn consts(&self, id: WorldFnId) -> ConstEdges<'w> {
+    pub(crate) fn consts(&self, id: WorldFnId) -> ConstEdges<'w> {
         let columns = self.image.read(
             |v| (v.checked_body(id), v.fn_const_refs(), v.consts()),
             |v| (v.checked_body(id), v.fn_const_refs(), v.consts()),
@@ -194,7 +195,8 @@ impl<'w> WorldBridge<'w> {
         self.image.edges(columns, |b| (b.const_start, b.const_len), |r| r.0, |row| row.item_id)
     }
 
-    pub fn air_deps(&self, id: WorldFnId) -> AirEdges<'w> {
+    #[cfg(test)]
+    pub(crate) fn air_deps(&self, id: WorldFnId) -> AirEdges<'w> {
         let columns = self.image.read(
             |v| (v.air_body(id), v.air_dep_refs(), v.checked_bodies()),
             |v| (v.air_body(id), v.air_dep_refs(), v.checked_bodies()),
@@ -214,32 +216,34 @@ impl<'w> WorldBridge<'w> {
         }
     }
 
-    pub fn from_view(view: impl Borrow<CompiledWorldView<'w>>, alloc: Alloc<'static>) -> Self {
+    pub(crate) fn from_view(view: impl Borrow<CompiledWorldView<'w>>, alloc: Alloc<'static>) -> Self {
         Self::new(&WorldImage::Framed(*view.borrow()), alloc)
     }
 
-    pub fn from_live_view(view: impl Borrow<CompiledWorldView<'w, ()>>, alloc: Alloc<'static>) -> Self {
+    pub(crate) fn from_live_view(view: impl Borrow<CompiledWorldView<'w, ()>>, alloc: Alloc<'static>) -> Self {
         Self::new(&WorldImage::Live(*view.borrow()), alloc)
     }
 
-    pub fn from_buf<A: Allocator + Copy>(buf: &'w CompiledWorldBuf<A>, alloc: Alloc<'static>) -> Self {
+    pub(crate) fn from_buf<A: Allocator + Copy>(buf: &'w CompiledWorldBuf<A>, alloc: Alloc<'static>) -> Self {
         Self::from_view(buf.view(), alloc)
     }
 
-    pub fn from_bytes(bytes: &'w [u8], alloc: Alloc<'static>) -> Result<Self, WorldFormatError> {
+    #[cfg(test)]
+    pub(crate) fn from_bytes(bytes: &'w [u8], alloc: Alloc<'static>) -> Result<Self, WorldFormatError> {
         Ok(Self::from_view(CompiledWorldView::from_bytes(bytes)?, alloc))
     }
 
-    pub fn lookup_item(&self, key: ItemKey) -> Option<WorldItemId> {
+    pub(crate) fn lookup_item(&self, key: ItemKey) -> Option<WorldItemId> {
         self.image.read(|v| v.lookup_item(key), |v| v.lookup_item(key))
     }
 
-    pub fn fn_id(&self, key: ItemKey) -> Option<WorldFnId> {
+    pub(crate) fn fn_id(&self, key: ItemKey) -> Option<WorldFnId> {
         let id = self.rows(key)?.function;
         (id != u32::MAX).then_some(WorldFnId(id))
     }
 
-    pub fn item_key(&self, id: WorldItemId) -> Option<ItemKey> {
+    #[cfg(test)]
+    pub(crate) fn item_key(&self, id: WorldItemId) -> Option<ItemKey> {
         Some(ItemKey(self.image.read(|v| v.outline(id), |v| v.outline(id))?.item_key))
     }
 
@@ -248,7 +252,7 @@ impl<'w> WorldBridge<'w> {
         self.image.read(|v| v.fn_emit_view(id), |v| v.fn_emit_view(id))
     }
 
-    pub fn checked_row(&self, key: ItemKey) -> Option<CheckedBodyRow> {
+    pub(crate) fn checked_row(&self, key: ItemKey) -> Option<CheckedBodyRow> {
         let id = self.fn_id(key)?;
         self.image.read(|v| v.checked_body(id), |v| v.checked_body(id))
     }
@@ -273,7 +277,8 @@ impl<'w> WorldBridge<'w> {
         Some((id, result.map_err(|why| super::typed::TypedGap::Record { key, why })))
     }
 
-    pub fn air_bytes(&self, key: ItemKey) -> Option<&'w [u8]> {
+    #[cfg(test)]
+    pub(crate) fn air_bytes(&self, key: ItemKey) -> Option<&'w [u8]> {
         Some(self.fn_emit_view(key)?.air_bytes)
     }
 
@@ -282,13 +287,15 @@ impl<'w> WorldBridge<'w> {
         self.image.read(|v| v.head_bytes(id), |v| v.head_bytes(id))
     }
 
-    pub fn const_bytes(&self, key: ItemKey) -> Option<&'w [u8]> {
+    #[cfg(test)]
+    pub(crate) fn const_bytes(&self, key: ItemKey) -> Option<&'w [u8]> {
         let id = self.rows(key)?.constant;
         if id == u32::MAX { return None; }
         self.image.read(|v| v.const_bytes(WorldConstId(id)), |v| v.const_bytes(WorldConstId(id)))
     }
 
-    pub fn opaque_bytes(&self, key: ItemKey) -> Option<&'w [u8]> {
+    #[cfg(test)]
+    pub(crate) fn opaque_bytes(&self, key: ItemKey) -> Option<&'w [u8]> {
         let id = self.rows(key)?.opaque;
         if id == u32::MAX { return None; }
         self.image.read(|v| v.opaque_bytes(WorldOpaqueId(id)), |v| v.opaque_bytes(WorldOpaqueId(id)))

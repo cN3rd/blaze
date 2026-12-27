@@ -17,8 +17,7 @@ use blaze_code::record::Symbol as CodeSymbol;
 use blaze_export::RunnerErrorKind;
 use blaze_export::{
     BulkIoBackend, BulkSliceWriter, DeltaRefusal, ExportError, ExportLinkTimes, ExportRunner,
-    Exported, FileStamp, InPlacePatchOps, IncrementalLayoutConfig, IncrementalPatchResult,
-    MemSliceSink, MemSliceWriter, PatchBatch, PatchCommitState, PatchEdit, Platform, RecordView,
+    Exported, FileStamp, InPlacePatchOps, IncrementalLayoutConfig, IncrementalPatchResult, PatchBatch, PatchCommitState, PatchEdit, Platform, RecordView,
     RecordsProgramIn, RelinkRequired, RunnerError, SequentialExportRunner, SliceOutputSink,
     SlotDirectory, SlotTable, SlotTableCodecError, plan_inplace_patch_par,
 };
@@ -1012,7 +1011,7 @@ impl OutputIoWorkerError {
 
 fn ensure_output_parent_dir_send(
     target: OutputTarget<'_>,
-    shared: SharedAlloc<'static>,
+    _shared: SharedAlloc<'static>,
 ) -> Result<(), OutputIoWorkerError> {
     let path = match target {
         OutputTarget::Relative(rel) => Path::new(rel),
@@ -1179,6 +1178,7 @@ pub(super) fn write_executable(
     Ok(())
 }
 
+#[cfg(test)]
 /// Reads an existing output file (executable or `.blaze-slots` sidecar).
 /// Returns `Ok(None)` ONLY when the file does not exist; invalid
 /// paths and real filesystem I/O errors are returned as typed [`CliError`]s
@@ -1526,7 +1526,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
             (batch.link_times, batch.patched_atoms, batch.relocated_atoms, batch.rehashed_pages)
         }
     };
-    link_times.aot_in_place_patched_atoms = (patched_fns as u64);
+    link_times.aot_in_place_patched_atoms = patched_fns as u64;
     #[cfg(any(
         target_os = "macos",
         all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
@@ -1545,38 +1545,6 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
         total_fns,
         touched_pages,
     })
-}
-
-/// Marks `output_path` executable (`0o755`) via `openat` + `fchmod`,
-/// returning a `Send`-safe [`OutputIoWorkerError`].
-#[cfg(unix)]
-fn chmod_executable_send(
-    output_path: &str,
-    shared: SharedAlloc<'static>,
-) -> Result<(), OutputIoWorkerError> {
-    use rustix::fs::{CWD, Mode, OFlags, fchmod, openat};
-
-    let mut buf = [0; 4096];
-    let path = syscall_path(output_path, &mut buf, shared)?;
-
-    let fd =
-        openat(CWD, path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()).map_err(|errno| {
-            OutputIoWorkerError::Chmod { path: String::from_str_in(output_path, shared), errno }
-        })?;
-    fchmod(&fd, Mode::from_bits_retain(0o755)).map_err(|errno| OutputIoWorkerError::Chmod {
-        path: String::from_str_in(output_path, shared),
-        errno,
-    })?;
-    Ok(())
-}
-
-/// Marks `output_path` executable (`0o755`) via `openat` + `fchmod`.
-#[cfg(unix)]
-pub(super) fn chmod_executable(
-    output_path: &str,
-    heap: &'static blaze_own::Heap,
-) -> Result<(), CliError> {
-    chmod_executable_send(output_path, heap.shared()).map_err(|err| err.into_cli_error(heap))
 }
 
 #[cfg(unix)]

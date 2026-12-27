@@ -38,7 +38,6 @@
 //! The set of pairs asked is the set met; each answer is the buckets' own (asked again, it is a
 //! lookup), and nothing else is kept.
 
-use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
@@ -59,7 +58,7 @@ use crate::front2::buckets::shape_of;
 use crate::front2::check::{Records, answer_impls};
 use crate::front2::fill::want_of_key;
 use crate::front2::keys::{KeyClash, MemberKind, Origin, checker_of};
-use crate::guarded::{Covariant, OwnedVec, dedup_sorted, guard};
+use crate::guarded::{Covariant, OwnedVec, dedup_sorted};
 
 /// The most type nodes one coercion's source and target are walked through together (rule 18):
 /// a type the checker wrote is far smaller; past it the coercion is read as from a type the
@@ -134,7 +133,7 @@ impl Coerced {
         let exprs = c.adjusts.column::<0>();
         let kinds = c.adjusts.column::<1>();
         let tys = c.adjusts.column::<2>();
-        let alloc = Alloc::global();
+        let _alloc = Alloc::global();
         let mut pairs = CapVec::new();
         let pairs = &mut pairs;
         let mut previous = None;
@@ -277,7 +276,7 @@ impl Instances {
         };
         match (*self.decided).get_mut(&k) {
             Some(h) => *h |= how,
-            None => { let alloc = Alloc::global();
+            None => { let _alloc = Alloc::global();
                 self.decided.insert(k, how);
             },
         }
@@ -488,7 +487,7 @@ impl Instances {
 
     /// The trait fns to ask about this round, each once, sorted by key, with how each was met.
     fn met(&mut self, r: &mut Records<'_, '_>, census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced) -> CapVec<Met> {
-        let alloc = Alloc::global();
+        let _alloc = Alloc::global();
         let mut fns: Vec<Met, Global> = Vec::new_in(Global);
         for (k, outcome) in census.fns.iter() {
             let how = match outcome {
@@ -561,7 +560,7 @@ impl Instances {
     /// index is lazy: the two named classes of the module's doc); else its candidate shapes are
     /// ready in `by_trait`, `unread_shapes` and `at_param`.
     fn every_met_shape(&mut self, r: &mut Records<'_, '_>, trait_: ItemKey) -> bool {
-        let alloc = Alloc::global();
+        let _alloc = Alloc::global();
         if !self.at_param.contains_key(&trait_) {
             // Asked first (it makes the buckets and lowers the shapeless candidates); the
             // round's own `(f, Param)` question is then a lookup.
@@ -630,7 +629,7 @@ impl Instances {
 
 /// Fills `out` with `principals` and every trait their supertrait clauses name, transitively (a
 /// work list); whether it is whole (each trait's head made, within [`MOST_SUPERTRAITS`]).
-fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut CapVec<ItemKey>, alloc: Alloc<'_>) -> bool
+fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut CapVec<ItemKey>, _alloc: Alloc<'_>) -> bool
 {
     let mut stack = CapVec::new();
     let stack = &mut stack;

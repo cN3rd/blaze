@@ -39,32 +39,32 @@ use blaze_typeck::{CostClass, CostContract, SyncCost, TypeAttrs};
 use super::heads::FnHead;
 
 /// The attribute that marks a fn whose call may be promoted.
-pub const PROMOTABLE: &str = "rustc_promotable";
+pub(crate) const PROMOTABLE: &str = "rustc_promotable";
 
 /// The attribute that marks a compiler intrinsic ([`TypeAttrs::INTRINSIC`]): blaze-typeck's
 /// rules/reify.rs refuses it as a fn pointer by name (core/src/intrinsics/mod.rs: "The actual
 /// implementations live in the compiler."). `rustc_intrinsic_must_be_overridden` contains the
 /// word, and the head's lowered qualifiers carry the answer.
-pub const INTRINSIC: &str = "rustc_intrinsic";
+pub(crate) const INTRINSIC: &str = "rustc_intrinsic";
 
 /// The attribute that gates a fn on CPU features ([`TypeAttrs::TARGET_FEATURE`]): blaze-typeck's
 /// rules/target_feature.rs makes a safe such fn's pointer `unsafe` outside its features (the
 /// Reference, "The `target_feature` attribute"; library/stdarch/crates/core_arch/src/arm_shared/
 /// neon/generated.rs line 2041, `#[target_feature(enable = "neon")] pub fn vaddq_u8`). A
 /// `cfg_attr(target_feature = ..)` also contains the word; the head's lowered qualifiers decide.
-pub const TARGET_FEATURE: &str = "target_feature";
+pub(crate) const TARGET_FEATURE: &str = "target_feature";
 
 /// The attribute that marks a compile-time-only fn (`core::mem::type_info`, `TypeId::info`,
 /// `blaze_std::own::raw`): callable only during constant evaluation, so consteval treats it
 /// as a `const fn` (`FnQualifiers::CONST`).
-pub const COMPTIME: &str = "rustc_comptime";
+pub(crate) const COMPTIME: &str = "rustc_comptime";
 
 /// The attribute that marks an `unsafe fn` as still callable without `unsafe` in editions
 /// prior to 2024 (`std::env::set_var`, `std::env::remove_var`; [`TypeAttrs::DEPRECATED_SAFE_2024`]).
-pub const DEPRECATED_SAFE_2024: &str = "rustc_deprecated_safe_2024";
+pub(crate) const DEPRECATED_SAFE_2024: &str = "rustc_deprecated_safe_2024";
 
 /// Whether an attribute's path, as written, is `blaze::cost` (spaces around `::` allowed).
-pub fn is_cost_attr(path: &str) -> bool {
+pub(crate) fn is_cost_attr(path: &str) -> bool {
     path.split_once("::").is_some_and(|(tool, rest)| tool.trim() == "blaze" && rest.trim() == "cost")
 }
 
@@ -79,7 +79,7 @@ pub fn is_cost_attr(path: &str) -> bool {
 ///
 /// Malformed, empty, unknown, or duplicate clauses return [`CostContract::INVALID`] so nothing
 /// is silently ignored (Rule 3).
-pub fn parse_fn_cost(args: &str) -> CostContract {
+pub(crate) fn parse_fn_cost(args: &str) -> CostContract {
     let Some(inner) = args.trim().strip_prefix('(').and_then(|s| s.strip_suffix(')')) else {
         return CostContract::INVALID;
     };
@@ -292,6 +292,6 @@ fn strip_big_o(s: &str) -> Option<&str> {
 /// The typing attributes of the fn whose head is `f`, already read while that head was made
 /// (including `#[rustc_promotable]`, `#[rustc_intrinsic]`, `#[target_feature]`,
 /// `#[blaze::item_query]`, `#[blaze::pure]`, and `#[blaze::cost(..)]`).
-pub fn fn_type_attrs(f: &FnHead<'_>) -> TypeAttrs {
+pub(crate) fn fn_type_attrs(f: &FnHead<'_>) -> TypeAttrs {
     f.qualifiers.typing().with_cost(f.cost)
 }

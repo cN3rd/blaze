@@ -271,7 +271,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// in `self.front.names` / `self.front.keys` by `kind_of_key`): true for an ADT removed or
     /// cfg-excluded since a cached code entry's read list was written, false for any ADT present
     /// in today's program (even if unmade or whose head failed to lower, Rule 3).
-    pub fn adt_is_gone(&self, adt: ItemKey) -> bool {
+    pub(crate) fn adt_is_gone(&self, adt: ItemKey) -> bool {
         if self.store.adts.contains_key(&adt) {
             return false;
         }
@@ -406,7 +406,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// The seam's `check_one` with the body's checked columns read from the check's record
     /// (typed.rs), never checked here: the typing seam's `FromRecord` (run/make_one.rs). A
     /// gap is [`LazyRefusal::Typed`] naming the body.
-    pub fn check_one_typed(&mut self, key: ItemKey, records: &mut dyn super::typed::TypedRecords) -> Result<Option<(usize, Checked<'static>)>, crate::run::RunError> {
+    pub(crate) fn check_one_typed(&mut self, key: ItemKey, records: &mut dyn super::typed::TypedRecords) -> Result<Option<(usize, Checked<'static>)>, crate::run::RunError> {
         self.check_one_by(key, super::fill::Typer::Record(records))
     }
 

@@ -63,30 +63,30 @@ use blaze_scope::body_macros::Prepares;
 
 /// The most segments of a leaf's trait or type path (rule 18); a longer one is left in the
 /// text.
-pub const MOST_SEGS: usize = 8;
+pub(crate) const MOST_SEGS: usize = 8;
 
 /// The most leaves answered inside one another (an impl header that itself needs a leaf):
 /// past this the innermost is `ConstFail::QPathDepth` (rule 18).
 const NESTING_LIMIT: u32 = 16;
-pub const MOST_NESTED: usize = blaze_own::blaze_int::idx(NESTING_LIMIT);
+pub(crate) const MOST_NESTED: usize = blaze_own::blaze_int::idx(NESTING_LIMIT);
 
 /// One `<T as Trait>::NAME` in an expression's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Leaf<'t> {
+pub(crate) struct Leaf<'t> {
     /// The byte range of the whole leaf in the text, from its `<` to the end of `NAME`.
-    pub start: usize,
-    pub end: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
     /// `T` as written, trimmed.
-    pub self_ty: &'t str,
+    pub(crate) self_ty: &'t str,
     /// `Trait` as written, trimmed.
-    pub trait_: &'t str,
-    pub name: &'t str,
+    pub(crate) trait_: &'t str,
+    pub(crate) name: &'t str,
 }
 
 /// The leaves of a text, in order. A `<` is the start of one only where an operand may start
 /// (not after an operand, where it compares or shifts; not after `::`, where it opens generic
 /// arguments; not after `as`, where it opens a type).
-pub struct Leaves<'t> {
+pub(crate) struct Leaves<'t> {
     text: &'t str,
     at: usize,
     /// The last token ended an operand (a name, a literal, a closing bracket).
@@ -203,7 +203,7 @@ fn leaf_at(text: &str, open: usize, close: usize) -> Option<Leaf<'_>> {
 }
 
 impl<'t> Leaves<'t> {
-    pub fn of(text: &'t str) -> Leaves<'t> {
+    pub(crate) fn of(text: &'t str) -> Leaves<'t> {
         Leaves { text, at: 0, operand: false, after_as: false, after_colons: false }
     }
 }
@@ -342,7 +342,7 @@ fn segments<'t>(text: &'t str, out: &mut [&'t str; MOST_SEGS]) -> Option<(bool, 
 /// The ground `Self` of a leaf: what `ConstsWorld::impl_const` selects an impl for without a
 /// solver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QSelf {
+pub(crate) enum QSelf {
     /// `bool`, `char` or an integer type, with its written name.
     Prim(&'static str, PNode),
     /// A struct, enum or union with no generic arguments.
@@ -353,7 +353,7 @@ pub enum QSelf {
 
 /// The ground `Self` of `env` when it is a primitive or a non-generic ADT: what `<Self as
 /// Trait>::NAME` in a head resolves its `Self` to.
-pub fn ground_self(tys: tc::PTys<'_>, env: &Env<'_>) -> Option<QSelf> {
+pub(crate) fn ground_self(tys: tc::PTys<'_>, env: &Env<'_>) -> Option<QSelf> {
     let SelfTy::Ty(t, _) = env.self_ else { return None };
     let node = tys.get(t).copied()?;
     match node {
@@ -369,13 +369,13 @@ pub fn ground_self(tys: tc::PTys<'_>, env: &Env<'_>) -> Option<QSelf> {
 }
 
 /// One leaf the type builder asked for.
-pub struct QAsk {
+pub(crate) struct QAsk {
     /// What `Why::NeedConst`, `Maps::const_bits` and `Maps::anon_failed` are keyed by
     /// ([`need_key`]).
-    pub need: LibKey,
-    pub trait_: LibKey,
-    pub self_: QSelf,
-    pub name: String<Alloc<'static>>,
+    pub(crate) need: LibKey,
+    pub(crate) trait_: LibKey,
+    pub(crate) self_: QSelf,
+    pub(crate) name: String<Alloc<'static>>,
 }
 
 /// The need key of `<self_ as trait_>::name`: a function of the three and nothing else (no
@@ -383,7 +383,7 @@ pub struct QAsk {
 /// are a member key under the TRAIT's checker key (the form of an anonymous constant's key,
 /// keys.rs `anon_const_key`, so the names library finds its crate by the prefix), the rest a
 /// hash under this module's own domain: no library item and no anonymous constant has it.
-pub fn need_key(trait_: LibKey, self_: QSelf, name: &str, scratch: Alloc<'_>) -> LibKey {
+pub(crate) fn need_key(trait_: LibKey, self_: QSelf, name: &str, scratch: Alloc<'_>) -> LibKey {
     fn hex_pair(byte: u8) -> [u8; 2] {
         let mut digits = [0u8; 2];
         const_hex::encode_to_slice([byte], &mut digits).expect("one byte takes two hex digits");
@@ -421,7 +421,7 @@ pub fn need_key(trait_: LibKey, self_: QSelf, name: &str, scratch: Alloc<'_>) ->
 }
 
 /// A leaf's bits must be interpreted at the declaration's pointer width.
-pub type LeafTy = (PNode, TargetLayout);
+pub(crate) type LeafTy = (PNode, TargetLayout);
 
 /// The asked leaves and what was learned of them, kept with the heads (`Maps::qpaths`).
 pub struct Table {
@@ -434,7 +434,7 @@ pub struct Table {
 }
 
 impl Table {
-    pub fn new_in(alloc: Alloc<'static>) -> Table {
+    pub(crate) fn new_in(_alloc: Alloc<'static>) -> Table {
         Table { asked: Vec::new(), tys: Vec::new(), running: [None; MOST_NESTED] }
     }
 
@@ -442,21 +442,21 @@ impl Table {
         self.asked.is_empty() && self.tys.is_empty()
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let Table { asked, tys, running } = self;
         asked.clear();
         tys.clear();
         *running = [None; MOST_NESTED];
     }
     /// Keeps `ask` for [`eval_asked`]; one asked twice is kept once.
-    pub fn ask(&mut self, ask: QAsk) {
+    pub(crate) fn ask(&mut self, ask: QAsk) {
         if !self.asked.as_slice().iter().any(|a| a.need == ask.need) {
             self.asked.push(ask);
         }
     }
 
     /// The type of the answered leaf `need`.
-    pub fn ty(&self, need: LibKey) -> Option<LeafTy> {
+    pub(crate) fn ty(&self, need: LibKey) -> Option<LeafTy> {
         self.tys.as_slice().iter().find(|(k, _)| *k == need).map(|&(_, t)| t)
     }
 
@@ -467,7 +467,7 @@ impl Table {
     /// Whether `need` is the need key of a qualified leaf asked here (answered by
     /// [`eval_asked`], never evaluated by its checker key): what consts.rs `Consts::value_at`
     /// asks before it files a constant an evaluation needs first.
-    pub fn is_leaf(&self, need: LibKey) -> bool {
+    pub(crate) fn is_leaf(&self, need: LibKey) -> bool {
         self.has(need)
     }
 
@@ -503,7 +503,7 @@ impl Table {
 
 /// Why [`substitute`] has no text yet.
 #[derive(Debug)]
-pub enum Stop<'h> {
+pub(crate) enum Stop<'h> {
     /// A leaf has no value yet: the driver evaluates this need key (and every other leaf
     /// asked with it) and the head is made again.
     Need(LibKey),
@@ -630,24 +630,10 @@ fn self_of<H: Heads + ?Sized>(heads: &H, found: Target, segs: usize) -> Option<Q
     }
 }
 
-/// `text` with every qualified constant leaf replaced by its value ([`push_literal`]).
-/// `Ok(None)`: the text has no leaf, or one this module does not answer (a trait or type the
-/// names library does not resolve to a trait and a ground type, heads with no evaluator
-/// behind them): the text is then evaluated as written, and refused by its own name.
-/// `resolve` reads a path in the head's module, in the type namespace.
-pub fn substitute<'a, 'h, H: Heads + ?Sized>(
-    heads: &'h H,
-    resolve: &dyn Fn(bool, &[&str]) -> Result<Target, ResolveError>,
-    text: &str,
-    alloc: Alloc<'a>,
-) -> Result<Option<String<Alloc<'a>>>, Stop<'h>> {
-    substitute_mapped(heads, resolve, None, text, alloc, None)
-}
-
 /// [`substitute`], optionally resolving `Self` against `self_ty` and recording each leaf
 /// replacement's byte mapping into `edits` so head-level anonymous constants keep their enclosing
 /// item's block coordinates.
-pub fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
+pub(crate) fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
     heads: &'h H,
     resolve: &dyn Fn(bool, &[&str]) -> Result<Target, ResolveError>,
     self_ty: Option<QSelf>,
@@ -736,7 +722,7 @@ pub fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
 /// refused by name when it is made again ([`substitute`]'s `Stop::Failed`), and only that head.
 /// An infrastructure refusal (`HeadError::NoText`, `Cfg`, `Filed`) is returned as `Some(Err(..))`
 /// so it is never cached in `anon_failed` or persisted as an `AliasGap`.
-pub fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey) -> Option<Result<(), ConstFail>> {
+pub(crate) fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey) -> Option<Result<(), ConstFail>> {
     if !r.store.maps.qpaths.borrow().has(c) {
         return None;
     }
@@ -854,7 +840,7 @@ fn eval_one<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, need_lib: LibKey
 /// asked qualified leaf. `Some(Err)`: preparing or evaluating the leaf needs another constant
 /// first (`const_open::needed_first`) or hit an infrastructure head error; the leaf stays
 /// unfiled so the work list evaluates that dependency first and retries `c`.
-pub fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, c: LibKey) -> Option<Result<(), ConstFail>> {
+pub(crate) fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, c: LibKey) -> Option<Result<(), ConstFail>> {
     let (trait_, self_, name) = r.store.maps.qpaths.borrow().find(c)?;
     if r.store.maps.const_bits.contains_key(&c) || r.store.maps.anon_failed.contains_key(&c) {
         return Some(Ok(()));

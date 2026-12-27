@@ -135,6 +135,7 @@ mod run_line;
 mod run_names;
 // `blaze run`'s program: `-p`, `--bin` and the workspace's defaults.
 mod run_package;
+#[cfg(test)]
 pub(crate) use blaze_cli_journal::roster;
 mod seal;
 mod seal_impl;
@@ -501,7 +502,7 @@ fn every_rule(rule: u16) -> bool {
 /// semantic diagnostics and presentation into separate records is a later change.
 pub struct CheckOpts<'a> {
     pub checkout: Option<&'a str>,
-    pub home_root: Option<std::path::PathBuf>,
+    pub(crate) home_root: Option<std::path::PathBuf>,
     pub manifest_path: Option<&'a str>,
     pub packages: std::vec::Vec<&'a str>,
     pub target: Option<&'a str>,
@@ -743,7 +744,7 @@ pub struct BuildOpts<'a> {
     pub emit: Option<blaze_api::EmitMode>,
     pub bundle: Option<BuildBundle>,
     pub failure_policy: Option<TestFailurePolicy>,
-    pub link_mode: Option<blaze_api::LinkMode>,
+    pub(crate) link_mode: Option<blaze_api::LinkMode>,
     pub lto_mode: Option<blaze_api::LtoMode>,
     pub jit: bool,
     pub aot_experimental: bool,
@@ -1173,10 +1174,6 @@ impl<'a> Flags<'a> {
     }
 }
 
-pub(crate) fn parse_power(word: &str) -> Result<crate::cores::PowerMode, CliError> {
-    blaze_cli_core::env::parse_power(word).map_err(CliError::Usage)
-}
-
 pub(crate) fn acquire_swarm_workers(
     flags: &Flags<'_>,
     home: Option<&std::path::Path>,
@@ -1286,21 +1283,6 @@ const PROCESS_NAME_MAX: usize = 31;
 
 #[cfg(test)]
 const PROCESS_NAME_BYTES: [u8; 64] = build_process_name(BLAZE_VERSION, PROCESS_NAME_MAX);
-
-#[cfg(test)]
-#[cfg_attr(target_os = "macos", expect(unsafe_code, reason = "pthread_setname_np reads a live C string"))]
-fn set_versioned_process_name() {
-    if let Ok(name) = core::ffi::CStr::from_bytes_until_nul(&PROCESS_NAME_BYTES) {
-        #[cfg(target_os = "linux")]
-        let _ = rustix::thread::set_name(name);
-        #[cfg(not(target_os = "linux"))]
-        {
-            #[cfg(target_os = "macos")]
-            // SAFETY: name is a valid NUL-terminated process name.
-            let _ = unsafe { libc::pthread_setname_np(name.as_ptr()) };
-        }
-    }
-}
 
 #[cfg(test)]
 mod process_name_tests {

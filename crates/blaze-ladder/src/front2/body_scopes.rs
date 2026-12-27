@@ -109,13 +109,6 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
         self.memo.borrow().refusals.len()
     }
 
-    /// Each refusal so far, its words written by `each`.
-    pub fn each_refusal(&self, each: &mut dyn FnMut(&BodyScopeRefusal<'n>)) {
-        for r in self.memo.borrow().refusals.iter() {
-            each(r);
-        }
-    }
-
     /// How many bodies' records were asked (made, read or refused).
     pub fn asked(&self) -> usize {
         self.memo.borrow().views.len()
@@ -188,7 +181,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> BodyScopes for Supplied<'n
             return known;
         }
         let made = self.make(body);
-        { let alloc = self.bump.alloc();
+        { let _alloc = self.bump.alloc();
             self.memo.borrow_mut().views.insert(body, made);
         };
         made

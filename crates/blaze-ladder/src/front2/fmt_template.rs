@@ -108,7 +108,7 @@ pub(crate) fn placeholder_traits(body: &Body<'_>) -> impl Iterator<Item = blaze_
 /// Why core's `rt::Argument` constructor for a placeholder was not found (rule 19: each names
 /// the constructor).
 #[derive(Debug)]
-pub enum ArgumentNewFail {
+pub(crate) enum ArgumentNewFail {
     /// The program declares no `#[lang = "format_argument"]` type.
     NoArgumentType { name: &'static str },
     /// `Argument`'s library key has no checker key of its own (rule 21).
@@ -180,8 +180,8 @@ fn argument_fns(buckets: Option<&super::buckets::Buckets>, shape: blaze_typeck::
 /// a template "not made" (the module doc's refusals are of what the text writes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TemplateUnread {
-    pub expr: ExprId,
-    pub what: &'static str,
+    pub(crate) expr: ExprId,
+    pub(crate) what: &'static str,
 }
 
 /// Every `format_args!` of `body` whose template could be made, by expression, sorted; `Err`

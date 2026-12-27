@@ -104,14 +104,6 @@ pub(crate) fn program_name_for(root: &str, target: TargetTriple) -> Name {
     Name::native(&ContentId::of(PROGRAM_DOMAIN, root.as_bytes()), target.as_str().as_bytes(), PROFILE)
 }
 
-/// The `Native` name of the program whose crate root is `root`, for this host's default target.
-pub(crate) fn program_name(root: &str) -> Name {
-    match TargetTriple::host() {
-        Some(target) => program_name_for(root, target),
-        None => Name::native(&ContentId::of(PROGRAM_DOMAIN, root.as_bytes()), b"", PROFILE),
-    }
-}
-
 /// The `blaze-native` image platform for runtime `target`; `None` for targets without a
 /// `blaze-native` image writer yet.
 pub(crate) const fn platform_for(target: TargetTriple) -> Option<Platform> {

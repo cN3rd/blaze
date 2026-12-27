@@ -28,7 +28,7 @@ use crate::clean::Place;
 
 /// Which `blaze clean` removes a row's folder.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Scope {
+pub(crate) enum Scope {
     /// `blaze clean`: the checkout's `.blaze` whole, once each name in it is one of
     /// clean.rs `CheckoutEntry`.
     Checkout,
@@ -45,7 +45,7 @@ pub enum Scope {
 
 /// Why no clean removes a row's folder.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Why {
+pub(crate) enum Why {
     /// Made by the bootstrap builder: no command makes it again.
     Bootstrap,
     /// Read by the store's collector to keep what the binaries that ran use.
@@ -75,29 +75,29 @@ impl fmt::Display for Why {
 
 /// What a row names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Shape {
+pub(crate) enum Shape {
     Folder,
     File,
 }
 
 /// One row of the layout.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Row {
-    pub place: Place,
+pub(crate) struct Row {
+    pub(crate) place: Place,
     /// Beneath the place's root; it begins `.blaze/`.
-    pub path: &'static str,
-    pub shape: Shape,
+    pub(crate) path: &'static str,
+    pub(crate) shape: Shape,
     /// What it holds, and its writer: printed by `blaze clean --all` beside each folder it
     /// removes.
-    pub holds: &'static str,
+    pub(crate) holds: &'static str,
     /// Whether a later command makes it again when it is gone (fetched again, or derived).
-    pub rebuildable: bool,
-    pub scope: Scope,
+    pub(crate) rebuildable: bool,
+    pub(crate) scope: Scope,
 }
 
 impl Row {
     /// The path beneath the home's `.blaze` (or the checkout's), as `clean` names a kept one.
-    pub fn short(&self) -> &'static str {
+    pub(crate) fn short(&self) -> &'static str {
         self.path.strip_prefix(".blaze/").unwrap_or(self.path)
     }
 }
@@ -107,7 +107,7 @@ const fn home(path: &'static str, holds: &'static str, rebuildable: bool, scope:
 }
 
 /// The checkout's state: `blaze clean`'s one folder (clean.rs `checkout_state`).
-pub const CHECKOUT: Row = Row {
+pub(crate) const CHECKOUT: Row = Row {
     place: Place::Checkout,
     path: crate::clean::CHECKOUT_STATE,
     shape: Shape::Folder,
@@ -117,7 +117,7 @@ pub const CHECKOUT: Row = Row {
 };
 
 /// The home's store root: `blaze clean --store`'s one folder (clean.rs `store`).
-pub const STORE: Row = home(crate::clean::HOME_STORE, "the store root: this blaze's store and other forms' (store/plain_place.rs)", true, Scope::Store);
+pub(crate) const STORE: Row = home(crate::clean::HOME_STORE, "the store root: this blaze's store and other forms' (store/plain_place.rs)", true, Scope::Store);
 
 const RUNS_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("runs");
 const PM_MODULES_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::PROC_MACRO.join("modules");
@@ -132,7 +132,7 @@ const OWN_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("
 
 /// THE TABLE. A row's path is its writer's constant where the writer names it whole, else the
 /// writer's parts joined (the test below holds each equal to its writer's).
-pub const LAYOUT: [Row; 23] = [
+pub(crate) const LAYOUT: [Row; 23] = [
     CHECKOUT,
     STORE,
     home(blaze_paths::home::BINS, "immutable CAS blaze binary snapshots with atomic current/previous symlinks (bin_shelf.rs)", true, Scope::Kept(Why::Bootstrap)),
@@ -217,12 +217,12 @@ const fn at_or_beneath(path: &[u8], parent: &[u8]) -> bool {
 }
 
 /// The rows `scope` names, in the table's order.
-pub fn of(scope: Scope) -> impl Iterator<Item = &'static Row> {
+pub(crate) fn of(scope: Scope) -> impl Iterator<Item = &'static Row> {
     LAYOUT.iter().filter(move |row| row.scope == scope)
 }
 
 /// The home's rows no clean removes, each with why, in the table's order.
-pub fn kept_at_home() -> impl Iterator<Item = (&'static Row, Why)> {
+pub(crate) fn kept_at_home() -> impl Iterator<Item = (&'static Row, Why)> {
     LAYOUT.iter().filter_map(|row| match (row.place, row.scope) {
         (Place::Home, Scope::Kept(why)) => Some((row, why)),
         (Place::Checkout, _) | (Place::Home, Scope::Checkout | Scope::Store | Scope::All) => None,

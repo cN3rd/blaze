@@ -46,7 +46,6 @@
 //! pointer is an old home's answer, reported and rebuilt ([`Unreadable::Older`]), never read
 //! as BEL6 (the form is the pointer's place, D160: the magic is checked before any byte).
 
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::VecInCompat;
 use core::fmt;
 use core::fmt::Write as _;
@@ -1053,15 +1052,6 @@ impl Default for AskedByKind {
 }
 
 impl AskedByKind {
-    /// The purposes whose distinct reads differ between `self` and `other`, by word: what a
-    /// world test names when a request's reads grow.
-    #[cfg(test)]
-    pub(crate) fn purposes_moved(&self, other: &AskedByKind) -> std::vec::Vec<&'static str> {
-        (0..blaze_engine::Ask::PURPOSES)
-            .filter(|&at| self.purpose_distinct[at] != other.purpose_distinct[at])
-            .map(|at| blaze_engine::Ask::WORDS[at])
-            .collect()
-    }
 }
 
 /// `Kind asks/distinct` for each kind asked, then the untold asks: the profile's `rows asked:`
@@ -1230,6 +1220,7 @@ impl<'a> Stored<'a> {
         by
     }
 
+    #[cfg(test)]
     /// How many times a reader asked this answer for a row by name ([`StoredPages::header`],
     /// [`StoredPages::page`]), repeats included: what a request's reads of the answer scale
     /// with, apart from the page packing (a page holds the rows its names' leading bits pick, so
@@ -1551,11 +1542,6 @@ impl<'a> Stored<'a> {
         Ok(stored.reads().any(|(cell, _)| targets_sorted.binary_search(&cell.of).is_ok()))
     }
 
-    /// The header index this answer names (the profile's `headers:` word).
-    pub(crate) fn headers(&self) -> &'a Headers {
-        self.headers
-    }
-
     /// Lock-free read of a committed record from this answer's snapshot (for parallel standing
     /// outline read-backs in `engine_check::plan`).
     pub(crate) fn snapshot_record(&self, key: Key) -> Result<Option<&'a [u8]>, blaze_cas::plain::SnapshotError> {
@@ -1806,6 +1792,7 @@ impl StoredPages for Stored<'_> {
     }
 }
 
+#[cfg(test)]
 /// Exhaustive inspection for commands and tests which explicitly ask for all rows.
 pub(crate) fn load_answer<'m, 'a, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, root_key: Key, alloc: SharedAlloc<'a>) -> Result<Result<(Kept<'a>, Root<'a>), Unreadable>, CliError> {
     // Each record through the store; a store's own error stops the command after the decode.
@@ -1955,6 +1942,7 @@ where
     Ok(crate::engine_lines::decode_in_frame(bytes, frame, alloc).map_err(Unreadable::Lines))
 }
 
+#[cfg(test)]
 /// The printed lines' record the pointer names, every entry checked (engine_lines.rs `decode`).
 pub(crate) fn load_lines<'m, D: Driver, S: Sharing>(
     store: &mut CommandStore<'m, '_, D, S>,
@@ -2072,6 +2060,7 @@ pub(crate) const REACH_SHARDS_MOST: usize = (1usize << blaze_engine::pages::MOST
 pub(crate) const REACH_DELTA_CAP: usize = 512;
 const REACH_DELTA_SUFFIX: &str = "delta";
 
+#[cfg(test)]
 const PAGES_DOMAIN: &str = "blaze-cli engine-check page keys";
 
 /// What a request wrote of the stored answer and read of the last (engine_check.rs

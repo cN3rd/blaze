@@ -105,7 +105,7 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
     /// naming `dollar` (the crate of its token's
     /// mark: blaze-zir `mark_site::site_of`'s `dollar_crate`); `None`: the crate `module`
     /// is in, the only answer a path of no expansion has.
-    pub fn path_with(&self, module: ItemKey, dollar: Option<CrateItemKey>, abs: bool, segments: &[&str], ns: Ns) -> Result<Target, ResolveError> {
+    pub(crate) fn path_with(&self, module: ItemKey, dollar: Option<CrateItemKey>, abs: bool, segments: &[&str], ns: Ns) -> Result<Target, ResolveError> {
         let krate = match dollar {
             Some(k) => k,
             None => self.krate_key(module)?,
@@ -172,7 +172,7 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
     /// the path stops at a prefix; every other answer is the library's error: a scope not read
     /// yet (`NotRead`, a lazy front end's Need, passed up in its typed form), a refused macro
     /// call, a private or ambiguous binding, a crate key that could not be read.
-    pub fn resolves_exact(&self, module: ItemKey, dollar: Option<CrateItemKey>, abs: bool, segments: &[&str], ns: Ns) -> Result<bool, ResolveError> {
+    pub(crate) fn resolves_exact(&self, module: ItemKey, dollar: Option<CrateItemKey>, abs: bool, segments: &[&str], ns: Ns) -> Result<bool, ResolveError> {
         let krate = match dollar {
             Some(k) => k,
             None => self.krate_key(module)?,
@@ -197,7 +197,7 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
     }
 
     /// The finer kind of a definition the library returned.
-    pub fn kind_of(&self, def: Def) -> Result<Kind, ResolveError> {
+    pub(crate) fn kind_of(&self, def: Def) -> Result<Kind, ResolveError> {
         match def.kind {
             DefKind::Module => return Ok(Kind::Module),
             DefKind::Enum => return Ok(Kind::Enum),
@@ -249,13 +249,13 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
     }
 
     /// The enum `variant` is in and its index there, from its crate's `enums` table.
-    pub fn variant_of(&self, variant: ItemKey) -> Option<(ItemKey, u32)> {
+    pub(crate) fn variant_of(&self, variant: ItemKey) -> Option<(ItemKey, u32)> {
         self.names.variant_of(variant)
     }
 
     /// The trait or impl `member` (a member's library key) is of, and its name, from its
     /// crate's `members` table.
-    pub fn member_of(&self, member: ItemKey) -> Option<(ItemKey, &'n str)> {
+    pub(crate) fn member_of(&self, member: ItemKey) -> Option<(ItemKey, &'n str)> {
         self.names.member_owner(member)
     }
 
@@ -265,13 +265,6 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
         let index = vs.iter().position(|v| v.key == variant)?;
         let Ok(index) = u32::try_from(index) else { return None };
         Some(index)
-    }
-
-    /// The traits method resolution may use in `module`, sorted.
-    /// They are held in `alloc`, the caller's.
-    /// Forward the allocator-bearing result of NamesSource and blaze_scope without copying it.
-    pub fn traits_in_scope<'b>(&self, module: ItemKey, alloc: Alloc<'b>) -> Result<impl core::ops::Deref<Target = [ItemKey]>, ResolveError> {
-        self.names.traits_in_scope(module, alloc).map_err(ResolveError::Path)
     }
 
     /// The definition the macro path `segments` written in `module` names, as the names

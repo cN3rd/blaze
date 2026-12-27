@@ -49,7 +49,6 @@
 //!
 //! [`HomeCodeStore`]: blaze_cli_store_ops::code_store::HomeCodeStore
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::marker::PhantomData;
 
@@ -141,7 +140,7 @@ impl<C: Class> Rooted<C> {
 
 /// A root's name: a five-byte class word and the 64 hex of the 32-byte id it is kept by.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct RootName([u8; ROOT_NAME_LEN]);
+pub(crate) struct RootName([u8; ROOT_NAME_LEN]);
 
 const ROOT_NAME_LEN: usize = 5 + 64;
 
@@ -193,7 +192,7 @@ impl RootName {
 
 /// Why a root could not be set, by class and name (rule 19).
 #[derive(Debug)]
-pub enum RootError {
+pub(crate) enum RootError {
     /// The store refused the index or the root.
     Store { class: &'static str, root: RootName, why: LentError },
     /// The start list's keys could not be read back.
@@ -612,25 +611,25 @@ pub(crate) fn keep_toolchain<D: Driver>(lent: &Lent<D, StoreAlloc>, toolchain: T
 /// records), what its one slice swept, the records its commit carried forward, and the leases
 /// held.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct CleanupLine {
-    pub roots: u32,
-    pub keys: u64,
-    pub indexed: u64,
-    pub swept_bytes: u64,
-    pub slices: u32,
-    pub carried: u64,
-    pub leases: u32,
+pub(crate) struct CleanupLine {
+    pub(crate) roots: u32,
+    pub(crate) keys: u64,
+    pub(crate) indexed: u64,
+    pub(crate) swept_bytes: u64,
+    pub(crate) slices: u32,
+    pub(crate) carried: u64,
+    pub(crate) leases: u32,
     /// The put path's tally (blaze-cas `PutTally`, rule 16): up to the commit after the answer
     /// (the phases' commits and every copy before it), and from it on (that commit, the
     /// cleanup's merges, the seal's barriers). Set by plain_place.rs `after_answer`.
-    pub put: PutLine,
+    pub(crate) put: PutLine,
 }
 
 /// The two stretches of a command's put path ([`CleanupLine::put`]).
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct PutLine {
-    pub before_answer: blaze_cas::plain::PutTally,
-    pub after_answer: blaze_cas::plain::PutTally,
+pub(crate) struct PutLine {
+    pub(crate) before_answer: blaze_cas::plain::PutTally,
+    pub(crate) after_answer: blaze_cas::plain::PutTally,
 }
 
 impl fmt::Display for CleanupLine {
@@ -673,20 +672,11 @@ impl CleanupLine {
             put: PutLine::default(),
         }
     }
-
-    /// The part of the line known BEFORE the commit after the answer, for a profile written
-    /// before it (`check` and `run` on the old path, main.rs): the roots this command set and
-    /// the keys they name, and the leases. The slice and what the commit carries are known only
-    /// after it: on `--stats` after the commit, and whole in a profile written after it (the
-    /// engine's, engine_check.rs).
-    pub(crate) fn before_commit<D: Driver>(lent: &Lent<D, StoreAlloc>) -> BeforeCommit {
-        BeforeCommit(CleanupLine::of(lent, None))
-    }
 }
 
 /// [`CleanupLine::before_commit`]: printed so it never says a slice ran or swept nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BeforeCommit(pub CleanupLine);
+pub(crate) struct BeforeCommit(pub(crate) CleanupLine);
 
 impl fmt::Display for BeforeCommit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

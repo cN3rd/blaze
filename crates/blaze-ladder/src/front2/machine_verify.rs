@@ -17,11 +17,11 @@ use blaze_typeck::machine_check::{
 use blaze_machine::{FixedVec, HandleOp, HandleSlot, MAX_GRAPH_STATES, MAX_MINIMIZE_EDGES};
 
 /// Default bounded cancellation cleanup step budget for lowered `machine` items.
-pub const DEFAULT_MACHINE_GRACE_STEPS: u32 = 16;
+pub(crate) const DEFAULT_MACHINE_GRACE_STEPS: u32 = 16;
 
 /// Typed error returned when lowering or verifying a `machine Name { ... }` item in `front2`.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum MachineFrontError {
+pub(crate) enum MachineFrontError {
     /// Lowered signature did not contain a `machine` item.
     NotAMachine,
     /// Lowering needed an unanswered `#[cfg]` atom.
@@ -59,6 +59,7 @@ impl From<MachineCheckError> for MachineFrontError {
     }
 }
 
+#[cfg(test)]
 /// Parses a decimal slot index inside attribute arguments like `(0)` or `( 3 )`.
 fn parse_slot_arg(raw: &str) -> Option<HandleSlot> {
     let inner = raw.trim().strip_prefix('(')?.strip_suffix(')')?.trim();
@@ -78,6 +79,7 @@ fn parse_slot_arg(raw: &str) -> Option<HandleSlot> {
     u8::try_from(val).ok().map(HandleSlot)
 }
 
+#[cfg(test)]
 /// Strips optional `blaze::` tool prefix from a lowered attribute path.
 #[inline]
 fn attr_leaf(path: &str) -> &str {
@@ -98,10 +100,11 @@ struct LoweredStateMeta {
     tr_len: usize,
 }
 
+#[cfg(test)]
 /// Verifies an already-lowered `machine Name { ... }` signature [`ZirBodyView`] via `blaze-typeck` ->
 /// `blaze-machine` (`MachineGraph` + `myhill_nerode` + `buchi`), returning a Rule-74
 /// [`VerifiedMachine`] proof witness on success.
-pub fn verify_lowered_machine(view: &ZirBodyView<'_>) -> Result<VerifiedMachine, MachineFrontError> {
+pub(crate) fn verify_lowered_machine(view: &ZirBodyView<'_>) -> Result<VerifiedMachine, MachineFrontError> {
     let Some(item) = view.machine_item()? else {
         return Err(MachineFrontError::NotAMachine);
     };
@@ -254,9 +257,10 @@ impl Cfg for NoCfg {
     }
 }
 
+#[cfg(test)]
 /// Parses, lowers, and verifies a `machine Name { ... }` source item end-to-end through
 /// `parser` -> `blaze-zir` -> `front2` -> `blaze-typeck` -> `blaze-machine`.
-pub fn verify_machine_source(
+pub(crate) fn verify_machine_source(
     text: &str,
     alloc: Alloc<'_>,
 ) -> Result<VerifiedMachine, MachineFrontError> {

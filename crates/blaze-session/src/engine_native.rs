@@ -42,7 +42,6 @@
 
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use std::io::Write as _;
 
@@ -52,7 +51,6 @@ use blaze_id::CrateItemKey;
 use blaze_ids::ContentId;
 use blaze_ids::producer::{Native, ProducerId};
 use blaze_ladder::native_links::{self, Asked, LibraryKind, Linked, Platform, ProgramCrate, Source, Table, TableError, TbdError};
-use blaze_ladder::Covariant;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::Vec;
 use blaze_world::crate_list::CrateGraph;

@@ -30,7 +30,6 @@ use parser::SyntaxKind::{
     LIFETIME_IDENT, MINUS, R_ANGLE, R_BRACK, R_CURLY, R_PAREN, SEMICOLON, UNSAFE_KW,
 };
 
-use crate::guarded::{Guarded, guard};
 
 use super::super::keys::{Keys, MemberKind, Origin, checker_of};
 use super::super::source::NamesSource;
@@ -43,21 +42,21 @@ use super::{Alloc, FrameLowering, Member, Store, Want, format, members};
 /// generic parameters, their bounds, its `Self`): a member fn's want reads it, never lowers
 /// the impl's header again. Its associated types and clauses are the impl's own records
 /// (`ImplHead::assoc`, `Store::preds`).
-pub struct MemberFrame {
-    pub module: LibKey,
-    pub generics: u32,
-    pub is_const: bool,
+pub(crate) struct MemberFrame {
+    pub(crate) module: LibKey,
+    pub(crate) generics: u32,
+    pub(crate) is_const: bool,
     /// `#[rustc_const_unstable(..)]` on the enclosing `const impl`, inherited by member fns
     /// unless overridden by their own const stability attribute.
-    pub const_unstable: Option<super::Unstable>,
+    pub(crate) const_unstable: Option<super::Unstable>,
     /// Bitmask of impl generic type parameter indices (`0..64`) carrying ``.
-    pub linear_type_params: u64,
+    pub(crate) linear_type_params: u64,
     /// Effect bounds declared on impl generic type parameters `(param_index, row)`.
-    pub effect_type_params: OwnedVec<'static, (u32, blaze_effects::ItemRow)>,
-    pub params: OwnedVec<'static, (Name, u32)>,
-    pub consts: OwnedVec<'static, (u32, PTy)>,
-    pub bounds: OwnedVec<'static, ParamBound>,
-    pub self_: SelfTy,
+    pub(crate) effect_type_params: OwnedVec<'static, (u32, blaze_effects::ItemRow)>,
+    pub(crate) params: OwnedVec<'static, (Name, u32)>,
+    pub(crate) consts: OwnedVec<'static, (u32, PTy)>,
+    pub(crate) bounds: OwnedVec<'static, ParamBound>,
+    pub(crate) self_: SelfTy,
 }
 
 /// Owned inputs to fn lowering. The store lends a container only until lowering
@@ -75,7 +74,7 @@ pub(super) struct FnParent {
 }
 
 impl FnParent {
-    pub(super) fn new(env: &Env<'_>, parent: u32, linear: u64, effects: &[(u32, blaze_effects::ItemRow)], alloc: Alloc<'static>) -> Self {
+    pub(super) fn new(env: &Env<'_>, parent: u32, linear: u64, effects: &[(u32, blaze_effects::ItemRow)], _alloc: Alloc<'static>) -> Self {
         Self {
             module: env.module,
             parent,
@@ -104,7 +103,7 @@ pub(super) fn takes_self(v: &ZirBodyView<'_>) -> Result<bool, Why> {
 /// The want that makes `key`'s signature when `key` is a fn of an impl ([`Want::MemberFn`]);
 /// `None` for any other key (a trait's fn is made with its trait's members, a free fn by
 /// `Want::Fn`).
-pub fn member_fn_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey) -> Option<Want> {
+pub(crate) fn member_fn_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey) -> Option<Want> {
     let Some(Origin::Member { container, kind: MemberKind::Fn, .. }) = keys.origin(key) else { return None };
     let lib = keys.library_in(names, *container)?;
     matches!(names.detail_of(lib), Some(ItemDetail::Impl)).then_some(Want::MemberFn(lib, key))
@@ -116,7 +115,7 @@ pub fn member_fn_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKe
 /// trait's fn or constant its trait's members ([`Want::Members`]: its head first). `None`: the
 /// key is no such member front2 filed (its container's head was never made, so no key was
 /// derived for it), or its container is no trait or impl.
-pub fn member_head_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey) -> Option<Want> {
+pub(crate) fn member_head_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey) -> Option<Want> {
     let Some(Origin::Member { container, kind, .. }) = keys.origin(key) else { return None };
     let lib = keys.library_in(names, *container)?;
     let detail = names.detail_of(lib)?;
@@ -260,7 +259,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
     method_name: &str,
     delegate_expr: &str,
     edition: Edition,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Result<cap::String, Why>
 {
     #[derive(Clone, Copy)]

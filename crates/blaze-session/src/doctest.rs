@@ -69,16 +69,6 @@ impl DoctestEdition {
             Self::E2024 => "2024",
         }
     }
-
-    pub(crate) fn from_manifest(edition: &str) -> Self {
-        match edition {
-            "2015" => Self::E2015,
-            "2018" => Self::E2018,
-            "2021" => Self::E2021,
-            "2024" => Self::E2024,
-            _ => Self::E2024,
-        }
-    }
 }
 
 /// Execution mode of an extracted Rust doctest.
@@ -153,6 +143,7 @@ impl DoctestSummary {
     }
 }
 
+#[cfg(test)]
 /// Returns whether `[lib]` doctests are enabled in `manifest_toml` (`doctest = false` opts out).
 pub(crate) fn lib_doctest_enabled(manifest_toml: &str) -> bool {
     let Ok(frame) = Frame::with_reserve(64 << 10, blaze_mem::Tag::Other) else {
@@ -459,7 +450,7 @@ fn parse_raw_string_literal<'a>(
     source: &str,
     start: usize,
     mut line: u32,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Option<(String, usize, u32)> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -497,7 +488,7 @@ fn parse_quoted_string_literal<'a>(
     source: &str,
     start: usize,
     mut line: u32,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Option<(String, usize, u32)> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -578,7 +569,7 @@ struct FenceAttrs {
 }
 
 /// Parses a Markdown fence info string according to Rust doctest rules.
-fn parse_fence_info<'a>(info: &str, alloc: Alloc<'a>) -> FenceAttrs {
+fn parse_fence_info<'a>(info: &str, _alloc: Alloc<'a>) -> FenceAttrs {
     let trimmed = info.trim();
     if trimmed.is_empty() {
         return FenceAttrs { is_rust: true, kind: DoctestKind::Run, ignore: false, edition: None };
@@ -1153,7 +1144,7 @@ fn join_rel<'f>(dir: &str, child: &str, suffix: &str, frame: &'f Frame) -> Resul
 
 /// Computes the relative path from a nested scratch directory (of depth `depth` segments beneath the
 /// checkout root) back to `pkg_dir` (which is relative to the checkout root; `""` for root pkg).
-fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str, alloc: Alloc<'a>) -> String {
+fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str, _alloc: Alloc<'a>) -> String {
     let mut s = String::new();
     for idx in 0..depth {
         if idx > 0 {
@@ -1386,7 +1377,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
         return Ok(DoctestSummary::default());
     }
 
-    let mut test_args = match crate::test_args::parse(flags.program.as_slice(), alloc) {
+    let test_args = match crate::test_args::parse(flags.program.as_slice(), alloc) {
         Ok(args) => args,
         Err(error) => {
             writeln!(err, "blaze test: {error}").map_err(CliError::Out)?;

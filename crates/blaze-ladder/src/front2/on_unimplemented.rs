@@ -17,14 +17,14 @@ use core::fmt;
 
 /// A string literal as written: its body between the quotes, and whether it is raw (no escapes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Lit<'t> {
-    pub body: &'t str,
-    pub raw: bool,
+pub(crate) struct Lit<'t> {
+    pub(crate) body: &'t str,
+    pub(crate) raw: bool,
 }
 
 /// Why a trait's `#[diagnostic::on_unimplemented]` does not read, at a byte of the item's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadError {
+pub(crate) enum ReadError {
     /// An attribute, a string or a comment is not closed before the item's text ends.
     Unclosed { at: u32, what: &'static str },
     /// An option is not `name = "string"`.
@@ -47,7 +47,7 @@ impl std::error::Error for ReadError {}
 
 /// The options of one `#[diagnostic::on_unimplemented(..)]`: the text inside its parentheses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Options<'t> {
+pub(crate) struct Options<'t> {
     args: &'t str,
     /// `args`' first byte in the item's text, for the errors' places.
     from: u32,
@@ -60,7 +60,7 @@ fn position(from: u32, offset: usize) -> u32 {
 
 impl<'t> Options<'t> {
     /// Each option, `(name, value)`, in written order; the first malformed one is the error.
-    pub fn each(&self, mut f: impl FnMut(&'t str, Lit<'t>)) -> Result<(), ReadError> {
+    pub(crate) fn each(&self, mut f: impl FnMut(&'t str, Lit<'t>)) -> Result<(), ReadError> {
         let b = self.args.as_bytes();
         let mut i = 0;
         loop {
@@ -90,15 +90,15 @@ impl<'t> Options<'t> {
 
 /// The three options a refusal shows: the first `message`, the first `label`, and the notes.
 #[derive(Clone, Copy, Debug)]
-pub struct Words<'t> {
-    pub message: Option<Lit<'t>>,
-    pub label: Option<Lit<'t>>,
-    pub options: Options<'t>,
+pub(crate) struct Words<'t> {
+    pub(crate) message: Option<Lit<'t>>,
+    pub(crate) label: Option<Lit<'t>>,
+    pub(crate) options: Options<'t>,
 }
 
 impl<'t> Words<'t> {
     /// The words of `options`.
-    pub fn of(options: Options<'t>) -> Result<Words<'t>, ReadError> {
+    pub(crate) fn of(options: Options<'t>) -> Result<Words<'t>, ReadError> {
         let (mut message, mut label) = (None, None);
         options.each(|name, lit| match name {
             "message" if message.is_none() => message = Some(lit),
@@ -109,7 +109,7 @@ impl<'t> Words<'t> {
     }
 
     /// Each `note`, in written order.
-    pub fn notes(&self, mut f: impl FnMut(Lit<'t>)) -> Result<(), ReadError> {
+    pub(crate) fn notes(&self, mut f: impl FnMut(Lit<'t>)) -> Result<(), ReadError> {
         self.options.each(|name, lit| {
             if name == "note" {
                 f(lit);
@@ -122,7 +122,7 @@ impl<'t> Words<'t> {
 /// text, attributes first) starts with; `None` when it has none. Comments, doc comments and
 /// other attributes before it are passed over; the scan stops at the first token that is not
 /// an outer attribute.
-pub fn find(item: &str) -> Result<Option<Options<'_>>, ReadError> {
+pub(crate) fn find(item: &str) -> Result<Option<Options<'_>>, ReadError> {
     let b = item.as_bytes();
     let mut i = 0;
     loop {
@@ -147,7 +147,7 @@ pub fn find(item: &str) -> Result<Option<Options<'_>>, ReadError> {
 /// `value` written into `out` with its escapes applied and its placeholders filled: `{{` and
 /// `}}` are braces, `{name}` is `fill(name)`'s answer, or the placeholder as written when
 /// `fill` has none.
-pub fn write_value<'f>(value: Lit<'_>, at: u32, fill: &dyn Fn(&str) -> Option<&'f str>, out: &mut dyn fmt::Write) -> Result<Result<(), ReadError>, fmt::Error> {
+pub(crate) fn write_value<'f>(value: Lit<'_>, at: u32, fill: &dyn Fn(&str) -> Option<&'f str>, out: &mut dyn fmt::Write) -> Result<Result<(), ReadError>, fmt::Error> {
     // A placeholder's name, kept until its `}`: a name longer than this is written as is.
     let mut name = [0u8; 64];
     let mut held: Option<usize> = None;

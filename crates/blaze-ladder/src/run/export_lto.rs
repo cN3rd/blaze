@@ -35,9 +35,9 @@ use blaze_typeck::ItemKey;
 
 use super::{BuiltCallee, BuiltForeignStatic, BuiltLir};
 use super::session::codec::{self, ByteReader};
-pub use crate::code_records::export_machine;
+pub(crate) use crate::code_records::export_machine;
 use crate::code_records::CodeRecordError;
-use crate::guarded::{OwnedVec, SharedVec, dedup_sorted, guard};
+use crate::guarded::{SharedVec, dedup_sorted};
 use crate::run::RunError;
 
 #[path = "export_lto_all.rs"]
@@ -151,15 +151,15 @@ impl AotTierPolicy {
     }
 }
 
-pub const PGO_HOT_COVERAGE_NUM: u64 = 95;
-pub const PGO_HOT_COVERAGE_DEN: u64 = 100;
+pub(crate) const PGO_HOT_COVERAGE_NUM: u64 = 95;
+pub(crate) const PGO_HOT_COVERAGE_DEN: u64 = 100;
 
 /// Finds the lightest body needed to cover 95% of persisted execution weight,
 /// capped by the configured threshold. Bodies tied at the cutoff qualify together.
-pub fn pgo_cumulative_hot_cutoff(
+pub(crate) fn pgo_cumulative_hot_cutoff(
     pgo: &PgoSiteTable<SharedAlloc<'static>>,
     min_pgo_weight: u64,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> u64 {
     if min_pgo_weight == 0 {
         return 0;
@@ -227,16 +227,16 @@ pub struct ExportLtoOpts<'b> {
     /// [`ExportLtoMode::Full`] (explicit whole-program LTO + ICF).
     pub lto_mode: ExportLtoMode,
     /// Maximum LIR instruction count for keeping a non-workspace callee in the LTO module.
-    pub max_callee_insts: usize,
+    pub(crate) max_callee_insts: usize,
     /// Maximum LIR instruction count for keeping a `#[inline(always)]` non-workspace callee.
-    pub max_always_inline_insts: usize,
+    pub(crate) max_always_inline_insts: usize,
     /// Maximum LIR instruction count for keeping a reachable non-cold library caller (e.g.
     /// `serde_json::Deserializer::parse_value`, derived `Visitor::visit_map`,
     /// `core::slice::sort::drift::sort`, `hashbrown::RawTable::find`) in the LTO module so its
     /// own small callees inline bottom-up into it and it emits with host-ISA opt codegen.
-    pub max_caller_insts: usize,
+    pub(crate) max_caller_insts: usize,
     /// Cross-function inlining policy handed to `blaze_lir::lto::lto_optimize_module_par`.
-    pub policy: InlinePolicy,
+    pub(crate) policy: InlinePolicy,
     /// Optional persisted `BPG1` PGO binary record merged with static cold-start estimates
     /// via exponential decay before LTO inlining and hot-function layout ranking.
     pub pgo_bytes: Option<&'b [u8]>,
@@ -246,7 +246,7 @@ pub struct ExportLtoOpts<'b> {
     /// Optional direct in-memory [`BuiltLir`] slab handed off from an in-process lowering pass so
     /// continuous Kahn LTO workers consume pre-lowered LIR directly with zero `BLZLIR03`
     /// serialization/decode round-trip. Transport-only: never hashed into `BLZOLT01` keys.
-    pub in_memory_lir: Option<&'b InMemoryLirSlab>,
+    pub(crate) in_memory_lir: Option<&'b InMemoryLirSlab>,
 }
 
 impl ExportLtoOpts<'static> {
@@ -275,9 +275,10 @@ impl ExportLtoOpts<'static> {
         }
     }
 
+    #[cfg(test)]
     /// Explicit whole-program LTO + ICF export configuration ([`ExportLtoMode::Full`]) for final
     /// milestone releases and benchmarks.
-    pub fn for_export_full(isa: Isa) -> Self {
+    pub(crate) fn for_export_full(isa: Isa) -> Self {
         Self { lto_mode: ExportLtoMode::Full, ..Self::for_export(isa) }
     }
 }
@@ -455,15 +456,15 @@ pub trait LtoProgressSink: Sync {
 
 /// Pre-lowered in-memory [`BuiltLir`] + walk declarations handed directly into export LTO without
 /// serializing to or decoding from `BLZLIR03` bytes.
-pub struct InMemoryBuiltLir {
-    pub built: BuiltLir<SharedAlloc<'static>>,
-    pub declared: Vec<DeclaredRow, SharedAlloc<'static>>,
+pub(crate) struct InMemoryBuiltLir {
+    pub(crate) built: BuiltLir<SharedAlloc<'static>>,
+    pub(crate) declared: Vec<DeclaredRow, SharedAlloc<'static>>,
 }
 
 /// Deterministic approximate byte-weight estimate for one [`BuiltLir`] body used to rank
 /// heaviest straggler SCCs first in upfront LPT critical-path scheduling.
 #[inline]
-pub fn built_lir_size_hint(built: &BuiltLir<SharedAlloc<'static>>) -> usize {
+pub(crate) fn built_lir_size_hint(built: &BuiltLir<SharedAlloc<'static>>) -> usize {
     let v = built.func.view();
     v.len()
         .saturating_mul(16)
@@ -487,7 +488,7 @@ impl Yield for SlabNoYield {
 /// Each walk row owns an independent [`blaze_own::SpinMutex`] slot so parallel SCC workers consume
 /// their assigned rows via non-blocking `try_lock().take()` with zero contention and zero `unsafe`,
 /// while `size_hints` exposes O(1) lock-free pre-LTO body size estimates for LPT priority ordering.
-pub struct InMemoryLirSlab {
+pub(crate) struct InMemoryLirSlab {
     slots: SharedVec<SpinMutex<Option<InMemoryBuiltLir>, SlabNoYield>>,
     size_hints: SharedVec<u32>,
     hits: core::sync::atomic::AtomicUsize,
@@ -504,7 +505,7 @@ impl fmt::Debug for InMemoryLirSlab {
 
 impl InMemoryLirSlab {
     /// Allocates an empty slab sized for `row_count` walk rows.
-    pub fn with_rows_in(row_count: usize, shared: SharedAlloc<'static>) -> Self {
+    pub(crate) fn with_rows_in(row_count: usize, shared: SharedAlloc<'static>) -> Self {
         let mut slab = Self {
             slots: SharedVec::with_capacity_in(row_count, shared),
             size_hints: SharedVec::with_capacity_in(row_count, shared),
@@ -528,7 +529,7 @@ impl InMemoryLirSlab {
 
     /// Inserts a pre-lowered [`BuiltLir`] and its declarations at walk `row`, recording its O(1)
     /// LPT size hint.
-    pub fn insert(
+    pub(crate) fn insert(
         &mut self,
         row: usize,
         built: BuiltLir<SharedAlloc<'static>>,
@@ -544,20 +545,20 @@ impl InMemoryLirSlab {
 
     /// Returns `true` iff walk `row` was populated in this slab (O(1), lock-free).
     #[inline]
-    pub fn has_row(&self, row: usize) -> bool {
+    pub(crate) fn has_row(&self, row: usize) -> bool {
         self.size_hints.get(row).copied().unwrap_or(0) > 0
     }
 
     /// Returns the O(1) lock-free approximate byte-size hint for walk `row`, if populated.
     #[inline]
-    pub fn size_hint(&self, row: usize) -> Option<usize> {
+    pub(crate) fn size_hint(&self, row: usize) -> Option<usize> {
         let h = self.size_hints.get(row).copied().unwrap_or(0);
         (h > 0).then(|| usize::try_from(h).unwrap_or(usize::MAX))
     }
 
     /// Borrows the in-memory [`InMemoryBuiltLir`] for walk `row` without consuming or cloning it
     /// (used by parallel pre-emit BLAKE3 LIR content-hash dedup before Kahn DAG execution).
-    pub fn with_ref<R>(&self, row: usize, f: impl FnOnce(&InMemoryBuiltLir) -> R) -> Option<R> {
+    pub(crate) fn with_ref<R>(&self, row: usize, f: impl FnOnce(&InMemoryBuiltLir) -> R) -> Option<R> {
         if !self.has_row(row) {
             return None;
         }
@@ -568,7 +569,7 @@ impl InMemoryLirSlab {
 
     /// Consumes the in-memory [`InMemoryBuiltLir`] for walk `row` without cloning or decoding
     /// `BLZLIR03` bytes. Safe to call concurrently from distinct SCC workers.
-    pub fn take(&self, row: usize) -> Option<InMemoryBuiltLir> {
+    pub(crate) fn take(&self, row: usize) -> Option<InMemoryBuiltLir> {
         if !self.has_row(row) {
             return None;
         }
@@ -578,9 +579,10 @@ impl InMemoryLirSlab {
         Some(item)
     }
 
+    #[cfg(test)]
     /// Number of direct zero-decode in-memory handoffs served by this slab (Rule 23 telemetry).
     #[inline]
-    pub fn hits(&self) -> usize {
+    pub(crate) fn hits(&self) -> usize {
         self.hits.load(core::sync::atomic::Ordering::Relaxed)
     }
 }
@@ -697,7 +699,7 @@ pub trait ExportLtoCache {
 pub const BUILT_LIR_CACHE_MAGIC: &[u8; 8] = b"BLZLIR03";
 
 /// Number of 16-byte-aligned sections in a `BLZLIR03` record.
-pub const BUILT_LIR_SECTIONS: usize = 10;
+pub(crate) const BUILT_LIR_SECTIONS: usize = 10;
 const SEC_FUNC: usize = 0;
 const SEC_FUNCS: usize = 1;
 const SEC_STATICS: usize = 2;
@@ -972,59 +974,59 @@ impl<'m> BuiltLirView<'m> {
     }
 
     #[inline]
-    pub fn func_bytes(&self) -> &'m [u8] {
+    pub(crate) fn func_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_FUNC)
     }
 
     /// Opens the persisted `blaze_lir::View<'m>` directly in place over 16-byte-aligned `mmap`
     /// bytes (zero copy, zero `Vec` allocations).
     #[inline]
-    pub fn func_view(&self) -> Result<blaze_lir::View<'m>, BuiltLirDecodeError> {
+    pub(crate) fn func_view(&self) -> Result<blaze_lir::View<'m>, BuiltLirDecodeError> {
         blaze_lir::persist::read(self.func_bytes()).map_err(BuiltLirDecodeError::Func)
     }
 
     #[inline]
-    pub fn funcs_bytes(&self) -> &'m [u8] {
+    pub(crate) fn funcs_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_FUNCS)
     }
 
     #[inline]
-    pub fn statics_bytes(&self) -> &'m [u8] {
+    pub(crate) fn statics_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_STATICS)
     }
 
     #[inline]
-    pub fn c_statics_bytes(&self) -> &'m [u8] {
+    pub(crate) fn c_statics_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_C_STATICS)
     }
 
     #[inline]
-    pub fn vtables_bytes(&self) -> &'m [u8] {
+    pub(crate) fn vtables_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_VTABLES)
     }
 
     #[inline]
-    pub fn vtable_data_bytes(&self) -> &'m [u8] {
+    pub(crate) fn vtable_data_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_VTABLE_DATA)
     }
 
     #[inline]
-    pub fn tls_bytes(&self) -> &'m [u8] {
+    pub(crate) fn tls_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_TLS)
     }
 
     #[inline]
-    pub fn traps_bytes(&self) -> &'m [u8] {
+    pub(crate) fn traps_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_TRAPS)
     }
 
     #[inline]
-    pub fn c_text_bytes(&self) -> &'m [u8] {
+    pub(crate) fn c_text_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_C_TEXT)
     }
 
     #[inline]
-    pub fn declared_bytes(&self) -> &'m [u8] {
+    pub(crate) fn declared_bytes(&self) -> &'m [u8] {
         self.table.section(SEC_DECLARED)
     }
 
@@ -1091,7 +1093,7 @@ pub fn encode_built_lir_in<'d, A: Allocator, B: Allocator>(
 }
 
 /// Write all ten 16-byte-aligned `BLZLIR03` sections into `out`, reading declared rows on demand.
-pub fn try_encode_built_lir_in<'d, A: Allocator, B: Allocator>(
+pub(crate) fn try_encode_built_lir_in<'d, A: Allocator, B: Allocator>(
     built: &BuiltLir<A>,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> (ItemKey, &'d [u8]),
@@ -1240,7 +1242,7 @@ pub fn encode_built_lir(
     }
 }
 
-pub fn try_encode_built_lir(
+pub(crate) fn try_encode_built_lir(
     built: &BuiltLir<SharedAlloc<'static>>,
     declared: &[DeclaredRow],
     alloc: SharedAlloc<'static>,
@@ -1356,7 +1358,7 @@ fn hash_adj_callees_into(
     self_sym: Symbol,
     adj_callee_syms: &[Symbol],
     alias_map: Option<&Map<[u8; 32], Symbol, FixedState, SharedAlloc<'static>>>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> bool {
     let mut mapped = CapVec::with_capacity(adj_callee_syms.len());
     let mut used_alias = false;
@@ -1566,7 +1568,7 @@ pub struct LtoBodyOut {
     /// Row index in `Walk`.
     pub row: usize,
     /// Instance symbol.
-    pub symbol: Symbol,
+    pub(crate) symbol: Symbol,
     /// Encoded sealed canonical `CodeRecord` bytes (ready for `CodeView::read` and
     /// `materialize_positionless`).
     pub record: Vec<u8, SharedAlloc<'static>>,
@@ -1699,7 +1701,7 @@ fn is_dfs_descendant(dfs_in: &[u32], dfs_out: &[u32], ancestor: usize, node: usi
 
 /// Computes static loop nesting depth and loop block count over reachable `BlockKind::Normal`
 /// blocks of `view` using iterative DFS back-edge detection and bounded natural-loop reverse BFS.
-fn compute_loop_heat(view: blaze_lir::View<'_>, alloc: Alloc<'_>) -> LoopHeat {
+fn compute_loop_heat(view: blaze_lir::View<'_>, _alloc: Alloc<'_>) -> LoopHeat {
     let blocks = view.blocks();
     if blocks == 0 || view.block_kind(Block(0)) != BlockKind::Normal {
         return LoopHeat { max_depth: 0, loop_blocks: 0 };

@@ -25,11 +25,11 @@ pub struct Session {
 
 pub struct Outcome {
     pub status: u8,
-    pub counts: blaze_report::frame::Counts,
-    pub tests_passed: u64,
-    pub tests_failed: u64,
-    pub elapsed_ns: u64,
-    pub artifact_paths: std::vec::Vec<std::string::String>,
+    pub(crate) counts: blaze_report::frame::Counts,
+    pub(crate) tests_passed: u64,
+    pub(crate) tests_failed: u64,
+    pub(crate) elapsed_ns: u64,
+    pub(crate) artifact_paths: std::vec::Vec<std::string::String>,
 }
 
 pub struct VersionInfo {
@@ -194,7 +194,7 @@ impl Session {
     }
 
     pub fn doctor(&mut self, opts: DoctorOpts, output: &mut dyn Output) -> Result<Outcome, CliError> {
-        let config = &mut self.config;
+        let _config = &mut self.config;
         let phases = Phases::new();
         let (status, [_, warnings, errors]) = with_output(output, |out, _err| {
             doctor_command::run_options(out, opts)

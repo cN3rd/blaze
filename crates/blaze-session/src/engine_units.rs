@@ -191,10 +191,6 @@ pub(crate) enum PlanPlant {
     ReachFromStore,
 }
 
-/// The span of the units stage ([`discover`]): a ready request never opens it (engine_check.rs
-/// `ready_setup` reads the graph's row and list in its place).
-pub(crate) const UNITS_STAGE_SPAN: &str = "engine: the units stage found";
-
 /// Whether a ready request takes the phase path's setup in place of its own: never as built;
 /// under the tests' plants [`PlanPlant::WorldAtReadBack`] and [`PlanPlant::ReadyLaysOut`].
 #[cfg(not(test))]
@@ -493,12 +489,6 @@ impl<'f> Discovered<'f> {
             Ok(_) => blaze_engine::Stands::OwedNextRequest,
             Err(_) => blaze_engine::Stands::ByReads,
         }
-    }
-
-    /// The graph record's standing `(name, out)` witness, when this request made or read one.
-    /// Consumers use the witness to open the plan directory without decoding every graph row.
-    pub(crate) fn graph_witness(&self) -> Option<(Name, ContentId)> {
-        self.get(Name::unit_graph()).and_then(|one| one.made.as_ref().ok().map(|made| (one.name, made.out)))
     }
 }
 
@@ -1095,11 +1085,13 @@ fn seal_world<'f>(
     Ok((record, made))
 }
 
+#[cfg(test)]
 /// The graph's record the stored answer names (`records`, pages.rs), opened whole, and its two
 /// sections: its key, its view and its sections, borrowed from the store's mapping. `Err` names
 /// why not (rule 3).
 type StoredGraph<'m> = (Key, blaze_drive::record::WholeView<'m>, crate::graph_payload::Sections<'m>);
 
+#[cfg(test)]
 fn stored_graph<'m>(store: &mut dyn crate::store::Store<'m>, records: &SMap<'_, Name, Key>) -> Result<Result<StoredGraph<'m>, BackRefused>, CliError> {
     let Some(&key) = records.get(&Name::unit_graph()) else { return Ok(Err(BackRefused::NoKey)) };
     Ok(stored_graph_at(store, key)?.map(|(view, sections)| (key, view, sections)))
@@ -1130,6 +1122,7 @@ pub(crate) struct Editions<'f> {
 }
 
 impl Editions<'_> {
+    #[cfg(test)]
     /// The edition of the crate whose root folder is the deepest one holding `path`; `None`
     /// when no member crate's folder holds it.
     pub(crate) fn of(&self, path: &str) -> Option<blaze_surface::Edition> {
@@ -1137,6 +1130,7 @@ impl Editions<'_> {
     }
 }
 
+#[cfg(test)]
 /// The member crates' editions ([`Editions`]) from the stored answer's graph record
 /// (`records`): each member row of its crate list (its root, `/0/<folder>/<file>`, and its
 /// package's name and version) joined with the graph's units of that package, whose edition it

@@ -313,7 +313,7 @@ fn control_an_always_owed_status_is_caught() {
 #[test]
 fn a_new_nested_worktree_rebinds_only_the_scripts_beneath_it() {
     use blaze_proc_macro::script_sandbox::{answer_now, mem_tree, scope_answer};
-    let io = world();
+    let _io = world();
     let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).expect("a frame");
     let alloc = blaze_own::testing::heap().alloc();
     let mut files = status_files(false);

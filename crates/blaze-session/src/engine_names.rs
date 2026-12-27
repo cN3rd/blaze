@@ -712,10 +712,6 @@ pub(crate) struct OracleCrate {
 }
 
 impl OracleCrate {
-    /// Cells that differ plus a names-records disagreement.
-    pub(crate) fn disagreements(&self) -> u64 {
-        self.differences + u64::from(matches!(self.links, OracleLinks::Differ))
-    }
 }
 
 /// What agree.rs's comparison of the written scopes with the module-grain records said.

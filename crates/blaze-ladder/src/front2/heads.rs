@@ -10,7 +10,6 @@
 //! own [`Want::MemberFn`], made when that fn is used ([`member_fn`]). Not here yet: `where const`
 //! clauses (collected, not keyed), attributes (`#[repr]`, ABI, `no_mangle`), consts, statics.
 
-use blaze_own::cap::VecCompat;
 extern crate alloc;
 
 use self::alloc::{alloc::Global, boxed::Box, format, vec::Vec};
@@ -52,7 +51,7 @@ use crate::guarded::{Covariant, Guarded, format_scratch, guard};
 pub(super) use crate::guarded::ExtendScratch;
 
 mod member_fn;
-pub use member_fn::{MemberFrame, member_fn_want, member_head_want};
+pub(crate) use member_fn::{MemberFrame, member_fn_want, member_head_want};
 
 /// The most steps one [`Store::ensure`] takes: past it the needs are a cycle.
 const MOST_STEPS: usize = 1 << 16;
@@ -66,13 +65,13 @@ const LOCAL_NO_BODY: &str = "a fn or static declared in a body with no body, and
 /// `cfg(version("..."))` is gated on `#![feature(cfg_version)]` at the crate root.
 #[derive(Clone, Copy)]
 pub struct CrateCfg<'c> {
-    pub atoms: &'c [(&'c str, Option<&'c str>)],
-    pub cfg_version: bool,
-    pub verification: parser::VerificationEnabled,
+    pub(crate) atoms: &'c [(&'c str, Option<&'c str>)],
+    pub(crate) cfg_version: bool,
+    pub(crate) verification: parser::VerificationEnabled,
 }
 
 impl<'c> CrateCfg<'c> {
-    pub fn of<'n>(names: impl NamesSource<'n>, krate: usize, atoms: &'c [(&'c str, Option<&'c str>)]) -> CrateCfg<'c> {
+    pub(crate) fn of<'n>(names: impl NamesSource<'n>, krate: usize, atoms: &'c [(&'c str, Option<&'c str>)]) -> CrateCfg<'c> {
         CrateCfg {
             atoms,
             cfg_version: names.has_feature(krate, "cfg_version").unwrap_or(false),
@@ -80,7 +79,7 @@ impl<'c> CrateCfg<'c> {
         }
     }
 
-    pub fn atoms_only(atoms: &'c [(&'c str, Option<&'c str>)]) -> CrateCfg<'c> {
+    pub(crate) fn atoms_only(atoms: &'c [(&'c str, Option<&'c str>)]) -> CrateCfg<'c> {
         CrateCfg { atoms, cfg_version: false, verification: parser::VerificationEnabled::Disabled }
     }
 
@@ -123,12 +122,12 @@ impl blaze_zir::body::Cfg for ParserCfg<'_> {
 /// Signature parser invocations over one worker's records. A Bodies stretch reads its own
 /// count, including unsuccessful lowerings and a seed that froze a head on that worker.
 #[derive(Default)]
-pub struct HeadLowerings {
+pub(crate) struct HeadLowerings {
     total: core::cell::Cell<u64>,
 }
 
 impl HeadLowerings {
-    pub fn total(&self) -> u64 {
+    pub(crate) fn total(&self) -> u64 {
         self.total.get()
     }
 
@@ -284,7 +283,7 @@ impl core::fmt::Display for Infrastructure {
 }
 
 #[derive(Clone, Debug)]
-pub enum FilingCause {
+pub(crate) enum FilingCause {
     Shape(&'static str),
     GapStorage { refusal: RegionsRefusal, error: RowsError },
     LifetimeCount { cause: blaze_own::blaze_int::Narrowed, storage: Option<RowsError> },
@@ -364,9 +363,9 @@ pub enum HeadError {
 const _: () = assert!(core::mem::size_of::<HeadError>() <= 56);
 
 #[derive(Debug)]
-pub struct Dependency {
-    pub need: Want,
-    pub by: Want,
+pub(crate) struct Dependency {
+    pub(crate) need: Want,
+    pub(crate) by: Want,
 }
 
 impl HeadError {
@@ -452,7 +451,7 @@ pub enum Seeded {
 
 /// A seed could not file a need's cell; the seed keeps why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SeedFailed;
+pub(crate) struct SeedFailed;
 
 impl core::fmt::Display for HeadError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -494,27 +493,27 @@ impl core::fmt::Display for HeadError {
 /// A trait's head: its generics (`Self` first), its type parameters' defaults (after `Self`),
 /// its associated types and its fns by name.
 pub struct TraitHead {
-    pub generics: u32,
-    pub all_self_defaults: bool,
+    pub(crate) generics: u32,
+    pub(crate) all_self_defaults: bool,
     /// Runtime capability bound for the generic-parameter semantic lint.
-    pub capability: bool,
+    pub(crate) capability: bool,
     /// The marks on the principal trait of a trait object's inherent impl.
-    pub marks: CoherenceMarks,
-    pub defaults: OwnedVec<'static, Option<PTy>>,
-    pub assoc: OwnedVec<'static, Name>,
-    pub fns: OwnedVec<'static, (Name, ItemKey)>,
+    pub(crate) marks: CoherenceMarks,
+    pub(crate) defaults: OwnedVec<'static, Option<PTy>>,
+    pub(crate) assoc: OwnedVec<'static, Name>,
+    pub(crate) fns: OwnedVec<'static, (Name, ItemKey)>,
     /// The checker's flags read from the header: `auto` (which is coinductive too), `unsafe`.
-    pub flags: tc::TraitFlags,
+    pub(crate) flags: tc::TraitFlags,
     /// Bitmask of trait generic type parameter indices (`0..64`, `Self` = 0) carrying ``.
-    pub linear_type_params: u64,
+    pub(crate) linear_type_params: u64,
     /// Effect bounds declared on trait generic type parameters `(param_index, row)`.
-    pub effect_type_params: OwnedVec<'static, (u32, blaze_effects::ItemRow)>,
+    pub(crate) effect_type_params: OwnedVec<'static, (u32, blaze_effects::ItemRow)>,
     /// Its members' dyn-compatibility facts, handed to the checker as `TraitDef.members`
     /// (the checker decides: `blaze_typeck::dyn_compat`).
-    pub members: OwnedVec<'static, tc::dyn_compat::MemberFacts>,
+    pub(crate) members: OwnedVec<'static, tc::dyn_compat::MemberFacts>,
     /// Declared lifetime parameter indices `i` (`0..declared_lifetimes`) for which the trait
     /// directly declares `Self: 'lt_i` (in its supertrait bounds or `where Self: 'lt_i`), sorted.
-    pub self_outlives_params: OwnedVec<'static, u32>,
+    pub(crate) self_outlives_params: OwnedVec<'static, u32>,
 }
 
 /// Whether every parameter after a trait's implicit `Self` defaults to `Self`.
@@ -719,7 +718,7 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
 fn extract_super_projs<'a>(
     tys: tc::PTys<'_>,
     supertraits: &[PClause],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> OwnedVec<'a, super::types::SuperProj> {
     let mut out = Vec::new();
     for c in supertraits {
@@ -745,50 +744,50 @@ pub struct Maps {
     /// Each trait's associated type's count of its OWN type and const parameters (`type
     /// MapStorage<V>`: one), by the trait and the name, filed with the trait's members
     /// ([`Heads::assoc_generics`]): what `<K as Key>::MapStorage<V>` is checked against.
-    pub assoc_generics: Rows<(LibKey, Name), u32>,
+    pub(crate) assoc_generics: Rows<(LibKey, Name), u32>,
     /// The outlives where clauses of each trait's associated type that writes one (`type
     /// Iter<'a> where Self: 'a;`), by the trait and the name: read and kept, not checked
     /// (gat.rs [`super::gat::OUTLIVES_NOT_CHECKED`]).
-    pub assoc_where: Rows<(LibKey, Name), super::gat::AssocWhere>,
+    pub(crate) assoc_where: Rows<(LibKey, Name), super::gat::AssocWhere>,
     /// Each trait's associated type's own const parameters (own position, declared type), by
     /// the trait and the name, filed with the trait's members ([`Heads::assoc_const_params`]):
     /// the type a constant written in `Tr<Buf<3>: Bound>` is made at (gat_bounds.rs).
-    pub assoc_consts: Rows<(LibKey, Name), OwnedVec<'static, (u32, PTy)>>,
+    pub(crate) assoc_consts: Rows<(LibKey, Name), OwnedVec<'static, (u32, PTy)>>,
     /// Each trait's supertraits written as bounds on `Self` (see [`Heads::trait_supers`]):
     /// made with its members ([`Want::Members`]), since a supertrait's head may need the
     /// trait's (`FromResidual<R = <Self as Try>::Residual>`).
-    pub supers: Rows<LibKey, OwnedVec<'static, (LibKey, List)>>,
+    pub(crate) supers: Rows<LibKey, OwnedVec<'static, (LibKey, List)>>,
     /// Each trait's supertrait associated-type equalities on `Self` (see
     /// [`Heads::trait_super_projs`]), filed with `supers` and restored from
     /// [`TraitExtra::supertraits`].
-    pub super_projs: Rows<LibKey, OwnedVec<'static, super::types::SuperProj>>,
+    pub(crate) super_projs: Rows<LibKey, OwnedVec<'static, super::types::SuperProj>>,
     /// Region columns of each trait's supertrait associated-type equalities on `Self`
     /// (`(sub_trait_key, sup_trait_key, assoc_name)` -> `ExProj` region slice over `sub_trait`'s
     /// lifetime parameters).
-    pub super_proj_regions: Rows<(ItemKey, ItemKey, Name), OwnedVec<'static, Region>>,
+    pub(crate) super_proj_regions: Rows<(ItemKey, ItemKey, Name), OwnedVec<'static, Region>>,
     /// Each trait's direct `Self: Super<'a, ..>` supertrait lifetime edges (see
     /// [`Heads::trait_super_lifetimes`]), filed alongside `supers` for RFC 1156 default trait
     /// object lifetime resolution.
-    pub super_lifetimes: Rows<LibKey, SuperLifetimes>,
+    pub(crate) super_lifetimes: Rows<LibKey, SuperLifetimes>,
     /// Traits whose full members (`Want::Members`, Layer 3 — including `assoc_consts`) have been
     /// filed, distinguishing Layer 2 (`supers_only`) from complete member loading.
-    pub trait_members_made: Rows<LibKey, ()>,
+    pub(crate) trait_members_made: Rows<LibKey, ()>,
     /// Each type alias's generic count and aliased type ([`Heads::alias`]); `None` where its
     /// head was refused, with the why in `alias_gaps`: an alias no path uses never fails a
     /// check, and one that is used fails only the item that names it.
     pub aliases: Rows<LibKey, Option<(u32, PTy)>>,
     /// Each type alias's parameter defaults (over its own parameters, `None` where none is
     /// written), made with its head: `type Result<T, E = Error>`.
-    pub alias_defaults: Rows<LibKey, OwnedVec<'static, Option<PTy>>>,
+    pub(crate) alias_defaults: Rows<LibKey, OwnedVec<'static, Option<PTy>>>,
     /// Each type alias's type laid over its own lifetimes ([`Heads::alias_slots`]), made with
     /// its head (`alias_slots`) or filed from its record; absent where its head laid none.
-    pub alias_slots: Rows<LibKey, AliasRegions>,
+    pub(crate) alias_slots: Rows<LibKey, AliasRegions>,
     /// Explicit bounds belong to the alias, since equal pointer types can have different rows.
     /// For a parameter target this is only the bound of its omitted argument's default.
-    pub alias_effects: Rows<LibKey, blaze_effects::EffectSet>,
+    pub(crate) alias_effects: Rows<LibKey, blaze_effects::EffectSet>,
     pub alias_gaps: Rows<LibKey, AliasGap>,
     /// Each trait alias's head ([`Heads::trait_alias`]; made by `Store::trait_alias`).
-    pub trait_aliases: Rows<LibKey, TraitAliasHead>,
+    pub(crate) trait_aliases: Rows<LibKey, TraitAliasHead>,
     /// Each `usize` constant item a head's array length names, by its value
     /// ([`Why::NeedConst`]): filled by the driver that has the constant evaluator.
     pub const_lens: HashMap<LibKey, u64, foldhash::fast::FixedState, Alloc<'static>>,
@@ -813,7 +812,7 @@ pub struct Maps {
     pub anon_asked: core::cell::RefCell<OwnedVec<'static, super::anon::Ask>>,
     /// Each anonymous constant the evaluator refused, by its need key, with the refusal as
     /// printed ([`Heads::anon_failed`]): the head that wrote it is refused naming both.
-    pub anon_failed: HashMap<LibKey, Box<str, Global>, foldhash::fast::FixedState, Alloc<'static>>,
+    pub(crate) anon_failed: HashMap<LibKey, Box<str, Global>, foldhash::fast::FixedState, Alloc<'static>>,
     /// The qualified constant leaves the type builder asked for (`<B4 as Spec>::BITS`:
     /// [`Heads::ask_qpath`]) and each answered one's type; answered by
     /// [`super::const_qpath::eval_asked`], which `check::eval_len` calls. A value is in
@@ -829,7 +828,7 @@ pub struct Maps {
     /// struct's, enum's, union's, trait's and alias's own (made with its head, what
     /// [`Heads::const_params`] reads), an impl's own, and a fn's with its container's first
     /// (the checker's `const_params`). An item with none has an empty row once made.
-    pub const_params: Rows<LibKey, OwnedVec<'static, (u32, PTy)>>,
+    pub(crate) const_params: Rows<LibKey, OwnedVec<'static, (u32, PTy)>>,
     /// Each enum with no generic parameters whose every variant is a unit variant, by its
     /// checker key, with its variant count: what a const parameter's type may be past the
     /// integers, `char` and `bool` ([`super::const_enum`]). Filed by `Store::adt_head` with
@@ -837,24 +836,24 @@ pub struct Maps {
     pub fieldless_enums: Rows<ItemKey, u32>,
     /// How many lowerings of a written bound's arguments are nested right now
     /// ([`Heads::written_depth`]): zero between any two heads.
-    pub written_depth: core::cell::Cell<u32>,
+    pub(crate) written_depth: core::cell::Cell<u32>,
     /// How many constant evaluations are running now (consts.rs `Consts::value_at` counts
     /// itself in and out): zero where no evaluator is at work. `Records::consts` is `None`
     /// both while one runs and for a caller that has no evaluator at all; this tells the two
     /// apart (check.rs `make`: only the second refuses a head by name).
-    pub evaluating: core::cell::Cell<u32>,
+    pub(crate) evaluating: core::cell::Cell<u32>,
     /// What the one region counter (`regions::region_arity`) reads that a portable node does
     /// not hold, by checker key (D148): each ADT's and trait's declared lifetime count, each
     /// trait's associated type's own lifetime parameters, each opaque's captured lifetimes.
     /// Filed with the head that declares them; one not filed is `Count::NotKnown`, never 0.
-    pub adt_lifetimes: Rows<ItemKey, u32>,
-    pub trait_lifetimes: Rows<ItemKey, u32>,
-    pub assoc_lifetimes: Rows<(ItemKey, Name), u32>,
-    pub opaque_lifetimes: Rows<ItemKey, u32>,
+    pub(crate) adt_lifetimes: Rows<ItemKey, u32>,
+    pub(crate) trait_lifetimes: Rows<ItemKey, u32>,
+    pub(crate) assoc_lifetimes: Rows<(ItemKey, Name), u32>,
+    pub(crate) opaque_lifetimes: Rows<ItemKey, u32>,
     /// Canonical source spellings of structural record fields lowered into this store
     /// (`Name -> text`), used by structural record type spread (`{ ..Base, extra: T }`) to sort
     /// merged fields alphabetically by source spelling rather than by `Name` hash.
-    pub record_field_names: Rows<Name, blaze_own::String<Alloc<'static>>>,
+    pub(crate) record_field_names: Rows<Name, blaze_own::String<Alloc<'static>>>,
     /// The tables' allocator ([`Store::new`]'s): what an asked anonymous constant's marks
     /// are copied into ([`Heads::mark_alloc`]).
     alloc: Alloc<'static>,
@@ -862,7 +861,7 @@ pub struct Maps {
 
 impl Maps {
     /// Empty maps; the tables in `alloc` ([`Store::new`]'s).
-    pub fn new_in(alloc: Alloc<'static>) -> Maps {
+    pub(crate) fn new_in(alloc: Alloc<'static>) -> Maps {
         Maps {
             alloc,
             generics: Rows::new_in(alloc),
@@ -903,7 +902,7 @@ impl Maps {
     }
 
     /// Resets every map to empty while retaining bounded backing allocations for reuse.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let Maps {
             alloc: _, generics, traits, assoc_generics, assoc_where, assoc_consts,
             supers, super_projs, super_proj_regions, super_lifetimes, trait_members_made,
@@ -1002,7 +1001,7 @@ impl ConstProofs {
     /// Batched values share the proof of the evaluation that produced them.
     pub(super) fn finish(&mut self, start: usize, key: LibKey, inputs: ConstInputs) {
         let at = self.rows.len();
-        { let alloc = self.by_key.get().1;
+        { let _alloc = self.by_key.get().1;
             self.rows.push(inputs);
             self.by_key.insert(key, at);
             for &derived in self.filled.iter().skip(start) {
@@ -1288,9 +1287,9 @@ fn adt_syntax(v: &ZirBodyView<'_>) -> Result<(), Why> {
 
 /// Item attributes used by the orphan and inherent-impl rules.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CoherenceMarks {
-    pub fundamental: bool,
-    pub incoherent: bool,
+pub(crate) struct CoherenceMarks {
+    pub(crate) fundamental: bool,
+    pub(crate) incoherent: bool,
 }
 
 impl CoherenceMarks {
@@ -1313,11 +1312,11 @@ impl CoherenceMarks {
 /// else is picked is the search run again with it). `issue`, `reason`, `soft` and `old_name`
 /// change no pick and are not kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Unstable {
-    pub feature: Box<str>,
+pub(crate) struct Unstable {
+    pub(crate) feature: Box<str>,
     /// rustc_middle stability.rs `eval_stability_allow_unstable`: "If this item was previously
     /// part of a now-stabilized feature which is still enabled .. then allow use of this item."
-    pub implied_by: Option<Box<str>>,
+    pub(crate) implied_by: Option<Box<str>>,
 }
 
 /// An item's stability as its own attributes write it (rustc_passes stability.rs
@@ -1456,17 +1455,17 @@ impl Unstable {
 }
 
 /// Facts of the nominal declaration that are already known before any field type is built.
-pub struct AdtDeclaration {
-    pub kind: tc::AdtKind,
-    pub generics: u32,
-    pub lifetimes: u32,
-    pub marks: CoherenceMarks,
+pub(crate) struct AdtDeclaration {
+    pub(crate) kind: tc::AdtKind,
+    pub(crate) generics: u32,
+    pub(crate) lifetimes: u32,
+    pub(crate) marks: CoherenceMarks,
     /// True when the ADT is guaranteed `Sized` without lowering field types (enum, union,
     /// empty struct, or struct whose tail field is an array, ref, raw ptr, fn ptr, `!`, or `()`).
-    pub always_sized: bool,
+    pub(crate) always_sized: bool,
     /// Variant names for enums (empty for structs and unions), known from `Want::Head` without
     /// lowering field types.
-    pub variant_names: OwnedVec<'static, Name>,
+    pub(crate) variant_names: OwnedVec<'static, Name>,
 }
 
 /// Whether `detail`/`v` is syntactically guaranteed `Sized` without lowering any field types.
@@ -1562,30 +1561,30 @@ pub struct AdtRow {
     pub(super) declared_variance: OwnedVec<'static, blaze_zir::TypeParamVariance>,
     pub kind: tc::AdtKind,
     pub generics: u32,
-    pub marks: CoherenceMarks,
+    pub(crate) marks: CoherenceMarks,
     /// Syntactic `Sized` guarantee from `adt_head` (`is_always_sized_tail`), persisted in
     /// `Head::Adt` so frozen `AdtHeader` queries agree bit-for-bit with unfrozen `Want::Head`.
-    pub always_sized: bool,
+    pub(crate) always_sized: bool,
     /// Declared lifetime parameters, in declaration order, separate from type and const parameters.
-    pub lifetimes: u32,
+    pub(crate) lifetimes: u32,
     /// One region row per field in variant order, shared with the borrow checker.
-    pub field_regions: super::borrows::AdtFieldRegions,
+    pub(crate) field_regions: super::borrows::AdtFieldRegions,
     pub variants: OwnedVec<'static, tc::Variant>,
     /// Parallel to variants, including unit and braced variants without a ctor signature.
-    pub variant_non_exhaustive: OwnedVec<'static, bool>,
+    pub(crate) variant_non_exhaustive: OwnedVec<'static, bool>,
     pub fields: OwnedVec<'static, tc::Field>,
     pub(super) field_index: Guarded<'static, Map<Name, usize, foldhash::fast::FixedState>>,
     /// Per-field visibility (`MemberVis`), parallel to `fields` (enums: `MemberVis::Public`),
     /// read by `World::member_visible` during field-access autoderef so private fields of a
     /// wrapper type (e.g. `ManuallyDrop::value`) do not shadow the deref target's fields.
-    pub field_vis: OwnedVec<'static, MemberVis>,
+    pub(crate) field_vis: OwnedVec<'static, MemberVis>,
     /// Its `#[repr(..)]`: what layout reads.
-    pub repr: blaze_build::layout::ReprAttrs,
+    pub(crate) repr: blaze_build::layout::ReprAttrs,
     /// Its `#[rustc_layout_scalar_valid_range_start(s)]` and `..._end(e)`, as written (each
     /// `None` when absent): the ONE fact of a narrowed valid range (rule 30) that layout's
     /// `valid_range` answers (blaze-build layout.rs narrows the struct's one scalar by it; a
     /// pattern type's range is its type's, `PNode::Pat`, never here). Read by [`valid_range_of`].
-    pub valid: blaze_build::layout::ValidRange,
+    pub(crate) valid: blaze_build::layout::ValidRange,
     /// An enum's discriminant by variant, explicit or implicit, in its discriminant type
     /// ([`discr_ty`]); empty for a struct or union. Layout's `discriminant` answers from it.
     pub discrs: OwnedVec<'static, i128>,
@@ -1602,7 +1601,7 @@ pub struct AdtRow {
     /// Marked `#[blaze::handle]` (`docs/plan/design/sans-io-machines.md`, section 2): an inert
         /// generational handle token allowed inside `#![blaze::sans_io]` ADTs and itself checked to
     /// store no `#[blaze::capability]` fields. Answered as [`tc::TypeAttrs::HANDLE`].
-    pub handle: bool,
+    pub(crate) handle: bool,
     /// Defined inside a `#![blaze::sans_io]` crate or module (or marked `#[blaze::sans_io]`):
     /// checked by `blaze::capability_in_sans_io` (`blaze-typeck` `rules/capability.rs`). Answered
     /// as [`tc::TypeAttrs::SANS_IO`].
@@ -1610,7 +1609,7 @@ pub struct AdtRow {
     /// Marked `#[blaze::coarse_key]` (rule 21 / item-query boundary): a crate- or file-wide
     /// container forbidden as a parameter of `#[blaze::item_query]` functions. Answered as
     /// [`tc::TypeAttrs::COARSE_KEY`].
-    pub coarse_key: bool,
+    pub(crate) coarse_key: bool,
     /// Marked `#[blaze::pod]`: compiler-verified plain-old-data invariant (`#[repr(C)]` or
     /// `#[repr(transparent)]`, zero padding bytes, all bit patterns valid, no pointers/refs/Drop/
     /// `UnsafeCell`). Answered as [`tc::TypeAttrs::POD`].
@@ -1621,19 +1620,19 @@ pub struct AdtRow {
     /// Marked `#[blaze::immovable]`: address-stable immovable ADT that may be constructed in
     /// place (`let x = ...` or `&out T`) and borrowed (`&T`/`&mut T`), never `Copy` and never
     /// moved after initialization. Answered as [`tc::TypeAttrs::IMMOVABLE`].
-    pub immovable: bool,
+    pub(crate) immovable: bool,
     /// Marked `#[blaze::reflect]`: comptime field reflection metadata (`name`, `index`, `offset`,
     /// `size`, `align`, `ty_name`, `type_tag`) for `inline for`, `bstd::ecs::reflect`, and
     /// zero-copy schema derivation. Answered as [`tc::TypeAttrs::REFLECT`].
-    pub reflect: bool,
+    pub(crate) reflect: bool,
     /// Marked `#[blaze::soa]`: compiler-planned single-slab Structure-of-Arrays backed directly
     /// by `blaze_ty::soa_ty::SoaLayoutPlan` and `SoaLenEnv`. Answered as [`tc::TypeAttrs::SOA`].
-    pub soa: bool,
+    pub(crate) soa: bool,
     /// A declaration-level `#[non_exhaustive]`, independent of any variant attributes.
-    pub non_exhaustive: bool,
+    pub(crate) non_exhaustive: bool,
     /// Its ``, `#[blaze::must_handle]` and `#[blaze::holds]` marks, read by the
     /// linearity check (borrow_linear.rs).
-    pub linear: LinearMarks,
+    pub(crate) linear: LinearMarks,
 }
 
 /// Reads one `#[rustc_layout_scalar_valid_range_start(n)]` or `..._end(n)` (its path `path` as
@@ -1689,7 +1688,7 @@ pub(super) fn is_blaze_attr(path: &str, name: &str) -> bool {
 /// `errors-must-be-handled.md`): what the linearity check (front2 borrow_linear.rs) reads of an
 /// ADT, never its spelling.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LinearMarks(u8);
+pub(crate) struct LinearMarks(u8);
 
 impl LinearMarks {
     const LINEAR: u8 = 1;
@@ -1698,25 +1697,25 @@ impl LinearMarks {
     const BUMP_ALLOC: u8 = 1 << 3;
 
     /// ``: a value of it may not be dropped implicitly.
-    pub fn linear(self) -> bool {
+    pub(crate) fn linear(self) -> bool {
         self.0 & Self::LINEAR != 0
     }
 
     /// `#[blaze::must_handle]`: an error that is propagated, matched by variant or moved, never
     /// dropped.
-    pub fn must_handle(self) -> bool {
+    pub(crate) fn must_handle(self) -> bool {
         self.0 & Self::MUST_HANDLE != 0
     }
 
     /// `#[blaze::holds]`: a value of it holds a value of each of its type arguments although
     /// no field does (linear.md rule 7).
-    pub fn holds(self) -> bool {
+    pub(crate) fn holds(self) -> bool {
         self.0 & Self::HOLDS != 0
     }
 
     /// `#[blaze::bump_alloc]`: bulk-reclaimed bump/arena allocator whose `DropWith` calls on
     /// `!needs_drop` payloads can be elided to 0 instructions.
-    pub fn bump_alloc(self) -> bool {
+    pub(crate) fn bump_alloc(self) -> bool {
         self.0 & Self::BUMP_ALLOC != 0
     }
 
@@ -1738,7 +1737,7 @@ pub fn is_hot_state_attr(path: &str) -> bool {
 /// An enum's discriminant type (the Reference, "Enumerations", "Discriminants": "Under the
 /// default representation, the discriminant is interpreted as an `isize` value"; a primitive
 /// representation `#[repr(u8)]` makes it that integer type), as the checker's `DiscrRepr`.
-pub fn discr_ty(repr: blaze_build::layout::ReprAttrs) -> tc::DiscrRepr {
+pub(crate) fn discr_ty(repr: blaze_build::layout::ReprAttrs) -> tc::DiscrRepr {
     match repr.int {
         Some(blaze_build::layout::IntRepr::Signed(i)) => tc::DiscrRepr::Int(i),
         Some(blaze_build::layout::IntRepr::Unsigned(u)) => tc::DiscrRepr::Uint(u),
@@ -1865,11 +1864,11 @@ fn legacy_positions(args: &str, r: Range, out: &mut OwnedVec<'_, u32>) -> Result
 
 /// The `const` qualifier and the cfg-expanded attributes used when typing and binding calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FnQualifiers(u16);
+pub(crate) struct FnQualifiers(u16);
 
 impl FnQualifiers {
     // Bit zero is free in the function subset of TypeAttrs.
-    pub const CONST: Self = Self(1);
+    pub(crate) const CONST: Self = Self(1);
     const ATTRS: u64 = tc::TypeAttrs::PROMOTABLE | tc::TypeAttrs::INTRINSIC | tc::TypeAttrs::TARGET_FEATURE;
     const INTERNAL_SYMBOL: u16 = 1 << 1;
     const RENAMED_INTERNAL: u16 = 1 << 3;
@@ -1892,7 +1891,7 @@ impl FnQualifiers {
     const MODE_SHIFT: u32 = 14;
     const MODE_MASK: u16 = 3 << Self::MODE_SHIFT;
 
-    pub fn fn_mode(self) -> tc::FnMode {
+    pub(crate) fn fn_mode(self) -> tc::FnMode {
         sig::fn_mode(u32::from(self.0 >> Self::MODE_SHIFT) << sig::FN_MODE_SHIFT)
     }
 
@@ -1916,7 +1915,7 @@ impl FnQualifiers {
         self
     }
 
-    pub fn writes_lifetimes(self) -> bool {
+    pub(crate) fn writes_lifetimes(self) -> bool {
         self.0 & Self::WRITES_LIFETIMES != 0
     }
 
@@ -1948,17 +1947,13 @@ impl FnQualifiers {
     }
 
     /// Marked ``: its by-value parameters are not linear in its body.
-    pub fn consumes(self) -> bool {
+    pub(crate) fn consumes(self) -> bool {
         self.0 & Self::CONSUMES != 0
     }
 
-    /// Marked `#[blaze::item_query]`.
-    pub fn item_query(self) -> bool {
-        self.0 & Self::ITEM_QUERY != 0
-    }
-
+    #[cfg(test)]
     /// Marked `#[blaze::pure]`.
-    pub fn pure(self) -> bool {
+    pub(crate) fn pure(self) -> bool {
         self.0 & Self::PURE != 0
     }
 
@@ -1981,7 +1976,7 @@ impl FnQualifiers {
         self.0
     }
 
-    pub fn typing(self) -> tc::TypeAttrs {
+    pub(crate) fn typing(self) -> tc::TypeAttrs {
         let mut bits = u64::from(self.0) & Self::ATTRS;
         if self.0 & Self::DEPRECATED_SAFE_2024 != 0 {
             bits |= tc::TypeAttrs::DEPRECATED_SAFE_2024;
@@ -1995,29 +1990,30 @@ impl FnQualifiers {
         tc::TypeAttrs(bits)
     }
 
-    pub fn internal_symbol(self) -> bool {
+    pub(crate) fn internal_symbol(self) -> bool {
         self.0 & Self::INTERNAL_SYMBOL != 0
     }
 
-    pub fn renamed_internal(self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn renamed_internal(self) -> bool {
         self.0 & Self::RENAMED_INTERNAL != 0
     }
 
-    pub fn is_const(self) -> bool {
+    pub(crate) fn is_const(self) -> bool {
         self.0 & Self::CONST.0 != 0
     }
 
     /// Whether this fn carries `#[rustc_const_stable(..)]` or `#[rustc_const_stable_indirect]`.
-    pub fn is_const_stable(self) -> bool {
+    pub(crate) fn is_const_stable(self) -> bool {
         self.0 & Self::CONST_STABLE != 0
     }
 
     /// Whether this fn carries `#[rustc_do_not_const_check]`.
-    pub fn do_not_const_check(self) -> bool {
+    pub(crate) fn do_not_const_check(self) -> bool {
         self.0 & Self::DO_NOT_CONST_CHECK != 0
     }
 
-    pub fn is_initializer(self) -> bool {
+    pub(crate) fn is_initializer(self) -> bool {
         self.0 & Self::INITIALIZER != 0
     }
 }
@@ -2034,7 +2030,7 @@ const ALLOW_CONST_FN_UNSTABLE_ATTR: &str = "rustc_allow_const_fn_unstable";
 fn parse_allow_const_fn_unstable(args: &str, out: &mut OwnedVec<'static, Name>, seen: &mut hashbrown::HashSet<Name, foldhash::fast::FixedState>) {
     use parser::SyntaxKind as K;
     let lexed = parser::LexedStr::new(parser::Edition::Edition2024, args);
-    let alloc = blaze_own::Alloc::global();
+    let _alloc = blaze_own::Alloc::global();
     for i in 0..lexed.len() {
         if lexed.kind(i) == K::IDENT && lexed.error(i).is_none() {
             let name = Name::of(lexed.text(i));
@@ -2061,13 +2057,13 @@ fn const_unstable_of_view(v: &ZirBodyView<'_>) -> Result<Option<Unstable>, Why> 
 /// A fn's signature: generics `0..parent` are its trait's or impl's, `parent..parent + own` its
 /// own; `text` is the item's text its body is lowered from.
 pub struct FnHead<'n> {
-    pub lib: LibKey,
+    pub(crate) lib: LibKey,
     pub text: &'n str,
     /// Bytes before the function body or static initializer delimiter, or `None` for the whole item.
-    pub text_prefix: Option<u32>,
+    pub(crate) text_prefix: Option<u32>,
     /// True when `text` is synthesized by the front end (e.g. RFC 3681 field defaults `const _: T = v;`)
     /// rather than borrowed from a source item in `names`, so the head record embeds the text inline.
-    pub text_inline: bool,
+    pub(crate) text_inline: bool,
     pub container: Option<ItemKey>,
     pub parent: u32,
     pub own: u32,
@@ -2078,77 +2074,77 @@ pub struct FnHead<'n> {
     /// Its ABI and safety: the header of the fn pointer it reifies to.
     pub header: tc::FnPtrHeader,
     /// Written unsafe grant, including malformed and unscoped grants.
-    pub unsafe_hazards: Option<blaze_zir::UnsafeHazards>,
+    pub(crate) unsafe_hazards: Option<blaze_zir::UnsafeHazards>,
     /// A C-variadic foreign fn (`...` last): `inputs` are the declared parameters only.
-    pub c_variadic: bool,
-    pub qualifiers: FnQualifiers,
+    pub(crate) c_variadic: bool,
+    pub(crate) qualifiers: FnQualifiers,
     /// `#[rustc_const_unstable(feature = "..", implied_by = "..")]` on this fn (or inherited
     /// from its `const impl` / `const trait` container when unmarked), persisted in `K_FN`.
-    pub const_unstable: Option<Unstable>,
+    pub(crate) const_unstable: Option<Unstable>,
     /// Feature names listed in `#[rustc_allow_const_fn_unstable(..)]` on this fn, persisted in `K_FN`.
-    pub allow_const_fn_unstable: OwnedVec<'static, Name>,
+    pub(crate) allow_const_fn_unstable: OwnedVec<'static, Name>,
     /// Opt-in checked complexity contract (`#[blaze::cost(...)]`), persisted in `K_FN` and
     /// exposed to `blaze-typeck` via `TypeAttrs::with_cost`.
     pub cost: tc::CostContract,
     /// The declared row and trailing capability slots are persisted together in K_FN.
-    pub authority: FnAuthority<UsingParams<'static>>,
+    pub(crate) authority: FnAuthority<UsingParams<'static>>,
     /// Bitmask of generic type parameter indices (`0..64`, container params `0..parent` then own
     /// `parent..parent + declared`) marked `` (docs/plan/design/linear.md).
-        pub linear_type_params: u64,
+        pub(crate) linear_type_params: u64,
     /// Bitmask of input parameter indices (`0..64`, including `self` at index 0) marked
     /// ``.
-    pub consumes_params: u64,
+    pub(crate) consumes_params: u64,
     /// Declared partial-borrow field views `(param_idx, FieldView)` (`&self.{a, mut b}`,
     /// `&T.{a, mut b}`, `&self.{.. - b}`), sorted by `param_idx`; empty for non-view functions.
-    pub param_views: OwnedVec<'static, (u16, tc::FieldView)>,
+    pub(crate) param_views: OwnedVec<'static, (u16, tc::FieldView)>,
     /// Explicit function-pointer bounds by formal input slot, including any receiver.
     /// Equal portable pointer types can carry different bounds in distinct slots.
-    pub fn_ptr_effects: OwnedVec<'static, (u32, blaze_effects::EffectSet)>,
+    pub(crate) fn_ptr_effects: OwnedVec<'static, (u32, blaze_effects::EffectSet)>,
     /// Effect bounds declared on generic type parameters `(param_index, row)` (`#[blaze::pure] F`,
     /// `#[blaze::expect(..)] F`, etc.), inherited from container + own generics.
-    pub effect_type_params: OwnedVec<'static, (u32, blaze_effects::ItemRow)>,
+    pub(crate) effect_type_params: OwnedVec<'static, (u32, blaze_effects::ItemRow)>,
     /// `#[rustc_legacy_const_generics(i, ..)]`'s positions, as written: the call argument at
     /// each is the next own const generic argument (blaze-typeck rules/legacy_const.rs). Empty
     /// for every other fn.
-    pub legacy_const_generics: OwnedVec<'static, u32>,
+    pub(crate) legacy_const_generics: OwnedVec<'static, u32>,
     pub inputs: OwnedVec<'static, PTy>,
     /// Full signature column. Typeck slices off implicit receivers and capabilities.
-    pub input_names: OwnedVec<'static, Option<Name>>,
+    pub(crate) input_names: OwnedVec<'static, Option<Name>>,
     /// Hashed names alone cannot recover an underscore prefix.
-    pub positional_opt_out: OwnedVec<'static, bool>,
+    pub(crate) positional_opt_out: OwnedVec<'static, bool>,
     /// One flag per input, omitted for required-only signatures.
-    pub param_defaults: OwnedVec<'static, bool>,
+    pub(crate) param_defaults: OwnedVec<'static, bool>,
     /// Parallel to `param_defaults`. Only validated scalars can be omitted.
-    pub default_scalars: OwnedVec<'static, Option<u128>>,
+    pub(crate) default_scalars: OwnedVec<'static, Option<u128>>,
     /// Written capture modes and effect variables belong to the slot, not the interned type.
-    pub param_callables: OwnedVec<'static, Option<tc::effect_row::Callable>>,
+    pub(crate) param_callables: OwnedVec<'static, Option<tc::effect_row::Callable>>,
     pub output: PTy,
     /// Lexical region annotations on the return type (`-> T in r` or `-> (A in r1, B in r2)`),
     /// in left-to-right source order.
-    pub return_regions: OwnedVec<'static, Name>,
+    pub(crate) return_regions: OwnedVec<'static, Name>,
     /// Lexical region annotations on parameter types (`(param_index, region_name)`), including
     /// multiple regions per parameter.
-    pub param_regions: OwnedVec<'static, (u32, Name)>,
-    pub has_body: bool,
+    pub(crate) param_regions: OwnedVec<'static, (u32, Name)>,
+    pub(crate) has_body: bool,
     /// The names its body's types are read with, as its signature was: the module, every
     /// generic parameter in scope (the container's first, then its own), `Self` and the
     /// container's associated types. One home: a body is lowered in the env its head was.
-    pub module: LibKey,
-    pub params: OwnedVec<'static, (Name, u32)>,
+    pub(crate) module: LibKey,
+    pub(crate) params: OwnedVec<'static, (Name, u32)>,
     /// Which of those are const parameters, with their types ([`Env::consts`]).
-    pub consts: OwnedVec<'static, (u32, PTy)>,
+    pub(crate) consts: OwnedVec<'static, (u32, PTy)>,
     /// The trait bounds on those parameters (the container's, then its own).
-    pub bounds: OwnedVec<'static, ParamBound>,
-    pub self_: SelfTy,
-    pub self_assoc: OwnedVec<'static, (Name, PTy)>,
+    pub(crate) bounds: OwnedVec<'static, ParamBound>,
+    pub(crate) self_: SelfTy,
+    pub(crate) self_assoc: OwnedVec<'static, (Name, PTy)>,
 }
 
 /// The environment in which a free item body is lowered. A local item's body belongs to
 /// its enclosing module, even when a block module supplied its signature's names.
 pub(super) struct FreeBodyHead<'s, 'n> {
-    pub head: &'s FnHead<'n>,
-    pub module: LibKey,
-    pub marks: Option<TextMarks<'n>>,
+    pub(crate) head: &'s FnHead<'n>,
+    pub(crate) module: LibKey,
+    pub(crate) marks: Option<TextMarks<'n>>,
 }
 
 impl<'n> FnHead<'n> {
@@ -2244,7 +2240,7 @@ impl FnHead<'_> {
     /// Every `Adts` / `FrontEnd` projection reads signature flags through this single home so
     /// `EffectLowerFacts`, `Front2Program`, and `LazyProgram` cannot drift on `c_variadic`,
     /// `legacy_const_generics`, or future signature flags.
-    pub fn sig_meta(&self) -> blaze_build::FnSigMeta<'_> {
+    pub(crate) fn sig_meta(&self) -> blaze_build::FnSigMeta<'_> {
         blaze_build::FnSigMeta {
             fn_mode: self.qualifiers.fn_mode(),
             c_variadic: self.c_variadic.then(|| u32::try_from(self.inputs.len()).unwrap_or(u32::MAX)),
@@ -2254,7 +2250,7 @@ impl FnHead<'_> {
 
     /// Canonical type-checker [`tc::FnSig`] view of this function head, destructuring
     /// [`Self::sig_meta`] exhaustively so no signature flag can be silently dropped.
-    pub fn fn_sig<'s>(&'s self, output: PTy, types: tc::PTys<'s>) -> tc::FnSig<'s> {
+    pub(crate) fn fn_sig<'s>(&'s self, output: PTy, types: tc::PTys<'s>) -> tc::FnSig<'s> {
         let blaze_build::FnSigMeta { fn_mode, c_variadic, legacy_const_generics } = self.sig_meta();
         tc::FnSig {
             fn_mode,
@@ -2346,11 +2342,11 @@ impl Ctors {
         self.signatures.get(key)
     }
 
-    pub fn contains_key(&self, key: &ItemKey) -> bool {
+    pub(crate) fn contains_key(&self, key: &ItemKey) -> bool {
         self.signatures.contains_key(key)
     }
 
-    pub fn keys(&self) -> impl Iterator<Item = &ItemKey> + '_ {
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &ItemKey> + '_ {
         self.signatures.keys()
     }
 
@@ -2361,15 +2357,11 @@ impl Ctors {
     pub fn len(&self) -> usize {
         self.signatures.len()
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.signatures.is_empty()
-    }
 }
 
 impl CtorSig {
     /// Canonical type-checker [`tc::FnSig`] view of this tuple constructor.
-    pub fn fn_sig<'s>(&'s self, types: tc::PTys<'s>) -> tc::FnSig<'s> {
+    pub(crate) fn fn_sig<'s>(&'s self, types: tc::PTys<'s>) -> tc::FnSig<'s> {
         let blaze_build::FnSigMeta { fn_mode, c_variadic, legacy_const_generics } =
             blaze_build::FnSigMeta::default();
         tc::FnSig {
@@ -2398,7 +2390,7 @@ impl CtorSig {
 /// the module it is relative to left to the reader: the impl's module (its members' frame,
 /// `MemberFrame::module`). Kept as written, so the head is a function of the impl's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MemberVis {
+pub(crate) enum MemberVis {
     /// `pub`: anyone.
     Public,
     /// `pub(crate)`: the modules of the impl's crate.
@@ -2425,7 +2417,7 @@ pub enum MemberVis {
 
 /// The deepest `pub(in ..)` module a head record tells by depth: the bytes after
 /// [`MemberVis::byte`]'s five plain forms (rule 18).
-pub const MOST_VIS_DEPTH: u8 = 100;
+pub(crate) const MOST_VIS_DEPTH: u8 = 100;
 
 impl MemberVis {
     /// The written form of a member's visibility, its `pub(in path)` read in `v`, the
@@ -2433,7 +2425,7 @@ impl MemberVis {
     /// `super`s alone [`MemberVis::Up`]. Read by the path's segment kinds only: the path must
     /// name an ancestor (above), so its names are not resolved (a wrong one is rustc's
     /// E0742, not this reader's to find).
-    pub fn of_in(v: &ZirBodyView<'_>, vis: lf::Vis) -> Result<MemberVis, Why> {
+    pub(crate) fn of_in(v: &ZirBodyView<'_>, vis: lf::Vis) -> Result<MemberVis, Why> {
         let p = match vis {
             lf::Vis::Pub => return Ok(MemberVis::Public),
             lf::Vis::Crate => return Ok(MemberVis::Crate),
@@ -2476,7 +2468,7 @@ impl MemberVis {
     /// Its byte in a head record (head_record.rs, form 20): the five plain forms `0..=4`, then
     /// [`MemberVis::InCrate`] at `5 + depth`, then [`MemberVis::Up`] at `6 + MOST_VIS_DEPTH +
     /// up` (both at most [`MOST_VIS_DEPTH`], so the byte is at most 207).
-    pub fn byte(self) -> u8 {
+    pub(crate) fn byte(self) -> u8 {
         match self {
             MemberVis::Public => 0,
             MemberVis::Crate => 1,
@@ -2489,7 +2481,7 @@ impl MemberVis {
     }
 
     /// What [`MemberVis::byte`] wrote; `None` for a byte that is no visibility.
-    pub fn of_byte(byte: u8) -> Option<MemberVis> {
+    pub(crate) fn of_byte(byte: u8) -> Option<MemberVis> {
         const IN_CRATE_LAST: u8 = 5 + MOST_VIS_DEPTH;
         const UP_FIRST: u8 = 6 + MOST_VIS_DEPTH;
         const UP_LAST: u8 = 6 + 2 * MOST_VIS_DEPTH;
@@ -2515,25 +2507,25 @@ pub struct ImplHead {
     pub assoc: OwnedVec<'static, (Name, PTy)>,
     /// Its fns by name and key. No signature is made with the head: each is its own
     /// [`Want::MemberFn`], made when the fn is used (work at item grain).
-    pub fns: OwnedVec<'static, (Name, ItemKey)>,
+    pub(crate) fns: OwnedVec<'static, (Name, ItemKey)>,
     /// For each of `fns`, in its order: whether its first parameter is `self`, read from its
     /// text ([`member_fn::takes_self`]): what answering a name needs, without a signature.
-    pub fn_self: OwnedVec<'static, bool>,
+    pub(crate) fn_self: OwnedVec<'static, bool>,
     /// For each of `fns`, in its order: its visibility as written ([`MemberVis`], read from
     /// its text like `fn_self`): what method lookup asks before it takes an inherent fn
     /// (`World::member_visible`). A trait impl's members are `Public` (they are as visible as
     /// the trait, which lookup reaches only when it is in scope).
-    pub fn_vis: OwnedVec<'static, MemberVis>,
+    pub(crate) fn_vis: OwnedVec<'static, MemberVis>,
     /// An inherent impl's fns and constants that are unstable ([`Unstable`]: their own
     /// `#[unstable]`, or the impl's when they write no stability attribute), by name in
     /// member order; empty for a trait impl (lookup reaches a trait's member through the
     /// trait). What method and path lookup ask before taking an inherent candidate
     /// (`World::member_unstable`).
-    pub unstable: OwnedVec<'static, (Name, Unstable)>,
+    pub(crate) unstable: OwnedVec<'static, (Name, Unstable)>,
     /// Its associated constants (the Reference, "Associated constants"), each with a row in
     /// `Store::fns` as the checker reads one: no inputs, its type the output, and its body
     /// where its value is written (`has_body`: what the constant evaluator lowers).
-    pub consts: OwnedVec<'static, (Name, ItemKey)>,
+    pub(crate) consts: OwnedVec<'static, (Name, ItemKey)>,
     /// `impl !Trait for T` is negative (the Reference does not list negative impls: rustc's
     /// `negative_impls`, which core and alloc use); `#[rustc_reservation_impl]` reserves.
     pub polarity: tc::ImplPolarity,
@@ -2628,7 +2620,7 @@ pub enum RegionGap {
 /// Why a restored trait's associated type has no regions ([`Store::ensure_assoc_regions`]):
 /// only a completed refusal may mark the type's regions unlaid.
 #[derive(Debug)]
-pub enum AssocRegionsFailed {
+pub(crate) enum AssocRegionsFailed {
     /// The trait's or the member's text did not lower, the trait's members did not list, or a
     /// head a bound needs was not made.
     Head(HeadError),
@@ -2666,7 +2658,7 @@ impl AssocRegionsFailed {
 /// regions is a soft gap filed with the member, distinct from that hard error.
 type AssocLayout = Result<super::head_record::FiledRegions, RegionGap>;
 
-fn identity_regions(count: u32, alloc: Alloc<'static>) -> OwnedVec<'static, Region> {
+fn identity_regions(count: u32, _alloc: Alloc<'static>) -> OwnedVec<'static, Region> {
     let mut ident = Vec::with_capacity(usize::try_from(count).unwrap_or(4096).min(4096));
     ident.extend((0..count).map(Region::Param));
     ident
@@ -2694,7 +2686,7 @@ impl RegionGap {
     /// ranges are relative to (rule 71: the positions are printed only here). The cross-store
     /// answer stays the kind ([`super::head_record::Unlaid`]): this detail lives in the
     /// making store's [`Store::region_gaps`] only.
-    pub fn say(&self, text: &str, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
+    pub(crate) fn say(&self, text: &str, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
         let at_text = |at: Range| text.get(usize::try_from(at.start).ok()?..usize::try_from(at.end).ok()?);
         let compared = |out: &mut dyn core::fmt::Write, at: Range, want: u32, got: u32| match at_text(at) {
             Some(path) => write!(out, "`{path}` declares {want} lifetime parameter(s) and is written with {got} (E0107)"),
@@ -2738,20 +2730,20 @@ impl RegionGap {
 /// S<'_>`), in the self type's slot order. `self_regions` is the self type's column's slots
 /// in those params (an impl's; a trait's `Self` is a type parameter and has none).
 #[derive(Debug)]
-pub struct ContainerRegions {
-    pub names: OwnedVec<'static, Name>,
-    pub count: u32,
-    pub self_regions: Option<OwnedVec<'static, Region>>,
+pub(crate) struct ContainerRegions {
+    pub(crate) names: OwnedVec<'static, Name>,
+    pub(crate) count: u32,
+    pub(crate) self_regions: Option<OwnedVec<'static, Region>>,
     /// The binder nodes of the self type (what a `self` input shifts the inputs after it by).
-    pub self_binders: u32,
+    pub(crate) self_binders: u32,
     /// A trait impl's trait reference's column in the same params (its trait's lifetimes as
     /// the header writes them first: what a member's `Self::Name` reads, types.rs
     /// `projection_slots`); `None` for a trait, an inherent impl, or before the header's
     /// regions are laid.
-    pub trait_regions: Option<OwnedVec<'static, Region>>,
+    pub(crate) trait_regions: Option<OwnedVec<'static, Region>>,
     /// Non-higher-ranked trait bounds on the container's own type parameters (`Param(p): Trait<..>`),
     /// extracted from the container's filed clause columns (numbered in `Param(0..count)`).
-    pub param_bounds: OwnedVec<'static, ContainerParamBound>,
+    pub(crate) param_bounds: OwnedVec<'static, ContainerParamBound>,
 }
 
 /// Read a non-higher-ranked trait clause on a bare type parameter.
@@ -2770,7 +2762,7 @@ fn param_trait<'t, A: core::alloc::Allocator>(
 fn extract_container_param_bounds<A: core::alloc::Allocator>(
     tys: tc::PTys<'_>,
     clauses: &[tc::region_facts::ClauseRegions<A>],
-    alloc: Alloc<'static>,
+    _alloc: Alloc<'static>,
 ) -> OwnedVec<'static, ContainerParamBound> {
     let mut out = Vec::new();
     for c in clauses {
@@ -2920,7 +2912,7 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
 
 impl ContainerRegions {
     /// The declared lifetimes of the header `v` (its GENERICS rows), in declaration order.
-    pub fn of_header(v: &ZirBodyView<'_>, self_regions: Option<OwnedVec<'static, Region>>, alloc: Alloc<'static>) -> Result<ContainerRegions, Why> {
+    pub(crate) fn of_header(v: &ZirBodyView<'_>, self_regions: Option<OwnedVec<'static, Region>>, _alloc: Alloc<'static>) -> Result<ContainerRegions, Why> {
         let mut names = Vec::new();
         lifetime_names(v, &mut names)?;
         let count = head_offset(0, names.len())?;
@@ -2930,7 +2922,7 @@ impl ContainerRegions {
     /// What a member walk in `env` is given ([`SelfGiven`]): in an impl's member, `Self`'s
     /// regions, the trait column, and the container's parameter bounds; in a trait's member,
     /// the container's parameter bounds; elsewhere nothing.
-    pub fn given<'c>(this: Option<&'c ContainerRegions>, env: &Env<'_>) -> SelfGiven<'c> {
+    pub(crate) fn given<'c>(this: Option<&'c ContainerRegions>, env: &Env<'_>) -> SelfGiven<'c> {
         let Some(c) = this else { return SelfGiven::NONE };
         match env.self_ {
             SelfTy::Ty(..) => SelfGiven {
@@ -2943,7 +2935,7 @@ impl ContainerRegions {
     }
 
     /// The container param a lifetime written by name is, if the container declares it.
-    pub fn named(&self, n: Name) -> Option<Region> {
+    pub(crate) fn named(&self, n: Name) -> Option<Region> {
         (0..self.count).zip(self.names.iter()).find_map(|(i, &name)| (name == n).then_some(Region::Param(i)))
     }
 }
@@ -3365,7 +3357,7 @@ impl RegionGap {
 }
 
 /// A `self` input's fragment: `own` (a `&self`'s reference slot), then `Self`'s regions.
-fn push_self_slots(sink: &mut RegionSink<'_>, env: &Env<'_>, own: Option<SlotKind>, given: &[Region], binders: u32, alloc: Alloc<'static>) {
+fn push_self_slots(sink: &mut RegionSink<'_>, env: &Env<'_>, own: Option<SlotKind>, given: &[Region], binders: u32, _alloc: Alloc<'static>) {
     {
         let mut slots = CapVec::with_capacity(given.len() + 1);
         if let Some(o) = own {
@@ -3739,10 +3731,10 @@ fn lifetime_names(v: &ZirBodyView<'_>, out: &mut OwnedVec<'static, Name>) -> Res
 /// item's name, so finding `COUNT` reads the impls' names, never `ALL`'s type; "Constant
 /// evaluation" refuses only a constant that needs ITSELF.
 #[derive(Clone, Copy, Debug)]
-pub struct ConstWait {
-    pub impl_: LibKey,
-    pub name: Name,
-    pub need: LibKey,
+pub(crate) struct ConstWait {
+    pub(crate) impl_: LibKey,
+    pub(crate) name: Name,
+    pub(crate) need: LibKey,
 }
 
 /// A trait impl whose header (`generics`, `self_ty`, `trait_`, `trait_args`, `preds`, `fns`,
@@ -3756,19 +3748,19 @@ pub struct ConstWait {
 /// `impl Tr for T` with `type Buf = [u8; Self::N]`) without re-entering the pending
 /// associated type. Removed as soon as `Store::impl_` finishes or fails the impl, or when the
 /// waited-on constant finishes.
-pub struct ProvisionalImpl {
-    pub head: ImplHead,
-    pub pending_assoc: OwnedVec<'static, Name>,
-    pub waiting_const: LibKey,
+pub(crate) struct ProvisionalImpl {
+    pub(crate) head: ImplHead,
+    pub(crate) pending_assoc: OwnedVec<'static, Name>,
+    pub(crate) waiting_const: LibKey,
 }
 
 /// A queued `where const { COND }` evaluation request captured by `BodyWorld::const_holds`
 /// while holding only `&Store`, drained by `check::eval_where_const` between check rounds.
-pub struct PendingConstHolds {
-    pub cond: ItemKey,
-    pub digest: u64,
-    pub tys: PortableTys<'static>,
-    pub args: OwnedVec<'static, PTy>,
+pub(crate) struct PendingConstHolds {
+    pub(crate) cond: ItemKey,
+    pub(crate) digest: u64,
+    pub(crate) tys: PortableTys<'static>,
+    pub(crate) args: OwnedVec<'static, PTy>,
 }
 
 /// Result of probing a lazily-populated partial cache (Rule 54).
@@ -3785,7 +3777,7 @@ pub enum CacheHit<T> {
 impl<T> CacheHit<T> {
     /// Returns the loaded entry, or `None` when the cache has not loaded this key yet.
     #[inline]
-    pub fn loaded(self) -> Option<T> {
+    pub(crate) fn loaded(self) -> Option<T> {
         match self {
             CacheHit::Loaded(v) => Some(v),
             CacheHit::Unknown => None,
@@ -3848,14 +3840,14 @@ mod partial_trait_cache {
     }
 }
 
-pub use partial_trait_cache::PartialTraitDefCache;
+pub(crate) use partial_trait_cache::PartialTraitDefCache;
 
 /// Canonical total predicate for whether `container` is a trait (Rule 30, Rule 54):
 /// returns `true` when `container`'s trait head is already loaded in `store.trait_defs`, OR when
 /// `container` resolves to a library item whose trait head is filed in `store.maps.traits` or
 /// whose surface kind in `names` is `ItemKind::Trait` (even on a cold cached-`Typed` run where
 /// `Want::Members` has not loaded `store.trait_defs` yet).
-pub fn is_trait_container<'n, S: NamesSource<'n>>(
+pub(crate) fn is_trait_container<'n, S: NamesSource<'n>>(
     names: S,
     keys: &Keys,
     store: &Store<'_>,
@@ -3882,7 +3874,7 @@ pub struct Store<'n> {
     work: Alloc<'static>,
     pub maps: Maps,
     /// Evaluated `where const { COND }` condition answers, keyed by `(cond_item, ground_args_digest)`.
-    pub where_const_answers: Rows<(ItemKey, u64), tc::ConstHolds>,
+    pub(crate) where_const_answers: Rows<(ItemKey, u64), tc::ConstHolds>,
     /// Queued `where const { COND }` condition requests waiting to be evaluated between rounds.
     pub(super) where_const_pending: core::cell::RefCell<OwnedVec<'static, PendingConstHolds>>,
     /// Installed only for the synchronous semantic pass of one finished body.
@@ -3897,9 +3889,9 @@ pub struct Store<'n> {
     /// bits, kept in a side table so `AdtRow` and `head_record::VERSION` stay untouched.
     /// Each ADT's `#[blaze::hot_state]` / `#[hot_state]` marker, kept in a side table so `AdtRow`
     /// and `head_record::VERSION` stay untouched.
-    pub hot_state: Rows<ItemKey, bool>,
+    pub(crate) hot_state: Rows<ItemKey, bool>,
     /// Made by `Want::Head`, including when a field type needs its own ADT's inherent constant.
-    pub adt_declarations: Rows<ItemKey, AdtDeclaration>,
+    pub(crate) adt_declarations: Rows<ItemKey, AdtDeclaration>,
     /// Each ADT's field defaults (`struct S { a: u8 = 1 }`, RFC 3681), made with its head in
     /// `adts`: one per field of `AdtRow::fields`, the key of the default's head in `fns` (an
     /// anonymous constant of the field's type over the ADT's generics), or `None`; empty when
@@ -3910,7 +3902,7 @@ pub struct Store<'n> {
     /// Trait impls whose header is lowered while one of their associated types waits on a
     /// constant ([`ProvisionalImpl`]). Visible only while that impl's `waiting_const` is on
     /// `active_consts` (currently being evaluated).
-    pub provisional_impls: Rows<ItemKey, ProvisionalImpl>,
+    pub(crate) provisional_impls: Rows<ItemKey, ProvisionalImpl>,
     /// Provisional impl keys read during the current body check or projection normalization
     /// (`BodyWorld::impl_header_once`, `BodyWorld::assoc_item_once`).
     pub(super) provisional_used: core::cell::RefCell<OwnedVec<'static, ItemKey>>,
@@ -3928,16 +3920,16 @@ pub struct Store<'n> {
     pub region_gaps: Rows<ItemKey, RegionGap>,
     /// Each trait's and impl's lifetimes as its members' fns number them (the container
     /// group of `regions::Numbering`), by its checker key: filed by `trait_head` and `impl_`.
-    pub container_regions: Rows<ItemKey, ContainerRegions>,
+    pub(crate) container_regions: Rows<ItemKey, ContainerRegions>,
     /// Each trait's and impl's lifetimes by name, as its members' clauses name them
     /// (heads_regions.rs [`Scope`]): its declared ones `Param(0..)`, numbering
     /// `container_regions`' count. Filed for every trait and impl made or read from its record,
     /// even one whose regions are refused, so a member's `where T: 'a` still reads `'a`.
-    pub container_scopes: Rows<ItemKey, Scope>,
+    pub(crate) container_scopes: Rows<ItemKey, Scope>,
     /// Each trait's clauses' columns as its members inherit them (heads_regions.rs
     /// `trait_inherited`: `Self: Trait<params>` first, in `Store::trait_members`' `inherited`
     /// order), by the trait's checker key. An impl's members read the impl's own filed regions.
-    pub trait_inherits: Rows<ItemKey, HeadRegions<Alloc<'static>>>,
+    pub(crate) trait_inherits: Rows<ItemKey, HeadRegions<Alloc<'static>>>,
     /// Derivation failures for traits whose own columns were available.
     trait_inherit_refusals: Rows<ItemKey, RegionsRefusal>,
     /// Each ADT's, trait's, impl's and fn's where-clauses, own and inherited (a fn's from its
@@ -3967,7 +3959,7 @@ pub struct Store<'n> {
     /// associated type item. The stored GAT declaration row numbers its own parameters from zero.
     /// This derived row numbers them after `Self` and all trait parameters, as `ConstParams`
     /// requires.
-    pub gat_const_params: Rows<ItemKey, OwnedVec<'static, (u32, PTy)>>,
+    pub(crate) gat_const_params: Rows<ItemKey, OwnedVec<'static, (u32, PTy)>>,
     /// Each impl's frame its fns' signatures are made in ([`member_fn::MemberFrame`]), kept
     /// when its head is made, by the impl's checker key.
     member_frames: Rows<ItemKey, member_fn::MemberFrame>,
@@ -3988,16 +3980,16 @@ pub struct Store<'n> {
     /// Each trait's associated types with a synthetic one per `impl Trait` at a place of a fn's
     /// return type ([`super::rpitit`], Rust's model of `impl Trait` in traits), made on a
     /// world's first ask from heads alone (a trait with none has an empty row once scanned).
-    pub rpitit_traits: Rows<ItemKey, super::rpitit::TraitRows>,
+    pub(crate) rpitit_traits: Rows<ItemKey, super::rpitit::TraitRows>,
     /// The default of each such type of a provided fn, by its key ([`super::rpitit::Twin`]):
     /// an opaque no head made, filed with its trait's rows; its hidden type is its source's.
-    pub rpitit_defaults: Rows<ItemKey, super::rpitit::Twin>,
+    pub(crate) rpitit_defaults: Rows<ItemKey, super::rpitit::Twin>,
     /// Each impl of such a trait: its associated types with the synthetic ones' values (its
     /// fns' return types), made with the first ask of its header ([`super::rpitit::impl_assoc`]).
-    pub rpitit_impls: Rows<ItemKey, OwnedVec<'static, (Name, PTy)>>,
+    pub(crate) rpitit_impls: Rows<ItemKey, OwnedVec<'static, (Name, PTy)>>,
     /// The hidden types of the opaques defined by the bodies checked clean in this command,
     /// and the running check's leak list ([`super::opaque_auto`]).
-    pub hidden: super::opaque_auto::HiddenTable<'static>,
+    pub(crate) hidden: super::opaque_auto::HiddenTable<'static>,
     /// The items declared inside the bodies lowered so far, kept in the command's frame: a
     /// local item's head is made from its row ([`super::locals`]).
     pub locals: super::locals::Locals<'n>,
@@ -4008,7 +4000,7 @@ pub struct Store<'n> {
     /// Each head's lifetime part, made when first asked for ([`super::lifetimes`]:
     /// `Store::fn_life`, `Store::adt_life`, `Store::container_life`): what the erased types
     /// above leave out and the borrow check reads.
-    pub lives: super::lifetimes::Lives,
+    pub(crate) lives: super::lifetimes::Lives,
     /// The run's sources a body's macro calls expand with ([`super::body_host::BodyHost`]:
     /// the crate's environment, its texts, the proc-macro runner), the same item-level
     /// expansion reads. `None` (as [`Store::new`] makes it): every `env!`, include and proc
@@ -4025,7 +4017,7 @@ pub struct Store<'n> {
     /// Each closure of each body checked clean in this run (its kind and signature, in `tys`),
     /// filed beside `reads`: what the world answers a closure of ANOTHER body from
     /// ([`super::foreign_closures`]).
-    pub closures: super::foreign_closures::ClosureRows,
+    pub(crate) closures: super::foreign_closures::ClosureRows,
     /// Each fn whose signature writes a type that names nothing (E0412, [`HeadMiss`]), by the
     /// fn's checker key: the type is the error type in its head, so the fn's callers are checked
     /// against the rest of it; the fn's own body check says the error (front2 check.rs), in
@@ -4035,14 +4027,14 @@ pub struct Store<'n> {
     /// head is made or filed again.
     pub type_misses: Rows<ItemKey, OwnedVec<'static, HeadMiss>>,
     /// The body task's meter (front2 tables/cost.rs), when one measures: a measurement only.
-    pub cost: Option<&'n super::tables::cost::Cost<'n>>,
+    pub(crate) cost: Option<&'n super::tables::cost::Cost<'n>>,
     pub(super) round_watch: Option<super::check::RoundWatch>,
     /// The request's table of trait goals shared by every body (front2 tables/goals.rs,
     /// blaze-solve share.rs), when the body task shares them; `None` solves every goal here.
-    pub goals: Option<&'n dyn blaze_solve::share::GoalShare>,
+    pub(crate) goals: Option<&'n dyn blaze_solve::share::GoalShare>,
     /// The shared goals the last check round of the body took (blaze-solve `GoalHit`): the
     /// one read each names, for the body's result (tables/task.rs `BodyOut::goal_hits`).
-    pub goal_hits: OwnedVec<'static, blaze_solve::share::GoalHit>,
+    pub(crate) goal_hits: OwnedVec<'static, blaze_solve::share::GoalHit>,
     /// A measurement for tests, off unless set: the trait goals each check round's solver
     /// traces (blaze-solve witness.rs, "the trait-goal trace"), and the last round's trace.
     pub trace: Option<blaze_solve::witness::TraceAsk>,
@@ -4053,7 +4045,7 @@ pub struct Store<'n> {
     /// Resolved concrete return types (in `self.tys`) for functions whose written return
     /// signature contained one or more `_` placeholders (`-> _`, `-> Option<_>`, `-> Result<T, _>`),
     /// populated once each function's body has been checked.
-    pub inferred_outputs: HashMap<ItemKey, PTy, foldhash::fast::FixedState, Alloc<'static>>,
+    pub(crate) inferred_outputs: HashMap<ItemKey, PTy, foldhash::fast::FixedState, Alloc<'static>>,
     /// Active worklist stack of functions whose return-type `_` placeholders are currently being
     /// inferred (used to detect mutual recursion cycles without native recursion).
     pub(crate) inferring_output_stack: OwnedVec<'static, ItemKey>,
@@ -4068,30 +4060,30 @@ pub struct Store<'n> {
     /// (taints a stretch-reused store so synthetic heads never leak across bodies).
     pub(crate) inline_for_ran: bool,
     /// How a trait's members' needs are met: the seam the cost test proves equal.
-    pub needs: NeedsMet,
+    pub(crate) needs: NeedsMet,
     /// A body task's frozen heads (front2 tables/seeds.rs): with one, every head
     /// [`Store::ensure`] needs, the asked one first, is filed from its frozen record, never
     /// lowered; `None` lowers (today's path, and a store that freezes).
-    pub seeds: Option<&'n dyn super::tables::seeds::HeadSeed<'n>>,
+    pub(crate) seeds: Option<&'n dyn super::tables::seeds::HeadSeed<'n>>,
     /// Why the last seed failed ([`HeadError::Seed`] names the need; this, why).
-    pub seed_error: Option<super::tables::seeds::SeedError>,
+    pub(crate) seed_error: Option<super::tables::seeds::SeedError>,
     /// The wants this store made by lowering (a step that made its want: `Store::step`),
     /// not counting those filed from frozen records ([`Store::file_heads`]): the measure a
     /// seeded freeze is held to (front2/tables/head_tests.rs).
-    pub lowered: u32,
+    pub(crate) lowered: u32,
     /// The cells a body's world imported while a check ran (front2 world_items.rs
     /// `BodyWorld::store_want`, a store with `seeds`): a question that met one is asked
     /// again at once, never in a round more (`BodyWorld::again`).
     /// LISTED FOR DELETION with `AsksMet::Again` (front2 asks.rs, D161 step 3).
-    pub imported: core::cell::Cell<u64>,
+    pub(crate) imported: core::cell::Cell<u64>,
     /// How the store's world meets a head it lacks (front2 asks.rs [`AsksMet`](super::asks::AsksMet),
     /// the seam the oracle runs both ways): `Again` here, `Once` with its board when set.
-    pub asks: super::asks::Asks,
+    pub(crate) asks: super::asks::Asks,
     /// What the one ask counted in this store (blaze-ask `Counts`): under `Once`, its `made`
     /// is the count `Store::imports` watches in place of `imported`.
-    pub asked: core::cell::RefCell<blaze_ask::Counts>,
+    pub(crate) asked: core::cell::RefCell<blaze_ask::Counts>,
     /// The gate of the body being checked (front2 asks.rs [`Gate`](super::asks::Gate)).
-    pub gate: core::cell::RefCell<super::asks::Gate>,
+    pub(crate) gate: core::cell::RefCell<super::asks::Gate>,
     /// Stretch-reused [`tc::infer::FactCache`] attached by `StretchStore` (strictly single-threaded
     /// inside one worker's stretch; moved into `RoundCx` during each round and restored afterward,
     /// so recursive `check_rounds_as` sees `None` and uses a fresh cache with zero TLS/statics).
@@ -4132,19 +4124,19 @@ pub enum NeedsMet {
 /// `Preds::predicates_implying`) and its associated types with their keys and defaults (in
 /// the store's table); made with its members ([`Want::Members`]).
 pub struct TraitExtra {
-    pub supertraits: OwnedVec<'static, PClause>,
-    pub assoc: OwnedVec<'static, tc::AssocTyDef>,
+    pub(crate) supertraits: OwnedVec<'static, PClause>,
+    pub(crate) assoc: OwnedVec<'static, tc::AssocTyDef>,
     /// Its associated constants, declared or defaulted (the Reference, "Associated
     /// Constants"), in the order written: each with a row in `Store::fns` as an impl's has
     /// ([`ImplHead::consts`]); the row's `has_body` says a default is written.
-    pub consts: OwnedVec<'static, (Name, ItemKey)>,
+    pub(crate) consts: OwnedVec<'static, (Name, ItemKey)>,
 }
 
 impl TraitExtra {
     /// A repeated name resolves to its first declaration.
     fn assoc_items(&self, work: Alloc<'static>) -> Guarded<'static, Map<Name, ItemKey, foldhash::fast::FixedState>> {
         let mut items = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
-        { let alloc = work;
+        { let _alloc = work;
             for assoc in &self.assoc {
                 items.0.entry(assoc.name).or_insert(assoc.item);
             }
@@ -4194,10 +4186,6 @@ fn cycle(stack: &[HeadFrame<'_>]) -> Vec<LibKey, Global> {
     let mut out = Vec::with_capacity_in(stack.len(), Global);
     out.extend(stack.iter().map(|f| f.want.key()));
     out
-}
-
-fn bad(key: LibKey) -> impl Fn(Why) -> HeadError {
-    move |why| HeadError::item(key, why)
 }
 
 
@@ -4311,7 +4299,7 @@ fn param_node(consts: &[(u32, PTy)], cursor: &mut usize, i: u32) -> PNode {
 
 /// `Param(from)..Param(to)` as one list, a const parameter's as `ConstParam`.
 fn params(tys: &mut PortableTys<'_>, from: u32, to: u32, consts: &[(u32, PTy)]) -> Result<List, Why> {
-    { let alloc = tys.alloc();
+    { let _alloc = tys.alloc();
         let mut l = CapVec::with_capacity(usize::try_from(to.saturating_sub(from)).unwrap_or(4096).min(4096));
         let mut cursor = 0;
         for i in from..to {
@@ -4498,7 +4486,7 @@ fn lower_in_with_scratch<'a, 's, 'n, S: super::source::NamesSource<'n>>(
     if !view.cfg_out() && !view.types.is_empty()
         && view.head_opt(head::SYNTAX) != Some(u32::from(u16::from(parser::SyntaxKind::FN)))
     {
-        let krate = names.crate_of(key).ok_or(HeadError::NoText(key))?;
+        let _krate = names.crate_of(key).ok_or(HeadError::NoText(key))?;
         let effects = blaze_effects::EffectEdition::LegacyRust;
         if let Some((error, range)) = pointer_row_error(&view, effects).map_err(|why| HeadError::item(key, why))? {
             return Err(HeadError::item(key, Why::Program(format!("{error}").into_boxed_str(), range)));
@@ -4763,7 +4751,7 @@ impl Member<'_> {
 
 /// The members of trait or impl `key` from `Names::members`: those written in its body and
 /// those a macro call there expands to (core's `impl u32 { uint_impl! { .. } }`), one list.
-fn members<'a, 'n, S: super::source::NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> Result<CapVec<Member<'n>>, HeadError>
+fn members<'a, 'n, S: super::source::NamesSource<'n>>(names: S, key: LibKey, _alloc: Alloc<'a>) -> Result<CapVec<Member<'n>>, HeadError>
 {
     names.crate_of(key).ok_or(HeadError::NoText(key))?;
     if !names.has_text(key) {
@@ -4828,7 +4816,7 @@ impl<'n> Store<'n> {
     /// for standalone stores). Use for temporary worklists, lowerings, and checker arenas; keep
     /// persistent head-table rows on `self.tys.alloc()`.
     #[inline]
-    pub fn work_alloc(&self) -> Alloc<'static> {
+    pub(crate) fn work_alloc(&self) -> Alloc<'static> {
         self.work
     }
 
@@ -5193,7 +5181,7 @@ impl<'n> Store<'n> {
 
     /// The frame impl `ck`'s member fns are made in, kept when its head was made (head
     /// records carry it, form 9).
-    pub fn member_frame(&self, ck: ItemKey) -> Option<&MemberFrame> {
+    pub(crate) fn member_frame(&self, ck: ItemKey) -> Option<&MemberFrame> {
         self.member_frames.get(&ck)
     }
 
@@ -5717,30 +5705,33 @@ impl<'n> Store<'n> {
         }
     }
 
+    #[cfg(test)]
     /// Whether ADT `item` carries `#[blaze::hot_state]` (or `#[hot_state]`) on a struct.
-    pub fn is_hot_state(&self, item: ItemKey) -> bool {
+    pub(crate) fn is_hot_state(&self, item: ItemKey) -> bool {
         self.hot_state.get(&item).copied().unwrap_or(false)
     }
 
     /// The resolved return type of `key` in `self.tys`: for a function whose signature wrote `_`
     /// (`-> _`, `-> Option<_>`, `-> Result<T, _>`) and whose body has been checked, the concrete
     /// inferred return type; otherwise the head's written `output`.
-    pub fn fn_output(&self, key: ItemKey) -> Option<PTy> {
+    pub(crate) fn fn_output(&self, key: ItemKey) -> Option<PTy> {
         if let Some(&out) = self.inferred_outputs.get(&key) {
             return Some(out);
         }
         self.fns.get(&key).map(|f| f.output)
     }
 
+    #[cfg(test)]
     /// The concrete inferred return type (in `self.tys`) for a function whose return signature
     /// contained `_`, once its body has been checked (for callers and `blaze inspect` inlay hints).
-    pub fn inferred_return_type(&self, key: ItemKey) -> Option<PTy> {
+    pub(crate) fn inferred_return_type(&self, key: ItemKey) -> Option<PTy> {
         self.inferred_outputs.get(&key).copied()
     }
 
+    #[cfg(test)]
     /// The inferred error type (in `self.tys`) for a `Result<T, _>` function, once its
     /// body has been checked (for `blaze inspect` inlay hints).
-    pub fn inferred_error_set(&self, key: ItemKey) -> Option<PTy> {
+    pub(crate) fn inferred_error_set(&self, key: ItemKey) -> Option<PTy> {
         let out = self.inferred_outputs.get(&key).copied()?;
         let view = self.tys.view();
         let (PNode::Adt(_, args) | PNode::Union(args)) = view.node(out).ok()? else { return None };
@@ -5750,7 +5741,7 @@ impl<'n> Store<'n> {
     }
 
     /// Whether `key` has a return-type `_` placeholder whose concrete type has not been inferred yet.
-    pub fn has_unresolved_inferred_output(&self, key: ItemKey) -> bool {
+    pub(crate) fn has_unresolved_inferred_output(&self, key: ItemKey) -> bool {
         if self.inferred_outputs.contains_key(&key) {
             return false;
         }
@@ -5857,7 +5848,7 @@ impl<'n> Store<'n> {
 
     /// What a [`Why::Need`] of `k` asks for: its head, or, for a trait whose head is made,
     /// its members (where its supertraits are filed).
-    pub fn need(&self, k: LibKey) -> Want {
+    pub(crate) fn need(&self, k: LibKey) -> Want {
         if self.maps.traits.contains_key(&k) { Want::Members(k) } else { Want::Head(k) }
     }
 
@@ -5897,6 +5888,7 @@ impl<'n> Store<'n> {
         super::item_site::item_marks(names, key, text).map_err(MarksLost::why)
     }
 
+    #[cfg(test)]
     pub(super) fn free_body_head<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, item: LibKey) -> Result<FreeBodyHead<'_, 'n>, HeadError> {
         let want = Want::Fn(item);
         self.ensure(names, keys, want)?;
@@ -5927,7 +5919,7 @@ impl<'n> Store<'n> {
     /// [`Store::ensure`], handing `noted` every other want it is made to make on the way (each
     /// need, at the moment it is met, before it is made). Over a store that held nothing, that
     /// is every head `want`'s making read beside its own (front2/tables/head.rs `freeze`).
-    pub fn ensure_noting<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, want: Want, noted: &mut dyn FnMut(Want)) -> Result<(), HeadError> {
+    pub(crate) fn ensure_noting<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, want: Want, noted: &mut dyn FnMut(Want)) -> Result<(), HeadError> {
         self.require_stable_tys(want)?;
         let Some(seeds) = self.seeds.filter(|_| self.seed_on_ensure) else {
             return self.ensure_seeded(names, keys, want, noted, &mut |_, _, _| Ok(Seeded::Lower));
@@ -5958,7 +5950,7 @@ impl<'n> Store<'n> {
     /// (its cell filed from a frozen record, [`Store::file_heads`]) makes it without a
     /// lowering; [`Seeded::Lower`] lowers it here. A seed that fails is
     /// [`HeadError::Seed`]: the need is never lowered instead (rule 3).
-    pub fn ensure_seeded<S: NamesSource<'n>>(
+    pub(crate) fn ensure_seeded<S: NamesSource<'n>>(
         &mut self,
         names: S,
         keys: &mut Keys,
@@ -5967,7 +5959,7 @@ impl<'n> Store<'n> {
         seed: &mut dyn FnMut(&mut Store<'n>, &mut Keys, Want) -> Result<Seeded, SeedFailed>,
     ) -> Result<(), HeadError> {
         self.require_stable_tys(want)?;
-        let work = self.work_alloc();
+        let _work = self.work_alloc();
         let mut stack = CapVec::new();
         {  stack.push(HeadFrame::new(want)); }
         self.ensure_seeded_in(names, keys, &mut stack, noted, seed)
@@ -6020,7 +6012,7 @@ impl<'n> Store<'n> {
             // Index parked phases once, only when this invocation sees a dependency.
             // Until the stack drains the root keeps the index nonempty.
             if pending.0.is_empty() {
-                { let alloc = work;
+                { let _alloc = work;
                     for frame in stack.iter() {
                         pending.0.insert((frame.want, frame.supers_only));
                     }
@@ -6049,7 +6041,7 @@ impl<'n> Store<'n> {
                     match seed(self, keys, w) {
                         Ok(Seeded::Filed) => {}
                         Ok(Seeded::Lower) => {
-                            { let alloc = work;
+                            { let _alloc = work;
                                 stack.push(HeadFrame { want: w, supers_only: ws, lowered: None });
                                 pending.0.insert((w, ws));
                             }
@@ -6070,7 +6062,7 @@ impl<'n> Store<'n> {
                 Ok(Seeded::Lower) => {}
                 Err(SeedFailed) => return Err(HeadError::Seed { dependency: Box::new(Dependency { need, by: top }) }),
             }
-            { let alloc = work;
+            { let _alloc = work;
                 pending.0.insert((need, need_supers));
                 stack.push(HeadFrame { want: need, supers_only: need_supers, lowered: None });
             }
@@ -6828,7 +6820,7 @@ impl<'n> Store<'n> {
     /// positions in one and one slot in the other, both right. A fresh impl (`impl_`) never
     /// compared them; the members' `Self` is the regions' self column alone.
     fn restore_container(&self, ck: ItemKey, life: &super::lifetimes::ContainerLife, regions: Option<&super::head_record::FiledRegions>, self_ty: Option<PTy>) -> Result<(), ContainerError> {
-        let alloc = self.tys.alloc();
+        let _alloc = self.tys.alloc();
         // Its declared lifetimes' names in declaration order.
         let (mut names, mut seen) = {
             let count = usize::try_from(life.lifetimes).map_err(|_| "a container's lifetime names disagree with its declared count")?;
@@ -7156,7 +7148,7 @@ impl<'n> Store<'n> {
     /// A struct's, enum's or union's head: its type parameter count and each one's default,
     /// lowered over the parameters before it (`struct Vec<T, A: Allocator = Global>`).
     fn adt_head<S: NamesSource<'n>>(&mut self, names: S, key: LibKey, module: LibKey, v: &ZirBodyView<'_>, detail: ItemDetail) -> Result<(), Why> {
-        let alloc = self.tys.alloc();
+        let _alloc = self.tys.alloc();
         let mut ps = Vec::new();
         let mut cs = Vec::new();
         let marks = self.marks(names, key, v.item())?;
@@ -7386,13 +7378,14 @@ impl<'n> Store<'n> {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Lays and files region clauses for each associated type of a trait restored from a frozen
     /// head record (which stores `AssocSide::bounds` in `Store::preds` without `FiledRegions` for
     /// `AssocTyDef::item`). No-op if every associated type of `key` already has regions or a
     /// recorded refusal. Infrastructure errors leave unfinished types available for retry.
     /// This interface reports row storage errors directly. For other failed reads, retain
     /// the diagnostic in `region_gaps` without publishing a refusal in `regions`.
-    pub fn ensure_assoc_regions<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, key: LibKey) -> Result<(), RowsError> {
+    pub(crate) fn ensure_assoc_regions<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, key: LibKey) -> Result<(), RowsError> {
         let Err(error) = self.ensure_assoc_regions_checked(names, keys, key) else { return Ok(()) };
         if let HeadError::Key(clash) = &error {
             if let super::keys::KeyFailure::Rows(cause) = &clash.cause {
@@ -7428,7 +7421,7 @@ impl<'n> Store<'n> {
 
     pub(super) fn ensure_assoc_regions_checked<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, key: LibKey) -> Result<(), HeadError> {
         let ck = checker_of(key);
-        let alloc = self.tys.alloc();
+        let _alloc = self.tys.alloc();
         let mut needing = CapVec::new();
         if let CacheHit::Loaded(def) = self.trait_defs.probe(ck) {
             needing.extend(def.assoc.iter().map(|a| a.item).filter(|&item| self.assoc_regions_unfiled(item)));
@@ -8493,7 +8486,7 @@ impl<'n> Store<'n> {
         if self.provisional_impls.is_empty() {
             return false;
         }
-        let drop_keys = { let alloc = self.work_alloc();
+        let drop_keys = { let _alloc = self.work_alloc();
             let mut keys = CapVec::new();
             keys.extend(self.provisional_impls.iter().filter_map(|(&ck, p)| {
                 (p.waiting_const == need).then_some(ck)
@@ -8512,7 +8505,7 @@ impl<'n> Store<'n> {
         if self.provisional_impls.is_empty() {
             return false;
         }
-        let drop_keys = { let alloc = self.work_alloc();
+        let drop_keys = { let _alloc = self.work_alloc();
             let mut keys = CapVec::new();
             keys.extend(self.provisional_impls.iter().map(|(&ck, _)| ck));
             keys
@@ -10320,7 +10313,7 @@ impl<'n> Store<'n> {
         let mut positions = guard(Map::<Name, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), work_alloc);
         let mut field_count = 0usize;
         let mut add_field = |name: Name| {
-            { let alloc = work_alloc;
+            { let _alloc = work_alloc;
                 positions.0.entry(name).or_insert(field_count);
             }
             field_count += 1;
@@ -11450,7 +11443,7 @@ impl<T: AsULE> AsRef2<ZeroSlice<T>> for &[T::ULE] {}
 
     #[test]
     fn invalid_filed_text_retains_the_failing_byte() {
-        use super::{Head, HeadAt, OwnedVec};
+        use super::{Head, HeadAt};
         let (names, sized, frame) = world_of(APP);
         let key = item(names, "S");
         let store = Store::new(sized, frame, a());

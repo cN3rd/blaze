@@ -22,7 +22,7 @@ use crate::code_pool::{DepBodyIrRecord, PoolGrant, SerialMaker, VerifyCandidate}
 use crate::{CliError, run_package};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
 
-use super::error::{ExportCliError, Ignore, box_err, owned_fmt, owned_str};
+use super::error::{ExportCliError, box_err, owned_fmt, owned_str};
 
 /// Virtual reservation for the reusable per-row walk scratch frame (`record_verified_made`,
 /// `Walk::record_edges`, and unbuilt stub encoding). Reset before each use and trimmed above
@@ -154,7 +154,7 @@ pub(super) fn export_lto_machine(isa: blaze_emit::Isa) -> ExportLtoMachine {
 /// Flushes buffered parallel-worker `WorkerTypedBatch`es into `lent` in a single post-walk batch,
 /// deduplicating repeated dependency/toolchain `Typed` keys across workers so the walk coordinator
 /// performs zero synchronous CAS writes during parallel codegen (Rule 16).
-pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
+pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
     dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
@@ -222,7 +222,7 @@ pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
 /// Flushes buffered parallel-worker `core`/`std`/dependency `BZAIR01` records into `Namespace::LOCAL`
 /// in deterministic ascending key order (Rule 25), deduplicating keys and registering exact program /
 /// toolchain GC roots without blocking the walk coordinator during parallel codegen (Rule 16).
-pub(super) fn flush_dep_body_ir_puts<'a, D: blaze_core::Driver>(
+pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     puts: &mut Vec<DepBodyIrRecord, SharedAlloc<'static>>,
     dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,

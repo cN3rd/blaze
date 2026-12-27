@@ -44,7 +44,7 @@ use blaze_scope::crate_env::CrateEnv;
 /// `CARGO_BIN_NAME`, `OUT_DIR` and the build script's `rustc-env` pairs), unchanged, sorted by
 /// name as `CrateEnv::vars` gives them: the values `env!` reads in the crate. The path ones are
 /// checked against where the files are served by `Package::new` in [`unit_package`].
-pub fn unit_env(env: &CrateEnv<'_>) -> Vec<(String, String), Global> {
+pub(crate) fn unit_env(env: &CrateEnv<'_>) -> Vec<(String, String), Global> {
     let mut out = Vec::new_in(Global);
     for (name, value) in env.vars() {
         out.push((String::from(name), String::from(value)));
@@ -54,7 +54,7 @@ pub fn unit_env(env: &CrateEnv<'_>) -> Vec<(String, String), Global> {
 
 /// Why a calling crate's package could not be made ([`unit_package`]).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum UnitPackageError {
+pub(crate) enum UnitPackageError {
     /// The crate's environment named one variable both set and unknown (`PackageEnv::new`).
     Env(PackageEnvError),
     /// A path variable of the crate's environment is not where its files are served (D96).
@@ -67,7 +67,7 @@ pub enum UnitPackageError {
 /// as `env!` of it is, never answered unset (macro-env-unknown, rule 3). Every other name is
 /// unset. An error names a bug of `env` (a name both set and unknown), or a path variable that
 /// is not where `files` are served (D96).
-pub fn unit_package(env: &CrateEnv<'_>, files: Files) -> Result<Package, UnitPackageError> {
+pub(crate) fn unit_package(env: &CrateEnv<'_>, files: Files) -> Result<Package, UnitPackageError> {
     let vars = unit_env(env);
     // `PackageEnv` takes blaze-proc-macro's prelude `Vec`: moved over, element by element.
     let mut set = std::vec::Vec::with_capacity(vars.len());
@@ -82,26 +82,29 @@ pub fn unit_package(env: &CrateEnv<'_>, files: Files) -> Result<Package, UnitPac
 
 /// Each calling crate's package, by the crate's index in the names world: the key a call is
 /// routed by. One entry per crate; a lib and a bin of one package are two.
-pub struct Callers {
+pub(crate) struct Callers {
     /// `(world index, package)`, sorted by index, each index once.
     by_crate: Vec<(usize, Arc<Package>), Global>,
 }
 
+#[cfg(test)]
 /// Two packages given for one crate: the world lists each crate once, so this names a bug in
 /// the caller's loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GivenTwice {
-    pub krate: usize,
+pub(crate) struct GivenTwice {
+    pub(crate) krate: usize,
 }
 
 impl Callers {
-    pub fn new() -> Callers {
+    #[cfg(test)]
+    pub(crate) fn new() -> Callers {
         Callers { by_crate: Vec::new_in(Global) }
     }
 
+    #[cfg(test)]
     /// The package of the crate at world index `krate`. Kept sorted; a second package for one
     /// index is refused.
-    pub fn put(&mut self, krate: usize, package: Arc<Package>) -> Result<(), GivenTwice> {
+    pub(crate) fn put(&mut self, krate: usize, package: Arc<Package>) -> Result<(), GivenTwice> {
         let at = self.by_crate.partition_point(|(k, _)| *k < krate);
         if self.by_crate.get(at).map_or(false, |(k, _)| *k == krate) {
             return Err(GivenTwice { krate });
@@ -110,9 +113,10 @@ impl Callers {
         Ok(())
     }
 
+    #[cfg(test)]
     /// The package a macro called in the crate at world index `krate` is shown; `None`: that
     /// crate was given none.
-    pub fn of(&self, krate: usize) -> Option<&Arc<Package>> {
+    pub(crate) fn of(&self, krate: usize) -> Option<&Arc<Package>> {
         let at = self.by_crate.partition_point(|(k, _)| *k < krate);
         self.by_crate.get(at).filter(|(k, _)| *k == krate).map(|(_, package)| package)
     }

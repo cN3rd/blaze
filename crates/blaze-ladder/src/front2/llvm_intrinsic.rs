@@ -38,14 +38,14 @@
 //! refused as "a target intrinsic" ([`super::program::Front2Refusal::TargetIntrinsic`]).
 
 /// The ABI string of the block, as written between its quotes.
-pub const ABI: &str = "llvm-intrinsic";
+pub(crate) const ABI: &str = "llvm-intrinsic";
 
 /// What every LLVM intrinsic's name starts with (the unstable book's `llvm.*`).
-pub const PREFIX: &str = "llvm.";
+pub(crate) const PREFIX: &str = "llvm.";
 
 /// Why a declaration of an `extern "llvm-intrinsic"` block names no intrinsic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refused {
+pub(crate) enum Refused {
     /// It has no `link_name` (after its `cfg_attr`s), or one that does not start `llvm.` and
     /// name something after it.
     LlvmIntrinsicName,
@@ -53,7 +53,7 @@ pub enum Refused {
 
 impl Refused {
     /// The refusal's words, for a front2 refusal's `why`.
-    pub fn form(self) -> &'static str {
+    pub(crate) fn form(self) -> &'static str {
         match self {
             Refused::LlvmIntrinsicName => {
                 "a declaration of an `extern \"llvm-intrinsic\"` block without a `link_name` naming an LLVM intrinsic (`llvm.` and a name)"
@@ -71,7 +71,7 @@ impl core::fmt::Display for Refused {
 /// The intrinsic a declaration of an `extern "llvm-intrinsic"` block names: its `link_name`
 /// (as its signature's lowering read it, `cfg_attr`s applied), which must be `llvm.` followed
 /// by a name.
-pub fn symbol(link_name: Option<&str>) -> Result<&str, Refused> {
+pub(crate) fn symbol(link_name: Option<&str>) -> Result<&str, Refused> {
     match link_name {
         Some(name) if name.len() > PREFIX.len() && name.starts_with(PREFIX) => Ok(name),
         Some(_) | None => Err(Refused::LlvmIntrinsicName),

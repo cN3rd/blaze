@@ -33,12 +33,11 @@
 
 #![cfg_attr(not(test), allow(dead_code, reason = "wired by the driver's lane: main.rs `command`'s test arm builds a `TestLoop` and performs its effects"))]
 
-use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use blaze_own::Alloc;
 use blaze_own::cap::String;
-use crate::guarded::{Guarded, Scratch, dedup_sorted, guard};
+use crate::guarded::{Scratch, dedup_sorted};
 use blaze_run::guarded::GuardedVec;
 use blaze_run::head::{self, Head, HeadError, HeadRow, ReadDigest};
 use blaze_run::plan::{self, Address, Asked, Config, Exit, Failure, Kept, Last, Outcome, Plan, PlanError, Ran};
@@ -50,21 +49,21 @@ use blaze_scope::tests_record::{self, TestsRecord, TestsRecordError};
 
 /// A suite, by its place in the request's list of test units (the driver's order).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(crate) struct SuiteId(pub u32);
+pub(crate) struct SuiteId(pub(crate) u32);
 
 /// The request's settings.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LoopConfig<'r> {
     /// From test_args.rs `TestArgs::config`.
-    pub plan: Config<'r>,
-    pub style: Style,
-    pub output: crate::test_args::OutputMode,
+    pub(crate) plan: Config<'r>,
+    pub(crate) style: Style,
+    pub(crate) output: crate::test_args::OutputMode,
     /// `--list`: list what the filters let through; run nothing.
-    pub list: bool,
+    pub(crate) list: bool,
     /// The checkout this request runs on: how a result and a finding name the run.
-    pub run: CheckoutKey,
+    pub(crate) run: CheckoutKey,
     /// How many suites the request asks.
-    pub suites: u32,
+    pub(crate) suites: u32,
 }
 
 /// Why a run the plan wanted could not be started at all. Never a pass.
@@ -96,38 +95,38 @@ impl CannotRun {
 /// holds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TestEnded<'e> {
-    pub test: TestId,
+    pub(crate) test: TestId,
     /// How it ended (`Exit::Killed` only after an [`Effect::Kill`]), whether its pass may be
     /// kept (the launcher's wrappers and the sandbox), its micros.
-    pub ran: Ran<'e>,
-    pub detail: Detail<'e>,
+    pub(crate) ran: Ran<'e>,
+    pub(crate) detail: Detail<'e>,
     /// Every function it entered (its mark stubs) and every outside read it made, in any order.
-    pub asks: &'e [Ask],
+    pub(crate) asks: &'e [Ask],
     /// Each outside read it made and the digest it answered.
-    pub reads: &'e [(ReadName, ReadDigest)],
+    pub(crate) reads: &'e [(ReadName, ReadDigest)],
     /// H(test, asks, answers now); `None` when the run's marks were not read (a kill before its
     /// report): such a failure is reported and not filed.
-    pub address: Option<Address>,
+    pub(crate) address: Option<Address>,
     /// What `address` holds now: its pass and failure slots, opened (`AtAddress::EMPTY` when
     /// none).
-    pub held: AtAddress<'e>,
+    pub(crate) held: AtAddress<'e>,
     /// Its captured output.
-    pub output: Captured<'e>,
+    pub(crate) output: Captured<'e>,
 }
 
 /// What a failure's report says beyond the exit (plus any not-kept detail for impure passes).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Detail<'e> {
     /// A panic's item-relative place (rule 71).
-    pub place: Option<Place>,
+    pub(crate) place: Option<Place>,
     /// The same place as printed (`src/lib.rs:3:5`), made by the driver.
-    pub at: Option<&'e str>,
+    pub(crate) at: Option<&'e str>,
     /// With `Exit::Refused`: what the sandbox refused, by kind, and the refused thing.
-    pub refusal: Option<(Refusal, &'e str)>,
+    pub(crate) refusal: Option<(Refusal, &'e str)>,
     /// With `Exit::NoReport`: how many bytes of a report came before it tore.
-    pub torn: u64,
+    pub(crate) torn: u64,
     /// Optional finer detail when `ran.keep.is_err()` (e.g. offending foreign C symbol name).
-    pub not_kept_detail: Option<&'e str>,
+    pub(crate) not_kept_detail: Option<&'e str>,
 }
 
 impl Detail<'_> {
@@ -196,21 +195,21 @@ pub(crate) enum Effect {
 /// The command's verdict.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Status {
-    pub execution: crate::jit_test_runner::TestExecutionStats,
+    pub(crate) execution: crate::jit_test_runner::TestExecutionStats,
     /// Tests that passed (ran or cached).
-    pub passed: u32,
+    pub(crate) passed: u32,
     /// Tests that ran and failed.
-    pub failed: u32,
+    pub(crate) failed: u32,
     /// Tests ignored or benches skipped.
-    pub ignored: u32,
+    pub(crate) ignored: u32,
     /// Tests the plan wanted run that could not be.
-    pub not_run: u32,
+    pub(crate) not_run: u32,
     /// The check's error findings.
-    pub check_errors: u32,
+    pub(crate) check_errors: u32,
     /// The filters left out every test and none was asked (agents/kb/facts.jsonl vac-*): a
     /// request that ran nothing it was asked for is not a pass. A workspace with no test at all
     /// filters nothing out, so it stays a pass.
-    pub matched_none: bool,
+    pub(crate) matched_none: bool,
 }
 
 impl Status {
@@ -1012,7 +1011,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                         let owner = current.owner(test)?;
                         current.changes.push(Change { suite: owner, test, last: Some(Last::NotKept(why)), micros: ended.ran.micros, asks: Some(asks) });
                         if let Some(detail) = ended.detail.not_kept_detail.filter(|detail| !detail.is_empty()) {
-                            { let alloc = self.alloc; self.not_kept_details.push((self.entries.len(), str::to_owned(detail))); }
+                            { let _alloc = self.alloc; self.not_kept_details.push((self.entries.len(), str::to_owned(detail))); }
                         }
                     }
                     (Outcome::Passed { .. }, _) | (Outcome::Cached(_) | Outcome::Ignored | Outcome::Bench, _) => {}
@@ -1106,14 +1105,6 @@ impl<'a, 'r> TestLoop<'a, 'r> {
 
     pub(crate) fn not_built_len(&self) -> usize {
         self.not_built.len()
-    }
-
-    pub(crate) fn not_built_at(&self, idx: usize) -> Option<(TestId, &'r str, &str)> {
-        self.not_built.get(idx).map(|row| (row.test, row.path, row.group.as_str()))
-    }
-
-    pub(crate) fn owner_of_test(&self, test: TestId) -> Option<SuiteId> {
-        self.current.as_ref()?.owner(test).ok()
     }
 
     pub(crate) const fn fail_fast_skipped(&self) -> u32 {

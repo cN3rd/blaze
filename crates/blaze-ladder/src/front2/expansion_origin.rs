@@ -28,7 +28,7 @@ use super::source::NamesSource;
 /// overrides (e.g. `wasmtime-environ`'s `for_each_vm_type!(define_vm_type_offsets)` TT-muncher
 /// reaches depth 91..106 on `VMStoreContext`, which previously exhausted 64 and returned
 /// `PositionGap::NoFile`).
-pub const MOST_LEVELS: u32 = 4096;
+pub(crate) const MOST_LEVELS: u32 = 4096;
 
 const _: () = assert!(MOST_LEVELS >= 4096 && 4096u16 >= blaze_scope::RECURSION_LIMIT + 64);
 
@@ -36,14 +36,14 @@ const _: () = assert!(MOST_LEVELS >= 4096 && 4096u16 >= blaze_scope::RECURSION_L
 /// the calling text as it is today.
 #[derive(Clone, Copy, Debug)]
 pub struct CallOrigin<'n> {
-    pub view: OriginsView<'n>,
+    pub(crate) view: OriginsView<'n>,
     /// The text the call is written in, and the path a finding prints for it.
-    pub text: &'n str,
-    pub shown: &'n str,
+    pub(crate) text: &'n str,
+    pub(crate) shown: &'n str,
     /// The call's outline entry's bytes in `text`: the call as a whole.
-    pub entry: (u32, u32),
+    pub(crate) entry: (u32, u32),
     /// The calling crate's edition: its input is lexed in it.
-    pub edition: Edition,
+    pub(crate) edition: Edition,
 }
 
 /// Why a finding in an expansion was not mapped: each case by name, the finding filed at its
@@ -122,7 +122,7 @@ fn line_col(text: &str, at: u32) -> (u32, u32) {
 /// member's text is, and filed as the container's ([`file_range`]). Before this every finding of
 /// an impl's or a trait's fn printed "not mapped to its source: NoPlace" (lane RF13: core's
 /// `<impl ErrorKind>::from_prim`).
-pub fn file_member_range<'n, S: NamesSource<'n>>(names: S, container: LibKey, member: &str, range: tc::Range, alloc: Alloc<'_>) -> Filed {
+pub(crate) fn file_member_range<'n, S: NamesSource<'n>>(names: S, container: LibKey, member: &str, range: tc::Range, alloc: Alloc<'_>) -> Filed {
     let Some(whole) = names.text_of(container) else { return Filed::Unmapped(Unmapped::NoPlace) };
     let Some(offset) = blaze_scope::expansion_origins::offset_in(whole.text, member) else {
         return Filed::Unmapped(Unmapped::MemberText { container });
@@ -133,7 +133,7 @@ pub fn file_member_range<'n, S: NamesSource<'n>>(names: S, container: LibKey, me
 
 /// Files a finding of item `lib` at `range` (relative to the item's first byte, as the checker's
 /// ranges are). `alloc` holds the input's places while one level is mapped.
-pub fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: tc::Range, alloc: Alloc<'_>) -> Filed {
+pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: tc::Range, alloc: Alloc<'_>) -> Filed {
     let Some(lib) = lib else { return Filed::Unmapped(Unmapped::NoPlace) };
     let (Some(place), Some((at, first))) = (names.place_of(lib), names.item_start(lib)) else {
         return Filed::Unmapped(Unmapped::NoPlace);

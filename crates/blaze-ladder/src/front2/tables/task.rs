@@ -38,7 +38,7 @@ use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Kind, Name};
 use blaze_engine::{CellId, Done, Made, SVec, Task};
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::{Alloc, SharedAlloc, cap::{String as CapString, Vec as CapVec}, replace_linear};
+use blaze_own::{Alloc, SharedAlloc, cap::{String as CapString, Vec as CapVec}};
 use hashbrown::HashMap as CapMap;
 use hashbrown::HashSet as CapSet;
 use crate::guarded::{Covariant, SharedVec};
@@ -81,7 +81,7 @@ pub trait Make<'a> {
 /// [`Make`] could not give a cell's digest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MakeRefused {
-    pub want: CellId,
+    pub(crate) want: CellId,
 }
 
 /// What a body task runs in.
@@ -733,8 +733,9 @@ impl StretchFront {
         &self.reads
     }
 
+    #[cfg(test)]
     /// The canonical sorted `(name, key)` lang entries held by [`Self`].
-    pub fn langs(&self) -> &[(blaze_own::String<blaze_own::SharedAlloc<'static>>, ItemKey)] {
+    pub(crate) fn langs(&self) -> &[(blaze_own::String<blaze_own::SharedAlloc<'static>>, ItemKey)] {
         &self.langs
     }
 }
@@ -799,14 +800,10 @@ impl<'n> StretchStore<'n> {
         self.heads_frame.committed()
     }
 
+    #[cfg(test)]
     /// Bytes currently live in the stretch heads frame.
-    pub fn used(&self) -> usize {
+    pub(crate) fn used(&self) -> usize {
         self.heads_frame.used()
-    }
-
-    /// Total virtual reservation of the stretch heads frame.
-    pub fn reserved(&self) -> usize {
-        self.heads_frame.reserved()
     }
 
     /// Takes any recorded exhaustion of the stretch heads frame, returning `(used, reserved)`.
@@ -814,8 +811,9 @@ impl<'n> StretchStore<'n> {
         self.heads_frame.take_refusal().map(|full| (full.used, self.heads_frame.reserved()))
     }
 
+    #[cfg(test)]
     /// Number of times this stretch store rolled over (due to taint or exceeding `cap`).
-    pub fn rollovers(&self) -> u64 {
+    pub(crate) fn rollovers(&self) -> u64 {
         self.rollovers
     }
 
@@ -1169,7 +1167,7 @@ impl core::fmt::Display for TaskError {
 /// A body task's answer: the engine's result, the records made inline, and what tests compare.
 pub struct BodyOut<'a> {
     pub done: Done<'a>,
-    pub made: SVec<'a, Made<'a>>,
+    pub(crate) made: SVec<'a, Made<'a>>,
     /// The verdict's canonical bytes: `done.out` is their digest.
     pub bytes: CapVec<u8>,
     /// The recorder's list (sorted, each once), before it is named as cells.
@@ -1188,7 +1186,7 @@ pub struct BodyOut<'a> {
     pub goal_hits: CapVec<blaze_solve::share::GoalHit>,
     /// The reads the body's recorder was offered and kept (recorder.rs [`ReadTally`](super::recorder::ReadTally)):
     /// the Bodies stage's reads line.
-    pub read_tally: super::recorder::ReadTally,
+    pub(crate) read_tally: super::recorder::ReadTally,
 }
 
 /// A body task's answer by [`check_body_split`], in TWO allocators (rule 11: by lifetime): what
@@ -1199,27 +1197,27 @@ pub struct BodyOut<'a> {
 /// body). The row itself is made by the caller from `cells` ([`BodyChecked::done_in`]), sized
 /// to what it keeps: before, the row's list was `cells` (in the request's arena, sized to the
 /// recorder's list) and every list beside it was in the request's arena too.
-pub struct BodyChecked<'a, 'w> {
+pub(crate) struct BodyChecked<'a, 'w> {
     /// The verdict's digest (`Done::out`).
-    pub out: ContentId,
+    pub(crate) out: ContentId,
     /// Whether the body was refused, left a gap, or its borrows were refused (`Done::failed`).
-    pub failed: bool,
+    pub(crate) failed: bool,
     /// The type, lint and borrow findings (`Done::findings`).
-    pub findings: u32,
+    pub(crate) findings: u32,
     /// Each cell the body read with the digest [`Make`] gave, sorted by cell and each once.
-    pub cells: CapVec<(CellId, ContentId)>,
-    pub made: SVec<'a, Made<'a>>,
+    pub(crate) cells: CapVec<(CellId, ContentId)>,
+    pub(crate) made: SVec<'a, Made<'a>>,
     /// As [`BodyOut`]'s fields of the same names.
-    pub bytes: CapVec<u8>,
-    pub reads: CapVec<TableRead>,
-    pub held: CapVec<(TableRead, u128)>,
-    pub said: CapVec<Said>,
-    pub goal_hits: CapVec<blaze_solve::share::GoalHit>,
-    pub read_tally: super::recorder::ReadTally,
+    pub(crate) bytes: CapVec<u8>,
+    pub(crate) reads: CapVec<TableRead>,
+    pub(crate) held: CapVec<(TableRead, u128)>,
+    pub(crate) said: CapVec<Said>,
+    pub(crate) goal_hits: CapVec<blaze_solve::share::GoalHit>,
+    pub(crate) read_tally: super::recorder::ReadTally,
     /// What the check's working lists took in `work` ([`WorkBytes`]).
-    pub work: WorkBytes,
+    pub(crate) work: WorkBytes,
     /// As [`BodyReads::typed`].
-    pub typed: Option<crate::front2::project::CheckedBytes<'w>>,
+    pub(crate) typed: Option<crate::front2::project::CheckedBytes<'w>>,
 }
 
 /// The bytes a body's check took in its `work` allocator, by kind, counted from the lists'
@@ -1249,7 +1247,7 @@ impl<'a, 'w> BodyChecked<'a, 'w> {
     /// The engine's row of this answer for `task` under `name`, in `alloc`: its reads `cells`
     /// as they are (no widening), one block of their length; its one define the verdict cell
     /// unless it failed.
-    pub fn done_in<'r>(&self, task: &Task, name: Name, alloc: SharedAlloc<'r>) -> Done<'r> {
+    pub(crate) fn done_in<'r>(&self, task: &Task, name: Name, alloc: SharedAlloc<'r>) -> Done<'r> {
         let mut reads: SVec<'r, (CellId, ContentId)> = SVec::with_capacity_in(self.cells.len(), alloc);
         reads.extend_from_slice(&self.cells);
         let mut defines: SVec<'r, (Cell, ContentId)> = SVec::with_capacity_in(usize::from(!self.failed), alloc);
@@ -1309,11 +1307,12 @@ pub(super) fn check_body_in<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: 
     Ok(BodyOut { done, made, bytes, reads, held, said, goal_hits, read_tally })
 }
 
+#[cfg(test)]
 /// The body `task` names and every local fn it reaches, checked over `tables` (module docs), in
 /// two allocators ([`BodyChecked`]): `work`, where the check works and which the caller frees as
 /// the body ends, and `out`, where what outlives the body (the records made inline) goes. The
 /// row is the caller's to make from the answer's `cells` (the engine widens them first).
-pub fn check_body_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: Alloc<'w>, out: SharedAlloc<'a>) -> Result<BodyChecked<'a, 'w>, TaskError> {
+pub(crate) fn check_body_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: Alloc<'w>, out: SharedAlloc<'a>) -> Result<BodyChecked<'a, 'w>, TaskError> {
     check_split(tables, task, frame, make, work, out, Coverage::WithLocals)
 }
 
@@ -1344,7 +1343,7 @@ pub struct BodyReads<'w> {
     /// goals, decided after the record (front2 stalled_goals.rs): the run meets a `TypedGap`
     /// for it. The run's census sums this flag over its bodies (the engine's Bodies stage, which
     /// reads `BodyReads`), so a tempo run says how many such gaps it has.
-    pub typed_stalled: bool,
+    pub(crate) typed_stalled: bool,
     bytes: CapVec<u8>,
     held: CapVec<(TableRead, u128)>,
     goal_hits: CapVec<blaze_solve::share::GoalHit>,
@@ -1354,15 +1353,6 @@ pub struct BodyReads<'w> {
 
 pub fn check_body_reads<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: Alloc<'w>) -> Result<BodyReads<'w>, TaskError> {
     record_body(tables, task, frame, work, Coverage::WithLocals, false)
-}
-
-/// [`check_body_reads`] while retaining the recorder for the caller when checking unwinds or
-/// refuses with [`ReadsFull`].
-pub fn check_body_reads_observed<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, work: Alloc<'w>, recorder: &mut Option<Recorder<'w>>, keyer: Option<&dyn ReadKeyer>) -> Result<BodyReads<'w>, TaskError> {
-    let active = recorder.get_or_insert_with(|| Recorder::new(RecorderOpts { alloc: work }));
-    let body = record_body_observed(tables, task, frame, work, active, keyer, Coverage::WithLocals, ReadReport::Distinct, None)?;
-    drop(recorder.take());
-    Ok(body)
 }
 
 /// One item of an outline entry. Use the same immutable tables and placement policy
@@ -1453,11 +1443,11 @@ fn record_body_observed<'n, 'w>(
 /// Two answers of one body, one per side of D161 step 3's seam (front2 asks.rs `AsksMet`), that
 /// differ: the body, what the one ask made by fact, and both results (rule 19).
 pub struct AsksDiffer<'w> {
-    pub body: Name,
-    pub again: BodyReads<'w>,
-    pub once: BodyReads<'w>,
+    pub(crate) body: Name,
+    pub(crate) again: BodyReads<'w>,
+    pub(crate) once: BodyReads<'w>,
     /// The `Once` side's failure, where it failed and the `Again` side did not (or both).
-    pub errors: (Option<TaskError>, Option<TaskError>),
+    pub(crate) errors: (Option<TaskError>, Option<TaskError>),
 }
 
 impl core::fmt::Display for AsksDiffer<'_> {
@@ -1720,9 +1710,9 @@ pub enum RepeatsPlant {
 /// Two read lists of one body, one per side of the recorder's repeats seam (recorder.rs
 /// `Repeats`), that differ: the body, the first read apart, and both tallies (rule 19).
 pub struct RepeatsDiffer<'w> {
-    pub body: Name,
-    pub offer: Result<BodyReads<'w>, TaskError>,
-    pub quiet: Result<BodyReads<'w>, TaskError>,
+    pub(crate) body: Name,
+    pub(crate) offer: Result<BodyReads<'w>, TaskError>,
+    pub(crate) quiet: Result<BodyReads<'w>, TaskError>,
 }
 
 impl core::fmt::Display for RepeatsDiffer<'_> {
@@ -2371,7 +2361,7 @@ fn local_path<'n, 'a, T>(
 }
 
 /// Append one verdict's lines in print order without an intermediate list.
-fn append_said<'n, 'a>(
+fn append_said<'n>(
     said: &mut CapVec<Said>,
     verdict: &BodyVerdict<'_>,
     borrows: &BorrowVerdict,
@@ -2379,7 +2369,7 @@ fn append_said<'n, 'a>(
     keys: &Keys,
     mut local_path: impl FnMut() -> Result<Option<CapString>, TaskError>,
 ) -> Result<(), TaskError> {
-    let alloc = blaze_own::Alloc::global();
+    let _alloc = blaze_own::Alloc::global();
     let text = |s: &str| { CapString::from(s) };
     let first = said.len();
     let mut push = |what, start, end, words| -> Result<(), TaskError> {
@@ -2459,7 +2449,7 @@ pub enum Facts {
 }
 
 /// A body's verdict and borrow verdict as canonical bytes: what a body result's `out` digests.
-pub fn verdict_bytes<'a>(verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts, alloc: Alloc<'a>) -> Result<CapVec<u8>, TaskError> {
+pub fn verdict_bytes<'a>(verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts, _alloc: Alloc<'a>) -> Result<CapVec<u8>, TaskError> {
     let mut text = CapString::new();
     write_verdict(&mut text, verdict, borrows, facts)?;
     Ok(core::mem::replace(&mut text, CapString::new()).into_bytes())
@@ -2758,7 +2748,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
 }
 
 /// Keep the verified AIR of a checked function beside its body facts.
-pub fn keep_checked<'a>(
+pub(crate) fn keep_checked<'a>(
     view: &blaze_typeck::BodyView<'_>,
     checked: &blaze_typeck::Checked<'_>,
     sig: &blaze_typeck::FnSig<'_>,
@@ -2770,7 +2760,7 @@ pub fn keep_checked<'a>(
 }
 
 /// Keep the verified AIR for the given frontend row.
-pub fn keep_frontend_body<'a, P: crate::seam::FrontEnd>(
+pub(crate) fn keep_frontend_body<'a, P: crate::seam::FrontEnd>(
     program: &P,
     row: usize,
     checked: &blaze_typeck::Checked<'_>,
@@ -2796,7 +2786,7 @@ mod read_id_tests {
     use super::body_world_alloc;
     use super::{
         ABSENT, Alloc, BodyFrame, BodyRef, BulkKeyer, CapString, CapVec, Cell, CellId, CoarseRead,
-        ContentId, Cost, Covariant, FactKind, Front2, HeadSeed, Index, ItemKey, ItemKind, Keys,
+        ContentId, Cost, FactKind, Front2, HeadSeed, Index, ItemKey, ItemKind, Keys,
         Kind, Made, Make, MakeRefused, Name, NameCell, NamesSource, NeedsMet, ObservedReads,
         PlacedCell, ProjectWorld, ReadIds, ReadKeyer, ReadSink, Recorder, RecorderOpts, Records,
         STRETCH_FRONT_MAGIC, SVec, SaidWhat, StretchFront, StretchFrontError, StretchStore,

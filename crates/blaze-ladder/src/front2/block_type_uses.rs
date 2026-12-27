@@ -35,7 +35,6 @@ use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
 use blaze_own::{Alloc, cap::Vec};
 
-use crate::guarded::guard;
 use blaze_scope::crate_roots::TextMarks;
 use blaze_surface::Range;
 use blaze_typeck::{ItemKey, PathIdx};
@@ -48,21 +47,21 @@ use crate::resolve::{Ns, Paths, ResolveError, Target};
 
 /// A written type whose first segment a block's named import binds, where the import's path
 /// does not resolve where it is written, or names nothing past its own segments.
-pub const NAMED_TYPE_TARGET: &str = "a written type through a use in a block whose path does not resolve";
+pub(crate) const NAMED_TYPE_TARGET: &str = "a written type through a use in a block whose path does not resolve";
 
 /// The blocks around a written type nest deeper than [`MAX_STEPS`].
-pub const TOO_DEEP: &str = "a written type through a use in a block under more blocks than the lookup walks";
+pub(crate) const TOO_DEEP: &str = "a written type through a use in a block under more blocks than the lookup walks";
 
 /// The body a written type stands in, as the type builder asks its blocks' names: the items
 /// and imports kept for the command (super::locals), whose body this is, the body's module,
 /// and the allocator a path through an import is spelled in. `None` in [`super::types::Env`]
 /// for a type no body's block holds (a signature, a head).
 #[derive(Clone, Copy)]
-pub struct BodyScope<'e> {
-    pub locals: &'e Locals<'e>,
-    pub owner: ItemKey,
-    pub module: LibKey,
-    pub alloc: Alloc<'e>,
+pub(crate) struct BodyScope<'e> {
+    pub(crate) locals: &'e Locals<'e>,
+    pub(crate) owner: ItemKey,
+    pub(crate) module: LibKey,
+    pub(crate) alloc: Alloc<'e>,
 }
 
 /// Whether two rows are the one kept row (a `use` tree of several leaves is several rows at
@@ -114,7 +113,7 @@ pub(super) fn glob_nearer(locals: &Locals<'_>, owner: ItemKey, scope: u32, named
 /// super::scope_table `written` decides it (a local item's signature path: its declaring
 /// block, in its enclosing body).
 #[expect(clippy::too_many_arguments, reason = "one resolve of one path: the path, its view, its marks and the body")]
-pub fn through_use<'n, S: NamesSource<'n>>(
+pub(crate) fn through_use<'n, S: NamesSource<'n>>(
     resolver: &Paths<S>,
     marks: Option<TextMarks<'_>>,
     body: &BodyScope<'_>,

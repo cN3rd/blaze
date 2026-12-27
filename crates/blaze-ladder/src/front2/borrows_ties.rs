@@ -39,7 +39,6 @@ use super::super::heads::FnHead;
 use super::super::keys::checker_of;
 use super::super::reads::{Fact, FactKind, Read};
 use super::super::types::SelfTy;
-use crate::guarded::Covariant;
 
 /// The `detail` of a fn's ties row (call_generics.rs files 1; 2 and 3 were the deleted impl
 /// and trait text rows, piece L6).
@@ -64,7 +63,7 @@ pub(super) struct TiesTable {
 }
 
 impl<'a> TiesTable {
-    pub(super) fn new_in(alloc: Alloc<'a>) -> TiesTable {
+    pub(super) fn new_in(_alloc: Alloc<'a>) -> TiesTable {
         TiesTable {
             index: Vec::new(),
             ties: Vec::new(),

@@ -21,7 +21,7 @@ use std::format;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::ZirBodyView;
 use blaze_zir::body::mark_site::{PathSite, SiteRefused, TextMark, site_of};
-use blaze_scope::crate_roots::{RootsLost, TextMarks, column_in};
+use blaze_scope::crate_roots::{RootsLost, TextMarks};
 use blaze_scope::expansion_origins::{OriginsError, offset_in};
 use blaze_scope::resolve::At;
 use blaze_surface::Range;
@@ -68,31 +68,13 @@ impl core::fmt::Display for MarksLost {
 
 impl MarksLost {
     /// As a head refusal: the item cannot say where its paths resolve.
-    pub fn why(self) -> Why {
+    pub(crate) fn why(self) -> Why {
         Why::Program(format!("{self}").into_boxed_str(), Range::new(0, 0))
     }
 }
 
-/// The marks of the expansion `call` of crate `krate` wrote, read from `made` (one home for
-/// both sources: [`NamesSource::text_marks`]). `Ok(None)`: the text keeps no origin column by
-/// design (blaze-scope `OriginsError::Rewritten`: a call's statements read as items, a block's
-/// module text; a kept item's text keeps an identity column with no marks, `kept`, so it reads
-/// as before); `Unplaced`: a call the tables did not place). Such a
-/// text's heads resolve at their module, as before this piece, which is right for every token
-/// the text copies from the call as written; a token of such a text that a def-site macro wrote
-/// is the open case (token-mark-2 carries the column into rewritten texts).
-///
-/// This OPENS the column (every mark and row read once: blaze-expand origin_column.rs
-/// `OriginsRef::open`), so it is called once per expansion asked: the records' source keeps
-/// what it answered (front2 source.rs `Records::text_marks`), the solved names keep the column
-/// opened when the text was made (blaze-scope resolve.rs `ExpansionText::column`), and both
-/// hand out the opened view ([`marks_of_column`]) afterwards.
-pub fn marks_of<'t>(call: LibKey, text: &'t str, origins: &Result<&'t [u8], OriginsError>) -> Result<Option<TextMarks<'t>>, MarksLost> {
-    marks_of_column(call, text, column_in(origins))
-}
-
 /// [`marks_of`] over a column already opened (`column_in`'s answer, kept): O(1).
-pub fn marks_of_column<'t>(call: LibKey, text: &'t str, column: Result<blaze_expand::origin_column::OriginsRef<'t>, RootsLost>) -> Result<Option<TextMarks<'t>>, MarksLost> {
+pub(crate) fn marks_of_column<'t>(call: LibKey, text: &'t str, column: Result<blaze_expand::origin_column::OriginsRef<'t>, RootsLost>) -> Result<Option<TextMarks<'t>>, MarksLost> {
     match column {
         Ok(column) => Ok(Some(TextMarks { text, column })),
         Err(RootsLost::NoOrigins { error: OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. } }) => Ok(None),
@@ -102,7 +84,7 @@ pub fn marks_of_column<'t>(call: LibKey, text: &'t str, column: Result<blaze_exp
 
 /// The marks the tokens of `key`'s text `text` keep: `None` for an item of a file (every token
 /// as written there, at its module) or of an expansion that keeps no column ([`marks_of`]).
-pub fn item_marks<'n, S: NamesSource<'n>>(names: S, key: LibKey, text: &str) -> Result<Option<TextMarks<'n>>, MarksLost> {
+pub(crate) fn item_marks<'n, S: NamesSource<'n>>(names: S, key: LibKey, text: &str) -> Result<Option<TextMarks<'n>>, MarksLost> {
     let place = names.place_of(key).ok_or(MarksLost::NoPlace { key })?;
     let call = match place.at {
         At::File(_) => return Ok(None),
@@ -172,7 +154,7 @@ pub fn head_marks<'n, S: NamesSource<'n>>(names: S, owner: LibKey, name: &str, k
 /// expansion lowered in place; else the mark `marks` holds for the token the path starts at;
 /// with no marks, at `module`. A `$crate` first segment names the crate of its mark.
 #[expect(clippy::too_many_arguments, reason = "one resolve of one path: the path, its view and its marks")]
-pub fn resolve_written<'n, S: NamesSource<'n>>(
+pub(crate) fn resolve_written<'n, S: NamesSource<'n>>(
     resolver: &Paths<S>,
     marks: Option<TextMarks<'_>>,
     module: LibKey,
@@ -190,7 +172,7 @@ pub fn resolve_written<'n, S: NamesSource<'n>>(
 
 /// The mark of path `p`'s first token in `v`: from `v.mark_of_path(p)` for an expansion
 /// lowered in place, else from `marks` for a non-expansion item slice, else `None`.
-pub fn path_mark(marks: Option<TextMarks<'_>>, v: &ZirBodyView<'_>, p: PathIdx, r: Range) -> Result<Option<TextMark>, Why> {
+pub(crate) fn path_mark(marks: Option<TextMarks<'_>>, v: &ZirBodyView<'_>, p: PathIdx, r: Range) -> Result<Option<TextMark>, Why> {
     let range = v.path_range(p)?;
     match (v.mark_of_path(p)?, marks) {
         (Some(m), _) => Ok(Some(m)),
@@ -208,7 +190,7 @@ pub fn path_mark(marks: Option<TextMarks<'_>>, v: &ZirBodyView<'_>, p: PathIdx, 
 /// path's site for [`resolve_written`] and a written type read through a block's `use`
 /// (super::block_type_uses).
 #[expect(clippy::too_many_arguments, reason = "one site of one path: the path, its view and its marks")]
-pub fn written_site<'n, S: NamesSource<'n>>(
+pub(crate) fn written_site<'n, S: NamesSource<'n>>(
     resolver: &Paths<S>,
     marks: Option<TextMarks<'_>>,
     module: LibKey,
@@ -240,7 +222,7 @@ pub(super) fn marked_site<'n, S: NamesSource<'n>>(names: S, mark: Option<TextMar
 /// writes relatively are primitives (`bool`) and its own `let` bindings, which read the same at
 /// the crate root as at the module of `macro PartialEq` (core::cmp). `OpaqueWithoutModule`
 /// stays the refusal for a crate the build does not hold.
-pub fn site_in<'n, S: NamesSource<'n>>(names: S, mark: Option<TextMark>, first: &str, abs: bool, module: LibKey) -> Result<PathSite, SiteRefused> {
+pub(crate) fn site_in<'n, S: NamesSource<'n>>(names: S, mark: Option<TextMark>, first: &str, abs: bool, module: LibKey) -> Result<PathSite, SiteRefused> {
     match site_of(mark, first, abs, module) {
         Err(SiteRefused::OpaqueWithoutModule { krate }) => {
             let root = (0..names.crate_count()).find(|&i| names.crate_key(i) == Some(krate)).and_then(|i| names.root_module(i));

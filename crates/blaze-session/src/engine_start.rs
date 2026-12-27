@@ -18,7 +18,6 @@
 //! `Checked::runs`: types whole and no error; run_parent.rs
 //! `ParentError::NotChecked`, with the body's finding); a body nothing calls is never looked at.
 
-use blaze_own::cap::VecCompat;
 use blaze_drive::Key;
 use blaze_drive::key::KINDS;
 use blaze_drive::{Command, Kind, Tool};
@@ -3997,7 +3996,7 @@ mod tests {
         let root = dir.path();
 
         let shape = blaze_ids::ContentId::of("test prefetch pgo shape", b"s1");
-        let ext_blzpgo = blaze_own::BrandedAlloc::scope(heap.alloc(), |ba| {
+        let ext_blzpgo = blaze_own::BrandedAlloc::scope(heap.alloc(), |_ba| {
             use blaze_lir::static_profile::{
                 BodyObservation, PgoSourceBucket, PortablePgo, encode_blzpgo,
             };
@@ -4359,7 +4358,7 @@ mod tests {
                     None,
                     None,
                     Some(&home),
-                    |mut standing, phases| {
+                    |mut standing, _phases| {
                         assert!(!standing.lazy_dep_bodies, "Bin starts must check scoped workspace dependencies eagerly");
                         // This isolated home starts empty. Only the previous start's
                         // post-callback flush can have installed a toolchain base.

@@ -17,34 +17,25 @@ use core::time::Duration;
 use blaze_code::image::ImageError;
 use blaze_code::place::{At, PlaceError, Words};
 use blaze_code::record::{Symbol, Target};
+#[cfg(not(test))]
 use blaze_core::wait::Clock;
+#[cfg(not(test))]
 use blaze_emit::Optimizer;
+#[cfg(not(test))]
 use blaze_launch_rt::exec::Executable;
 use blaze_lir::{VerifyError, func::View, verify};
 #[cfg(any(test, all(target_arch = "aarch64", unix)))]
 use blaze_lir::{Ty, func::{Conv, Ext, FnAttrs, ParamKind, Sig, SigId}};
+#[cfg(not(test))]
 use blaze_own::Alloc;
 use blaze_tier::{
     Arch, Machine, Names, Os, Outside, RoutinePlaces, Tier, TierError,
     record::{FormError, encode, place, read, seal},
 };
 
-/// Result of compiling and directly executing a pure LIR comptime function natively.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DirectExecResult {
-    /// Raw 64-bit return value in `x0`.
-    pub value: u64,
-    /// Native code size emitted by `Optimizer` (bytes).
-    pub code_bytes: usize,
-    /// Wall time spent optimizing + emitting + placing native machine code.
-    pub compile_time: Duration,
-    /// Wall time spent executing the native machine code.
-    pub exec_time: Duration,
-}
-
 /// Errors from direct native LIR comptime execution.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DirectExecError {
+pub(crate) enum DirectExecError {
     /// Current host architecture does not yet support direct in-process `Optimizer` execution.
     UnsupportedHost,
     /// The LIR function failed verification, so it is outside the direct pure-comptime subset
@@ -252,7 +243,7 @@ fn verify_pure_comptime_lir(verified: blaze_lir::Verified<'_>) -> Result<(), Dir
 /// A compiled, executable native LIR comptime kernel backed by [`blaze_launch_rt::exec::Executable`]
 /// (strict W^X sealed RX memory, zero `libc`).
 #[cfg(all(target_arch = "aarch64", unix))]
-pub struct CompiledComptime {
+pub(crate) struct CompiledComptime {
     exec: Executable,
     sig: ComptimeSig,
     code_bytes: usize,
@@ -263,7 +254,7 @@ pub struct CompiledComptime {
 impl CompiledComptime {
     /// Compiles and places a pure `blaze_lir::View` through `Optimizer` into a sealed W^X [`Executable`],
     /// timing the compile on `clock`; the emitted code and its record live in `alloc` until placed.
-    pub fn compile(view: View<'_>, clock: &dyn Clock, alloc: Alloc<'_>) -> Result<Self, DirectExecError> {
+    pub(crate) fn compile(view: View<'_>, clock: &dyn Clock, alloc: Alloc<'_>) -> Result<Self, DirectExecError> {
         let start = clock.now();
         let os = if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux };
         let machine = Machine { arch: Arch::Arm64, os, features: Machine::LSE };
@@ -313,16 +304,16 @@ impl CompiledComptime {
         })
     }
 
-    pub fn code_bytes(&self) -> usize {
+    pub(crate) fn code_bytes(&self) -> usize {
         self.code_bytes
     }
 
-    pub fn compile_time(&self) -> Duration {
+    pub(crate) fn compile_time(&self) -> Duration {
         self.compile_time
     }
 
     /// Invokes a 0-argument `() -> u64` pure comptime LIR function.
-    pub fn call0(&self) -> Result<u64, DirectExecError> {
+    pub(crate) fn call0(&self) -> Result<u64, DirectExecError> {
         self.sig.require(ComptimeSig::Nullary)?;
         // SAFETY: the borrowed mapping owns the checked C () -> i64 entry.
         let f: extern "C" fn() -> u64 = unsafe { self.exec.as_fn() };
@@ -330,7 +321,7 @@ impl CompiledComptime {
     }
 
     /// Invokes a 1-argument `(u64) -> u64` pure comptime LIR function.
-    pub fn call1(&self, a0: u64) -> Result<u64, DirectExecError> {
+    pub(crate) fn call1(&self, a0: u64) -> Result<u64, DirectExecError> {
         self.sig.require(ComptimeSig::Unary)?;
         // SAFETY: the borrowed mapping owns the checked C (i64) -> i64 entry.
         let f: extern "C" fn(u64) -> u64 = unsafe { self.exec.as_fn() };
@@ -338,34 +329,11 @@ impl CompiledComptime {
     }
 
     /// Invokes a 2-argument `(u64, u64) -> u64` pure comptime LIR function.
-    pub fn call2(&self, a0: u64, a1: u64) -> Result<u64, DirectExecError> {
+    pub(crate) fn call2(&self, a0: u64, a1: u64) -> Result<u64, DirectExecError> {
         self.sig.require(ComptimeSig::Binary)?;
         // SAFETY: the borrowed mapping owns the checked C (i64, i64) -> i64 entry.
         let f: extern "C" fn(u64, u64) -> u64 = unsafe { self.exec.as_fn() };
         Ok(f(a0, a1))
-    }
-}
-
-/// Compiles and executes a 1-argument pure LIR comptime kernel in one shot (zero Wasm, zero `libc`!),
-/// timing both on `clock`.
-pub fn exec_lir_u64_1(view: View<'_>, arg0: u64, clock: &dyn Clock, alloc: Alloc<'_>) -> Result<DirectExecResult, DirectExecError> {
-    #[cfg(all(target_arch = "aarch64", unix))]
-    {
-        let compiled = CompiledComptime::compile(view, clock, alloc)?;
-        let exec_start = clock.now();
-        let value = compiled.call1(arg0)?;
-        let exec_time = clock.now().saturating_sub(exec_start);
-        Ok(DirectExecResult {
-            value,
-            code_bytes: compiled.code_bytes(),
-            compile_time: compiled.compile_time(),
-            exec_time,
-        })
-    }
-    #[cfg(not(all(target_arch = "aarch64", unix)))]
-    {
-        let _ = (view, arg0, clock, alloc);
-        Err(DirectExecError::UnsupportedHost)
     }
 }
 

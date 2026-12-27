@@ -62,9 +62,8 @@ use blaze_engine::{Done, Made, Phase, Planned, SVec, Stage, Task};
 use blaze_ids::ContentId;
 use blaze_mem::Frame;
 use blaze_own::BoxCompat;
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, SharedAlloc};
+use blaze_own::{Alloc, SharedAlloc};
 use blaze_proc_macro::script_sandbox;
 use std::path::Path;
 
@@ -72,7 +71,7 @@ use blaze_core::Driver;
 
 use crate::CliError;
 use crate::engine_tasks::WHOLE;
-use crate::guarded::{Guarded, Scratch, guard};
+use crate::guarded::{Guarded, Scratch};
 use crate::store::{CommandStore, Sharing, Store as _};
 use crate::sweep::{LeafKind, Plant, Rows, Stamp, Stamps};
 
@@ -157,6 +156,7 @@ impl CheckoutRead {
         cell_name(self.kind, &self.path)
     }
 
+    #[cfg(test)]
     pub(crate) fn source(&self) -> ContentId {
         source(self.kind, &self.path, self.answer)
     }
@@ -537,6 +537,7 @@ pub(crate) fn file_read(path: &str, bytes: Option<&[u8]>) -> Option<(Name, Conte
         .then(|| (cell_name(ReadKind::File, path), bytes.map_or(NONE, script_sandbox::file_answer)))
 }
 
+#[cfg(test)]
 /// Pushes onto `out` the leaf rows of the checkout reads the answer still reads: each followed
 /// row whose cell `kept_cells` says a row still reads, then each read of this request (`fresh`:
 /// its scripts' runs and its bodies' computed data includes, [`file_read`]) not among them. A

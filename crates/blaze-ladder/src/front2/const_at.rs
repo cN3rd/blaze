@@ -72,7 +72,7 @@ pub enum ConstNeed {
 
 impl ConstNeed {
     /// The item a refusal of the need is about: the constant, or the fn whose body holds it.
-    pub fn item(self) -> ItemKey {
+    pub(crate) fn item(self) -> ItemKey {
         match self {
             ConstNeed::Item(k) => k,
             ConstNeed::Block { owner, .. } | ConstNeed::Promoted { owner, .. } => owner,
@@ -82,7 +82,7 @@ impl ConstNeed {
     /// A need read from inside a body (a const block, a promoted borrow): its owner, where the
     /// evaluator starts in the owner's body, and the key it keeps the constant under over the
     /// owner's text `owner_text` ([`block_key`], [`promoted_key`]). `None` for a constant item.
-    pub fn in_body(self, owner_text: &str) -> Option<(ItemKey, BodyRoot, ItemKey)> {
+    pub(crate) fn in_body(self, owner_text: &str) -> Option<(ItemKey, BodyRoot, ItemKey)> {
         match self {
             ConstNeed::Item(_) => None,
             ConstNeed::Block { owner, block } => Some((owner, BodyRoot::Block(block), block_key(owner, block, owner_text))),
@@ -113,9 +113,9 @@ pub enum ConstAtWhy {
 /// A need of an instance the front end refused: the instance's refusal (run.rs
 /// `RunError::ConstAt` names the instance).
 #[derive(Debug)]
-pub struct ConstAtRefusal {
-    pub need: ConstNeed,
-    pub why: ConstAtWhy,
+pub(crate) struct ConstAtRefusal {
+    pub(crate) need: ConstNeed,
+    pub(crate) why: ConstAtWhy,
 }
 
 impl fmt::Display for ConstAtRefusal {
@@ -129,7 +129,7 @@ impl fmt::Display for ConstAtRefusal {
 
 /// The needs of one instance, each with its ground arguments (types of the build's ground
 /// table), once each, in the order met.
-pub struct Needs<'a> {
+pub(crate) struct Needs<'a> {
     /// The need and its arguments' range in `args`.
     rows: OwnedVec<'a, (ConstNeed, u32, u32)>,
     args: OwnedVec<'a, PTy>,
@@ -147,7 +147,7 @@ fn hash_need(need: ConstNeed, args: &[PTy]) -> u64 {
 }
 
 impl<'a> Needs<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Needs<'a> {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> Needs<'a> {
         Needs {
             rows: Vec::new(),
             args: Vec::new(),
@@ -156,19 +156,19 @@ impl<'a> Needs<'a> {
         }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.rows.clear();
         self.args.clear();
         self.by_hash.clear();
         self.next.clear();
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 
     /// Each need and its arguments.
-    pub fn iter(&self) -> impl Iterator<Item = (ConstNeed, &[PTy])> + '_ {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (ConstNeed, &[PTy])> + '_ {
         self.rows.iter().filter_map(|&(need, start, len)| {
             let args = self.args.as_slice().get(usize::try_from(start).ok()?..)?.get(..usize::try_from(len).ok()?)?;
             Some((need, args))
@@ -178,7 +178,7 @@ impl<'a> Needs<'a> {
     /// Files `need` at `args` unless it is filed already. Public for the code record's read
     /// list (run/make_one.rs `verify_instance`): a found entry's constant rows are pulled at
     /// their arguments before they are asked again, with no body checked.
-    pub fn push(&mut self, need: ConstNeed, args: &[PTy]) -> Result<(), BuildError> {
+    pub(crate) fn push(&mut self, need: ConstNeed, args: &[PTy]) -> Result<(), BuildError> {
         let h = hash_need(need, args);
         if let Some(&head) = self.by_hash.get(&h) {
             let mut cur = head;
@@ -222,7 +222,7 @@ impl<'a> Needs<'a> {
 /// at `args`, and every promoted borrow (`Checked::promoted`), at `args`. A constant with no
 /// generics has no row: its one value is the program's own (`FrontEnd::const_record`), made
 /// when the program was.
-pub fn needs_of(
+pub(crate) fn needs_of(
     view: &BodyView<'_>,
     done: &Checked<'_>,
     args: &[PTy],
@@ -313,7 +313,7 @@ pub fn needs_of(
 /// verifier, which pulls a read list's `Const` rows here (`verify_instance`), asks the same
 /// table: one answer per constant, never the program's record at the build and this table's at
 /// the check (rule 30).
-pub fn plain_needs_of(done: &Checked<'_>, out: &mut Needs<'_>) -> Result<(), BuildError> {
+pub(crate) fn plain_needs_of(done: &Checked<'_>, out: &mut Needs<'_>) -> Result<(), BuildError> {
     let at_args = done.const_args.column::<0>();
     for (e, d) in done.expr_defs.column::<0>().iter().zip(done.expr_defs.column::<1>().iter()) {
         if let &Def::Const(item) = d {
@@ -336,13 +336,13 @@ pub fn plain_needs_of(done: &Checked<'_>, out: &mut Needs<'_>) -> Result<(), Bui
 /// The values of one build's needs, by need and ground arguments (types of the build's ground
 /// table, interned: equal types have one id): filled by [`pull`] before each instance's walk,
 /// read by the builder's `Adts` during it.
-pub struct ConstTable<'a> {
+pub(crate) struct ConstTable<'a> {
     rows: Map<ConstNeed, OwnedVec<'a, (OwnedVec<'a, PTy>, DataRecord<Global>)>, FixedState, Alloc<'a>>,
     alloc: Alloc<'a>,
 }
 
 impl<'a> ConstTable<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> ConstTable<'a> {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> ConstTable<'a> {
         ConstTable {
             rows: Map::with_hasher_in(FixedState::default(), alloc),
             alloc,
@@ -350,12 +350,12 @@ impl<'a> ConstTable<'a> {
     }
 
     /// The value of `need` at `args`, if pulled.
-    pub fn get(&self, need: ConstNeed, args: &[PTy]) -> Option<&DataRecord<Global>> {
+    pub(crate) fn get(&self, need: ConstNeed, args: &[PTy]) -> Option<&DataRecord<Global>> {
         self.rows.get(&need)?.iter().find(|(a, _)| a.as_slice() == args).map(|(_, record)| record)
     }
 
     fn insert(&mut self, need: ConstNeed, args: &[PTy], record: DataRecord<Global>) {
-        let alloc = self.alloc;
+        let _alloc = self.alloc;
         let kept = <[_]>::to_vec(args);
         match self.rows.get_mut(&need) {
             Some(at) => at.push((kept, record)),
@@ -374,7 +374,7 @@ impl<'a> ConstTable<'a> {
 /// re-lowering or re-typechecking.
 #[derive(Clone, Copy)]
 pub struct BuildFacts<'a> {
-    pub closures: &'a crate::run::ClosureTable,
+    pub(crate) closures: &'a crate::run::ClosureTable,
     pub(crate) coroutines: Option<&'a super::coroutines::Coroutines>,
     pub(crate) checked: Option<&'a [Option<Checked<'static>>]>,
 }
@@ -387,7 +387,7 @@ impl<'a> BuildFacts<'a> {
     /// Attaches the maker's per-row `Checked` slice (indexed by `FrontEnd::fn_index`) so
     /// `LazyProgram::const_at` can pass pre-lowered and pre-checked owner bodies into
     /// `Consts::body_value_prechecked`.
-    pub fn with_checked(mut self, checked: &'a [Option<Checked<'static>>]) -> Self {
+    pub(crate) fn with_checked(mut self, checked: &'a [Option<Checked<'static>>]) -> Self {
         self.checked = Some(checked);
         self
     }
@@ -397,7 +397,7 @@ impl<'a> BuildFacts<'a> {
 /// in `table` yet, and files each answer. The first need refused is the instance's refusal.
 /// `facts`: the build's closure and coroutine facts, which closure or coroutine types among the
 /// arguments are laid out from ([`FrontEnd::const_at`]).
-pub fn pull<P: FrontEnd>(program: &mut P, needs: &Needs<'_>, from: PTys<'_>, table: &mut ConstTable<'_>, facts: BuildFacts<'_>) -> Result<(), ConstAtRefusal> {
+pub(crate) fn pull<P: FrontEnd>(program: &mut P, needs: &Needs<'_>, from: PTys<'_>, table: &mut ConstTable<'_>, facts: BuildFacts<'_>) -> Result<(), ConstAtRefusal> {
     for (need, args) in needs.iter() {
         if table.get(need, args).is_some() {
             continue;
@@ -436,7 +436,7 @@ fn in_body_key(domain: &'static str, owner: ItemKey, at: ExprId, owner_text: &st
 
 /// The evaluator's record as the builder's data record (the same form, in the build's
 /// allocator).
-pub fn data_record(record: &ConstRecord<Alloc<'_>>) -> DataRecord<Global> {
+pub(crate) fn data_record(record: &ConstRecord<Alloc<'_>>) -> DataRecord<Global> {
     let mut allocs = DataVec::with_capacity_in(record.data.allocs.len(), Global);
     for a in record.data.allocs.iter() {
         let mut bytes = DataVec::with_capacity_in(a.bytes.len(), Global);
@@ -450,7 +450,7 @@ pub fn data_record(record: &ConstRecord<Alloc<'_>>) -> DataRecord<Global> {
 
 /// Why a type could not be copied into the evaluator's table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CopyFail {
+pub(crate) enum CopyFail {
     /// The type holds a node that is not ground (a parameter, a projection, an opaque type, a
     /// hole): a need's arguments are grounded before they are asked.
     NotGround { what: &'static str },
@@ -474,7 +474,7 @@ impl fmt::Display for CopyFail {
 /// node's children have smaller indices, so a sparse DFS collecting only reachable nodes and
 /// mapping them in ascending index order needs no recursion and runs in `O(K log K)` in the
 /// reachable subgraph size `K` rather than `O(|args| · |from|)`), as one list of `into`.
-pub fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, CopyFail> {
+pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, CopyFail> {
     if args.is_empty() {
         return into.intern_list(&[]).map_err(|_| CopyFail::Full);
     }

@@ -64,7 +64,6 @@
 //! by the verifier and its rows asked of that lay (code_reads.rs `ReadKind::Laid`,
 //! `CoroutineState`).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::datum::DatumView;
@@ -81,7 +80,7 @@ pub use blaze_build::synthetic_item::{FIXED_KEYS as SYNTHETIC_FIXED_KEYS, is_syn
 
 use crate::code_records::reads::{ReadList, Verdict};
 use crate::code_records::statics::{STATIC_ENTRY_MAGIC, StaticEntryView};
-pub use crate::code_records::PolyCanonicalArtifact;
+pub(crate) use crate::code_records::PolyCanonicalArtifact;
 use crate::code_records::{Builder, CodeClass, CodeKey, CodeRecordError, CodeStore, Declared, ENTRY_FORM, EntryError, EntryView, KeyPlant, ReadRows, StoreError, VtableDatum, hash_builder_with_producer};
 use crate::guarded::{Covariant, dedup_sorted, unique_prefix_by};
 use crate::symbols::{fn_symbol_of_name, static_symbol, tls_symbol};
@@ -330,7 +329,7 @@ impl<'b> LirStubView<'b> {
         })
     }
 
-    pub fn declared_count(&self) -> u32 {
+    pub(crate) fn declared_count(&self) -> u32 {
         self.declared_count
     }
 
@@ -362,12 +361,13 @@ impl<'b> LirStubView<'b> {
         }
     }
 
-    pub fn direct_calls_count(&self) -> u32 {
+    pub(crate) fn direct_calls_count(&self) -> u32 {
         self.direct_calls_count
     }
 
+    #[cfg(not(test))]
     /// Raw packed `[u8; 32]` bytes of sorted, deduplicated direct `Space::Func` callee symbols.
-    pub fn direct_calls_bytes(&self) -> &'b [u8] {
+    pub(crate) fn direct_calls_bytes(&self) -> &'b [u8] {
         self.direct_calls
     }
 
@@ -379,11 +379,12 @@ impl<'b> LirStubView<'b> {
         }
     }
 
-    pub fn vtables_count(&self) -> u32 {
+    pub(crate) fn vtables_count(&self) -> u32 {
         self.vtables_count
     }
 
-    pub fn each_vtable<E>(
+    #[cfg(not(test))]
+    pub(crate) fn each_vtable<E>(
         &self,
         mut each: impl FnMut(Symbol, DatumView<'b>) -> Result<(), E>,
         malformed: impl Fn(EntryError) -> E,
@@ -398,7 +399,7 @@ impl<'b> LirStubView<'b> {
     }
 
     /// Iterates every carried `(vtable_symbol, raw_datum_bytes)` slice without re-parsing datums.
-    pub fn each_vtable_bytes<E>(
+    pub(crate) fn each_vtable_bytes<E>(
         &self,
         mut each: impl FnMut(Symbol, &'b [u8]) -> Result<(), E>,
         malformed: impl Fn(EntryError) -> E,
@@ -411,12 +412,13 @@ impl<'b> LirStubView<'b> {
         Ok(())
     }
 
-    pub fn reads_count(&self) -> u32 {
+    pub(crate) fn reads_count(&self) -> u32 {
         self.reads_count
     }
 
+    #[cfg(not(test))]
     /// Canonical read-list payload bytes (the `reads_count` rows, in `EntryView`'s exact wire form).
-    pub fn reads_raw_bytes(&self) -> &'b [u8] {
+    pub(crate) fn reads_raw_bytes(&self) -> &'b [u8] {
         self.reads
     }
 
@@ -430,7 +432,7 @@ impl<'b> LirStubView<'b> {
 /// edges (callees, statics, vtables, thread-locals) so unchanged functions expand their
 /// reachability frontier in `O(deg)` without decoding stored entries or re-running
 /// [`Make::verify_keyed`].
-pub const CALL_EDGES_MAGIC: &[u8; 8] = b"BLZCEG01";
+pub(crate) const CALL_EDGES_MAGIC: &[u8; 8] = b"BLZCEG01";
 
 /// Zero-copy borrowed view over one visited row's canonical sorted outgoing edge list inside a
 /// [`WalkEdgeCache`].
@@ -475,18 +477,14 @@ impl<'b> CallEdges<'b> {
         self.thread_locals
     }
 
+    #[cfg(test)]
     /// Total outgoing edge degree across callees, statics, vtables, and thread-locals.
-    pub fn degree(&self) -> usize {
+    pub(crate) fn degree(&self) -> usize {
         self.callees
             .len()
             .saturating_add(self.statics.len())
             .saturating_add(self.vtables.len())
             .saturating_add(self.thread_locals.len())
-    }
-
-    /// `true` iff this row has zero outgoing edges.
-    pub fn is_empty(&self) -> bool {
-        self.degree() == 0
     }
 }
 
@@ -537,8 +535,9 @@ impl<'a> WalkEdgeCache<'a> {
         }
     }
 
+    #[cfg(test)]
     /// Number of cached `(Symbol, content_digest)` rows.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
 
@@ -1121,7 +1120,7 @@ impl<'a> DeclaredList {
     }
 
     /// Whether it declares no instance, no static and no thread-local.
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty() && self.statics.is_empty() && self.thread_locals.is_empty()
     }
 
@@ -1429,7 +1428,7 @@ pub enum Stepped {
 
 impl Stepped {
     /// The key the entry is under; `None` for one made without a key.
-    pub fn key(self) -> Option<CodeKey> {
+    pub(crate) fn key(self) -> Option<CodeKey> {
         match self {
             Stepped::Found(key) | Stepped::Made(key) => Some(key),
             Stepped::Unkeyed(_) => None,
@@ -1557,13 +1556,13 @@ pub struct Counts {
     /// Made and not put: no BodyCheck record.
     pub no_record: usize,
     /// Made and not put: a BodyCheck record whose read moved.
-    pub stale: usize,
+    pub(crate) stale: usize,
     /// The longest instance name reached, in bytes.
-    pub longest_name: usize,
+    pub(crate) longest_name: usize,
     /// The most distinct items one name stepped with a key holds.
-    pub most_name_items: usize,
+    pub(crate) most_name_items: usize,
     /// The bytes of every name reached (the walk's arena).
-    pub arena: usize,
+    pub(crate) arena: usize,
     /// Found entries whose read list was asked again and held (counted in `found`).
     pub verified: usize,
     /// Found entries whose read list answered otherwise today: made again (counted in `made`).
@@ -1677,12 +1676,12 @@ pub struct Walk<'a> {
 const NO_ROW: u32 = u32::MAX;
 
 /// rustc's default `recursion_limit` (the Reference, "Limits"): 128.
-pub const DEFAULT_RECURSION_LIMIT: u32 = 128;
+pub(crate) const DEFAULT_RECURSION_LIMIT: u32 = 128;
 
 /// The longest instance name the walk files (rule 18): a forest at its cap
 /// ([`crate::symbols::NAME_MOST_BYTES`]) and its header (item key, argument count, node count)
 /// and argument references, the arguments bounded by the cap's nodes.
-pub const WALK_MOST_NAME: usize = crate::symbols::NAME_MOST_BYTES + 24 + 4 * blaze_own::blaze_int::idx(crate::symbols::NAME_MOST_NODES);
+pub(crate) const WALK_MOST_NAME: usize = crate::symbols::NAME_MOST_BYTES + 24 + 4 * blaze_own::blaze_int::idx(crate::symbols::NAME_MOST_NODES);
 
 /// Reusable, self-freeing output for a make.
 pub type EntryBuffer<'a> = CapVec<u8>;
@@ -1743,7 +1742,7 @@ pub struct One<'w> {
     /// The rows its entry declares, in the entry's order (an instance declared twice comes
     /// twice). A row may be old (reached before, perhaps already done) or new
     /// ([`How::Waiting`], nothing done for it).
-    pub declared: &'w [u32],
+    pub(crate) declared: &'w [u32],
 }
 
 impl<'a> Walk<'a> {
@@ -1771,15 +1770,17 @@ impl<'a> Walk<'a> {
         self.edge_cache_hits
     }
 
+    #[cfg(test)]
     /// Number of placed rows whose verified content key was absent from `store` during
     /// [`Walk::step_placed`] and returned [`PlacedStep::Evicted`] for clean recomputation.
-    pub fn placed_evictions(&self) -> u64 {
+    pub(crate) fn placed_evictions(&self) -> u64 {
         self.placed_evictions
     }
 
+    #[cfg(test)]
     /// The crate's `#![recursion_limit]` (rustc's limit on how deep one item instantiates
     /// itself down a chain of calls), for the rows reached from now on.
-    pub fn set_recursion_limit(&mut self, limit: u32) {
+    pub(crate) fn set_recursion_limit(&mut self, limit: u32) {
         self.recursion_limit = limit;
     }
 
@@ -1843,10 +1844,6 @@ impl<'a> Walk<'a> {
     /// Instances reached.
     pub fn len(&self) -> usize {
         self.rows.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
     }
 
     /// The symbol, or all zeroes for an absent row.
@@ -2789,16 +2786,16 @@ fn declared_all_toolchain(declared: &DeclaredList, ids: &dyn BodyIds) -> bool {
 
 /// Maximum body-local keys and same-crate declarer enclosers tracked for one walked row
 /// (`const_eval_select!` -> `is_null::runtime`, `thread_local!` closures, nested `fn`s).
-pub const MAX_LOCAL_ENCLOSERS: usize = 8;
+pub(crate) const MAX_LOCAL_ENCLOSERS: usize = 8;
 
 /// Body-local item keys (`LibKey::INNER` set) in a row's tabled key or generic arguments together
 /// with their outermost-first same-crate declarer chain from [`Walk::declarer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalEnclosers {
-    pub locals: [ItemKey; MAX_LOCAL_ENCLOSERS],
-    pub locals_len: usize,
-    pub items: [ItemKey; MAX_LOCAL_ENCLOSERS],
-    pub len: usize,
+    pub(crate) locals: [ItemKey; MAX_LOCAL_ENCLOSERS],
+    pub(crate) locals_len: usize,
+    pub(crate) items: [ItemKey; MAX_LOCAL_ENCLOSERS],
+    pub(crate) len: usize,
 }
 
 impl Default for LocalEnclosers {
@@ -2827,7 +2824,7 @@ impl LocalEnclosers {
 /// Collects any body-local keys (`LibKey::INNER` set) in `tabled` or the encoded generic arguments
 /// `name`, together with their outermost-first same-crate declarer chain walked via `parent_of`
 /// starting from `start_row` (fast-path returns empty when no key is local).
-pub fn local_enclosers_from(
+pub(crate) fn local_enclosers_from(
     tabled: ItemKey,
     name: &[u8],
     mut parent_of: impl FnMut(usize) -> Option<(usize, ItemKey)>,
@@ -2898,11 +2895,11 @@ mod tests {
     //! `plain`, `leaf`); `main` calls `helper`, `twice::<App>` and `plain`; `twice` and `plain`
     //! call `leaf`. Five instances. An entry here is its declared rows alone ([`Toy`]).
 
-    use blaze_own::cap::VecCompat;
+
 use super::{
         Alloc, Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuilder, CodeClass,
-        CodeKey, CodeStore, ContentId, Counts, Covariant, DeclaredList, EntryBuffer, EntryError,
-        EntryForm, Fixture, Form, Grant, How, ItemKey, LIR_STUB_MAGIC, LirStubView, Make, NO_ROW,
+        CodeKey, CodeStore, ContentId, Counts, DeclaredList, EntryBuffer, EntryError,
+        EntryForm, Fixture, Form, How, ItemKey, LIR_STUB_MAGIC, LirStubView, Make, NO_ROW,
         NameError, PlacedStep, PolyCanonicalArtifact, ProducerId, Read, ReadList, RowKind, Scratch,
         Stepped, StoreError, Symbol, Unkeyed, Verdict, Walk, WalkEdgeCache, WalkError, each_item,
         fn_symbol_of_name, instance_key, make_lir_stub_entry, record_key, static_name, static_symbol,

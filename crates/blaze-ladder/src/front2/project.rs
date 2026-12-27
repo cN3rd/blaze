@@ -8,7 +8,6 @@
 //!
 //! "Own" is the program's crate, index 0 of `names` ([`super::Front2::new`]'s convention).
 
-use blaze_own::cap::VecCompat;
 use blaze_effects::EffectSet;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
@@ -31,7 +30,7 @@ use super::consts::{ConstFail, Consts};
 use super::heads::{HeadError, Store, Want};
 use super::keys::{MemberKind, checker_of};
 use super::project_records::{BodySource, ByChain, ChainError, ChainOf, Listed, index_by_chain, list_bodies};
-use super::reads::{Asked, BodyReads, Reach, ReadsError, facts_with_buckets};
+use super::reads::{Asked, BodyReads, Reach, ReadsError};
 use super::source::{self, NamesSource};
 use super::spell::Spelling;
 use super::types::Why;
@@ -39,7 +38,7 @@ use super::world_items::Gap;
 use crate::refusal::SourceFile;
 use blaze_typeck::{ExprId, PatId};
 use blaze_typeck::{ItemKey as Ck, PNode, PTy};
-pub use super::effects_driver::EffectInst;
+pub(crate) use super::effects_driver::EffectInst;
 use super::effects_driver::{Callback, EffectAir, EffectCallee, EffectCheckOutcome, EffectNeed, FnEffectSummary, check_body_effects_with_solver};
 
 /// A head as the drive's `Signature` record (D114): the unit, its digest, its place.
@@ -173,14 +172,14 @@ impl Refused {
 }
 
 /// Bytes returned directly by blaze_typeck::checked_record::encode and encode_decided.
-pub type CheckedBytes<'a> = blaze_own::Vec<u8, Alloc<'a>>;
+pub(crate) type CheckedBytes<'a> = blaze_own::Vec<u8, Alloc<'a>>;
 
 /// The solver's ordered evidence for one effect diagnostic. Each step carries
 /// the body whose item-relative span locates that step.
 #[derive(Debug)]
-pub struct EffectWitness {
-    pub word: EffectSet,
-    pub steps: Vec<blaze_effects::Step<EffectInst>>,
+pub(crate) struct EffectWitness {
+    pub(crate) word: EffectSet,
+    pub(crate) steps: Vec<blaze_effects::Step<EffectInst>>,
 }
 
 /// What one body's check gave.
@@ -188,7 +187,7 @@ pub struct EffectWitness {
 pub struct BodyVerdict<'a> {
     /// The program's errors, sorted by range.
     pub diagnostics: Vec<BodyDiagnostic>,
-    pub effect_witnesses: Vec<EffectWitness>,
+    pub(crate) effect_witnesses: Vec<EffectWitness>,
     /// Registered typed lints, sorted by range. The CLI resolves each name with
     /// `blaze_lint::Rule::from_name`. These do not affect [`BodyVerdict::is_clean`].
     pub findings: Vec<BodyLintFinding>,
@@ -286,7 +285,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Attaches a record-backed [`super::locals::BodyScopes`] supplier (D189 `RecordBodyScopes`)
     /// so held bodies resolve block scopes once from persisted `BZHB` + `BZMT` records instead of
     /// re-parsing per body.
-    pub fn set_body_scopes(&mut self, scopes: &'n (dyn super::locals::BodyScopes + 'n)) {
+    pub(crate) fn set_body_scopes(&mut self, scopes: &'n (dyn super::locals::BodyScopes + 'n)) {
         self.store.locals.read_body_scopes(scopes);
     }
 
@@ -301,13 +300,13 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// of bodies so each body leaves 0 bytes in `front.frame` for `Prepares` and macro definitions
     /// are compiled once per stretch instead of leaked per body. When `prepared` is `None`,
     /// allocates a fresh `Prepares` in `front.frame`.
-    pub fn over_with(front: Front2<'n, S>, prepared: Option<&'n Prepares<'n>>, alloc: Alloc<'static>) -> ProjectWorld<'n, S> {
+    pub(crate) fn over_with(front: Front2<'n, S>, prepared: Option<&'n Prepares<'n>>, alloc: Alloc<'static>) -> ProjectWorld<'n, S> {
         Self::over_with_pointers(front, prepared, None, alloc)
     }
 
     /// As [`ProjectWorld::over_with`], reusing pre-resolved [`super::receiver::Pointers`] across
     /// bodies in a stretch so `Box`/`Rc`/`Arc`/`Pin` are not resolved from scratch per body.
-    pub fn over_with_pointers(
+    pub(crate) fn over_with_pointers(
         front: Front2<'n, S>,
         prepared: Option<&'n Prepares<'n>>,
         pointers: Option<super::receiver::Pointers>,
@@ -363,48 +362,40 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
     /// The request's table of shared trait goals (front2 tables/goals.rs): every body checked
     /// over this world looks its root goals up there and puts what it solved.
-    pub fn set_goal_share(&mut self, goals: Option<&'n dyn blaze_solve::share::GoalShare>) {
+    pub(crate) fn set_goal_share(&mut self, goals: Option<&'n dyn blaze_solve::share::GoalShare>) {
         self.store.goals = goals;
     }
 
     /// The shared goals the last body's check took, in order (blaze-solve `GoalHit`).
-    pub fn goal_hits(&self) -> &[blaze_solve::share::GoalHit] {
+    pub(crate) fn goal_hits(&self) -> &[blaze_solve::share::GoalHit] {
         &self.store.goal_hits
     }
 
     /// How the head store meets a trait's members' needs (heads.rs `NeedsMet`).
-    pub fn set_needs(&mut self, needs: super::heads::NeedsMet) {
+    pub(crate) fn set_needs(&mut self, needs: super::heads::NeedsMet) {
         self.store.needs = needs;
     }
 
     /// How the store's world meets a head it lacks (front2 asks.rs, D161 step 3's seam): under
     /// `Once` the store's board is made now, from the store's per-body work allocator.
-    pub fn set_asks(&mut self, met: super::asks::AsksMet) -> Result<(), blaze_core::claim_table::ClaimError> {
+    pub(crate) fn set_asks(&mut self, met: super::asks::AsksMet) -> Result<(), blaze_core::claim_table::ClaimError> {
         self.store.asks = super::asks::Asks::of(met, self.store.work_alloc())?;
         Ok(())
     }
 
     /// The frozen heads the store files every head from (front2 tables/seeds.rs): it lowers none.
-    pub fn set_seeds(&mut self, seeds: Option<&'n dyn super::tables::seeds::HeadSeed<'n>>) {
+    pub(crate) fn set_seeds(&mut self, seeds: Option<&'n dyn super::tables::seeds::HeadSeed<'n>>) {
         self.store.seeds = seeds;
     }
 
     /// Capture the definitions the task evaluates, including its local bodies and callees.
-    pub fn record_const_texts(&mut self) {
+    pub(crate) fn record_const_texts(&mut self) {
         use super::tables::recorder::{Recorder, RecorderOpts};
         self.store.maps.const_text_reads = Some(Recorder::new(RecorderOpts { alloc: self.store.work_alloc() }));
     }
 
-    /// A pooled file job shares this world. Each subsequent body must receive
-    /// the defining-text reads even for values the job has already computed.
-    pub fn record_shared_const_texts(&mut self) {
-        let alloc = self.store.work_alloc();
-        self.store.maps.const_proofs.get_or_insert_with(|| super::heads::ConstProofs::new(alloc));
-        self.record_const_texts();
-    }
-
     /// The text reads for this body task. The engine places these on the defining files.
-    pub fn take_const_texts(&mut self) -> Result<Vec<super::tables::recorder::TableRead>, super::tables::recorder::ReadsFull> {
+    pub(crate) fn take_const_texts(&mut self) -> Result<Vec<super::tables::recorder::TableRead>, super::tables::recorder::ReadsFull> {
         // Without a recorder no reads can be certified. Report zero capacity to refuse the task.
         let reads = self.store.maps.const_text_reads.take()
             .ok_or(super::tables::recorder::ReadsFull { most: 0 })?;
@@ -413,7 +404,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
     /// Each head the store holds (a fn's, an ADT's, an impl's, a trait's, a constructor's), by
     /// checker key, in the store's order (callers sort): what a body's own store made for it.
-    pub fn each_held_head(&self, f: &mut dyn FnMut(u128)) {
+    pub(crate) fn each_held_head(&self, f: &mut dyn FnMut(u128)) {
         let s = &self.store;
         s.fns.keys().chain(s.adts.keys()).chain(s.impls.keys()).chain(s.trait_defs.loaded_keys()).chain(s.ctors.keys()).for_each(|k| f(k.0));
     }
@@ -549,20 +540,8 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     }
 
     /// Why the store's last seed failed, taken.
-    pub fn take_seed_error(&mut self) -> Option<super::tables::seeds::SeedError> {
+    pub(crate) fn take_seed_error(&mut self) -> Option<super::tables::seeds::SeedError> {
         self.store.seed_error.take()
-    }
-
-    /// The wants the store made by lowering (heads.rs `Store::lowered`).
-    pub fn lowered(&self) -> u32 {
-        self.store.lowered
-    }
-
-    /// The fn whose head filed opaque type `key` (heads.rs `Store::opaques`), if it is one: an
-    /// opaque's key is in no row of the key map, and its head is its fn's.
-    pub fn opaque_fn(&self, key: blaze_typeck::ItemKey) -> Option<blaze_typeck::ItemKey> {
-        // The default of a provided trait fn's `impl Trait` is that fn's (rpitit.rs `filed_as`).
-        self.store.opaques.get(&super::rpitit::filed_as(&self.store, key)).map(|&(fn_, _)| fn_)
     }
 
     /// Every body of the program's own crate, in key order (free fns, then each container's
@@ -604,13 +583,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// `Err(ChainError::Ambiguous { .. })`: multiple module mounts share that `(file, chain)`.
     pub fn body_by_chain(&mut self, file: u32, chain: ContentId) -> Result<Option<BodyRef<'n>>, ChainError<'n>> {
         self.chains()?.get(file, chain)
-    }
-
-    /// The body that declared a local item, when `key` is a body-local checker key. The
-    /// enclosing key is kept with the local head while its body is lowered, so callers can
-    /// attach facts of a body-local impl to the `BodyCheck` that publishes them.
-    pub fn local_body(&self, key: blaze_typeck::ItemKey) -> Option<blaze_typeck::ItemKey> {
-        self.store.locals.head(key).map(|head| head.enclosing)
     }
 
     /// The body's checker key, including a member's filed key rather than its container's.
@@ -1525,7 +1497,7 @@ fn lowering_errors<'a>(findings: &[super::body::BodyFinding], verdict: &mut Body
 }
 
 /// Diagnostic code emitted for `blaze-effects` contract violations and malformed effect marks.
-pub const EFFECT_CODE: &str = "effect";
+pub(crate) const EFFECT_CODE: &str = "effect";
 const CAPABILITY_IN_ROW: &str = "runtime capabilities `alloc`, `fs` and `net` belong in a `using (...)` clause. Reserve `/ {..}` for intrinsic effects";
 
 /// Maximum dependency-materialization rounds in [`run_effect_check_inner`] (rule 18: bounded progress).
@@ -2649,8 +2621,8 @@ fn project_effect_operands<'a>(
     output: Alloc<'a>,
 ) -> Result<crate::guarded::OwnedVec<'a, (blaze_typeck::typed_body::AirTy, Callback)>, blaze_build::BuildError> {
     use blaze_typeck::typed_body::{AirBodyBuilder, AirTy, CastKind, LocalKind, Operand, PortableTy, PortableTys, StmtKind, Value};
-    use blaze_own::{DropWith, LinearGuard};
-    use crate::guarded::OwnedVec;
+
+
     use blaze_build::BuildError;
     let bad = || BuildError::Malformed { what: "effect AIR call operand" };
     let mut callbacks = Vec::new();

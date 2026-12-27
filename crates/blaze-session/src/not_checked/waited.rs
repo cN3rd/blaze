@@ -12,7 +12,7 @@
 
 use blaze_drive::{Kind, Name};
 use blaze_ids::ContentId;
-use blaze_mem::{Frame, Tag};
+use blaze_mem::Frame;
 
 use super::CRATES_SHOWN;
 use crate::CliError;

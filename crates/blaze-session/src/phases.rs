@@ -19,26 +19,26 @@ const MOST: usize = 64;
 /// `.blaze/start.txt` by [`Phases`].
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub(crate) struct ExportProfile {
-    pub is_jit: bool,
-    pub front_ns: u64,
-    pub verify_ns: u64,
-    pub walk_ns: u64,
-    pub lto_ns: u64,
-    pub assemble_ns: u64,
-    pub link_ns: u64,
-    pub io_ns: u64,
-    pub launcher_ns: u64,
-    pub compiled: usize,
-    pub cached: usize,
-    pub edge_hits: usize,
-    pub unkeyed: usize,
-    pub stubs: usize,
+    pub(crate) is_jit: bool,
+    pub(crate) front_ns: u64,
+    pub(crate) verify_ns: u64,
+    pub(crate) walk_ns: u64,
+    pub(crate) lto_ns: u64,
+    pub(crate) assemble_ns: u64,
+    pub(crate) link_ns: u64,
+    pub(crate) io_ns: u64,
+    pub(crate) launcher_ns: u64,
+    pub(crate) compiled: usize,
+    pub(crate) cached: usize,
+    pub(crate) edge_hits: usize,
+    pub(crate) unkeyed: usize,
+    pub(crate) stubs: usize,
     pub lto_times: blaze_ladder::run::make_one::export_lto::ExportLtoTimes,
-    pub link_times: blaze_export::ExportLinkTimes,
-    pub phase_telemetry: Option<crate::code_pool::PhaseSnapshot>,
+    pub(crate) link_times: blaze_export::ExportLinkTimes,
+    pub(crate) phase_telemetry: Option<crate::code_pool::PhaseSnapshot>,
 }
 
-pub struct Phases {
+pub(crate) struct Phases {
     began: Instant,
     last: Instant,
     /// From the process's start (its exec) to the driver's: the loader, the runtime's
@@ -57,20 +57,20 @@ pub struct Phases {
     rows: [(&'static str, u64); MOST],
     len: usize,
     /// Inside the request: the machine's steps and each kind of effect performed, summed.
-    pub request: Effects,
+    pub(crate) request: Effects,
     /// The memory layer's system calls since the process began, when the frame's first chunk
     /// was taken ([`Phases::first_chunk`]).
     first_chunk: Option<Syscalls>,
     /// The same, when `main` began.
     at_main: Syscalls,
     /// The most each frame held over the request, once it answered.
-    pub frames: Option<crate::work::HighWater>,
+    pub(crate) frames: Option<crate::work::HighWater>,
     /// How many names worlds the request made (names.rs `world`: 0 or 1): an edit's check reads
     /// the crate list in place and makes none (D114 rule 1, graph_payload.rs).
-    pub worlds: u32,
+    pub(crate) worlds: u32,
     /// The records the request made, by kind, and the `CrateScope` records' sections: where
     /// the bytes written are (work.rs `answer_batch`).
-    pub records: byte_rows::Records,
+    pub(crate) records: byte_rows::Records,
     /// `blaze run`'s closing count of code records (run_parent.rs `Tally`), on every run that
     /// started its program: the proof a repeat made nothing (its error-stream line is quiet then).
     pub(crate) code_records: Option<crate::run_parent::RunTally>,
@@ -150,41 +150,41 @@ fn memory_line(f: &mut fmt::Formatter<'_>, label: &str, calls: &Syscalls) -> fmt
 
 /// Nanoseconds spent performing each kind of effect, and the machine's own steps.
 #[derive(Clone, Copy, Default)]
-pub struct Effects {
-    pub steps: u64,
-    pub gets: u64,
-    pub puts: u64,
-    pub runs: u64,
-    pub publish: u64,
-    pub prints: u64,
+pub(crate) struct Effects {
+    pub(crate) steps: u64,
+    pub(crate) gets: u64,
+    pub(crate) puts: u64,
+    pub(crate) runs: u64,
+    pub(crate) publish: u64,
+    pub(crate) prints: u64,
     /// `prints` by part (main.rs `draw`): what the drawing does with each finding is named,
     /// not guessed (rule 17).
-    pub print_parts: PrintParts,
-    pub write_last: u64,
+    pub(crate) print_parts: PrintParts,
+    pub(crate) write_last: u64,
 }
 
 /// The parts of the drawing, in the order it does them (ns).
 #[derive(Clone, Copy, Default)]
-pub struct PrintParts {
+pub(crate) struct PrintParts {
     /// Each finding's words and file said, then each placed in its file with its id
     /// (print.rs `list`, fix.rs `lengths`).
-    pub listing: u64,
+    pub(crate) listing: u64,
     /// The findings sorted by cause: the waited grouped by root, the counted kept.
-    pub grouping: u64,
+    pub(crate) grouping: u64,
     /// The note lines: failures, causes, items and tasks not checked.
-    pub notes: u64,
+    pub(crate) notes: u64,
     /// The code's findings drawn, each file read again.
-    pub findings: u64,
+    pub(crate) findings: u64,
     /// The failures drawn last, with the count under each.
-    pub roots: u64,
+    pub(crate) roots: u64,
 }
 
 impl Phases {
-    pub fn began(&self) -> Instant {
+    pub(crate) fn began(&self) -> Instant {
         self.began
     }
 
-    pub fn new() -> Phases {
+    pub(crate) fn new() -> Phases {
         let now = Instant::now();
         Phases {
             began: now,
@@ -217,7 +217,7 @@ impl Phases {
     }
 
     /// Resets the phase ledger for the next request in a resident daemon.
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         let now = Instant::now();
         self.began = now;
         self.last = now;
@@ -248,7 +248,7 @@ impl Phases {
     /// Stretches of `kind` that ran on threads other than this one (a pool's tasks on its
     /// workers), their spread: counted beside the phases when the profile reconciles against
     /// the process. A stretch on this thread is inside a phase already and is never given here.
-    pub fn worked_used(&mut self, kind: &'static str, spread: &blaze_mem::meter::Spread) {
+    pub(crate) fn worked_used(&mut self, kind: &'static str, spread: &blaze_mem::meter::Spread) {
         let at = match self.beside[..self.beside_len].iter().position(|row| row.0 == kind) {
             Some(at) => at,
             None if self.beside_len < MOST_BESIDE => {
@@ -265,75 +265,27 @@ impl Phases {
 
     /// [`Phases::mark`], and the bytes of the command's `frame` taken since the last phase
     /// marked so are the phase's.
-    pub fn mark_in(&mut self, name: &'static str, frame: &blaze_mem::Frame) {
+    pub(crate) fn mark_in(&mut self, name: &'static str, frame: &blaze_mem::Frame) {
         let row = self.len.min(MOST - 1);
         self.mark(name);
         let used = frame.used();
-        self.held.phases[row] += (used.saturating_sub(self.held.phase_at) as u64);
+        self.held.phases[row] += used.saturating_sub(self.held.phase_at) as u64;
         self.held.phase_at = used;
         self.held.seen = (used, frame.reserved());
     }
 
-    /// The bytes of the command's `frame` taken since the last call, and the main thread's time
-    /// since it, are `kind`'s: an effect performed, a task run here, the machine's step. Called
-    /// at every boundary inside the request, so the kinds' rows sum to the request's.
-    pub fn took(&mut self, kind: &'static str, frame: &blaze_mem::Frame) {
-        let now = Instant::now();
-        let ns = self.held.kind_since.map_or(0, |since| nanos(now.duration_since(since)));
-        self.held.kind_since = Some(now);
-        let used = frame.used();
-        let bytes = (used.saturating_sub(self.held.kind_at) as u64);
-        self.held.kind_at = used;
-        self.held.seen = (used, frame.reserved());
-        self.charge(kind, bytes, ns);
-    }
-
-    /// A pooled task of `kind` took `ns` on its worker: a row beside the main thread's, with no
-    /// bytes of the command's frame (a pooled task works in its own).
-    pub fn worked(&mut self, kind: &'static str, ns: u64) {
-        self.charge(kind, 0, ns);
-    }
-
-    /// The times `kind` was charged ([`Phases::took`], [`Phases::worked`]): 0 for one never seen.
-    pub fn times(&self, kind: &'static str) -> u64 {
-        self.held.kinds[..self.held.len].iter().find(|row| row.0 == kind).map_or(0, |row| row.2)
-    }
-
-    fn charge(&mut self, kind: &'static str, bytes: u64, ns: u64) {
-        let at = match self.held.kinds[..self.held.len].iter().position(|row| row.0 == kind) {
-            Some(at) => at,
-            None if self.held.len < MOST_KINDS => {
-                self.held.kinds[self.held.len].0 = kind;
-                self.held.len += 1;
-                self.held.len - 1
-            }
-            None => MOST_KINDS - 1,
-        };
-        let row = &mut self.held.kinds[at];
-        row.1 += bytes;
-        row.2 += 1;
-        row.3 += ns;
-    }
-
-    /// The frame's first chunk is taken: marks it as a phase and keeps the memory layer's calls
-    /// so far.
-    pub fn first_chunk(&mut self) {
-        self.mark("frame's first chunk");
-        self.first_chunk = Some(blaze_mem::syscalls::snapshot());
-    }
-
-    pub fn now(&self) -> Instant {
+    pub(crate) fn now(&self) -> Instant {
         Instant::now()
     }
 
     /// Nanoseconds since `from`.
-    pub fn since(&self, from: Instant) -> u64 {
+    pub(crate) fn since(&self, from: Instant) -> u64 {
         nanos(from.elapsed())
     }
 
     /// The phase `name` ended now: it took the time since the last mark. Past [`MOST`] the
     /// phase is added to the last row (named by a bound, never dropped).
-    pub fn mark(&mut self, name: &'static str) {
+    pub(crate) fn mark(&mut self, name: &'static str) {
         let now = Instant::now();
         let ns = nanos(now.duration_since(self.last));
         self.last = now;
@@ -378,7 +330,7 @@ impl Phases {
     }
 
     /// Nanoseconds since `main` began.
-    pub fn in_main(&self) -> u64 {
+    pub(crate) fn in_main(&self) -> u64 {
         self.since(self.began)
     }
 

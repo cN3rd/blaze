@@ -22,6 +22,7 @@ use core::alloc::Allocator;
 use core::fmt;
 use core::marker::PhantomData;
 use core::num::NonZeroU32;
+#[cfg(test)]
 use core::ops::Range;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -112,15 +113,18 @@ pub(crate) struct Claims<'p> {
 }
 
 impl<'p> Claims<'p> {
+    #[cfg(test)]
     /// The chunks a [`Schedule::plan`] wrote.
     pub(crate) fn new(starts: &'p [usize]) -> Claims<'p> {
         Claims { starts, next: AtomicUsize::new(0) }
     }
 
+    #[cfg(test)]
     pub(crate) fn chunks(&self) -> usize {
         self.starts.len().saturating_sub(1)
     }
 
+    #[cfg(test)]
     /// The next chunk and its tasks, or `None` once all are claimed. Each chunk is claimed once;
     /// one claimer's chunks ascend.
     pub(crate) fn claim(&self) -> Option<(usize, Range<usize>)> {
@@ -144,6 +148,7 @@ pub(crate) struct Piece {
 }
 
 impl Piece {
+    #[cfg(test)]
     /// A chunk no claimer took (a stop came first): it added nothing.
     pub(crate) const UNCLAIMED: Piece = Piece { claimer: usize::MAX, ran: 0, done: 0, made: 0, owed: 0 };
 }
@@ -161,6 +166,7 @@ pub(crate) enum PoolPlant {
 
 impl Plants for PoolPlant {}
 
+#[cfg(test)]
 /// The claimers' lists (`parts`, each its chunks' items in the order it claimed them) as one
 /// list in chunk order, which is task order: left in `parts[0]`, the others emptied. `pieces` is
 /// one a chunk, in chunk order, `count` its items in this list. Nothing moves when the claimers'
@@ -333,12 +339,6 @@ impl<'c, S: Schedule> Workers<'c, S> {
     /// Each task's time on its worker in the last [`Pool::run`], in the order of its tasks.
     pub(crate) fn times(&self) -> &[u64] {
         &self.times
-    }
-
-    /// What each task used on its worker in the last [`Pool::run`], in the order of its tasks
-    /// (D169): beside [`Workers::times`].
-    pub(crate) fn used(&self) -> &[Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>] {
-        &self.used
     }
 
     /// Every task's use over every [`Pool::run`] so far: its sum, each counter's most, how many.

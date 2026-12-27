@@ -48,7 +48,7 @@ const MOST_OWNERS: usize = 64;
 /// A fn row's path as data: its key, the path text, and where the item's own identifier
 /// starts in it. Made only by [`RowPath::of`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RowPath {
+pub(crate) struct RowPath {
     key: ItemKey,
     text: Box<str>,
     /// The byte offset of the item's own segment in `text` (after the last owner's `::`).
@@ -59,12 +59,12 @@ pub struct RowPath {
 /// owner) is named by nothing the program declares and is of no kind a segment is written
 /// for. Refused by name (rule 3), never printed from the key.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NoRowPath {
+pub(crate) struct NoRowPath {
     /// The row's item.
-    pub item: ItemShown,
+    pub(crate) item: ItemShown,
     /// The item whose segment has no name.
-    pub at: ItemShown,
-    pub why: &'static str,
+    pub(crate) at: ItemShown,
+    pub(crate) why: &'static str,
 }
 
 impl fmt::Display for NoRowPath {
@@ -76,7 +76,7 @@ impl fmt::Display for NoRowPath {
 impl RowPath {
     /// The row path of checker key `k`: its own name, then its owners' up to a module-level
     /// item, each from what declares it. `Err`: a segment no declaration names.
-    pub fn of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> Result<RowPath, NoRowPath> {
+    pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> Result<RowPath, NoRowPath> {
         let refuse_at = |at: ItemKey, why: &'static str| NoRowPath { item: ItemShown::of(names, keys, k), at: ItemShown::of(names, keys, at), why };
         // The segments from the item outward.
         let mut segments: Vec<String> = Vec::new();
@@ -160,22 +160,18 @@ impl RowPath {
         RowPath { key, text: text.into_boxed_str(), own }
     }
 
-    pub fn key(&self) -> ItemKey {
-        self.key
-    }
-
     /// The whole path, as a row holds it and a message prints it.
-    pub fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         &self.text
     }
 
     /// The item's own identifier as its declaration writes it: the data a foreign fn's symbol
     /// and an intrinsic's table name are read from.
-    pub fn ident(&self) -> &str {
+    pub(crate) fn ident(&self) -> &str {
         self.text.get(self.own..).unwrap_or_default()
     }
 
-    pub fn into_text(self) -> Box<str> {
+    pub(crate) fn into_text(self) -> Box<str> {
         self.text
     }
 }
@@ -224,7 +220,7 @@ pub(crate) fn row_path_of<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, k: Ite
 /// THE printer of a fn's name in a message (check.rs `item_shown`, reach.rs `fn_shown` and lazy
 /// fill.rs `shown` call it): its row path when one is built, else its [`ItemShown`] (its path
 /// or that none is known, and its key in hex). Never a key's `Debug`.
-pub fn shown_name<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> String {
+pub(crate) fn shown_name<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> String {
     match RowPath::of(names, keys, store, k) {
         Ok(p) => p.into_text().into_string(),
         Err(no) => no.item.to_string(),
@@ -233,7 +229,7 @@ pub fn shown_name<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'
 
 /// The item's own name in a message (a type's spelling, `Result<Out, Missing>`): its row path's
 /// identifier, else its [`ItemShown`].
-pub fn shown_ident<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> String {
+pub(crate) fn shown_ident<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> String {
     match RowPath::of(names, keys, store, k) {
         Ok(p) => p.ident().to_string(),
         Err(no) => no.item.to_string(),
@@ -271,7 +267,7 @@ pub fn fill_error_shown<'n, S: NamesSource<'n>>(names: S, keys: &Keys, e: &FillE
 
 /// A [`Gap`]'s text with the items it names by path: `WhereConst`, `CtorFn` and `Fill`, whose
 /// `Display` prints bare keys; every other gap as its `Display` says it.
-pub fn gap_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap) -> String {
+pub(crate) fn gap_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap) -> String {
     match g {
         Gap::WhereConst(k) => format!("item {} has a `where const` condition, not yet a checker clause", ItemShown::of(r.names, &*r.keys, *k)),
         Gap::CtorFn(k) => format!("the constructor fn {} is in no variant of its type's head", ItemShown::of(r.names, &*r.keys, *k)),
@@ -293,7 +289,7 @@ pub fn gap_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap) -> Str
 /// [`shown_name`], and why; never the left-out fn's own name, a count, or a refused impl's
 /// `file:line` and question (each splits one cause into many). A const term with no value by
 /// its site and why (not its range or body); every other gap by [`gap_shown`].
-pub fn gap_split<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap) -> String {
+pub(crate) fn gap_split<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap) -> String {
     match g {
         Gap::RefusedImpl { impl_, why, .. } => format!("the impl {}: {why}", ItemShown::of_lib(r.names, *impl_)),
         Gap::UnreadImpl(k, why) => format!("the impl {} (unread as written): {why}", ItemShown::of_lib(r.names, *k)),
@@ -305,6 +301,6 @@ pub fn gap_split<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap) -> Str
 
 /// `CheckFail::Head`'s text with the body that needed the head and every item by path:
 /// `checking <owner>: <the head error, by paths>` (its `Display` prints both by key).
-pub fn head_fail_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, e: &HeadError) -> String {
+pub(crate) fn head_fail_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, e: &HeadError) -> String {
     format!("checking {}: {}", shown_name(r.names, &*r.keys, &*r.store, owner), head_error_shown(r.names, e))
 }

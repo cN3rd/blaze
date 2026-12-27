@@ -40,11 +40,11 @@ use super::check::{Records, answer_impls};
 use super::keys::{MemberKind, opaque_key};
 
 /// The lang item std's `Termination` trait is declared as (`#[lang = "termination"]`).
-pub const TERMINATION_LANG: &str = "termination";
+pub(crate) const TERMINATION_LANG: &str = "termination";
 
 /// How the launcher enters one test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EntryShape {
+pub(crate) enum EntryShape {
     /// The test returns `()`: the fn is its own entry.
     Direct,
     /// The test returns `output` (a type of the records' table, `Store::tys`, which the
@@ -55,7 +55,7 @@ pub enum EntryShape {
 
 /// A test function whose entry this front end does not make, by name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TestEntryRefusal {
+pub(crate) enum TestEntryRefusal {
     /// The store holds no head for the test fn (its lowering did not make one).
     NoHead { test: LibKey },
     /// A member of an impl or a trait: "free functions" only.
@@ -105,7 +105,7 @@ impl core::fmt::Display for TestEntryRefusal {
 /// needs no impl index, which every caller shares (rule 30): [`entry_shape`] for the suite, and
 /// blaze-ladder run/special/test_roots.rs for one test's roots under the lazy parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HeadShape {
+pub(crate) enum HeadShape {
     /// It returns `()`: the fn is its own entry ([`EntryShape::Direct`]).
     Unit,
     /// It returns `output`, a non-opaque type: its entry is the report shim, whose `report` fn
@@ -116,7 +116,7 @@ pub enum HeadShape {
 /// The head-only half of the entry rule of the test fn `test` (library key; `key` its checker
 /// key), whose head is in `store`: a free, monomorphic fn taking no arguments, returning `()`
 /// or a type that is not opaque. Each refusal by name.
-pub fn head_shape(store: &super::heads::Store<'_>, test: LibKey, key: ItemKey) -> Result<HeadShape, TestEntryRefusal> {
+pub(crate) fn head_shape(store: &super::heads::Store<'_>, test: LibKey, key: ItemKey) -> Result<HeadShape, TestEntryRefusal> {
     let (output, params, inputs, member) = {
         let head = store.fns.get(&key).ok_or(TestEntryRefusal::NoHead { test })?;
         (head.output, head.parent + head.own, u32::try_from(head.inputs.len()).unwrap_or(u32::MAX), head.container.is_some())
@@ -155,7 +155,7 @@ pub fn head_shape(store: &super::heads::Store<'_>, test: LibKey, key: ItemKey) -
 /// The entry of the test fn `test` (library key; `key` its checker key), whose body was just
 /// lowered (so its head is in the store): read from its head alone ([`head_shape`]), the
 /// `report` fn resolved through the checker's own impl index.
-pub fn entry_shape(r: &mut Records<'_, '_>, test: LibKey, key: ItemKey) -> Result<EntryShape, TestEntryRefusal> {
+pub(crate) fn entry_shape(r: &mut Records<'_, '_>, test: LibKey, key: ItemKey) -> Result<EntryShape, TestEntryRefusal> {
     let output = match head_shape(&*r.store, test, key)? {
         HeadShape::Unit => return Ok(EntryShape::Direct),
         HeadShape::Returns(output) => output,

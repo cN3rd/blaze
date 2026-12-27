@@ -73,6 +73,7 @@ pub(crate) struct Asking<'r> {
 }
 
 impl Asking<'_> {
+    #[cfg(test)]
     /// Nothing asks: a test's run, or `why`.
     pub(crate) const NONE: Asking<'static> = Asking { requests: None, every: None, plant: Plant::None };
 }
@@ -346,6 +347,7 @@ impl Drop for CoordinatorGuard<'_> {
 }
 
 impl<'b> ActivityGuard<'b> {
+    #[cfg(test)]
     /// Handle for updating this live sub-activity's label in place while it runs.
     #[inline]
     pub(crate) fn handle(&self) -> SlotHandle<'b> {
@@ -355,6 +357,7 @@ impl<'b> ActivityGuard<'b> {
         }
     }
 
+    #[cfg(test)]
     /// Updates this live sub-activity's label in place without altering its start time.
     /// Zero-alloc, zero-lock no-op when unwatched.
     #[inline]
@@ -458,6 +461,7 @@ impl<'r> Board<'r> {
         self.slots_active.swap(active, Ordering::AcqRel)
     }
 
+    #[cfg(test)]
     /// Whether live task slots are currently being tracked.
     pub(crate) fn is_watched(&self) -> bool {
         self.slots_active.load(Ordering::Relaxed)
@@ -499,7 +503,7 @@ impl<'r> Board<'r> {
         counts.known.fetch_add(known, Ordering::AcqRel);
         counts.phase_from.store(now.saturating_add(1), Ordering::Release);
         const { assert!(STAGES <= 255) };
-        let index = (stage.index() as u8);
+        let index = stage.index() as u8;
         self.stage.store(index + 1, Ordering::Release);
         PhaseMark { stage, started: counts.started.load(Ordering::Acquire), done: counts.done.load(Ordering::Acquire), refused: counts.refused.load(Ordering::Acquire) }
     }
@@ -695,6 +699,7 @@ impl<'b> Running<'b> {
         }
     }
 
+    #[cfg(test)]
     /// Updates this task's live status label in place without altering its start time.
     /// Zero-alloc, zero-lock no-op when unwatched.
     #[inline]
@@ -836,7 +841,7 @@ pub(crate) fn write_status(board: &Board<'_>, heading: Heading, now: u64, into: 
         for one in longest.iter().flatten() {
             writeln!(into, "did not stop: `{}` (running {} s)", one.label.as_str(), Secs(now.saturating_sub(one.from_ns)))?;
         }
-        let unnamed = count.saturating_sub((longest.iter().flatten().count() as u64));
+        let unnamed = count.saturating_sub(longest.iter().flatten().count() as u64);
         if unnamed > 0 {
             writeln!(into, "did not stop: {unnamed} more task(s) not named (past the {LONGEST} longest)")?;
         }

@@ -83,7 +83,6 @@ use blaze_own::{Alloc, cap::Vec};
 use blaze_scope::expanded_blocks::{ExpansionBlocks, WRAP_OPEN, expansion_block_name, expansion_blocks};
 use blaze_scope::task::key_of;
 
-use crate::guarded::Covariant;
 
 /// Where the names written in one block scope of a body are read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,14 +101,14 @@ pub enum ScopeAt {
 
 impl ScopeAt {
     /// The module a name written in the block, not one of its own items, is read at.
-    pub fn module(self) -> LibKey {
+    pub(crate) fn module(self) -> LibKey {
         match self {
             ScopeAt::Own(m) | ScopeAt::Inherits(m) | ScopeAt::Unfiled(m) => m,
         }
     }
 
     /// The block's own module, where its module-making items are; `None` when it has none.
-    pub fn own(self) -> Option<LibKey> {
+    pub(crate) fn own(self) -> Option<LibKey> {
         match self {
             ScopeAt::Own(m) => Some(m),
             ScopeAt::Inherits(_) | ScopeAt::Unfiled(_) => None,
@@ -124,26 +123,19 @@ impl ScopeAt {
 /// (blaze-scope body_scope.rs) holds each block's scope by the same module key (the one
 /// `make_blocks` names both).
 #[derive(Clone, Copy, Debug)]
-pub enum BlockNames<'r, 'a> {
+pub(crate) enum BlockNames<'r, 'a> {
     Modules,
     /// The body's `BodyScope` record as the store holds it, read in place.
     Bodies(&'r blaze_scope::body_scope::BodyScopeView<'a>),
 }
 
 impl BlockNames<'_, '_> {
-    /// The strategy this answers by.
-    pub fn strategy(self) -> blaze_scope::surface::BlockScopes {
-        match self {
-            BlockNames::Modules => blaze_scope::surface::BlockScopes::Modules,
-            BlockNames::Bodies(_) => blaze_scope::surface::BlockScopes::Bodies,
-        }
-    }
 }
 
 /// The direct binding of `name` in `ns` in the block whose module is `module`, before its globs:
 /// the outer option says whether the block's scope was read (`None`: the block is no module of
 /// the names under `Modules`, or no block of the body under `Bodies`: a gap, never "unbound").
-pub fn block_binding<'n, S: super::source::NamesSource<'n>>(
+pub(crate) fn block_binding<'n, S: super::source::NamesSource<'n>>(
     names: S,
     blocks: BlockNames<'_, '_>,
     module: LibKey,
@@ -174,7 +166,7 @@ pub(super) fn direct_name_in<'a, 'n, S: super::source::NamesSource<'n>>(
     name: &'a str,
     ns: crate::resolve::Ns,
     depth: u32,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
     names: S,
     blocks: BlockNames<'_, '_>,
 ) -> Result<Option<super::glob_uses::UseAt<'a>>, super::locals::LocalGap> {
@@ -431,7 +423,7 @@ pub enum Planted {
 
 /// Why a body's scope table was not built, naming the rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScopeRefused {
+pub(crate) enum ScopeRefused {
     /// A row of the lowered record did not read (a record whose bytes are wrong).
     Record(TextAt),
     /// A scope's `{` is no brace group of the scan of the text that wrote it: the lowering and
@@ -446,7 +438,7 @@ pub enum ScopeRefused {
 
 impl ScopeRefused {
     /// The refusal's words (a front2 `Why::Unsupported` form).
-    pub fn form(self) -> &'static str {
+    pub(crate) fn form(self) -> &'static str {
         match self {
             ScopeRefused::Record(_) => "a lowered body whose scope rows do not read",
             ScopeRefused::ScopeNotScanned { .. } => {
@@ -475,14 +467,14 @@ impl From<blaze_zir::body::BadRow> for ScopeRefused {
 /// A body's scope table: per lowered scope (by `ScopeId`), where its names are read, and the
 /// hand block of the body's scan it is (`None` for the outermost scope and a block an
 /// expansion wrote).
-pub struct ScopeTable {
-    pub scopes: Vec<ScopeAt>,
-    pub hand_blocks: Vec<Option<u32>>,
+pub(crate) struct ScopeTable {
+    pub(crate) scopes: Vec<ScopeAt>,
+    pub(crate) hand_blocks: Vec<Option<u32>>,
 }
 
 impl ScopeTable {
     /// Where the names of scope `s` are read; `None` for a scope the body does not have.
-    pub fn at(&self, s: u32) -> Option<ScopeAt> {
+    pub(crate) fn at(&self, s: u32) -> Option<ScopeAt> {
         self.scopes.as_slice().get(u32_idx(s)).copied()
     }
 }
@@ -543,7 +535,7 @@ pub(super) struct HandBlocks<'a> {
 }
 
 /// Owned counterpart of [`HandBlocks`] returned by `Locals::body_block_modules`.
-pub enum OwnedHandBlocks {
+pub(crate) enum OwnedHandBlocks {
     /// Module keys in the names library's block order.
     Library {
         body: LibKey,
@@ -679,7 +671,7 @@ pub(super) fn head_call(nested: &Nested, start: u32) -> Option<u32> {
 /// `body_module`, the scan of its item's text `nested`, and each scanned block's module
 /// (`blaze_scope::blocks::block_modules`), `None` when the body is no item or member of the
 /// library (a local item's own body). `alloc` holds the table and the expansions' scans.
-pub fn build<'a>(
+pub(crate) fn build<'a>(
     krate: CrateItemKey,
     body_module: LibKey,
     view: &ZirBodyView<'_>,

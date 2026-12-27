@@ -8,7 +8,7 @@
 
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::cap::Vec;
-use crate::guarded::{Covariant, dedup_sorted};
+use crate::guarded::dedup_sorted;
 use blaze_scope::names_cells::NameCell;
 use blaze_scope::names_cells::CellSink as _;
 use blaze_surface::Namespace;
@@ -109,7 +109,7 @@ fn ten_thousand_lookups_of_thirty_seven_names_derive_thirty_seven_keys() {
     }
     owned.leave();
     assert_eq!(owned.binding_keys_derived(), 37, "the owned recorder: one key a distinct read");
-    let alloc = a();
+    let _alloc = a();
     let mut kept = Vec::new();
     crate::must_ok(owned.reads_of(owner, &mut |one| { kept.push(one) }), "its reads");
     assert_eq!(&kept[..], &mine[..], "the owned recorder's cells equal the recorder's");
@@ -129,7 +129,7 @@ fn a_mixed_tape_finishes_as_the_whole_tape_sorted() {
         if planted {
             r.plant_drop(dropped);
         }
-        let alloc = a();
+        let _alloc = a();
         let mut oracle = Vec::new();
         for _ in 0..len {
             let read = read_of(crate::must_ok(u32::try_from(tape.below(u64::from(pool), "read")), "read below pool"));

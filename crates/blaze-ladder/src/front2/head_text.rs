@@ -13,7 +13,7 @@
 /// `text` after its leading whitespace, comments (`//..`, `/*..*/` nested) and outer attributes
 /// (`#[..]`, brackets balanced, string literals skipped). A text that ends inside one of them
 /// is returned empty: there is no head after it.
-pub fn after_outer_trivia(text: &str) -> &str {
+pub(crate) fn after_outer_trivia(text: &str) -> &str {
     let b = text.as_bytes();
     let mut i = 0;
     loop {

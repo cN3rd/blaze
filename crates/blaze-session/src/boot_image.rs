@@ -35,7 +35,7 @@ use blaze_code::place::{At, PlaceError, Words};
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol as CodeSymbol, Target};
 use blaze_tier::record::{FormError, RecordView, place_resolved, read as read_record};
 use blaze_code::tls::{CAP as TLS_CAP, DESC_BYTES as TLS_DESC_BYTES, ROW_BYTES as TLS_ROW_BYTES};
-use blaze_code::unwind::{self, UnwindError};
+use blaze_code::unwind::UnwindError;
 use blaze_core::{Driver, Mapping};
 use blaze_emit::Isa;
 use foldhash::fast::FixedState as BuildKeyHasher;
@@ -1667,7 +1667,7 @@ fn collect_outside(
         slots: &SymbolIndices,
         statics: &SymbolIndices,
         table: &mut OutsideTable<'_>,
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> Result<(), BootImageError> {
         let sym = target.symbol.0;
         if !target.space.is_outside() || slots.contains_key(&sym) || statics.contains_key(&sym) {
@@ -2467,7 +2467,7 @@ pub(crate) fn materialize_record(
     bytes: &[u8],
 ) -> Result<(), BootImageError> {
     let path = record_path(record);
-    if let Some(mapping) = mapped_record( records_dir, &path, (bytes.len() as u64))? {
+    if let Some(mapping) = mapped_record( records_dir, &path, bytes.len() as u64)? {
         // An intact header does not certify the code pages under this name.
         if mapping.bytes() != bytes {
             return Err(BootImageError::DigestMismatch);
@@ -2531,7 +2531,7 @@ mod tests {
         ImageKey, ImageView, Isa, LentError, ManifestRole, NONE_U32, Namespace, OWN_CODE, OWN_RELRO,
         OptOverride, ParentError, Path, ReservedTag, Row, SLOT_FLAG_NO_TIERUP,
         SLOT_FLAG_OPT, Scratch, Space, StartHead, StoreError, Symbol, Target, UnifiedExtentManifest,
-        build_from_groups_with_opt, build_image, build_image_par, find_and_materialize, guard,
+        build_from_groups_with_opt, build_image, build_image_par, find_and_materialize,
         load_cas, manifest_target, materialize_record, probe_cas, read_record, read_u32,
         rebase_buffers, record_file_name, record_path, save_cas,
     };

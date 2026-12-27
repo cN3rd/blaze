@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::status::JitTier;
 
-pub trait JitDock {
+pub(crate) trait JitDock {
     fn wants_labels(&self) -> bool;
     fn handles_jit_ui(&self) -> bool;
     fn set_total_workers(&mut self, total: u16);
@@ -18,7 +18,7 @@ pub trait JitDock {
 }
 
 /// Child streams are inherited directly; the old terminal-owning split pane is gone.
-pub struct NoopJitDock;
+pub(crate) struct NoopJitDock;
 
 impl JitDock for NoopJitDock {
     fn wants_labels(&self) -> bool {

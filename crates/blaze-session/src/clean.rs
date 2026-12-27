@@ -44,7 +44,7 @@ use std::path::{Path, PathBuf};
 /// ([`CHECKOUT_ENTRIES`]), so a file a writer names is one `clean` knows: a new one is a new
 /// variant, which the exhaustive `name` match makes the writer and `clean` agree on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CheckoutEntry {
+pub(crate) enum CheckoutEntry {
     /// `profile.txt`: the check's profile (print.rs `PROFILE`).
     Profile,
     /// `start.txt`: the start's profile, written after every `run` and `test` (engine_start.rs
@@ -69,7 +69,7 @@ pub enum CheckoutEntry {
 }
 
 impl CheckoutEntry {
-    pub const ALL: [CheckoutEntry; 10] = [
+    pub(crate) const ALL: [CheckoutEntry; 10] = [
         CheckoutEntry::Answer,
         CheckoutEntry::At,
         CheckoutEntry::Cookies,
@@ -83,7 +83,7 @@ impl CheckoutEntry {
     ];
 
     /// Its name in `.blaze`.
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             CheckoutEntry::Profile => blaze_paths::checkout::names::PROFILE,
             CheckoutEntry::Start => blaze_paths::checkout::names::START,
@@ -100,7 +100,7 @@ impl CheckoutEntry {
 
     /// Its path beneath the checkout: [`CHECKOUT_STATE`], `/`, [`CheckoutEntry::name`] (a test
     /// holds every one so).
-    pub const fn path(self) -> &'static str {
+    pub(crate) const fn path(self) -> &'static str {
         match self {
             CheckoutEntry::Profile => blaze_paths::checkout::PROFILE,
             CheckoutEntry::Start => blaze_paths::checkout::START,
@@ -118,7 +118,7 @@ impl CheckoutEntry {
 
 /// The names [`CheckoutEntry::ALL`] gives: any other name under a checkout's `.blaze` is not
 /// blaze's, and the clean is refused.
-pub const CHECKOUT_ENTRIES: [&str; CheckoutEntry::ALL.len()] = {
+pub(crate) const CHECKOUT_ENTRIES: [&str; CheckoutEntry::ALL.len()] = {
     let mut names = [""; CheckoutEntry::ALL.len()];
     let mut i = 0;
     while i < names.len() {
@@ -134,25 +134,25 @@ pub const CHECKOUT_ENTRIES: [&str; CheckoutEntry::ALL.len()] = {
 const LEGACY_V2_DIR: &str = "v2";
 
 /// The checkout's state, beneath the checkout.
-pub const CHECKOUT_STATE: &str = blaze_paths::checkout::STATE;
+pub(crate) const CHECKOUT_STATE: &str = blaze_paths::checkout::STATE;
 
 /// The store root, beneath the home: `.blaze/` and plain_place.rs `STORE_ROOT` (a test holds
 /// them equal); this blaze's store is the folder of its forms in it (`STORE_DIR`).
-pub const HOME_STORE: &str = blaze_paths::home::STORE;
+pub(crate) const HOME_STORE: &str = blaze_paths::home::STORE;
 
 // The derived per-user cache folders `--all` removes besides [`HOME_STORE`] are layout.rs's
 // `Scope::All` rows (one table, rule 30); `toolchain` and `sources`, fetched upstream, are kept.
 
 /// How deep a removed tree may go below the folder removed.
-pub const DEPTH_MOST: u32 = 8;
+pub(crate) const DEPTH_MOST: u32 = 8;
 
 /// The most bytes a cache directory tag is read at: blaze's is under 200.
-pub const TAG_MOST: u64 = 4096;
+pub(crate) const TAG_MOST: u64 = 4096;
 
 /// Why `blaze clean` refused, naming the path (rule 19). Paths are the checkout's (beneath
 /// it) or the home's (beneath its `.blaze`), as [`Place`] says.
 #[derive(Debug)]
-pub enum CleanError {
+pub(crate) enum CleanError {
     /// `--store` with no `HOME`: the store is beneath it.
     NoHome,
     /// The home could not be opened.
@@ -175,7 +175,7 @@ pub enum CleanError {
 
 /// Which tree a path is beneath.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Place {
+pub(crate) enum Place {
     /// The checkout (the folder `blaze clean` was given, or the one it started in).
     Checkout,
     /// blaze's folder in the home, `<HOME>/.blaze`.
@@ -223,27 +223,27 @@ impl From<io::Error> for CleanError {
 /// A folder shown to be blaze's ([`checkout_state`], [`store`]): the one value [`remove`]
 /// takes (rule 76), so nothing is removed that was not checked first.
 #[derive(Debug)]
-pub struct Found {
-    pub place: Place,
-    pub path: PathBuf,
+pub(crate) struct Found {
+    pub(crate) place: Place,
+    pub(crate) path: PathBuf,
 }
 
 /// One folder removed: its path beneath its [`Place`], and what it held.
 #[derive(Debug)]
-pub struct Removed {
-    pub place: Place,
-    pub path: PathBuf,
+pub(crate) struct Removed {
+    pub(crate) place: Place,
+    pub(crate) path: PathBuf,
     /// Files and links unlinked.
-    pub files: u64,
+    pub(crate) files: u64,
     /// Their lengths together.
-    pub bytes: u64,
+    pub(crate) bytes: u64,
 }
 
 /// The line `blaze clean` prints for a folder removed: `lead` is what comes before the path
 /// (the checkout as given and a `/`, or the home and `/.blaze/`).
-pub struct Said<'a> {
-    pub lead: &'a str,
-    pub removed: &'a Removed,
+pub(crate) struct Said<'a> {
+    pub(crate) lead: &'a str,
+    pub(crate) removed: &'a Removed,
 }
 
 impl fmt::Display for Said<'_> {
@@ -258,10 +258,10 @@ impl fmt::Display for Said<'_> {
 /// "removed <lead>v2/store/f4s2, a store of another blaze's forms: <n> files, <bytes> bytes
 /// freed"; the legacy layout's "removed the format 4 store's files directly in <lead>v2/store:
 /// ...".
-pub struct SaidOther<'a> {
-    pub lead: &'a str,
-    pub legacy: bool,
-    pub removed: &'a Removed,
+pub(crate) struct SaidOther<'a> {
+    pub(crate) lead: &'a str,
+    pub(crate) legacy: bool,
+    pub(crate) removed: &'a Removed,
 }
 
 impl fmt::Display for SaidOther<'_> {
@@ -277,9 +277,9 @@ impl fmt::Display for SaidOther<'_> {
 
 /// The line `blaze clean` (no `--store`) prints when the home's store root is not shown
 /// blaze's: the checkout was cleaned, the root was not looked into.
-pub struct NotLooked<'a> {
-    pub path: &'a Path,
-    pub why: &'static str,
+pub(crate) struct NotLooked<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) why: &'static str,
 }
 
 impl fmt::Display for NotLooked<'_> {
@@ -289,7 +289,7 @@ impl fmt::Display for NotLooked<'_> {
 }
 
 /// What `blaze clean` prints when no folder was there to remove.
-pub const NOTHING: &str = "nothing to remove";
+pub(crate) const NOTHING: &str = "nothing to remove";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CleanOpts<'a> {
@@ -432,7 +432,7 @@ fn walk(base: &Path, row: &crate::layout::Row) -> Result<Option<Found>, CleanErr
     look(base, Path::new(row.path), row.place)
 }
 
-pub fn checkout_state(root: &Path) -> Result<Option<Found>, CleanError> {
+pub(crate) fn checkout_state(root: &Path) -> Result<Option<Found>, CleanError> {
     let Some(found) = walk(root, &crate::layout::CHECKOUT)? else { return Ok(None) };
     for entry in std::fs::read_dir(root.join(&found.path))? {
         let entry = entry?;
@@ -454,7 +454,7 @@ pub fn checkout_state(root: &Path) -> Result<Option<Found>, CleanError> {
     Ok(Some(found))
 }
 
-pub fn store(home: &Path) -> Result<Option<Found>, CleanError> {
+pub(crate) fn store(home: &Path) -> Result<Option<Found>, CleanError> {
     let Some(found) = look(home, Path::new(crate::layout::STORE.short()), Place::Home)? else { return Ok(None) };
     let tag = home.join(&found.path).join(blaze_cas::plain::CACHEDIR_TAG);
     let refused = |why| CleanError::NotTheStore { path: found.path.clone(), why };
@@ -469,14 +469,14 @@ pub fn store(home: &Path) -> Result<Option<Found>, CleanError> {
     Ok(Some(found))
 }
 
-pub fn remove(base: &Path, found: Found) -> Result<Removed, CleanError> {
+pub(crate) fn remove(base: &Path, found: Found) -> Result<Removed, CleanError> {
     let mut removed = Removed { place: found.place, path: found.path, files: 0, bytes: 0 };
     let path = removed.path.clone();
     tree(base, &path, 0, &mut removed)?;
     Ok(removed)
 }
 
-pub fn blazes_tag(tag: &[u8]) -> bool {
+pub(crate) fn blazes_tag(tag: &[u8]) -> bool {
     let theirs = blaze_cas::plain::CACHEDIR_SIGNATURE;
     let two_lines = |bytes: &[u8]| bytes.iter().enumerate().filter(|(_, b)| **b == b'\n').nth(1).map(|(at, _)| at + 1);
     match two_lines(theirs) {

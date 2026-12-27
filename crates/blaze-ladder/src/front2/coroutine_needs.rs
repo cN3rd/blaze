@@ -464,7 +464,7 @@ mod tests {
     use blaze_mem::Frame as MemFrame;
     use blaze_typeck::{Adt, ItemKey, Mutbl, Name, PNode, PTy, PTys, PortableTys};
 
-    use super::{BuildError, CoroutineOf, OwnedVec, held_coroutines, referenced_coroutines};
+    use super::{BuildError, CoroutineOf, held_coroutines, referenced_coroutines};
 
     struct EmptyFacts;
 

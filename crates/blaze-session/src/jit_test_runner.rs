@@ -21,7 +21,6 @@
 //!    `test_drive.rs::run_dirty` so every real `blaze test` invocation uses this exact path and
 //!    reports exact telemetry ([`TestExecutionStats`]).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(test)]
 use core::panic::AssertUnwindSafe;
@@ -30,7 +29,7 @@ use core::panic::AssertUnwindSafe;
 use blaze_launch::wire::run::PanicPayload;
 use blaze_launch::wire::run::TestCompletion;
 use blaze_launch_rt::exec::{Aarch64Blob, InProcessExecOutcome, execute_aarch64_unit};
-use blaze_ladder::{Covariant, format_covariant};
+use blaze_ladder::format_covariant;
 use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
 use crate::guarded::Scratch;
@@ -58,11 +57,11 @@ const MAX_SFI_FUEL: i64 = 250_000;
 /// `.blaze/start.txt`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct TestExecutionStats {
-    pub tests_zero_fork_jit: u64,
-    pub tests_isolated_fallback: u64,
-    pub tests_executed: u64,
-    pub tests_passed: u64,
-    pub tests_failed: u64,
+    pub(crate) tests_zero_fork_jit: u64,
+    pub(crate) tests_isolated_fallback: u64,
+    pub(crate) tests_executed: u64,
+    pub(crate) tests_passed: u64,
+    pub(crate) tests_failed: u64,
 }
 
 impl TestExecutionStats {
@@ -121,16 +120,16 @@ pub(crate) enum IsolationRoute {
 /// Inputs inspected up front to classify whether a test can safely run zero-fork in-process.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct TestIsolationInput<'a> {
-    pub path: &'a str,
-    pub harnessed: bool,
-    pub eager_native: bool,
-    pub expose_bins: bool,
-    pub explicit_isolated_attr: bool,
-    pub mutates_env_or_cwd: bool,
-    pub spawns_subprocess: bool,
-    pub prior_not_kept: Option<NotKept>,
-    pub nocapture: bool,
-    pub explicit_process_mode: bool,
+    pub(crate) path: &'a str,
+    pub(crate) harnessed: bool,
+    pub(crate) eager_native: bool,
+    pub(crate) expose_bins: bool,
+    pub(crate) explicit_isolated_attr: bool,
+    pub(crate) mutates_env_or_cwd: bool,
+    pub(crate) spawns_subprocess: bool,
+    pub(crate) prior_not_kept: Option<NotKept>,
+    pub(crate) nocapture: bool,
+    pub(crate) explicit_process_mode: bool,
 }
 
 #[cfg(test)]
@@ -226,7 +225,7 @@ impl fmt::Display for SfiTrapKind {
 
 /// AArch64 machine words extracted from a self-contained `CodeRecord`.
 pub(crate) struct VerifiedSfiWords {
-    pub words: Scratch<u32>,
+    pub(crate) words: Scratch<u32>,
 }
 
 /// Extracts a self-contained pure `CodeRecord`'s AArch64 words for zero-fork
@@ -272,7 +271,7 @@ pub(crate) enum TestExecOutcome {
 }
 
 impl<'a> TestExecOutcome {
-    pub(crate) fn from_completion(completion: TestCompletion<'_>, alloc: Alloc<'a>) -> Self {
+    pub(crate) fn from_completion(completion: TestCompletion<'_>, _alloc: Alloc<'a>) -> Self {
         match completion {
             TestCompletion::NormalReturn => Self::Returned,
             TestCompletion::Panicked(None) => Self::Panicked { payload: None, truncated: false },
@@ -286,7 +285,7 @@ impl<'a> TestExecOutcome {
     }
 
     /// Both execution routes feed the same report and payload into the test loop.
-    pub(crate) fn into_report(self, alloc: Alloc<'a>) -> (How, String) {
+    pub(crate) fn into_report(self, _alloc: Alloc<'a>) -> (How, String) {
         let empty = || String::new();
         match self {
             Self::Returned => (How::Reported(Said::Returned), empty()),
@@ -387,11 +386,11 @@ pub(crate) fn execute_sfi_code_record<'a>(
 /// One queued or in-flight test inside the sans-IO [`JitPoolCore`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct JitTaskSpec<'s> {
-    pub row: u32,
-    pub test: TestId,
-    pub route: IsolationRoute,
-    pub should_panic: ShouldPanic<'s>,
-    pub budget: Nanos,
+    pub(crate) row: u32,
+    pub(crate) test: TestId,
+    pub(crate) route: IsolationRoute,
+    pub(crate) should_panic: ShouldPanic<'s>,
+    pub(crate) budget: Nanos,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -403,12 +402,12 @@ struct ActiveSlot<'s> {
 
 /// Completed test verdict emitted by [`JitPoolCore`].
 pub(crate) struct JitCompletedTest {
-    pub row: u32,
-    pub test: TestId,
-    pub route: IsolationRoute,
-    pub passed: bool,
-    pub elapsed: Nanos,
-    pub outcome: TestExecOutcome,
+    pub(crate) row: u32,
+    pub(crate) test: TestId,
+    pub(crate) route: IsolationRoute,
+    pub(crate) passed: bool,
+    pub(crate) elapsed: Nanos,
+    pub(crate) outcome: TestExecOutcome,
 }
 
 /// Pure sans-IO fault-isolated worker pool core (no threads, no wall clock, no IO — driven
@@ -435,21 +434,6 @@ impl<'a, 's> JitPoolCore<'a, 's> {
 
     pub(crate) const fn stats(&self) -> TestExecutionStats {
         self.stats
-    }
-
-    #[cfg(test)]
-    pub(crate) fn active_count(&self) -> usize {
-        self.active.len()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_capacity(&self) -> bool {
-        self.active.len() < self.width
-    }
-
-    #[cfg(test)]
-    pub(crate) fn next_deadline(&self) -> Option<Nanos> {
-        self.active.iter().map(|s| s.deadline).min_by_key(|d| d.0)
     }
 
     /// Admits a test onto a worker slot with a bounded watchdog deadline `now + spec.budget`.
@@ -715,8 +699,8 @@ mod tests {
 
 
     use super::{
-        Covariant, How, IsolatedReason, IsolationRoute, JitPoolCore, JitTaskSpec, LocalEnded, Nanos,
-        NotKept, PanicPayload, Said, SfiTrapKind, ShouldPanic, String, TestCompletion, TestExecOutcome,
+        How, IsolatedReason, IsolationRoute, LocalEnded,
+        NotKept, PanicPayload, Said, ShouldPanic, String, TestCompletion, TestExecOutcome,
         TestId, TestIsolationInput, classify_test_isolation, judge_should_panic, run_in_process_caught,
     };
 
@@ -726,7 +710,7 @@ mod tests {
 
     #[test]
     fn untraced_local_returns_cannot_be_filed_as_passes() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let _alloc = blaze_own::testing::heap().alloc();
         let local = LocalEnded {
             row: 0,
             test: test_id(0),

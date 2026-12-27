@@ -45,11 +45,11 @@ type StagePath<'a> = String;
 // both sections byte for byte against the other host before accepting edits.
 // BEGIN SHARED STAGE_SPECS
 pub(crate) struct StageSpec {
-    pub name: &'static str,
-    pub env_var: &'static str,
-    pub domain_tag: &'static str,
-    pub root_crates: &'static [&'static str],
-    pub cli_driver_files: &'static [&'static str],
+    pub(crate) name: &'static str,
+    pub(crate) env_var: &'static str,
+    pub(crate) domain_tag: &'static str,
+    pub(crate) root_crates: &'static [&'static str],
+    pub(crate) cli_driver_files: &'static [&'static str],
 }
 
 const SCRIPT_FILES: &[&str] = &[
@@ -858,8 +858,8 @@ fn sha256_two_block_padding() {
 
 /// Follow normal and build dependencies on all targets, including optional local packages.
 pub(crate) struct WorkspaceGraph {
-    pub deps: BTreeMap<String, BTreeSet<String>>,
-    pub dirs: BTreeMap<String, PathBuf>,
+    pub(crate) deps: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) dirs: BTreeMap<String, PathBuf>,
     // Keep the exact UTF-8 bytes from which the edges were resolved.
     workspace_manifest: Vec<u8>,
     member_manifests: BTreeMap<PathBuf, Vec<u8>>,
@@ -874,7 +874,7 @@ fn manifest<'a>(
 
 impl WorkspaceGraph {
     #[cfg(test)]
-    pub fn load(root: &Path) -> Result<Self, StageGraphError> {
+    pub(crate) fn load(root: &Path) -> Result<Self, StageGraphError> {
         Self::load_for_specs(root, SPECS)
     }
 
@@ -1261,13 +1261,13 @@ type Digest = [u8; 32];
 #[derive(Default)]
 pub(crate) struct Inputs<'a> {
     manifests: Digest,
-    pub crates: BTreeMap<&'a str, Digest>,
-    pub drivers: BTreeMap<&'static str, Digest>,
+    pub(crate) crates: BTreeMap<&'a str, Digest>,
+    pub(crate) drivers: BTreeMap<&'static str, Digest>,
 }
 
 pub(crate) struct StageOutputs {
-    pub digests: Vec<(&'static StageSpec, Digest)>,
-    pub watches: BTreeSet<PathBuf>,
+    pub(crate) digests: Vec<(&'static StageSpec, Digest)>,
+    pub(crate) watches: BTreeSet<PathBuf>,
 }
 
 pub(crate) fn digest_for_spec_with_crate_digests(

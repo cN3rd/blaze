@@ -122,18 +122,18 @@ fn build(spec: &'static CommandSpec<'static>, path: &str) -> Command {
     command
 }
 
-pub fn command() -> Command {
+pub(crate) fn command() -> Command {
     build(&BLAZE_APP, "blaze")
 }
 
-pub fn help(sub: Option<&str>) -> std::string::String {
+pub(crate) fn help(sub: Option<&str>) -> std::string::String {
     match sub {
         Some(name) => help_path(&[name]),
         None => help_path(&[]),
     }
 }
 
-pub fn help_path(path: &[&str]) -> std::string::String {
+pub(crate) fn help_path(path: &[&str]) -> std::string::String {
     let mut app = command();
     let mut active = &mut app;
     for &name in path {
@@ -147,7 +147,7 @@ pub fn help_path(path: &[&str]) -> std::string::String {
 
 /// The command-line values remain borrowed from the caller's argv because execution plans
 /// keep selectors and paths alive after the clap match tree is dropped.
-pub struct Parsed<'a> {
+pub(crate) struct Parsed<'a> {
     matches: ArgMatches,
     words: std::vec::Vec<&'a str>,
     command: &'static CommandSpec<'static>,
@@ -165,15 +165,7 @@ impl<'a> Parsed<'a> {
         matches
     }
 
-    pub fn active_command(&self) -> &'static CommandSpec<'static> {
-        self.command
-    }
-
-    pub fn command_path(&self) -> &[&'static str] {
-        &self.command_path
-    }
-
-    pub fn flag(&self, name: &str) -> bool {
+    pub(crate) fn flag(&self, name: &str) -> bool {
         self.matched()
             .try_get_one::<u8>(name)
             .ok()
@@ -182,7 +174,7 @@ impl<'a> Parsed<'a> {
             .unwrap_or(0) > 0
     }
 
-    pub fn opt_present(&self, name: &str) -> bool {
+    pub(crate) fn opt_present(&self, name: &str) -> bool {
         self.matched().try_contains_id(name).unwrap_or(false)
             && self.matched().value_source(name) == Some(ValueSource::CommandLine)
     }
@@ -211,7 +203,7 @@ impl<'a> Parsed<'a> {
         None
     }
 
-    pub fn opt(&self, name: &str) -> Option<&'a str> {
+    pub(crate) fn opt(&self, name: &str) -> Option<&'a str> {
         let matches = self.matched();
         let values = matches.try_get_many::<std::string::String>(name).ok().flatten()?;
         let mut cursor = 0;
@@ -226,7 +218,7 @@ impl<'a> Parsed<'a> {
         self.words.iter().any(|word| *word == std::format!("--{name}")).then_some(missing)
     }
 
-    pub fn opt_all(&self, name: &str) -> std::vec::Vec<&'a str> {
+    pub(crate) fn opt_all(&self, name: &str) -> std::vec::Vec<&'a str> {
         let mut out = std::vec::Vec::new();
         if let Ok(Some(values)) = self.matched().try_get_many::<std::string::String>(name) {
             let mut cursor = 0;
@@ -246,7 +238,7 @@ impl<'a> Parsed<'a> {
         out
     }
 
-    pub fn opt_span(&self, name: &str) -> Option<(usize, usize)> {
+    pub(crate) fn opt_span(&self, name: &str) -> Option<(usize, usize)> {
         if !self.opt_present(name) {
             return None;
         }
@@ -261,25 +253,17 @@ impl<'a> Parsed<'a> {
         Some((start + 1, end))
     }
 
-    pub fn positional(&self, index: usize) -> Option<&'a str> {
-        self.positionals.get(index).copied()
-    }
-
-    pub fn positionals(&self) -> &[&'a str] {
-        &self.positionals
-    }
-
-    pub fn pre_passthrough_positionals(&self) -> &[&'a str] {
+    pub(crate) fn pre_passthrough_positionals(&self) -> &[&'a str] {
         &self.positionals[..self.passthrough_start]
     }
 
-    pub fn passthrough(&self) -> &[&'a str] {
+    pub(crate) fn passthrough(&self) -> &[&'a str] {
         &self.positionals[self.passthrough_start..]
     }
 
 }
 
-pub fn parse<'a>(words: &[&'a str]) -> Result<Parsed<'a>, clap::Error> {
+pub(crate) fn parse<'a>(words: &[&'a str]) -> Result<Parsed<'a>, clap::Error> {
     let matches = command().try_get_matches_from(std::iter::once("blaze").chain(words.iter().copied()))?;
     let mut active = &BLAZE_APP;
     let mut leaf = &matches;

@@ -3,7 +3,7 @@
 use core::fmt;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub enum ValueHint {
+pub(crate) enum ValueHint {
     #[default]
     Any,
     FilePath,
@@ -18,21 +18,21 @@ pub enum ValueHint {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PossibleValue<'a> {
-    pub name: &'a str,
-    pub help: &'a str = "",
+pub(crate) struct PossibleValue<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) help: &'a str = "",
     pub hidden: bool = false,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct RenamedSpec<'a> {
+pub(crate) struct RenamedSpec<'a> {
     pub old: &'a str,
     pub new_cmd: &'a str,
     pub message: &'a str,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FlagSpec<'a> {
+pub(crate) struct FlagSpec<'a> {
     pub long: &'a str,
     pub short: Option<char> = None,
     pub help: &'a str = "",
@@ -40,7 +40,7 @@ pub struct FlagSpec<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct OptSpec<'a> {
+pub(crate) struct OptSpec<'a> {
     pub long: &'a str,
     pub short: Option<char> = None,
     pub value_name: &'a str = "VALUE",
@@ -58,7 +58,7 @@ pub struct OptSpec<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PositionalSpec<'a> {
+pub(crate) struct PositionalSpec<'a> {
     pub name: &'a str,
     pub required: bool = false,
     pub multiple: bool = false,
@@ -68,7 +68,7 @@ pub struct PositionalSpec<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct SubcommandSpec<'a> {
+pub(crate) struct SubcommandSpec<'a> {
     pub name: &'a str,
     pub aliases: &'a [&'a str] = &[],
     pub about: &'a str = "",
@@ -77,7 +77,7 @@ pub struct SubcommandSpec<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct CommandSpec<'a> {
+pub(crate) struct CommandSpec<'a> {
     pub name: &'a str,
     pub about: &'a str = "",
     pub version: Option<&'a str> = None,
@@ -1174,7 +1174,7 @@ const RENAMED: &[RenamedSpec<'static>] = &[RenamedSpec {
 }];
 
 /// Command declarations converted to clap by [`crate::clap_app`].
-pub const BLAZE_APP: CommandSpec<'static> = CommandSpec {
+pub(crate) const BLAZE_APP: CommandSpec<'static> = CommandSpec {
     name: "blaze",
     about: "incremental Rust compiler, builder, runner, and tester",
     version: Some(env!("CARGO_PKG_VERSION")),
@@ -1194,7 +1194,7 @@ pub const BLAZE_APP: CommandSpec<'static> = CommandSpec {
 
 /// Look up a top-level `blaze` subcommand by canonical name or alias.
 #[must_use]
-pub fn find_subcommand<'a>(name: &str) -> Option<&'a SubcommandSpec<'a>> {
+pub(crate) fn find_subcommand<'a>(name: &str) -> Option<&'a SubcommandSpec<'a>> {
     BLAZE_APP
         .subcommands
         .iter()
@@ -1202,7 +1202,7 @@ pub fn find_subcommand<'a>(name: &str) -> Option<&'a SubcommandSpec<'a>> {
 }
 
 /// Render a concise single-line usage summary for `blaze` listing all visible commands.
-pub fn render_usage(out: &mut impl fmt::Write) -> fmt::Result {
+pub(crate) fn render_usage(out: &mut impl fmt::Write) -> fmt::Result {
     write!(out, "usage: {} <command> [options] (commands: ", BLAZE_APP.name)?;
     let mut first = true;
     for sub in BLAZE_APP.subcommands {

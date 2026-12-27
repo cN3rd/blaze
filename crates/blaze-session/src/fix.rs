@@ -150,12 +150,12 @@ pub(crate) fn lengths(listed: &mut [Listed<'_>], frame: &Frame) {
 /// kind and its arguments, worded where it is printed).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Change<'f> {
-    pub start: u32,
-    pub end: u32,
-    pub insert: &'f str,
-    pub reason: HelpKind,
-    pub args: [&'f str; 2],
-    pub given: u8,
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+    pub(crate) insert: &'f str,
+    pub(crate) reason: HelpKind,
+    pub(crate) args: [&'f str; 2],
+    pub(crate) given: u8,
 }
 
 impl Change<'_> {
@@ -168,23 +168,23 @@ impl Change<'_> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Listed<'f> {
     /// The file it is drawn in; `None` for a finding of no file, drawn at [`Listed::about`].
-    pub path: Option<&'f str>,
-    pub about: Name,
+    pub(crate) path: Option<&'f str>,
+    pub(crate) about: Name,
     /// The file's text as this command read it, by its digest ([`text_id`]; of no bytes for a
     /// finding of no file). Never the text: a finding costs the command's frame this struct, and
     /// a file is read again, into scratch, where it is drawn or fixed (print.rs `Scratch`).
-    pub read: blaze_ids::ContentId,
-    pub area: Area,
-    pub rule: u16,
+    pub(crate) read: blaze_ids::ContentId,
+    pub(crate) area: Area,
+    pub(crate) rule: u16,
     /// Its words' pieces, between 0x1F bytes.
-    pub words: &'f [u8],
+    pub(crate) words: &'f [u8],
     /// Its item's start in the file.
-    pub item: u32,
+    pub(crate) item: u32,
     /// File-relative.
-    pub start: u32,
-    pub end: u32,
-    pub id: Id,
-    pub fix: Option<Change<'f>>,
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+    pub(crate) id: Id,
+    pub(crate) fix: Option<Change<'f>>,
 }
 
 impl Listed<'_> {
@@ -203,6 +203,7 @@ impl Listed<'_> {
 /// text, and even there the id stays deterministic.
 pub(crate) const ITEM_GRAMMAR: blaze_surface::Edition = blaze_surface::Edition::E2024;
 
+#[cfg(test)]
 pub(crate) fn item_of(text: &str, at: u32, edition: Option<blaze_surface::Edition>, frame: &Frame) -> (u32, u32, u64) {
     let erased = blaze_own::Erased::new(frame);
     let outline = edition.map(|edition| blaze_zir::file_items::outline(text, edition, erased.handle()));
@@ -340,8 +341,8 @@ impl Writer for InPlace {
 
 /// What `--fix` applied: the findings fixed, in file order.
 pub(crate) struct Applied {
-    pub fixed: GuardedVec<Id>,
-    pub files: u32,
+    pub(crate) fixed: GuardedVec<Id>,
+    pub(crate) files: u32,
 }
 
 /// The findings `selectors` choose, each with a fix, or the refusal.
@@ -478,6 +479,7 @@ pub(crate) fn apply<'f, 's, W: Writer>(root: &Path, writer: &W, listed: &[Listed
     Ok(Ok(Applied { fixed, files }))
 }
 
+#[cfg(test)]
 /// THE CHECKER'S FIX, ready for the day types are wired (blaze-typeck rules/suggest.rs): one body's `Checked::suggests`, its item's text and place, made into findings with
 /// their ids and fixes. Each hole is an E0425 at a one-segment value name; `suggest::pick`
 /// chooses from the record and the item's text; the fix's two item-relative ranges become one

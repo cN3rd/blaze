@@ -422,13 +422,6 @@ impl Ran {
         self
     }
 
-    /// The run took at most `most` fuel.
-    pub(super) fn fuel_at_most(&self, most: u64) -> &Ran {
-        self.ran();
-        assert!(self.fuel_used <= most, "the run took {} fuel, past its ceiling {most}\n{}", self.fuel_used, self.said());
-        self
-    }
-
     /// The gate's refusal the run stopped at.
     pub(super) fn refused(&self) -> &Refused {
         match &self.exit {

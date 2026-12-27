@@ -34,14 +34,14 @@ use blaze_typeck::{ItemKey, ReadList};
 use super::body::Body;
 use super::check::{BodyScope, CheckFail, Records};
 use super::source::NamesSource;
-use crate::guarded::{Covariant, ExtendScratch, OwnedVec, guard};
+use crate::guarded::{Covariant, ExtendScratch};
 
 const READS_DOMAIN: &str = "blaze-ladder checked body read list 1";
 
 /// The checker's filed read rows.
 pub struct Filed {
     pub reads: ReadList<'static>,
-    pub needs: tc::Needs<'static>,
+    pub(crate) needs: tc::Needs<'static>,
     live_bytes: usize,
 }
 
@@ -71,7 +71,7 @@ impl ReadsDigest {
 
 /// The digest of `list` ([`ReadsDigest::of`]); with `keep`, also each row's [`KeptRow`]
 /// pushed there, in the list's (sorted) order.
-fn digest_rows(list: &ReadList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut CapVec<KeptRow>>) -> ReadsDigest {
+fn digest_rows(list: &ReadList<'_>, _scratch: Alloc<'_>, mut keep: Option<&mut CapVec<KeptRow>>) -> ReadsDigest {
     let mut h = Hasher::new(READS_DOMAIN);
     let questions = list.questions();
     let answers = list.rows.column::<1>();
@@ -108,7 +108,7 @@ fn question_print(bytes: &[u8]) -> u64 {
 /// (the class this exists for: tempo's census, "checking .. again read other answers") reads
 /// about 40 (tests/front2_const_reads_once.rs: 39 and 40); 16 bytes a row, so at most 1 KiB a
 /// body, and nothing for a longer list.
-pub const MOST_KEPT_ROWS: usize = 64;
+pub(crate) const MOST_KEPT_ROWS: usize = 64;
 
 /// One row of a kept list: its question's fingerprint and its answer's hash.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -131,25 +131,25 @@ struct FiledReads {
 /// first check's questions the second did not ask. `first_kept` false: the first list was
 /// longer than [`MOST_KEPT_ROWS`] and only its row count is known.
 #[derive(Debug)]
-pub struct ReadsDiff {
-    pub first_rows: u32,
-    pub second_rows: u32,
-    pub first_kept: bool,
+pub(crate) struct ReadsDiff {
+    pub(crate) first_rows: u32,
+    pub(crate) second_rows: u32,
+    pub(crate) first_kept: bool,
     /// Each second-check row not in the first, in question order: the question, its answer
     /// now, and the first check's answer to the same question (`None`: not asked then). At
     /// most [`MOST_DIFF_ROWS`].
-    pub second_only: SharedVec<(tc::Question, u64, Option<u64>), Global>,
+    pub(crate) second_only: SharedVec<(tc::Question, u64, Option<u64>), Global>,
     /// How many rows of the second check differ in all (`second_only` holds the first ones).
-    pub second_differ: u32,
+    pub(crate) second_differ: u32,
     /// How many of the first check's questions the second did not ask.
-    pub first_only: u32,
+    pub(crate) first_only: u32,
     /// The checked body, by path, and each `second_only` row's item, by path (rule 19): filled
     /// where the store is at hand ([`check_body_asked`]), else empty.
-    pub shown: SharedVec<Box<str, Global>, Global>,
+    pub(crate) shown: SharedVec<Box<str, Global>, Global>,
 }
 
 /// The most differing rows a [`ReadsDiff`] names.
-pub const MOST_DIFF_ROWS: usize = 4;
+pub(crate) const MOST_DIFF_ROWS: usize = 4;
 
 /// The item a question is about, if it names one.
 pub(super) fn question_item(q: &tc::Question) -> Option<ItemKey> {
@@ -210,11 +210,11 @@ pub struct Digests {
 }
 
 impl Digests {
-    pub fn new_in(alloc: Alloc<'static>) -> Digests {
+    pub(crate) fn new_in(alloc: Alloc<'static>) -> Digests {
         Digests { by_owner: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), rows: CapVec::new() }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let Digests { by_owner, rows } = self;
         by_owner.clear();
         rows.clear();
@@ -224,7 +224,7 @@ impl Digests {
     /// a list of at most [`MOST_KEPT_ROWS`]); `scratch` holds one question's bytes at a time.
     /// A digest already filed for `owner` must be the same: another is
     /// [`CheckFail::ReadsDiffer`], naming the rows that differ, and the first stays.
-    pub fn file(&mut self, owner: ItemKey, list: &ReadList<'_>, scratch: Alloc<'_>) -> Result<(), CheckFail> {
+    pub(crate) fn file(&mut self, owner: ItemKey, list: &ReadList<'_>, scratch: Alloc<'_>) -> Result<(), CheckFail> {
         let count = list.questions().len();
         if let Some(had) = self.by_owner.get().0.get(&owner).copied() {
             if had.digest == ReadsDigest::of(list, scratch) {
@@ -306,7 +306,7 @@ fn provisional_pending_assoc_cycle(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     used: &[ItemKey],
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Option<blaze_id::ItemKey> {
     const MOST_WALK: u32 = 1 << 16;
     let matches_pending = |trait_: ItemKey, name: tc::Name| -> Option<blaze_id::ItemKey> {
@@ -559,7 +559,7 @@ pub fn check_body_filed<'n, S: NamesSource<'n>>(
 
 /// [`check_body_filed`] with the check's entry for a stalled auto-trait goal named (front2
 /// stalled_goals.rs `Stalls`): `ProjectWorld::check_borrows` alone passes `Stalls::Decide`.
-pub fn check_body_filed_as<'n, S: NamesSource<'n>>(
+pub(crate) fn check_body_filed_as<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     scope: &BodyScope<'_>,

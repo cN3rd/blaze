@@ -35,10 +35,10 @@ use crate::front2::source::NamesSource;
 
 /// The cfg atom's name: `cfg(panic = "unwind")` (the Reference, conditional-compilation.html
 /// [cfg.panic]: "Key-value option set depending on the panic strategy").
-pub const CFG_KEY: &str = "panic";
+pub(crate) const CFG_KEY: &str = "panic";
 
 /// The atom's value for `panic`.
-pub const fn cfg_value(panic: Panic) -> &'static str {
+pub(crate) const fn cfg_value(panic: Panic) -> &'static str {
     match panic {
         Panic::Unwind => "unwind",
         Panic::Abort => "abort",
@@ -71,7 +71,7 @@ pub enum ProgramPanicError<'a> {
 
 impl ProgramPanicError<'_> {
     /// The refusal's class, for a walk's grouping (front2/reach.rs).
-    pub const fn class(&self) -> &'static str {
+    pub(crate) const fn class(&self) -> &'static str {
         match self {
             ProgramPanicError::NoProgramCrate => "PanicStrategyNoProgramCrate",
             ProgramPanicError::NotDerived => "PanicStrategyNotDerived",

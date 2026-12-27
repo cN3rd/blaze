@@ -5,7 +5,6 @@
 //! An impl's header is lowered when selection first asks for its trait or self shape
 //! (`items.rs`); here an impl is only its crate, its key and its module.
 
-use blaze_own::cap::VecCompat;
 use core::borrow::Borrow;
 use core::hash::{Hash, Hasher};
 use std::sync::OnceLock;
@@ -27,7 +26,7 @@ use crate::guarded::{Covariant, dedup_sorted};
 pub struct ImplAt<'n> {
     pub krate: usize,
     pub key: LibKey,
-    pub module: LibKey,
+    pub(crate) module: LibKey,
     /// The header's text as the library read it (`impl<T> Tr for S<T>`), for messages.
     pub header: &'n str,
 }
@@ -66,7 +65,7 @@ fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>
     IndexOwned { langs, lang_by_key, scope, obligations: Obligations::default(), graph_order: solved.map(|s| s.graph().order()) }
 }
 
-fn copy_scope<'a>(scope: &[usize], alloc: Alloc<'a>) -> Vec<usize> {
+fn copy_scope<'a>(scope: &[usize], _alloc: Alloc<'a>) -> Vec<usize> {
     let mut copy = <[_]>::to_vec(scope);
     copy.sort_unstable();
     dedup_sorted(&mut copy);
@@ -360,7 +359,7 @@ impl<'n> Index<'n> {
     /// duplicate lang items). Two linked crates declaring one lang name differently is
     /// [`LangTwice`], naming both crates. The impls and the lang maps are in `frame` (the
     /// command's, which the `Front2` holding the index lives within).
-    pub fn new(names: &'n Names<'n>, linked: &Linked, frame: &'n Frame) -> Result<Index<'n>, LangTwice> {
+    pub(crate) fn new(names: &'n Names<'n>, linked: &Linked, frame: &'n Frame) -> Result<Index<'n>, LangTwice> {
         let alloc: Alloc<'n> = frame.alloc(blaze_own::Erased::new(frame)).handle();
         let mut impls = Vec::new();
         let mut langs = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
@@ -406,7 +405,7 @@ impl<'n> Index<'n> {
 
     /// What the lang rows are a function of: the program's roots (or, from records, the lang
     /// crates given), sorted.
-    pub fn scope(&self) -> &[usize] {
+    pub(crate) fn scope(&self) -> &[usize] {
         match &self.data {
             IndexData::Owned(owned) => &owned.scope,
             IndexData::Borrowed(shared) => &shared.scope,
@@ -447,7 +446,7 @@ impl<'n> Index<'n> {
     /// The fn the back half calls on its own account as `l`, under any of the names a library
     /// declares it by ([`crate::front_words::FnLang::declared_as`], the pinned core's first). Two
     /// different items under two of its names is no answer: [`Index::fn_lang_clash`] names it.
-    pub fn fn_lang(&self, l: crate::front_words::FnLang) -> Option<LibKey> {
+    pub(crate) fn fn_lang(&self, l: crate::front_words::FnLang) -> Option<LibKey> {
         if self.fn_lang_clash(l).is_some() {
             return None;
         }
@@ -455,7 +454,7 @@ impl<'n> Index<'n> {
     }
 
     /// Two different items declaring fn lang `l` under two of its names: the two.
-    pub fn fn_lang_clash(&self, l: crate::front_words::FnLang) -> Option<(LibKey, LibKey)> {
+    pub(crate) fn fn_lang_clash(&self, l: crate::front_words::FnLang) -> Option<(LibKey, LibKey)> {
         let mut found = l.declared_as().iter().filter_map(|n| self.lang(n));
         let first = found.next()?;
         found.find(|k| *k != first).map(|second| (first, second))

@@ -122,26 +122,26 @@ struct LauncherTemplate {
 
 /// A workspace binary target ready to be served to tests via a `CARGO_BIN_EXE_<name>` stub.
 pub(crate) struct BinSuite<'s, 'h> {
-    pub package: &'s str,
-    pub bin_name: &'s str,
-    pub key: blaze_id::CrateItemKey,
-    pub names: NamesRecords<'h>,
+    pub(crate) package: &'s str,
+    pub(crate) bin_name: &'s str,
+    pub(crate) key: blaze_id::CrateItemKey,
+    pub(crate) names: NamesRecords<'h>,
     /// Read-only crate handles shared with `code_pool` workers under `Codes::Pooled`.
-    pub crates: crate::run_names::RunCrates<'h>,
-    pub builder: Builder,
-    pub native: Option<crate::engine_native::NativeSend<'s>>,
+    pub(crate) crates: crate::run_names::RunCrates<'h>,
+    pub(crate) builder: Builder,
+    pub(crate) native: Option<crate::engine_native::NativeSend<'s>>,
 }
 
 /// Shared `code_pool` multi-suite worker pool handle attached to [`BinServer`] when
 /// `blaze test` runs with pooled workers (`Codes::Pooled`).
 #[derive(Clone, Copy)]
 pub(crate) struct BinPool<'p, 's, 'n> {
-    pub pool: &'p MultiSuitePool<'s, 'n>,
+    pub(crate) pool: &'p MultiSuitePool<'s, 'n>,
     /// First `SuiteId` assigned to helper binaries in `pool` (`suites.len()`).
-    pub suite_base: u32,
+    pub(crate) suite_base: u32,
     /// First `Child` id assigned to helper binary peers in `pool` (`test_children`).
-    pub child_base: usize,
-    pub shared_alloc: blaze_own::SharedAlloc<'static>,
+    pub(crate) child_base: usize,
+    pub(crate) shared_alloc: blaze_own::SharedAlloc<'static>,
 }
 
 impl BinPool<'_, '_, '_> {
@@ -177,10 +177,10 @@ pub(crate) enum BinStubError {
 pub(crate) struct BinServeError {
     /// Owning `(suite, row)` from the completed 12-byte handshake, or `None` if the failure
     /// occurred before a valid owner handshake completed.
-    pub owner: Option<(u32, u32)>,
-    pub package: String,
-    pub bin: String,
-    pub why: BinServeWhy,
+    pub(crate) owner: Option<(u32, u32)>,
+    pub(crate) package: String,
+    pub(crate) bin: String,
+    pub(crate) why: BinServeWhy,
 }
 
 #[derive(Debug)]
@@ -258,7 +258,7 @@ impl fmt::Display for BinServeError {
     }
 }
 
-fn owned_text(s: &str, alloc: Alloc<'static>) -> String {
+fn owned_text(s: &str, _alloc: Alloc<'static>) -> String {
     str::to_owned(s)
 }
 
@@ -359,9 +359,6 @@ pub(crate) struct PrivateBinsDir {
 }
 
 impl PrivateBinsDir {
-    pub(crate) fn dir_str(&self) -> &str {
-        self.dir.as_str()
-    }
 }
 
 #[cfg(unix)]
@@ -426,12 +423,12 @@ impl<'a> SharedStubsPool {
 /// per-row sidecars (`owner=<suite>:<row>` + optional `BZEX01` coordinates), cleaned up
 /// automatically when the test row finishes.
 pub(crate) struct RowStubs<'f> {
-    pub guard: PrivateBinsDir,
-    pub env_pairs: Scratch<(&'f str, &'f str)>,
-    pub bin_map: Option<String>,
+    pub(crate) guard: PrivateBinsDir,
+    pub(crate) env_pairs: Scratch<(&'f str, &'f str)>,
+    pub(crate) bin_map: Option<String>,
     /// Materialized `BZEX01` warm-boot image paths referenced by this row's sidecars so macOS
     /// Seatbelt grants explicit read-only access to each image path.
-    pub boot_images: Scratch<&'f str>,
+    pub(crate) boot_images: Scratch<&'f str>,
 }
 
 /// One materialized `BZEX01` warm-boot slab generation attached to a [`BinRuntime`].
@@ -713,7 +710,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
     }
 
     fn mark_unservable(&mut self, bin_id: usize) {
-        { let alloc = self.alloc;
+        { let _alloc = self.alloc;
             self.unservable.insert(bin_id);
         }
     }
@@ -1482,7 +1479,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         make_watch: MakeWatch<'static>,
         backing_heads: Option<&blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
         shared_alloc: blaze_own::SharedAlloc<'static>,
-        frame: &Frame,
+        _frame: &Frame,
         alloc: Alloc<'a>,
     ) -> Result<BinServer<'a, 'h, 'm, 'p, 's, 'n>, BinStubError> {
         let records_dir = home_root
@@ -1676,16 +1673,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     pub(crate) fn not_served(&mut self) -> impl Iterator<Item = BinServeError> + '_ {
         let empty = Vec::new();
         core::mem::replace(&mut self.not_served, empty).into_iter()
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) fn sock_dir(&self) -> &str {
-        self.sock_dir_guard.dir.as_str()
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) fn extent_dir(&self) -> &str {
-        self.store_dir.as_str()
     }
 
     /// Persists any newly verified `(instance_key, content_key)` pairs (`BZTV`) and pins any
@@ -2888,6 +2875,7 @@ fn chmod_path(path: &str, mode: libc::mode_t, tables: Alloc<'static>) -> Result<
 
 #[cfg(test)]
 mod dst_tests {
+    #[cfg(not(test))]
     use blaze_own::cap::VecCompat;
 use super::{
         Alloc, BinBackend, BinProtocol, BinServeError, BinServeWhy, BinStubError, Child, ChildSent, Covariant,
@@ -3923,11 +3911,11 @@ use hashbrown::HashSet as Set;
         // Put an unpatched slot at `slot_off`, then sign with `blaze_export::sign::sign`.
         macho[slot_off..slot_off + 16].copy_from_slice(STUB_SLOT_MAGIC);
         macho[slot_off + 16..slot_off + 32].copy_from_slice(STUB_SLOT_UNPATCHED);
-        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", (sig_off as u64))).expect("len");
+        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", sig_off as u64)).expect("len");
         macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(init_sig_len).expect("fixture length").to_le_bytes());
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(init_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
-            .copy_from_slice(&blaze_mem::align::align_up_u64((init_sig_len as u64), 16 * 1024).to_le_bytes());
+            .copy_from_slice(&blaze_mem::align::align_up_u64(init_sig_len as u64, 16 * 1024).to_le_bytes());
         assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", u64::try_from(text_len).unwrap(), true));
 
         let verify_all_pages = |buf: &[u8]| {
@@ -3962,7 +3950,7 @@ use hashbrown::HashSet as Set;
         macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(cms_sig_len).expect("fixture length").to_le_bytes());
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(cms_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
-            .copy_from_slice(&blaze_mem::align::align_up_u64((cms_sig_len as u64), 16 * 1024).to_le_bytes());
+            .copy_from_slice(&blaze_mem::align::align_up_u64(cms_sig_len as u64, 16 * 1024).to_le_bytes());
         patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=9:11\n").expect("patch general");
         ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE) }).expect("general resign");
         verify_all_pages(macho.as_slice());
@@ -4296,11 +4284,11 @@ use hashbrown::HashSet as Set;
         macho[c + 8..c + 12].copy_from_slice(&u32::try_from(sig_off).expect("fixture length").to_le_bytes());
         macho[slot_off..slot_off + 16].copy_from_slice(STUB_SLOT_MAGIC);
         macho[slot_off + 16..slot_off + 32].copy_from_slice(STUB_SLOT_UNPATCHED);
-        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", (sig_off as u64))).expect("len");
+        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", sig_off as u64)).expect("len");
         macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(init_sig_len).expect("fixture length").to_le_bytes());
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(init_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
-            .copy_from_slice(&blaze_mem::align::align_up_u64((init_sig_len as u64), 16 * 1024).to_le_bytes());
+            .copy_from_slice(&blaze_mem::align::align_up_u64(init_sig_len as u64, 16 * 1024).to_le_bytes());
         assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", u64::try_from(text_len).unwrap(), true));
 
         let mut nonce_bytes = [0u8; 8];

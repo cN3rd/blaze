@@ -1,8 +1,7 @@
 //! Optimized code and lowered IR cache.
 
-use blaze_own::cap::VecCompat;
 use super::{
-    Alloc, BUILT_LIR_CACHE_MAGIC, ByHash, CapVec, CasKey, Chosen, ContentId, Covariant, Driver, ExportLtoMachine,
+    Alloc, BUILT_LIR_CACHE_MAGIC, ByHash, CapVec, CasKey, Chosen, ContentId, Driver, ExportLtoMachine,
     Frame, Front, Hasher, Isa, Lazy, Lent, LentError, LtoProducerId, Namespace, Needs, OptOverride, Os,
     ParentError, ReservedTag, Scratch, StoreAlloc, TierName, TierUpFront, VerifiedRecordBytes, export_machine,
     read_preverified, read_record, resolve_opt_values_in, run_parent, start_list,
@@ -615,8 +614,8 @@ fn save_local_opt_record<D: Driver>(
                     namespace: Namespace::LOCAL, held_namespace: Namespace::LOCAL,
                     two: blaze_keyed::store::TwoValues {
                         key: ptr.0, tag, held_tag: tag, held: blaze_keyed::store::Holder::Committed,
-                        len: Some((bytes.len() as u64)), held_len: (held.len() as u64),
-                        differs_at: Some((held.iter().zip(bytes).take_while(|(a, b)| a == b).count() as u64)),
+                        len: Some(bytes.len() as u64), held_len: (held.len() as u64),
+                        differs_at: Some(held.iter().zip(bytes).take_while(|(a, b)| a == b).count() as u64),
                     },
                 });
             }

@@ -17,7 +17,6 @@ use blaze_own::cap::Vec;
 use blaze_tier::record::{Declare, DeclaredKind, Declares};
 use blaze_typeck::ItemKey;
 
-use crate::guarded::Covariant;
 use crate::symbols::{fn_symbol_of_name, static_symbol, tls_desc_symbol, tls_getter_symbol, tls_symbol, vtable_symbol_of_parts};
 
 /// One declared row before the seal: its symbol, kind, item and its name's range in the text.
@@ -32,7 +31,7 @@ struct Row {
 
 /// Why a row was not added.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DeclaredNamesError {
+pub(crate) enum DeclaredNamesError {
     /// The names' text would pass a `u32` (a code record's text is counted by one).
     TooLarge,
 }
@@ -50,22 +49,15 @@ impl core::fmt::Display for DeclaredNamesError {
 impl std::error::Error for DeclaredNamesError {}
 
 /// What one built instance names, by symbol (the module doc).
-pub struct DeclaredNames {
+pub(crate) struct DeclaredNames {
     rows: Vec<Row>,
     text: Vec<u8>,
     sorted: bool,
 }
 
 impl<'a> DeclaredNames {
-    pub fn new_in(alloc: Alloc<'a>) -> DeclaredNames {
+    pub(crate) fn new_in(_alloc: Alloc<'a>) -> DeclaredNames {
         DeclaredNames { rows: Vec::new(), text: Vec::new(), sorted: true }
-    }
-
-    /// Empties the table for the next instance (a maker reuses one per instance).
-    pub fn clear(&mut self) {
-        self.rows.clear();
-        self.text.clear();
-        self.sorted = true;
     }
 
     fn push(&mut self, symbol: Symbol, kind: DeclaredKind, item: u128, name: &[u8]) -> Result<Symbol, DeclaredNamesError> {
@@ -84,36 +76,36 @@ impl<'a> DeclaredNames {
 
     /// The fn instance named `name` (symbols.rs `encode_instance_into` bytes), built from the fn
     /// `tabled`; returns its symbol, the one its call sites use.
-    pub fn instance(&mut self, tabled: ItemKey, name: &[u8]) -> Result<Symbol, DeclaredNamesError> {
+    pub(crate) fn instance(&mut self, tabled: ItemKey, name: &[u8]) -> Result<Symbol, DeclaredNamesError> {
         self.push(fn_symbol_of_name(name), DeclaredKind::Instance, tabled.0, name)
     }
 
     /// The `static` item `item`.
-    pub fn static_item(&mut self, item: ItemKey) -> Result<Symbol, DeclaredNamesError> {
+    pub(crate) fn static_item(&mut self, item: ItemKey) -> Result<Symbol, DeclaredNamesError> {
         self.push(static_symbol(item), DeclaredKind::Static, item.0, &[])
     }
 
     /// The vtable of `principal` whose concrete type's tree and trait argument trees are
     /// `trees` (symbols.rs `vtable_symbol`'s input after the principal).
-    pub fn vtable(&mut self, principal: ItemKey, trees: &[u8], scratch: Alloc<'_>) -> Result<Symbol, DeclaredNamesError> {
+    pub(crate) fn vtable(&mut self, principal: ItemKey, trees: &[u8], scratch: Alloc<'_>) -> Result<Symbol, DeclaredNamesError> {
         self.push(vtable_symbol_of_parts(principal, trees, scratch), DeclaredKind::Vtable, principal.0, trees)
     }
 
     /// The `#[thread_local]` static `item`.
-    pub fn thread_local(&mut self, item: ItemKey) -> Result<Symbol, DeclaredNamesError> {
+    pub(crate) fn thread_local(&mut self, item: ItemKey) -> Result<Symbol, DeclaredNamesError> {
         self.push(tls_symbol(item), DeclaredKind::ThreadLocal, item.0, &[])
     }
 
     /// The program's thread-local descriptor and getter, which any record touching a
     /// thread-local names.
-    pub fn tls_runtime(&mut self) -> Result<(), DeclaredNamesError> {
+    pub(crate) fn tls_runtime(&mut self) -> Result<(), DeclaredNamesError> {
         self.push(tls_desc_symbol(), DeclaredKind::TlsDescriptor, 0, &[])?;
         self.push(tls_getter_symbol(), DeclaredKind::TlsGetter, 0, &[])?;
         Ok(())
     }
 
     /// Sorts the rows by symbol so [`Declares::declared`] halves; called once after the last push.
-    pub fn finish(&mut self) {
+    pub(crate) fn finish(&mut self) {
         self.rows.sort_unstable_by(|a, b| a.symbol.cmp(&b.symbol));
         self.sorted = true;
     }

@@ -538,13 +538,13 @@ impl<'a> RunBytes<'a> {
 
     /// Bytes precede the patch request on the wire and survive a slot refusal.
     pub(crate) fn note_patch_record(&mut self, record: RecordId) {
-        { let alloc = self.sent.1;
+        { let _alloc = self.sent.1;
             self.sent.0.insert(record.0);
         }
     }
 
     fn keep_code(&mut self, record: RecordId, key: CodeKey) {
-        let alloc = self.codes.1;
+        let _alloc = self.codes.1;
         self.codes.0.insert(record.0, key);
     }
 
@@ -561,7 +561,7 @@ impl<'a> RunBytes<'a> {
         if (bytes.len() as u64) > BYTES_RECORD_MOST {
             return Err(refused(SentWhy::TooLong { len: bytes.len() }));
         }
-        let alloc = self.sent.1;
+        let _alloc = self.sent.1;
         self.bytes.try_reserve(bytes.len()).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
         self.queued.try_reserve(1).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
         self.bytes.extend_from_slice(bytes);
@@ -605,7 +605,7 @@ impl Folder for RunBytes<'_> {
     }
 
     fn seed_key_record(&mut self, key: CodeKey, record: RecordId) {
-        let alloc = self.by_key.1;
+        let _alloc = self.by_key.1;
         self.by_key.0.insert(key.0.0, record);
     }
 

@@ -33,11 +33,10 @@ use blaze_own::Alloc;
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::Vec as CapVec;
 
-use crate::guarded::{Covariant, guard};
 
 /// What a body's literal word `place` is filled with.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Target {
+pub(crate) enum Target {
     /// A program function: the address of its slot's word.
     Slot(u32),
     /// An outside symbol, by name: its address in this process.
@@ -50,7 +49,7 @@ pub enum Target {
 
 /// Where one `Static` reference place of a body is.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum StaticAt {
+pub(crate) enum StaticAt {
     /// A Rust static: found in the placed static image, by key.
     Image(ItemKey),
     /// A static an `extern` block declares (the seam's `foreign_static`): the address of the
@@ -60,7 +59,7 @@ pub enum StaticAt {
 
 /// What a fn-pointer relocation word inside a placed static image points at.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum StaticFnPlace {
+pub(crate) enum StaticFnPlace {
     /// A compiled program function slot (its thunk address).
     Slot(u32),
     /// A foreign (`extern`) C symbol resolved in this process by name.
@@ -68,25 +67,25 @@ pub enum StaticFnPlace {
 }
 
 /// One function to place: its code and, by literal place, what each word is filled with.
-pub struct Body {
-    pub code: Code<Global>,
-    pub targets: Vec<Target, Global>,
+pub(crate) struct Body {
+    pub(crate) code: Code<Global>,
+    pub(crate) targets: Vec<Target, Global>,
     /// By `Static` reference place: the static ([`StaticAt`]).
-    pub statics: Vec<StaticAt, Global>,
+    pub(crate) statics: Vec<StaticAt, Global>,
     /// By `Tls` reference place: the thread-local's index in the run's thread-local table
     /// (crate::tls_index).
-    pub tls: Vec<u32, Global>,
+    pub(crate) tls: Vec<u32, Global>,
     /// By `Vtable` reference place: the program's table ([`Vtables`]) the word is the address of.
-    pub vtables: Vec<u32, Global>,
+    pub(crate) vtables: Vec<u32, Global>,
     /// Per row of `code.positions`, in order: the line or the column written there, resolved
     /// from the front end when the body was readied ([`resolve_positions`]). The code's bytes
     /// hold zero there, so its record id does not move with a line (rule 71).
-    pub positions: Vec<u32, Global>,
+    pub(crate) positions: Vec<u32, Global>,
 }
 
 /// Why a body's source position could not be placed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PositionError {
+pub(crate) enum PositionError {
     /// The front end gave no line and column for byte `site` of item `item`.
     Unplaced { item: u128, site: u32, gap: crate::seam::PositionGap },
     /// A body's resolved values do not match its code's position rows one for one.
@@ -113,7 +112,7 @@ impl std::error::Error for PositionError {}
 
 /// The value of each of `code`'s source position fields, in order, from `position` (the front
 /// end's `source_position`): the line or the column it gives.
-pub fn resolve_positions(
+pub(crate) fn resolve_positions(
     code: &Code<Global>,
     position: &dyn Fn(u128, u32) -> Result<(u32, u32), crate::seam::PositionGap>,
 ) -> Result<Vec<u32, Global>, PositionError> {
@@ -131,7 +130,7 @@ pub fn resolve_positions(
 /// What one word of a vtable becomes: a slot's entry thunk (a method, the drop glue) or another
 /// table's address (a supertrait's off the first chain).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum VtableWord {
+pub(crate) enum VtableWord {
     Slot(u32),
     Table(u32),
 }
@@ -168,9 +167,9 @@ fn placed_vtable_words_respect_header_and_image_bounds() {
 /// One vtable of the program: its bytes as the code builder laid them out
 /// (`blaze_build::vtable::Vtable::build`: drop glue, size, align, then the methods in the object
 /// trait's order) and, by byte offset, what each address word is filled with.
-pub struct VtableImage {
-    pub bytes: Vec<u8, Global>,
-    pub words: Vec<(u32, VtableWord), Global>,
+pub(crate) struct VtableImage {
+    pub(crate) bytes: Vec<u8, Global>,
+    pub(crate) words: Vec<(u32, VtableWord), Global>,
 }
 
 /// The program's vtables written into memory of their own (never freed: they live as long as
@@ -185,7 +184,7 @@ struct Vtables<'b> {
 impl Vtables<'_> {
     fn write(images: &[VtableImage]) -> Result<Vtables<'_>, PlaceError> {
         u32::try_from(images.len()).map_err(|_| PlaceError::LayoutOverflow)?;
-        let alloc = Alloc::global();
+        let _alloc = Alloc::global();
         let mut at = {
             CapVec::with_capacity(images.len())
         };
@@ -252,14 +251,14 @@ impl Vtables<'_> {
 /// slot of its getter (crates/blaze-build/src/tls.rs). `None` for a program with no
 /// thread-locals.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Tls {
-    pub desc: u64,
-    pub getter: u32,
+pub(crate) struct Tls {
+    pub(crate) desc: u64,
+    pub(crate) getter: u32,
 }
 
 /// Why the program could not be placed or entered.
 #[derive(Debug)]
-pub enum PlaceError {
+pub(crate) enum PlaceError {
     /// The launcher refused the table or the edit.
     Launcher(blaze_launch_rt::Error),
     Edit(blaze_launch_rt::EditError),
@@ -353,7 +352,7 @@ impl core::fmt::Display for PlaceError {
 impl std::error::Error for PlaceError {}
 
 /// A placed program: the table and code stay mapped for the life of the process.
-pub struct Placed {
+pub(crate) struct Placed {
     _driver: Driver,
     shared: Arc<Shared>,
     /// Where a called stub leaves the program (crate::stub); the stubs' code holds its
@@ -365,7 +364,7 @@ pub struct Placed {
 
 /// How a placed program's entry ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Ended {
+pub(crate) enum Ended {
     /// It returned: the process status.
     Status(u8),
     /// It called stub `n`, a function that is not built, and was stopped there.
@@ -635,7 +634,7 @@ impl Records for Table<'_> {
 /// entry thunk). The memory is never freed: the statics live as long as the placed code does,
 /// the whole process. The code's address words name it before it is written, which is sound:
 /// nothing runs before the placement's commit.
-pub fn load_statics(image: &StaticImage<Global>) -> Result<u64, PlaceError> {
+pub(crate) fn load_statics(image: &StaticImage<Global>) -> Result<u64, PlaceError> {
     let bytes = image.bytes.len().max(1);
     let align = 1usize.checked_shl(u32::from(image.align)).ok_or(PlaceError::Statics(DataError::Placement))?;
     let layout = Layout::from_size_align(bytes, align).map_err(|_| PlaceError::NoMemory { bytes })?;
@@ -697,7 +696,7 @@ pub const CODE_DOMAIN: &str = "blaze-ladder code 1";
 
 /// The record id `code` is bound under: its bytes' content id, so a body whose bytes did not
 /// change keeps its record (its source position fields are zero in the bytes).
-pub fn record_id(code: &Code<Global>) -> RecordId {
+pub(crate) fn record_id(code: &Code<Global>) -> RecordId {
     RecordId(blaze_ids::ContentId::of(CODE_DOMAIN, &code.bytes).0)
 }
 
@@ -712,7 +711,7 @@ pub fn record_id(code: &Code<Global>) -> RecordId {
 /// Each supplied image must be paired with its own fresh allocation from
 /// [`load_statics`], exclusively writable until placement completes. The bodies
 /// and relocation targets must be trusted native code and data for this host.
-pub unsafe fn place(
+pub(crate) unsafe fn place(
     bodies: &[Body],
     vtables: &[VtableImage],
     image: Option<(&StaticImage<Global>, u64)>,
@@ -747,7 +746,7 @@ pub unsafe fn place(
         // No placed code can access it before the edit commits below.
         unsafe { write_statics(image, base, static_fns, static_vtables, &mut vtables, driver.place()) }?;
     }
-    let alloc = Alloc::global();
+    let _alloc = Alloc::global();
     let binds = {
         let mut binds = CapVec::with_capacity(bodies.len());
         // The slots conversion and alignment pass above bound both fields.
@@ -789,7 +788,7 @@ pub unsafe fn place(
 
 /// How the entry is called, by its signature.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Entry {
+pub(crate) enum Entry {
     /// `fn()`: the status is 0 when it returns.
     Unit,
     /// `extern "C" fn() -> i32`: the status is its low 8 bits, as the C runtime's `exit` takes it.
@@ -810,7 +809,7 @@ pub enum Entry {
 impl Placed {
     /// The address of `slot`'s entry thunk: what the function's address is. `None` for a slot
     /// not declared.
-    pub fn thunk(&self, slot: u32) -> Option<u64> {
+    pub(crate) fn thunk(&self, slot: u32) -> Option<u64> {
         self._driver.thunk(Slot(slot)).map(|at| blaze_own::Int::widen_to::<u64>(at))
     }
 
@@ -821,7 +820,7 @@ impl Placed {
     /// The slot must implement this entry's ABI. All arguments must remain
     /// valid for the program's accesses, with exclusive access to writable
     /// argv storage. Do not reenter this placement while the call is live.
-    pub unsafe fn call(&self, slot: u32, entry: Entry) -> Result<Ended, PlaceError> {
+    pub(crate) unsafe fn call(&self, slot: u32, entry: Entry) -> Result<Ended, PlaceError> {
         // A Rust program's start runs only in its own process (run.md piece 6, D103): its
         // `process::exit` would end this one. Refused before anything starts.
         if let Entry::CMainShim = entry {

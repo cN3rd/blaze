@@ -36,7 +36,7 @@ use core::ptr::NonNull;
 use std::alloc::Global;
 
 use hashbrown::HashMap as Map;
-use blaze_own::{DropWith, Erased, LinearGuard, SharedSegs};
+use blaze_own::{Erased, SharedSegs};
 
 /// Maximum number of published rows, including replacements.
 const MOST_ROWS: usize = 1 << 22;
@@ -57,10 +57,6 @@ impl core::fmt::Display for RowsError {
 }
 
 type RowIndex<K, A> = (Map<K, u32, foldhash::fast::FixedState>, A);
-
-fn release_row_index<K, A: Allocator>( (index, _alloc): (Map<K, u32, foldhash::fast::FixedState>, A)) {
-    drop(index);
-}
 
 /// Keyed rows, filed through `&self`, each at an address that holds until the table drops; in
 /// the allocator `A` the table was made with (the module docs say whose).
@@ -115,7 +111,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
     }
 
     /// File only a missing key and return its live row.
-    pub fn insert_absent(&self, k: K, v: V) -> Result<Option<&V>, RowsError> {
+    pub(crate) fn insert_absent(&self, k: K, v: V) -> Result<Option<&V>, RowsError> {
         let current = self.live_index(&k)?;
         if let Some(i) = current {
             return Ok(self.row(i).map(|(_, v)| v));
@@ -131,21 +127,21 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
 
     /// Takes `k` out of the index: its row stays where it is (an answer may hold it), and is
     /// returned.
-    pub fn remove(&self, k: &K) -> Option<&V> {
+    pub(crate) fn remove(&self, k: &K) -> Option<&V> {
         let old = self.at.borrow_mut().0.remove(k)?;
         self.row(old).map(|(_, v)| v)
     }
 
     /// Temporarily overrides `k`'s live row with `v`, returning the previous row index so
     /// [`Self::restore_override`] can restore `k` to its original row without copying it.
-    pub fn push_override(&self, k: K, v: V) -> Result<Option<u32>, RowsError> {
+    pub(crate) fn push_override(&self, k: K, v: V) -> Result<Option<u32>, RowsError> {
         let prev = self.live_index(&k)?;
         self.insert(k, v)?;
         Ok(prev)
     }
 
     /// Restores `k`'s live index to `prev` (removing `k` if `prev` is `None`).
-    pub fn restore_override(&self, k: K, prev: Option<u32>) {
+    pub(crate) fn restore_override(&self, k: K, prev: Option<u32>) {
         match prev {
             Some(i) => {
                 let mut index = self.at.borrow_mut();
@@ -165,7 +161,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
         self.at.borrow().0.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
@@ -179,17 +175,13 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
         })
     }
 
-    pub fn keys(&self) -> impl Iterator<Item = &K> + '_ {
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &K> + '_ {
         self.iter().map(|(k, _)| k)
-    }
-
-    pub fn values(&self) -> impl Iterator<Item = &V> + '_ {
-        self.iter().map(|(_, v)| v)
     }
 
     /// Drops all filed rows and resets the table to empty (`&mut self`: no live references),
     /// retaining the first segment and bounded index capacity for reuse.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.rows.clear_keep_first();
         let (at, storage) = &mut *self.at.get_mut();
         at.clear();
@@ -228,7 +220,7 @@ const BUFFERS: usize = 21;
 /// old buffers, under the live one's room in all (a geometric sum), and one copy of each entry
 /// per doubling; a column that interns nothing allocates nothing. Past [`MOST_ENTRIES`], or
 /// memory that cannot be had, is `Full`.
-pub struct StableColumn<T: Copy, A: Allocator> {
+pub(crate) struct StableColumn<T: Copy, A: Allocator> {
     /// Each buffer ever grown to, oldest first, with its original layout: the last holds every entry,
     /// each older one a prefix of them. `count` of them are set.
     bufs: RefCell<[(NonNull<T>, Layout); BUFFERS]>,
@@ -240,7 +232,7 @@ pub struct StableColumn<T: Copy, A: Allocator> {
 
 impl<T: Copy, A: Allocator> StableColumn<T, A> {
     /// An empty column in `alloc`: nothing is allocated until an entry is.
-    pub fn new_in(alloc: A) -> StableColumn<T, A> {
+    pub(crate) fn new_in(alloc: A) -> StableColumn<T, A> {
         let empty = (NonNull::<T>::dangling(), Layout::new::<[T; 0]>());
         StableColumn { bufs: RefCell::new([empty; BUFFERS]), count: Cell::new(0), len: Cell::new(0), alloc }
     }
@@ -370,10 +362,10 @@ pub fn stable_tys(alloc: blaze_own::Alloc<'_>) -> Result<blaze_typeck::PortableT
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+
 use blaze_own::cap::Vec;
     use blaze_typeck::{CheckError, List, Malformed, OwnTys, PNode, PTy, PTys, PortableTys};
-    use crate::guarded::{Covariant, guard};
+
 
     use super::{Global, Rows, RowsError, StableColumn, stable_tys};
 

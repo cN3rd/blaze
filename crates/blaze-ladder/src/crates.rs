@@ -182,7 +182,7 @@ impl Toolchain {
 
     /// Opens `id`'s manifest from `shelf` and reads the packs of every unit reachable from bstd,
     /// core, alloc and std for `triple` (e.g., `"aarch64-apple-darwin"`).
-    pub fn open_target(shelf: &mut DirShelf, id: ToolchainId, triple: &str) -> Result<Toolchain, CratesError> {
+    pub(crate) fn open_target(shelf: &mut DirShelf, id: ToolchainId, triple: &str) -> Result<Toolchain, CratesError> {
         let manifest = blaze_toolchain::shelf::open_manifest(shelf, id).map_err(CratesError::Toolchain)?;
         let at_shelf = shelf.at();
         let refused = |why| CratesError::Toolchain(ToolchainError {
@@ -294,7 +294,7 @@ fn target_cfg(alloc: Alloc<'_>) -> Vec<(String, Option<String>)> {
 }
 
 /// Normalize a package-relative or already pack-relative manifest root.
-pub fn pack_root(dir: &str, root: &str) -> String {
+pub(crate) fn pack_root(dir: &str, root: &str) -> String {
     if dir.is_empty() || root.strip_prefix(dir).is_some_and(|tail| tail.is_empty() || tail.starts_with('/')) {
         root.to_owned()
     } else {
@@ -501,7 +501,7 @@ pub fn syntax_of(e: PackageEdition) -> Edition {
 /// The program crate's `Implicit`: the package's Rust edition. [`Inputs::crates`] gives
 /// it to the names library, and `blaze run`'s choice of process (run.rs `entry_start`) reads
 /// its `std` before any name is resolved.
-pub fn program_implicit(edition: PackageEdition) -> blaze_unit_graph::Implicit {
+pub(crate) fn program_implicit(edition: PackageEdition) -> blaze_unit_graph::Implicit {
     implicit(edition, &blaze_unit_graph::UnitKind::Lib)
 }
 
@@ -698,14 +698,14 @@ impl Par for ScratchSerial {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+
 use blaze_own::cap::Vec;
     use blaze_scope::resolve::{Found, SourceTexts};
     use blaze_toolchain::{ImplicitSysroot, Role, ToolchainView, UnitKind};
     use blaze_toolchain::record::{TargetIn, write};
 
     use super::{UnitIdentity, pack_root, unit_key};
-    use crate::guarded::{dedup_sorted, guard};
+    use crate::guarded::dedup_sorted;
 
     const CORE: UnitIdentity<'static> = UnitIdentity {
         triple: "aarch64-apple-darwin",

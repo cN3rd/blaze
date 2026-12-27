@@ -24,7 +24,6 @@ use blaze_zir::body::{ZirBody, ZirBodyView, form as lf};
 use blaze_own::Alloc;
 use blaze_surface::Range;
 
-use crate::guarded::Covariant;
 
 use super::body::{NoHost, with_expander};
 use super::heads::CrateCfg;
@@ -36,7 +35,7 @@ use super::types::{Why, return_impls};
 pub(super) struct Expanded<'a, 't> {
     lowered: ZirBody<'a, 't>,
     /// The expanded type, in [`Expanded::view`].
-    pub root: lf::TypeId,
+    pub(crate) root: lf::TypeId,
     /// Origin-mark column built over `lowered.view().expanded` when any expansion token carried a
     /// mark (`$crate` / def-site hygiene); `None` (zero allocation) when unmarked.
     marks_bytes: Option<blaze_own::cap::Vec<u8>>,

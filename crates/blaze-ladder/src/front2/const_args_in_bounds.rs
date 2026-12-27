@@ -32,10 +32,10 @@ use super::types::{Bounded, Builder, Env, Heads, Why};
 pub(super) struct Declared<'f, 't> {
     /// The trait's const parameters: each one's index among its parameters (`Self` is 0) and
     /// its type, as [`Heads::const_params`] gives them.
-    pub consts: &'f [(u32, PTy)],
+    pub(crate) consts: &'f [(u32, PTy)],
     /// The constant written as `text` at the site given, for a const parameter of the type
     /// given.
-    pub make: &'f mut dyn FnMut(&mut PortableTys<'t>, &str, Range, PTy) -> Result<PTy, Why>,
+    pub(crate) make: &'f mut dyn FnMut(&mut PortableTys<'t>, &str, Range, PTy) -> Result<PTy, Why>,
 }
 
 /// The type of the const parameter that the written argument `index` (counted after `Self`,

@@ -11,18 +11,14 @@
 
 use blaze_own::BoxCompat;
 use blaze_own::BoxSliceCompat;
-use blaze_own::cap::VecCompat;
-use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::RefCell;
-use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::alloc::Global;
 use std::string::String;
 
 use blaze_drive::Input;
-use blaze_fetch::pack::PackView;
 use blaze_id::CrateItemKey;
-use blaze_own::{Alloc, Bump, BumpAlloc, Erased, Headed, Header, Share};
+use blaze_own::{Alloc, Bump, Erased, Share};
 use blaze_scope::crate_env::EnvLent;
 use blaze_scope::body_scope::BlocksTally;
 use blaze_scope::crate_scope::{CrateScopeError, resolve_crate_verified_with};
@@ -386,6 +382,7 @@ impl<'t, 'n> SourceTexts<'n> for ParTexts<'t, 'n> {
     }
 }
 
+#[cfg(test)]
 /// The crate resolved, on whichever thread runs it, in `frame` (a pool task's own): its record
 /// and read lists, owned, and what its frame held by the stretch of the solve that took it
 /// ([`super::metered`]). Reads nothing but `job` and the checkout files the crate names.

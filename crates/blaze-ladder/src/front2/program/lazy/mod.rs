@@ -47,13 +47,10 @@ pub mod shared;
 pub mod typed;
 /// The per-fn seam rules both programs answer by (rule 30), `Front2Program`'s calls included.
 pub(in crate::front2::program) mod seam_rules;
-pub use fill::StaticMade;
-pub use seam_rules::{PositionSource, body_place};
-pub use shared::{
-    BackingHeadsHandle, BackingPolyCodeHandle, FrozenHeadSource, LoadedPolyCode, PolyCodeBacking, SharedBytes,
-    SharedFnRowFacts, SharedLazyFront, SharedLazyFrontStats, SharedPolyCodeEntry, SharedPolyCodeKey,
-    SharedVerifiedTexts,
-};
+pub(crate) use fill::StaticMade;
+pub(crate) use seam_rules::{PositionSource, body_place};
+pub use shared::{FrozenHeadSource, LoadedPolyCode, PolyCodeBacking, SharedBytes, SharedLazyFront, SharedLazyFrontStats};
+pub use shared::{BackingHeadsHandle, BackingPolyCodeHandle, SharedFnRowFacts, SharedPolyCodeEntry, SharedPolyCodeKey, SharedVerifiedTexts};
 
 use super::{
     Abi, Alloc, At, Body, BodyError, Box, Buckets, BuildOrder, CheckFail, Consts, DataRecord, FnKind,
@@ -443,7 +440,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
         }
         let shared = consts.shared.borrow().clone();
         if let Some((bits, ty)) = shared.as_ref().filter(|_| cacheable).and_then(|shared| shared.get_const_bit(c)) {
-            { let alloc = consts.alloc;
+            { let _alloc = consts.alloc;
                 consts.cached_bits.borrow_mut().insert(c, (bits, ty));
             }
             store.maps.file_bits_with_ty(c, bits, ty);
@@ -482,7 +479,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
         if result.is_ok() && cacheable {
             if let Some(&bits) = store.maps.const_bits.get(&c) {
                 let ty = store.maps.const_tys.get(&c).copied();
-                { let alloc = consts.alloc;
+                { let _alloc = consts.alloc;
                     consts.cached_bits.borrow_mut().insert(c, (bits, ty));
                 }
                 if let Some(ref shared) = shared {
@@ -737,7 +734,7 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
             return Ok(false);
         }
         if self.ensure_in_scratch(state, cell).is_err() {
-            { let alloc = self.alloc;
+            { let _alloc = self.alloc;
                 state.failed.insert(key);
             }
             return Ok(false);
@@ -961,22 +958,12 @@ impl<'n, S: NamesSource<'n>> Drop for LazyProgram<'n, S> {
 
 impl<'n, S: NamesSource<'n>> LazyProgram<'n, S> {
     /// Supply the compiled image for these names before asking for bodies.
-    pub fn attach_world(&mut self, world: WorldBridge<'n>) {
+    pub(crate) fn attach_world(&mut self, world: WorldBridge<'n>) {
         self.world = Some(world);
     }
 
-    #[must_use]
-    pub fn with_world(mut self, world: WorldBridge<'n>) -> Self {
-        self.attach_world(world);
-        self
-    }
-
-    pub fn world(&self) -> Option<&WorldBridge<'n>> {
+    pub(crate) fn world(&self) -> Option<&WorldBridge<'n>> {
         self.world.as_ref()
-    }
-
-    pub fn world_fn_emit_view(&self, key: ItemKey) -> Option<blaze_build::compiled_world::FnEmitView<'n>> {
-        self.world()?.fn_emit_view(key)
     }
 }
 
@@ -1011,7 +998,7 @@ impl<'n> LazyProgram<'n, &'n crate::front2::source::Records<'n>> {
     /// proc-macro runner: [`crate::front2::body_host::BodySources`]), set once by the maker
     /// before any body, as `ProjectWorld::set_body_sources`; until then every body `env!`,
     /// include and proc macro is refused by name.
-    pub fn set_body_sources(&mut self, sources: &'n dyn crate::front2::body_host::BodySources) {
+    pub(crate) fn set_body_sources(&mut self, sources: &'n dyn crate::front2::body_host::BodySources) {
         self.store.sources = Some(sources);
     }
 }
@@ -1019,7 +1006,7 @@ impl<'n> LazyProgram<'n, &'n crate::front2::source::Records<'n>> {
 /// Both lazy constructors place the program owner at crate zero. The lang-item index
 /// can also see unlinked sysroot crates, including bstd for a `#![no_std]` dependency.
 /// Only the owner and the sorted, unique explicit shims seed the link walk.
-fn export_roots<'a>(crate_count: usize, shims: &[usize], alloc: Alloc<'a>) -> CapVec<usize> {
+fn export_roots<'a>(crate_count: usize, shims: &[usize], _alloc: Alloc<'a>) -> CapVec<usize> {
     {
         let mut roots = CapVec::with_capacity(1 + shims.len());
         if crate_count != 0 && shims.first() != Some(&0) {
@@ -1174,23 +1161,18 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     }
 
     /// Attaches a monotonic clock for per-subphase `check_one` timing telemetry.
-    pub fn set_clock(&mut self, clock: blaze_core::wait::Monotonic) {
+    pub(crate) fn set_clock(&mut self, clock: blaze_core::wait::Monotonic) {
         self.clock = Some(clock);
     }
 
     /// Drains the subphase timings recorded by the most recent `check_one` call.
-    pub fn take_check_timings(&mut self) -> crate::seam::CheckTimings {
+    pub(crate) fn take_check_timings(&mut self) -> crate::seam::CheckTimings {
         core::mem::take(&mut self.last_check_timings)
     }
 
     /// What the program did so far.
     pub fn counts(&self) -> LazyCounts {
         self.counts
-    }
-
-    /// The front end, for a test that reads the names source (`Records::opened`).
-    pub fn front(&self) -> &Front2<'n, S> {
-        &self.front
     }
 
     /// For a block-local fn or static (`LibKey::INNER` set), lazily locates its enclosing body if

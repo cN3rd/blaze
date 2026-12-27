@@ -56,11 +56,11 @@ use super::spell::Spelling;
 use super::types::Why;
 
 /// How deep constants may need each other (rule 18).
-pub const MOST_NEEDS: u32 = 256;
+pub(crate) const MOST_NEEDS: u32 = 256;
 
 /// The most evaluation steps (one `value_of` or one body checked) for one constant: past this
 /// the needs do not settle (rule 18).
-pub const MOST_STEPS: u32 = 4096;
+pub(crate) const MOST_STEPS: u32 = 4096;
 
 /// Array types and repeat expressions share the evaluator's target-usize
 /// conversion. A symbolic parameter stays a ConstParam until substitution.
@@ -1018,9 +1018,9 @@ pub enum BodyRoot {
 /// inside `owner` performs zero redundant lowering or typechecking.
 #[derive(Clone, Copy)]
 pub(crate) struct PrecheckedBody<'a, 'c, 'n> {
-    pub owner: ItemKey,
-    pub body: &'a super::body::Body<'n>,
-    pub checked: &'a Checked<'c>,
+    pub(crate) owner: ItemKey,
+    pub(crate) body: &'a super::body::Body<'n>,
+    pub(crate) checked: &'a Checked<'c>,
 }
 
 /// Lightweight entry for one `const { .. }` block or promoted borrow inside `owner`'s body:
@@ -1925,7 +1925,7 @@ impl<'n> Consts<'n> {
     /// same work list as [`Consts::value`]'s (a cycle is the evaluator's typed refusal).
     /// `build` is the build's table of its checked fn bodies' closures: a closure type among
     /// `args` is laid out from its owner's facts there.
-    pub fn value_with_args<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, item: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>, scratch: Alloc<'_>) -> Result<&ConstRecord<Alloc<'static>>, ConstFail> {
+    pub(crate) fn value_with_args<S: NamesSource<'n>>(&mut self, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, item: ItemKey, from: tc::PTys<'_>, args: &[tc::PTy], build: Option<super::const_at::BuildFacts<'_>>, scratch: Alloc<'_>) -> Result<&ConstRecord<Alloc<'static>>, ConstFail> {
         let list = self.args_in_unit(item, from, args, r.store.work_alloc(), scratch)?;
         let build = build.map(|b| EvalBuild { closures: b.closures, coroutines: b.coroutines.map(|coroutines| BuildCoroutines { coroutines, ground: from }) });
         self.value_at(r, prepared, item, Root::Args(list), build, None)
@@ -1979,7 +1979,7 @@ impl<'n> Consts<'n> {
     /// Equal keys name equal instances (the key is a hash of the fn's code identity and its
     /// arguments as trees), so the first record naming it answers. `None`: no record names the
     /// key, or its arguments do not copy (a full table): the builder refuses by name.
-    pub fn fn_instance(&self, key: blaze_build::InstanceKey, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Option<blaze_build::Instance> {
+    pub(crate) fn fn_instance(&self, key: blaze_build::InstanceKey, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Option<blaze_build::Instance> {
         let instance = self.index.as_ref()?.fn_by_key.get(&key).copied()?;
         let (unit, _, _) = self.unit.as_ref()?;
         let from = unit.view();
@@ -1991,7 +1991,7 @@ impl<'n> Consts<'n> {
     /// The vtable reference that key `key` names in a record this evaluator made (blaze-consteval
     /// `ConstRecord::vtables`), its concrete type and trait arguments copied from this evaluator's
     /// ground table into `ground`: the seam's `FrontEnd::const_vtable_ref`.
-    pub fn vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Option<blaze_build::vtable::VtableRef> {
+    pub(crate) fn vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Option<blaze_build::vtable::VtableRef> {
         let vtable = self.index.as_ref()?.vtable_by_key.get(&key).copied()?;
         let (unit, _, _) = self.unit.as_ref()?;
         let from = unit.view();
@@ -2207,7 +2207,7 @@ impl<'n> Consts<'n> {
 
     /// The evaluated primitive type (`bool`, `char`, float or integer) of the checked
     /// constant body `item`, when known.
-    pub fn body_prim_ty(&self, item: ItemKey) -> Option<tc::PNode> {
+    pub(crate) fn body_prim_ty(&self, item: ItemKey) -> Option<tc::PNode> {
         let body = self.bodies.get(*self.index.as_ref()?.body_by_key.get(&item)?)?;
         let root = body.typeck.root;
         let ty = *body.checked.expr_ty.get(usize::try_from(root.0).ok()?)?;

@@ -47,12 +47,11 @@
 //! a filed fact in today's world without checking the body (read-addressed.md, blaze-typeck
 //! replay.rs): [`SharedRecords::look`] takes today's answers as a list until then.
 
-use blaze_own::cap::VecCompat;
 use blaze_expand::{Delim, TokenKind, cfg_predicate_at, lex};
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::{Alloc, cap::Vec};
 
-use crate::guarded::{Covariant, dedup_sorted};
+use crate::guarded::dedup_sorted;
 use blaze_scope::resolve::{At, Names};
 use blaze_surface::Edition;
 
@@ -60,7 +59,7 @@ use super::keys::checker_of;
 use super::reads::{Fact, Read};
 
 /// The domain of a shared record's key ([`shared_key`]).
-pub const SHARED_DOMAIN: &str = "blaze-ladder front2 shared record key 1";
+pub(crate) const SHARED_DOMAIN: &str = "blaze-ladder front2 shared record key 1";
 /// The domain of an item text's digest inside a shared key.
 const TEXT_DOMAIN: &str = "blaze-ladder front2 shared item text 1";
 /// The domain of a cfg atom's digest ([`atom_digest`]).
@@ -71,18 +70,18 @@ const PLACE_DOMAIN: &str = "blaze-ladder front2 relative place 1";
 /// The prefix a relative key carries in place of its unit's crate prefix. No crate has it: a
 /// crate prefix is 8 bytes of a content hash, and all ones is refused where a unit is made (the
 /// owed blaze-scope change); until then a collision has odds 2^-64 and is a wrong share, named.
-pub const SELF_PREFIX: u64 = u64::MAX;
+pub(crate) const SELF_PREFIX: u64 = u64::MAX;
 
 /// The relative key of the unit's crate itself (a `CrateBucket` fact's key).
-pub const SELF_CRATE: u128 = blaze_own::blaze_int::Cast::<u64, u128>::widen(SELF_PREFIX) << 64;
+pub(crate) const SELF_CRATE: u128 = blaze_own::blaze_int::Cast::<u64, u128>::widen(SELF_PREFIX) << 64;
 /// The relative key of the unit's root module.
-pub const SELF_ROOT: u128 = SELF_CRATE | 1;
+pub(crate) const SELF_ROOT: u128 = SELF_CRATE | 1;
 
 /// One cfg atom an item's text evaluates, by digest, and whether the unit's cfg holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CfgRead {
     pub atom: u64,
-    pub holds: bool,
+    pub(crate) holds: bool,
 }
 
 /// The digest of the cfg atom `name` (`= "value"`).
@@ -197,11 +196,11 @@ pub trait Relative {
 /// one source key an item alike but for the crate prefix (bytes 0..8), which is swapped for
 /// [`SELF_PREFIX`].
 #[derive(Clone, Copy, Debug)]
-pub struct PrefixSwap {
+pub(crate) struct PrefixSwap {
     /// The unit's crate prefix, as a key's high 64 bits.
-    pub own: u64,
+    pub(crate) own: u64,
     /// The unit's crate key's first 16 bytes (a `CrateBucket` fact's key).
-    pub own_crate: u128,
+    pub(crate) own_crate: u128,
 }
 
 impl Relative for PrefixSwap {
@@ -220,15 +219,15 @@ impl Relative for PrefixSwap {
 /// item chain (blaze-zir `item_chain`), sorted by key for a binary search. An item a macro
 /// wrote (no file of its own) and a member of a trait or impl are not mapped: they stay absolute.
 pub struct ByPlace {
-    pub own: u64,
-    pub own_crate: u128,
-    pub root: u128,
+    pub(crate) own: u64,
+    pub(crate) own_crate: u128,
+    pub(crate) root: u128,
     rows: Vec<(u128, u128)>,
 }
 
 impl<'a> ByPlace {
     /// The places of crate `krate` of `names`.
-    pub fn of_names(names: &Names<'_>, krate: usize, alloc: Alloc<'a>) -> Option<ByPlace> {
+    pub fn of_names(names: &Names<'_>, krate: usize, _alloc: Alloc<'a>) -> Option<ByPlace> {
         let owner = names.try_krate(krate)?;
         let key = owner.key;
         let own_crate = u128::from_be_bytes(key.0.fingerprint().0.to_le_bytes());
@@ -289,12 +288,12 @@ pub fn shared_key<R: Relative>(base: &UnitBase<'_, R>, item: u128, text: &str) -
 /// check read with every key relative; each sorted, once each.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SharedReads {
-    pub cfg: Vec<CfgRead>,
-    pub facts: Vec<Read>,
+    pub(crate) cfg: Vec<CfgRead>,
+    pub(crate) facts: Vec<Read>,
 }
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
-pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads {
+pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], _alloc: Alloc<'a>) -> SharedReads {
     let mut out: Vec<Read> = { Vec::with_capacity(facts.len()) };
     for r in facts {
         out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });
@@ -345,7 +344,7 @@ pub struct SharedRecords<V> {
 }
 
 impl<'a, V> SharedRecords<V> {
-    pub fn new_in(alloc: Alloc<'a>) -> SharedRecords<V> {
+    pub fn new_in(_alloc: Alloc<'a>) -> SharedRecords<V> {
         SharedRecords { rows: Vec::new() }
     }
 
@@ -384,13 +383,5 @@ impl<'a, V> SharedRecords<V> {
             }
         }
         first.unwrap_or(Look::NoRecord)
-    }
-
-    pub fn len(&self) -> usize {
-        self.rows.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
     }
 }

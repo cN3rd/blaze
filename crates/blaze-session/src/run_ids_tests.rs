@@ -2,7 +2,6 @@
 //! crates (`b` depends on `a`) and one checkout crate, over a store that holds nothing. Each test
 //! says what it asserts.
 
-use blaze_own::cap::VecCompat;
 use super::{
     ABSENT, Alloc, Answer, Asked, BODY_ROW, BodyFacts, BodyIds, BodyReads, BodyScratch, ByNeed,
     CRATE_DIGEST_ROW, CRATE_ROW, Cell, Checked, CliError, ContentId, CrateItemKey, CrateTable,
@@ -698,7 +697,7 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
             Ok(blaze_keyed::store::Put::Written)
         }
         fn kept(&self) -> crate::store::StoreKept {
-            let bytes = self.records.iter().map(|(_, bytes)| (bytes.len() as u64)).sum();
+            let bytes = self.records.iter().map(|(_, bytes)| bytes.len() as u64).sum();
             crate::store::StoreKept { copies: (self.records.len() as u64), copy_bytes: bytes, held_bytes: bytes, kept_arenas: 0 }
         }
     }
@@ -1782,7 +1781,7 @@ impl BigCrateAnswer {
         let lib_rs = Name::file(b"big/src/lib.rs");
         let mut checks = std::vec::Vec::with_capacity(n);
         for i in 0..n {
-            let i = (i as u64);
+            let i = i as u64;
             let chk = Name::new(Kind::BodyCheck, ContentId::of("big crate check", &i.to_le_bytes()));
             let it = item(APP, i + 1);
             let key = ContentId::of("big crate key", &i.to_le_bytes());

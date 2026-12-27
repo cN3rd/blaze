@@ -38,7 +38,7 @@ use super::types::{Why, path_texts};
 use crate::resolve::{Kind, Ns, Paths};
 
 /// Why one of the pointer types is not known: a gap, never "the program has none".
-pub type NoAnswer = &'static str;
+pub(crate) type NoAnswer = &'static str;
 
 /// One of the library's receiver pointer types, as the program's crates hold it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +63,7 @@ pub struct Pointers {
     /// alloc's `sync::Arc` (marked `#[rustc_diagnostic_item = "Arc"]`, no `#[lang]`).
     pub arc: Pointer,
     /// `#[lang = "pin"]` (core's `pin::Pin`).
-    pub pin: Pointer,
+    pub(crate) pin: Pointer,
 }
 
 /// Which of [`Pointers`] a resolved struct is.
@@ -142,7 +142,7 @@ const PIN_DEPTH: u32 = 8;
 /// for one of the Reference's forms or [`Receiver::Other`] (a verdict: not dispatchable), or
 /// `Err(unread)` for a type whose meaning is not read here (module docs). `Err(Why)` only for a
 /// malformed table. No recursion: one step per `Pin`.
-pub fn classify<'n, S: NamesSource<'n>>(resolver: &Paths<S>, module: LibKey, pointers: &Pointers, v: &ZirBodyView<'_>, ty: lf::TypeId) -> Result<Result<Receiver, Unread>, Why> {
+pub(crate) fn classify<'n, S: NamesSource<'n>>(resolver: &Paths<S>, module: LibKey, pointers: &Pointers, v: &ZirBodyView<'_>, ty: lf::TypeId) -> Result<Result<Receiver, Unread>, Why> {
     let mut t = ty;
     let mut pinned = false;
     for _ in 0..PIN_DEPTH {

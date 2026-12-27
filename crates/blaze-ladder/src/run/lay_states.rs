@@ -192,7 +192,7 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
 }
 
 /// The ground arguments of coroutine `c`'s owner, copied out of the ground table.
-fn args_of<'a>(ground: &PortableTys<'_>, c: CoroutineOf, alloc: Alloc<'a>) -> Result<CapVec<PTy>, BuildError> {
+fn args_of<'a>(ground: &PortableTys<'_>, c: CoroutineOf, _alloc: Alloc<'a>) -> Result<CapVec<PTy>, BuildError> {
     let list = ground.view().list(c.owner_args).map_err(|_| BuildError::Malformed { what: "a coroutine's arguments past the ground table" })?;
     Ok(<[_]>::to_vec(list))
 }

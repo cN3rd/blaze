@@ -107,7 +107,7 @@ pub enum Region {
 
 /// How many positions an ADT with lifetime parameters has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Grain {
+pub(crate) enum Grain {
     /// One, whatever it declares: what the lowering counts today. Two different lifetimes
     /// written on one ADT are refused ([`LifeRefusal::TwoLifetimesOneOrigin`]).
     OnePerAdt,
@@ -116,7 +116,7 @@ pub enum Grain {
 }
 
 /// The grain every record here is made in. One home: the lowering's count and this move together.
-pub const GRAIN: Grain = Grain::OnePerAdt;
+pub(crate) const GRAIN: Grain = Grain::OnePerAdt;
 
 /// A fn's lifetime part (flow.md's `SigLife`, owned).
 #[derive(Debug)]
@@ -124,18 +124,18 @@ pub struct FnLife {
     /// The regions of every input's positions, in order, then the output's.
     pub regions: List<Region>,
     /// Per input, where its regions end in `regions`; the output's are the rest.
-    pub ends: List<u32>,
+    pub(crate) ends: List<u32>,
     /// `(a, b)`: `a: b` is declared, by the container (first) or the fn.
-    pub bounds: List<(Region, Region)>,
+    pub(crate) bounds: List<(Region, Region)>,
     /// How many of the `Named` regions are the container's (`Named(0..container)`).
-    pub container: u32,
+    pub(crate) container: u32,
     /// How many `Named` regions there are in all.
-    pub named: u32,
+    pub(crate) named: u32,
 }
 
 /// A variance (the Reference, "Subtyping and Variance").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Variance {
+pub(crate) enum Variance {
     Co,
     Contra,
     In,
@@ -144,42 +144,42 @@ pub enum Variance {
 /// One lifetime parameter's variance, and whether it was computed from the fields
 /// (`computed: false`: answered `In` as the sound over-approximation; see the module).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct LifeVariance {
-    pub variance: Variance,
-    pub computed: bool,
+pub(crate) struct LifeVariance {
+    pub(crate) variance: Variance,
+    pub(crate) computed: bool,
 }
 
 /// An ADT's lifetime part.
 #[derive(Debug)]
 pub struct AdtLife {
     /// How many lifetime parameters it declares: `Named(0..lifetimes)`.
-    pub lifetimes: u32,
+    pub(crate) lifetimes: u32,
     /// Per lifetime parameter.
-    pub variances: List<LifeVariance>,
+    pub(crate) variances: List<LifeVariance>,
     /// `(a, b)`: `a: b` is declared.
-    pub bounds: List<(Region, Region)>,
+    pub(crate) bounds: List<(Region, Region)>,
     /// The regions of every field's positions, the fields in the head's order (`AdtRow::fields`:
     /// every variant's, in order).
     pub fields: List<Region>,
     /// Per field, where its regions end in `fields`.
-    pub field_ends: List<u32>,
+    pub(crate) field_ends: List<u32>,
 }
 
 /// An impl's or a trait's lifetime part.
 #[derive(Debug)]
-pub struct ContainerLife {
+pub(crate) struct ContainerLife {
     /// Its declared lifetime parameters: `Named(0..lifetimes)`.
-    pub lifetimes: u32,
+    pub(crate) lifetimes: u32,
     /// The lifetimes elided in an impl's self type (`impl Tr for &u8`, `impl S<'_>`): each a
     /// parameter of the impl with no name, `Named(lifetimes..lifetimes + elided)`.
-    pub elided: u32,
+    pub(crate) elided: u32,
     /// An impl's self type's regions, one per position; empty for a trait (`Self` is a type
     /// parameter there and has no position).
-    pub self_regions: List<Region>,
+    pub(crate) self_regions: List<Region>,
     /// `(a, b)`: `a: b` is declared.
-    pub bounds: List<(Region, Region)>,
+    pub(crate) bounds: List<(Region, Region)>,
     /// Each declared lifetime's name (its hash) and index: how a member fn's text names them.
-    pub names: List<(u64, u32)>,
+    pub(crate) names: List<(u64, u32)>,
 }
 
 /// One head's lifetime part as the store holds it ([`Store::lives_of`]): made, or refused with
@@ -239,7 +239,7 @@ pub enum LifeRefusal {
 
 impl LifeRefusal {
     /// The rule that refused, in words.
-    pub fn rule(&self) -> &'static str {
+    pub(crate) fn rule(&self) -> &'static str {
         match self {
             LifeRefusal::NoHead => "the store holds no head for the item",
             LifeRefusal::Text => "the item's text is not in the names library or did not lower",
@@ -284,7 +284,7 @@ impl From<TextAt> for LifeRefusal {
 }
 
 /// The lifetime records made so far, by key; a refusal is kept too (asked again, it is the same).
-pub struct Lives {
+pub(crate) struct Lives {
     // `Rows`, filed through `&self`: a head imported during a body's check files its part here.
     // In the store's allocator, `alloc` (front2 rows.rs says whose).
     fns: super::rows::Rows<ItemKey, Result<FnLife, LifeRefusal>, Mem>,
@@ -297,7 +297,7 @@ pub struct Lives {
 }
 
 impl Lives {
-    pub fn new_in(alloc: Mem) -> Lives {
+    pub(crate) fn new_in(alloc: Mem) -> Lives {
         Lives {
             fns: super::rows::Rows::new_in(alloc),
             adts: super::rows::Rows::new_in(alloc),
@@ -307,8 +307,8 @@ impl Lives {
         }
     }
 
-    pub fn clear(&mut self) {
-        let Lives { fns, adts, containers, counts, alloc } = self;
+    pub(crate) fn clear(&mut self) {
+        let Lives { fns, adts, containers, counts, alloc: _ } = self;
         fns.clear();
         adts.clear();
         containers.clear();
@@ -651,12 +651,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         Ok(())
     }
 
-    /// Whether path `p` writes no lifetime and hides none: its type arguments go to `todo`.
-    /// A form not known to be quiet answers `false`.
-    fn quiet_path(&mut self, v: &ZirBodyView<'_>, p: tc::PathIdx, todo: &mut CapVec<lf::TypeId>) -> Result<bool, LifeRefusal> {
-        self.quiet_path_bound(v, p, &[], todo, 0)
-    }
-
     /// [`Self::quiet_path`] with `bound` holding lifetime name hashes bound by an enclosing
     /// `for<..>` binder: written lifetimes in `bound` do not count as free lifetimes, and
     /// parenthesized `Fn(A) -> B` sugar is read with its inputs and optional output pushed.
@@ -749,7 +743,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         } else {
             super::item_site::item_marks(self.names, item_key, text).ok().flatten()
         };
-        let alloc = self.alloc;
+        let _alloc = self.alloc;
         let saved_module = self.module;
         let saved_marks = self.marks;
         let mut saved_params = { CapVec::<Name>::with_capacity(self.params.len()) };
@@ -815,7 +809,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let saved_module = self.module;
         let saved_marks = self.marks;
         let saved_params_len = self.params.len();
-        let alloc = self.alloc;
+        let _alloc = self.alloc;
         let mut saved_params = { CapVec::<Name>::with_capacity(saved_params_len) };
         saved_params.extend_from_slice(&self.params);
         self.module = alias_module;
@@ -1148,7 +1142,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let Ok((text, _)) = item_text(self.names, self.locals, adt_key) else {
             return Ok(AdtParamBound::Ambiguous);
         };
-        let alloc = self.alloc;
+        let _alloc = self.alloc;
         let names = self.names;
         let lowered = with_lowered(names, adt_key, text, |av| -> Result<AdtParamBound, LifeRefusal> {
             let mut lt_names = CapVec::<u64>::new();
@@ -1447,7 +1441,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         mode: Elide,
         at: Range,
     ) -> Result<CapVec<Option<Region>>, LifeRefusal> {
-        let alloc = self.alloc;
+        let _alloc = self.alloc;
         let (_, _, segs, pat) = super::types::path_texts_of(v, path, true).map_err(|_| LifeRefusal::Form)?;
         let mut root_args = CapVec::<Option<Region>>::new();
         let parenthesized = segs.last().is_some_and(|s| s.parenthesized);
@@ -1492,7 +1486,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     /// - else (multiple distinct bounds, higher-ranked/elided bound, or unreadable/overflowed
     ///   supertrait graph) -> `TraitObjDefault::Unknown` (caller refuses `ObjectDefault`).
     fn trait_object_default(&mut self, found_key: LibKey, root_args: &[Option<Region>]) -> Result<TraitObjDefault, LifeRefusal> {
-        let alloc = self.alloc;
+        let _alloc = self.alloc;
         let mut arg_pool = CapVec::<Option<Region>>::new();
         let root_len = u32::try_from(root_args.len()).map_err(|_| LifeRefusal::Bound)?;
         arg_pool.extend_from_slice(root_args);
@@ -1835,7 +1829,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         } else {
             super::item_site::item_marks(self.names, item_key, text).ok().flatten()
         };
-        let alloc = self.alloc;
+        let _alloc = self.alloc;
         let saved_module = self.module;
         let saved_marks = self.marks;
         let mut saved_params = { CapVec::<Name>::with_capacity(self.params.len()) };
@@ -1955,7 +1949,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         } else {
             super::item_site::item_marks(self.names, alias_key, text).ok().flatten()
         };
-        let alloc = self.alloc;
+        let _alloc = self.alloc;
         let saved_module = self.module;
         let saved_marks = self.marks;
         let mut saved_params = { CapVec::<Name>::with_capacity(self.params.len()) };
@@ -2257,7 +2251,7 @@ fn read_fn<'n, S: NamesSource<'n>>(
     container: Option<&ContainerLife>,
     receiver_self: Option<ReceiverSelf>,
 ) -> Result<FnLife, LifeRefusal> {
-    let alloc = r.alloc;
+    let _alloc = r.alloc;
     let mut bounds: List<(Region, Region)> = Vec::new();
     let mut container_named = 0u32;
     if let Some(c) = container {
@@ -2352,7 +2346,7 @@ fn read_fn<'n, S: NamesSource<'n>>(
 /// An impl's (`self_ty` its head's self type) or a trait's (`None`) lifetime part, from its
 /// text's view. `r` is new, with the container's module set.
 fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_>, self_ty: Option<PTy>) -> Result<ContainerLife, LifeRefusal> {
-    let alloc = r.alloc;
+    let _alloc = r.alloc;
     let lifetimes = r.declare(v)?;
     r.declare_params(v)?;
     let mut bounds: List<(Region, Region)> = Vec::new();
@@ -2373,7 +2367,7 @@ fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyV
 /// The variances of an ADT's `n` lifetime parameters from its fields' written types (the
 /// module's "VARIANCE": the Reference's table decides where every field is plain).
 fn variances<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_>, fields: &[lf::TypeId], n: u32) -> Result<List<LifeVariance>, LifeRefusal> {
-    let alloc = r.alloc;
+    let _alloc = r.alloc;
     // Per parameter: used in a covariant position, in a contravariant one, in an invariant one.
     let mut seen = CapVec::<(bool, bool, bool)>::new();
     seen.resize(usize::try_from(n).map_err(|_| LifeRefusal::Bound)?, (false, false, false));
@@ -2501,7 +2495,7 @@ fn variances<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'
 /// An ADT's lifetime part: `v` its text's view, `field_tys` its head's fields' erased types in
 /// the head's order, `is_enum` whether its rows are variants. `r` is new, with its module set.
 fn read_adt<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_>, field_tys: &[PTy], is_enum: bool) -> Result<AdtLife, LifeRefusal> {
-    let alloc = r.alloc;
+    let _alloc = r.alloc;
     let lifetimes = r.declare(v)?;
     r.declare_params(v)?;
     let mut bounds: List<(Region, Region)> = Vec::new();
@@ -2569,7 +2563,7 @@ impl<'n> Store<'n> {
     }
 
     /// The lifetime part of the impl or trait `lib`, whose head is made.
-    pub fn container_life<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, lib: LibKey) -> Result<&ContainerLife, LifeRefusal> {
+    pub(crate) fn container_life<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, lib: LibKey) -> Result<&ContainerLife, LifeRefusal> {
         self.ensure_container_life(names, keys, lib).map_err(|_| LifeRefusal::Bound)?;
         match self.lives.containers.get(&checker_of(lib)) {
             Some(Ok(life)) => Ok(life),
@@ -2658,7 +2652,7 @@ impl<'n> Store<'n> {
     /// The lifetime parts actually encoded in head records (form 22: ADTs, traits, and impls;
     /// fn records carry `HeadRegions` instead of form-10 `FnLife`, so computing `FnLife` during
     /// export/digesting would lower every fn a second time and discard the result).
-    pub fn make_record_lives<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, heads: &[HeadAt]) -> Result<(), super::rows::RowsError> {
+    pub(crate) fn make_record_lives<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, heads: &[HeadAt]) -> Result<(), super::rows::RowsError> {
         self.cache_lives(names, keys, heads, false)
     }
 
@@ -2711,21 +2705,14 @@ impl<'n> Store<'n> {
         }
     }
 
-    /// Files fn `key`'s lifetime part read from a head record (heads.rs `Store::file_heads`):
-    /// kept as if made here. One already made here is the same item's from the same text.
-    pub fn file_fn_life(&self, key: ItemKey, life: Result<FnLife, LifeRefusal>) -> Result<(), super::rows::RowsError> {
-        self.lives.fns.insert_absent(key, life)?;
-        Ok(())
-    }
-
     /// [`Store::file_fn_life`] for the ADT `lib`.
-    pub fn file_adt_life(&self, lib: LibKey, life: Result<AdtLife, LifeRefusal>) -> Result<(), super::rows::RowsError> {
+    pub(crate) fn file_adt_life(&self, lib: LibKey, life: Result<AdtLife, LifeRefusal>) -> Result<(), super::rows::RowsError> {
         self.lives.adts.insert_absent(lib, life)?;
         Ok(())
     }
 
     /// [`Store::file_fn_life`] for the trait or impl whose checker key is `key`.
-    pub fn file_container_life(&self, key: ItemKey, life: Result<ContainerLife, LifeRefusal>) -> Result<(), super::rows::RowsError> {
+    pub(crate) fn file_container_life(&self, key: ItemKey, life: Result<ContainerLife, LifeRefusal>) -> Result<(), super::rows::RowsError> {
         self.lives.containers.insert_absent(key, life)?;
         Ok(())
     }

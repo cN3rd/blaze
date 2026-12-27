@@ -39,7 +39,6 @@
 //! when printed; no level is stored (rule 81): the printer gives each the level `shown.lints`
 //! says. What the jobs read is counted in the profile (lints.rs `LintCounts`).
 
-use blaze_own::cap::VecCompat;
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -139,6 +138,7 @@ pub(crate) struct UnitPart {
     pub(crate) place: u32,
 }
 
+#[cfg(test)]
 /// The units an outline's `parts` list, but the file's own `Lint` part `whole`, in name order
 /// (the parts are sorted by name, work.rs `outline_file`).
 pub(crate) fn units_of(parts: &[Part], whole: Name) -> std::vec::Vec<UnitPart, Global> {
@@ -423,63 +423,6 @@ fn file_record_merged(
     Ok((made, placed))
 }
 
-/// A file's lint record, named `name`, made under `under` over its `units` (name order) and the
-/// units with findings `found` (name order, each one of `units`): the form [`FILE_FORM`] (see
-/// the module docs), and each found unit's chain with the run of its findings in the record.
-/// A function of its inputs alone: relinted or kept, a unit's [`Found`] is the same bytes, so
-/// the record is (rule 26).
-pub(crate) fn file_record(name: Name, under: &Under, units: &[UnitPart], found: &[Found]) -> Result<(Record<Global>, std::vec::Vec<(Option<u64>, usize, usize), Global>), &'static str> {
-    let mut made = Record::new_in(name, Global);
-    let mut placed = std::vec::Vec::with_capacity_in(found.len(), Global);
-    // Written in place, the record's own payload (rule 11); its findings and messages beside.
-    let payload = &mut *made.payload;
-    payload.extend_from_slice(FILE_FORM);
-    payload.extend_from_slice(&under.tool.0);
-    payload.extend_from_slice(&under.rules);
-    payload.push(under.edition);
-    payload.extend_from_slice(&u32::try_from(units.len()).map_err(|_| "a file of more lint units than a record counts")?.to_le_bytes());
-    for unit in units.iter() {
-        payload.extend_from_slice(&unit.name.subject.0);
-        payload.extend_from_slice(&unit.key.0);
-    }
-    payload.extend_from_slice(&u32::try_from(found.len()).map_err(|_| "a file of more found lint units than a record counts")?.to_le_bytes());
-    let mut out = Hasher::new(FILE_OUT_DOMAIN);
-    for one in found.iter() {
-        let unit = units.binary_search_by_key(&one.name, |unit| unit.name).map_err(|_| "a lint unit with findings its file's outline does not list")?;
-        payload.extend_from_slice(&u32::try_from(unit).map_err(|_| "a file of more lint units than a record counts")?.to_le_bytes());
-        payload.push(u8::from(one.chain.is_some()));
-        payload.extend_from_slice(&one.chain.unwrap_or(0).to_le_bytes());
-        let findings = u32::try_from(one.findings.len()).map_err(|_| "a lint unit of more findings than a record counts")?;
-        payload.extend_from_slice(&findings.to_le_bytes());
-        // What prints and what `--fix` reads: never the unit's key or place.
-        out.update(&one.name.subject.0).update(&[u8::from(one.chain.is_some())]).update(&one.chain.unwrap_or(0).to_le_bytes());
-        out.update(&findings.to_le_bytes());
-        let from = made.findings.len();
-        for &(rule, start, end, w_from, w_to) in one.findings.iter() {
-            let words = one.words.get(w_from..w_to).ok_or("a lint finding's words past its unit's")?;
-            // In the payload too: the record is read back whole from the store, whose drive
-            // record keeps no findings of a `Lint` row ([`Prior::of`]).
-            payload.extend_from_slice(&rule.to_le_bytes());
-            payload.extend_from_slice(&start.to_le_bytes());
-            payload.extend_from_slice(&end.to_le_bytes());
-            let len = u32::try_from(words.len()).map_err(|_| "a lint finding's words past 4 GiB")?;
-            payload.extend_from_slice(&len.to_le_bytes());
-            payload.extend_from_slice(words);
-            out.update(&rule.to_le_bytes()).update(&start.to_le_bytes()).update(&end.to_le_bytes()).update(&len.to_le_bytes()).update(words);
-            let at = made.messages.len();
-            made.messages.extend_from_slice(words);
-            made.findings.push((rule, start, end, at, made.messages.len()));
-        }
-        let fixes = u32::try_from(one.fixes.len()).map_err(|_| "a lint unit's fixes past 4 GiB")?;
-        payload.extend_from_slice(&fixes.to_le_bytes());
-        payload.extend_from_slice(&one.fixes);
-        out.update(&fixes.to_le_bytes()).update(&one.fixes);
-        placed.push((one.chain, from, made.findings.len()));
-    }
-    made.out = out.finish();
-    Ok((made, placed))
-}
-
 /// One file's task as its job made it, all in `Global` (it crosses to the coordinator).
 pub(crate) struct Made {
     pub(crate) name: Name,
@@ -580,29 +523,6 @@ fn iter_units<'p>(parts: &'p [Part], whole: Name) -> impl Iterator<Item = UnitPa
     })
 }
 
-/// Counts how many units in `job` must actually be relinted under `under` (miss in `job.prior`)
-/// and total unit count without heap allocation.
-fn asked_and_total_count(job: &FileJob<'_>, under: &Under) -> (usize, usize) {
-    let whole = job.task.planned.name;
-    let Some(prior) = job.prior.filter(|prior| prior.under == *under) else {
-        let total = iter_units(job.parts, whole).count();
-        return (total, total);
-    };
-    let mut asked = 0usize;
-    let mut total = 0usize;
-    let mut pu = 0usize;
-    for unit in iter_units(job.parts, whole) {
-        total += 1;
-        while matches!(prior.unit_at(pu), Some(entry) if entry.0 < unit.name) {
-            pu += 1;
-        }
-        if !prior.unit_at(pu).map_or(false, |entry| entry.0 == unit.name && entry.1 == unit.key) {
-            asked += 1;
-        }
-    }
-    (asked, total)
-}
-
 /// The stage: the selected rules and the tool they run under, each entered file's last lint
 /// record, command-scoped verified in-hand file bytes from outlining (eliminating redundant disk
 /// reads and BLAKE3 re-hashes), each task's result and refusal.
@@ -679,12 +599,6 @@ impl LintsStage {
     /// refuses the task by name when it runs (rule 3).
     pub(crate) fn remember<A: core::alloc::Allocator + Copy>(&mut self, name: Name, record: &Record<A>) {
         self.priors.insert(name, Prior::of(record));
-    }
-
-    /// Inserts an already-decoded prior (decoded in parallel on workers by `engine_check.rs`
-    /// `lint_priors`) for `name`.
-    pub(crate) fn remember_prior(&mut self, name: Name, prior: Result<Prior, &'static str>) {
-        self.priors.insert(name, prior);
     }
 
     /// Task `task`'s job over the planner's outlines: its file's outline, its units, its last
@@ -1003,6 +917,7 @@ fn lint_file_in(frame: &Frame, root: &Path, job: &FileJob<'_>, under: &Under, ru
     lint_text_in(frame, text, path, job.items, job.task.planned.name, units.as_slice(), job.prior, under, rules, counts)
 }
 
+#[cfg(test)]
 /// File `path`'s lint task `name` over its `text` (checked against its outline) and its
 /// planner's outline record's payload `items` (a FileItems record, read in place: the file is not
 /// outlined again): each of its `units` kept from `prior` by its key ([`Prior`]) or linted

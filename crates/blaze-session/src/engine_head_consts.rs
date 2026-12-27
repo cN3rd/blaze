@@ -16,7 +16,6 @@
 //! it consumed. A member file publishes those tokens under the item's stable chain. A macro
 //! or block module publishes its generated text under the expansion that contains the item.
 
-use blaze_ladder::Covariant;
 use blaze_drive::key::crate_scope_name;
 use blaze_engine::CellId;
 use blaze_id::ItemKey as LibKey;
@@ -169,25 +168,6 @@ pub(crate) struct EvalSink<'a> {
 }
 
 impl<'a> EvalSink<'a> {
-    pub(crate) fn new(alloc: Alloc<'a>) -> EvalSink<'a> {
-        EvalSink { reads: core::cell::RefCell::new(blaze_own::cap::Vec::new()), full: core::cell::Cell::new(false), binding_keys: core::cell::RefCell::new(blaze_scope::cell_key::BindingKeys::new_in(alloc)) }
-    }
-
-    /// How many reads it holds.
-    pub(crate) fn len(&self) -> usize {
-        self.reads.borrow().len()
-    }
-
-    /// Each read it holds, in order, or [`ReadsFull`] past its cap.
-    pub(crate) fn reads(&self, each: &mut dyn FnMut(TableRead)) -> Result<(), ReadsFull> {
-        if self.full.get() {
-            return Err(ReadsFull { most: MOST_READS });
-        }
-        for one in self.reads.borrow().iter() {
-            each(*one);
-        }
-        Ok(())
-    }
 }
 
 impl ReadSink for EvalSink<'_> {

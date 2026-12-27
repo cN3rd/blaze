@@ -88,10 +88,10 @@ pub(crate) fn open_stage_a(body: Name, key: blaze_cas::Key, bytes: &[u8]) -> Res
 #[cfg(test)]
 pub(crate) fn test_air_body(bits: u128, alloc: blaze_own::Alloc<'_>) -> std::vec::Vec<u8, blaze_own::Alloc<'_>> {
     use blaze_typeck::typed_body::{
-        AirBody, AirBodyBuilder, BlockDecl, BlockKind, ConstDecl, ConstId, ConstKind, Local, LocalDecl,
+        AirBodyBuilder, BlockDecl, BlockKind, ConstDecl, ConstId, ConstKind, Local, LocalDecl,
         LocalKind, Operand, Place, PlaceId, PortableTy, PortableTys, Range, Span, Statement, StmtKind, Value,
     };
-    use blaze_own::{DropWith, LinearGuard};
+
 
     {
         let mut types = PortableTys::new();

@@ -37,7 +37,6 @@
 //! and reads, its crate's fact), so an edit of the initializer moves this record's key alone:
 //! code names the static's word, not its value.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_build::data::DataTarget;
@@ -51,7 +50,6 @@ use blaze_typeck::ItemKey;
 
 use super::{Cursor, Declared, ENTRY_FORM, EntryError, VtableDatum, canonical_vtables, each_key, put_statics};
 use crate::body_ids::EntryBuffer;
-use crate::guarded::{Covariant, guard};
 use crate::seam::SeamData;
 use crate::symbols::{SymbolError, fn_symbol_of_name, static_symbol};
 
@@ -112,7 +110,7 @@ impl fmt::Display for StaticRecordError {
 impl std::error::Error for StaticRecordError {}
 
 /// What a `DataTarget::Fn` word in a static or thread-local template points at.
-pub enum StaticFnTarget<'s> {
+pub(crate) enum StaticFnTarget<'s> {
     /// A compiled Rust function instance (placed in `Space::Func` and declared for the walk).
     Instance { tabled: ItemKey, name: CapVec<u8> },
     /// A foreign (`extern`) C symbol (placed as an outside relocation; never built as a body).
@@ -139,16 +137,17 @@ impl DeclaredName<'_> {
     }
 }
 
+#[cfg(test)]
 /// A static's entry from the evaluator's record of its initializer, `value`, and its kind (the
 /// module doc).
-pub fn make_static_entry<'a>(value: &SeamData, kind: StaticItem, alloc: Alloc<'a>) -> Result<EntryBuffer<'a>, StaticRecordError> {
+pub(crate) fn make_static_entry<'a>(value: &SeamData, kind: StaticItem, alloc: Alloc<'a>) -> Result<EntryBuffer<'a>, StaticRecordError> {
     make_static_entry_with_targets(value, kind, |_| Ok(None), |_| Ok(None), |_| None, &[], &[], alloc)
 }
 
 /// A static entry with the function-instance, vtable, and foreign-static metadata needed by
 /// `DataTarget::Fn`, `DataTarget::Vtable`, and `DataTarget::Static` words, plus any extra declared
 /// instances and vtable datums those vtables carry.
-pub fn make_static_entry_with_targets<'a, 's, F, V, S>(
+pub(crate) fn make_static_entry_with_targets<'a, 's, F, V, S>(
     value: &SeamData,
     kind: StaticItem,
     mut fn_target: F,
@@ -173,6 +172,7 @@ where
     datum_entry(value, place, false, &mut fn_target, &mut vtable_target, &mut foreign_static, extra_declared, vtables, alloc)
 }
 
+#[cfg(test)]
 /// A `#[thread_local]` static's TEMPLATE entry (run.md, "Statics in the run", step 4): its
 /// initial value as a read-only datum in a static's entry form, placed once by the run's child
 /// under the thread-local's symbol (symbols.rs `tls_symbol`); each thread's copy is made from it
@@ -181,13 +181,13 @@ where
 /// template's, shared by every thread, which is right only while that allocation is immutable:
 /// a mutable one is refused, and so is a word naming the value's own bytes (each copy would
 /// point at the template, not at itself).
-pub fn make_template_entry<'a>(value: &SeamData, kind: StaticItem, alloc: Alloc<'a>) -> Result<EntryBuffer<'a>, StaticRecordError> {
+pub(crate) fn make_template_entry<'a>(value: &SeamData, kind: StaticItem, alloc: Alloc<'a>) -> Result<EntryBuffer<'a>, StaticRecordError> {
     make_template_entry_with_targets(value, kind, |_| Ok(None), |_| Ok(None), |_| None, &[], &[], alloc)
 }
 
 /// A thread-local template with the function-instance, vtable, and foreign-static metadata needed
 /// by `DataTarget::Fn`, `DataTarget::Vtable`, and `DataTarget::Static` words.
-pub fn make_template_entry_with_targets<'a, 's, F, V, S>(
+pub(crate) fn make_template_entry_with_targets<'a, 's, F, V, S>(
     value: &SeamData,
     kind: StaticItem,
     mut fn_target: F,
@@ -513,7 +513,7 @@ mod tests {
     use blaze_code::record::{Space, Target, Word};
     use blaze_typeck::ItemKey;
     use blaze_own::cap::Vec as CapVec;
-    use crate::guarded::guard;
+
 
     use super::{StaticEntryView, StaticFnTarget, StaticRecordError, make_static_entry, make_static_entry_with_targets, make_template_entry, make_template_entry_with_targets};
 

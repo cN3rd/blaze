@@ -16,23 +16,23 @@ use blaze_ids::ContentId;
 use blaze_lir::Verified;
 
 /// Fixed 8-byte magic header for encoded [`CompiledHotMeta`] records.
-pub const HOT_META_MAGIC: [u8; 8] = *b"bzhot01\0";
+pub(crate) const HOT_META_MAGIC: [u8; 8] = *b"bzhot01\0";
 
 /// Exact encoded byte size of one [`CompiledHotMeta`] record:
 /// `8 (magic) + 32 (symbol) + 16 (sig_hash) + 32 (body_digest) + 4 (code_len) = 92`.
-pub const HOT_META_ENCODED_LEN: usize = 8 + 32 + 16 + 32 + 4;
+pub(crate) const HOT_META_ENCODED_LEN: usize = 8 + 32 + 16 + 32 + 4;
 
 /// Compact hot-reload metadata attached to one compiled function body.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CompiledHotMeta {
     /// Stable function instance symbol (unchanged by body edits).
-    pub symbol: Symbol,
+    pub(crate) symbol: Symbol,
     /// Deterministic 128-bit ABI signature hash (unchanged by body edits; changes on any ABI edit).
-    pub sig_hash: FnSigHash,
+    pub(crate) sig_hash: FnSigHash,
     /// Digest of the checked body's tokens/reads (changes when body changes).
-    pub body_digest: ContentId,
+    pub(crate) body_digest: ContentId,
     /// Length in bytes of the emitted machine code payload.
-    pub code_len: u32,
+    pub(crate) code_len: u32,
 }
 
 /// Outcome of comparing an already-loaded slot's [`CompiledHotMeta`] against a newly compiled one.

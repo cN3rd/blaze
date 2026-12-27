@@ -12,9 +12,7 @@
 //! `a_frozen_adt_s_field_defaults_lower_in_the_store_it_is_filed_into` fails at its origin
 //! assertion (and `lower_member` returns the CI's "filed as no member" record error).
 
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
-use crate::guarded::Covariant;
 
 use super::head::{FrozenHead, Plant, export, file_frozen};
 use super::head_tests::{a, world_of};
@@ -56,7 +54,7 @@ fn a_frozen_adt_s_field_defaults_lower_in_the_store_it_is_filed_into() {
         let mut seeded = Store::new(sized, frame, a());
         let mut seeded_keys = Keys::new_in(a());
         file_frozen(names, Want::Adt(lib), frozen, &seeded, &seeded_keys, a()).unwrap_or_else(|e| panic!("file `{adt}`: {e}"));
-        let alloc = a();
+        let _alloc = a();
         let (made, filed) = {
             let mut made = Vec::new();
             made.extend(crate::must_some(maker.field_defaults.get(&checker_of(lib)), "the maker's defaults").iter().flatten().copied());

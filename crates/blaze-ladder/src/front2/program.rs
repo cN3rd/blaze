@@ -1853,7 +1853,7 @@ struct Symbols {
 /// "invalid linkage specified"). Read once by [`linkage_of`], for fns ([`symbols_of`]) and
 /// statics (statics.rs `static_attrs_of`) alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Linkage {
+pub(crate) enum Linkage {
     AvailableExternally,
     Common,
     ExternWeak,
@@ -1867,7 +1867,7 @@ pub enum Linkage {
 
 impl Linkage {
     /// Every value, in rustc's order.
-    pub const ALL: [Linkage; 9] = [
+    pub(crate) const ALL: [Linkage; 9] = [
         Linkage::AvailableExternally,
         Linkage::Common,
         Linkage::ExternWeak,
@@ -1880,7 +1880,7 @@ impl Linkage {
     ];
 
     /// The string the attribute writes.
-    pub const fn written(self) -> &'static str {
+    pub(crate) const fn written(self) -> &'static str {
         match self {
             Linkage::AvailableExternally => "available_externally",
             Linkage::Common => "common",
@@ -1905,14 +1905,14 @@ impl Linkage {
     /// no record carries that (blaze-export writes every definition `STB_GLOBAL`/`N_EXT`),
     /// so building one would be a different program (a `weak` definition that must
     /// lose to a strong one would clash or win instead).
-    pub const fn carried(self) -> bool {
+    pub(crate) const fn carried(self) -> bool {
         matches!(self, Linkage::External | Linkage::ExternWeak)
     }
 }
 
 /// Why a `#[linkage]` attribute is refused: never read as absent (rule 3).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LinkageRefused {
+pub(crate) enum LinkageRefused {
     /// A value Rust reads that blaze's records cannot carry yet ([`Linkage::carried`]).
     Unsupported { value: Linkage },
     /// A string that is none of the nine values: Rust refuses it too ("invalid linkage
@@ -1939,7 +1939,7 @@ impl core::fmt::Display for LinkageRefused {
 /// Parses a `#[linkage]` attribute's lowering (`meta` and `args`, where `blaze_zir::body` stores
 /// `AttrMeta::KeyValue` with `args` already stripped of the leading `=`) into one of the nine
 /// [`Linkage`] values Rust reads, or refuses an unknown or malformed attribute.
-pub fn parse_linkage(meta: blaze_zir::body::AttrMeta, args: &str) -> Result<Linkage, LinkageRefused> {
+pub(crate) fn parse_linkage(meta: blaze_zir::body::AttrMeta, args: &str) -> Result<Linkage, LinkageRefused> {
     if meta != blaze_zir::body::AttrMeta::KeyValue {
         return Err(LinkageRefused::Malformed { written: args.into() });
     }
@@ -1970,7 +1970,7 @@ pub fn parse_linkage(meta: blaze_zir::body::AttrMeta, args: &str) -> Result<Link
 /// Reads a `#[linkage]` attribute (`meta`, `args`) into a value blaze builds as Rust does, or
 /// refuses it: an unknown or malformed value, or one blaze's records cannot carry
 /// ([`Linkage::carried`]).
-pub fn linkage_of(meta: blaze_zir::body::AttrMeta, args: &str) -> Result<Linkage, LinkageRefused> {
+pub(crate) fn linkage_of(meta: blaze_zir::body::AttrMeta, args: &str) -> Result<Linkage, LinkageRefused> {
     let value = parse_linkage(meta, args)?;
     if value.carried() { Ok(value) } else { Err(LinkageRefused::Unsupported { value }) }
 }
@@ -2153,8 +2153,8 @@ pub(super) fn projection_why<P: crate::seam::FrontEnd>(program: &P, trait_: Item
 
 /// The names source did not answer whether an `extern` block declares the item `key`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Unplaced {
-    pub key: LibKey,
+pub(crate) struct Unplaced {
+    pub(crate) key: LibKey,
 }
 
 /// Every literal's text and value of `body`, read through its lowering's view (the checker's

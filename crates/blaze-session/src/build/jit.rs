@@ -10,7 +10,6 @@ use blaze_ladder::run::closure::SharedTyping;
 use blaze_ladder::run::make_one::MOST_WALKED;
 use blaze_ladder::run::special::run_roots;
 use blaze_mem::Frame;
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::VecInCompat;
 use blaze_own::{Alloc, Erased, SharedAlloc, String, ThinStr, Vec};
 use blaze_run::guarded::GuardedVec;
@@ -29,7 +28,7 @@ use crate::{CliError, program, run_names, run_package};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
 
 use super::assemble::crate_of_item;
-use super::error::{ExportCliError, Ignore, box_err, owned_fmt, owned_str};
+use super::error::{ExportCliError, box_err, owned_fmt, owned_str};
 use super::link::{ensure_output_parent_dir, write_executable};
 use super::walk::{
     ExportWalkCounts, WalkInputs, WalkState, check_walk_live, publish_export_walk,
@@ -411,7 +410,7 @@ pub(super) struct JitRootBudget {
 /// Proof token returned once [`JitRootBudget`] has rooted JIT boot tables.
 pub(super) struct JitRootsCommitted(());
 
-impl<'a> JitRootBudget {
+impl JitRootBudget {
     pub(super) fn new(
         today: crate::start_list::Today,
         extra_keys: crate::guarded::Scratch<blaze_cas::Key>,
@@ -1511,7 +1510,7 @@ impl LauncherPrefetchError {
         Self::JitLauncher(String::from_str_in(formatted.as_str(), shared))
     }
 
-    fn into_cli_error(self, frame: &Frame, heap: &'static blaze_own::Heap) -> CliError {
+    fn into_cli_error(self, _frame: &Frame, heap: &'static blaze_own::Heap) -> CliError {
         let err = match self {
             Self::JitLauncher(shown) => {
                 ExportCliError::JitLauncher { shown: owned_str(shown.as_str(), heap.alloc()) }
@@ -1606,7 +1605,7 @@ fn prepare_jit_launcher_geometry(
             )
         })?;
     let launcher_digest = crate::launcher_stub::template_digest(bytes.as_slice());
-    let size = (bytes.len() as u64);
+    let size = bytes.len() as u64;
     let geom = if let Some(hit) = crate::launcher_stub::read_geometry_sidecar(sidecar_name)
         .filter(|g| g.matches(&launcher_digest, bytes.as_slice()))
     {

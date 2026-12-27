@@ -23,7 +23,6 @@
 //! A `macro_rules!` or `macro` is lexed and compiled once per build, not at each call:
 //! [`Prepares`] holds each by the key of the item that defines it.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
 use blaze_id::ItemKey;
@@ -38,7 +37,6 @@ use blaze_zir::body::by_name::{MacroNames, NoMacro, PathAt, Resolved};
 use blaze_zir::body::expand::MacroLookupError;
 use blaze_zir::body::scope_origin::CallAt;
 
-use crate::guarded::{Guarded, guard};
 
 use super::source::NamesSource;
 
@@ -67,7 +65,7 @@ pub struct ScopedBy<'d, 'n, S> {
 /// locals.rs `Locals::keep` names them). For the expansions lowered in it: each expansion's
 /// blocks, keyed by front2 scope_table.rs `expanded`, the one derivation the body's scope
 /// table uses too. An expansion's blocks are read once, at the first call that needs them.
-pub struct BodyBlocks<'a> {
+pub(crate) struct BodyBlocks<'a> {
     krate: blaze_id::CrateItemKey,
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,
@@ -90,11 +88,12 @@ struct ReadExpansions<'a> {
 /// is unfiled too.
 const UNFILED_BLOCK: &str = "the block declares items or holds statement calls, and the names library filed no module for it (its macro call is no statement call of a block the library filed), so a name it binds cannot be read";
 
+#[cfg(test)]
 /// The body's blocks for `text`, the whole text of the names library's item or member `body`
 /// of the crate `krate`: the same scan of the same text the library made its block modules
 /// from, so the same keys. A text whose scan does not end whole has none (`None`): its blocks
 /// are not the library's either.
-pub fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str, alloc: Alloc<'a>) -> Option<BodyBlocks<'a>> {
+pub(crate) fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str, alloc: Alloc<'a>) -> Option<BodyBlocks<'a>> {
     let nested = { blaze_zir::nested::scan(text, alloc) };
     if nested.end != blaze_zir::nested::NestedEnd::Whole {
         return None;
@@ -105,7 +104,7 @@ pub fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str,
 
 /// [`body_blocks`] from an already-scanned `nested` and mapped `hand` block modules (used for both
 /// direct library bodies and head-level anonymous constants mapped onto their enclosing item).
-pub fn body_blocks_from<'a>(
+pub(crate) fn body_blocks_from<'a>(
     krate: blaze_id::CrateItemKey,
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,
@@ -204,7 +203,7 @@ impl BlockModules for BodyBlocks<'_> {
 
 impl<'a> BodyBlocks<'a> {
     /// These blocks as [`ScopedBy::blocks`] holds them.
-    pub fn modules(&self) -> &dyn BlockModules {
+    pub(crate) fn modules(&self) -> &dyn BlockModules {
         self
     }
 
@@ -289,7 +288,7 @@ where
 /// A [`ScopedBy`] attributed to its enclosing library item ([`ScopedBy::with_owner`]).
 /// A named type rather than `impl MacroNames`: it has no destructor, so a borrow of a value
 /// holding it may last as long as `'d` (an opaque type is assumed to drop with `'d` live).
-pub struct AtOwner<'d, 'n, S> {
+pub(crate) struct AtOwner<'d, 'n, S> {
     scope: ScopedBy<'d, 'n, S>,
     owner: ItemKey,
 }
@@ -297,7 +296,7 @@ pub struct AtOwner<'d, 'n, S> {
 impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
     /// Attach the enclosing library item to a signature or a synthetic constant.
     /// A library body's own key takes precedence over this enclosing item.
-    pub fn with_owner(self, owner: ItemKey) -> AtOwner<'d, 'n, S> {
+    pub(crate) fn with_owner(self, owner: ItemKey) -> AtOwner<'d, 'n, S> {
         AtOwner { scope: self, owner }
     }
 
@@ -466,7 +465,7 @@ mod tests {
 
     use blaze_scope::expanded_blocks::expansion_block_name;
     use blaze_scope::task::key_of;
-    use crate::guarded::{Guarded, guard};
+
 
     use super::{BlockModules, UNFILED_BLOCK, body_blocks};
 

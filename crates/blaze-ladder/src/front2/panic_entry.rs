@@ -65,14 +65,14 @@ use super::keys::checker_of;
 use super::reach::Reached;
 
 /// The lang name the pinned core declares its panic entry under.
-pub const DECLARED_AS: &str = "panic_impl";
+pub(crate) const DECLARED_AS: &str = "panic_impl";
 
 /// The lang row the program's `#[panic_handler]` fn is filed under.
-pub const HANDLER_ROW: &str = "panic_handler";
+pub(crate) const HANDLER_ROW: &str = "panic_handler";
 
 /// Why a fn an `extern` block in a body declares is not bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refused {
+pub(crate) enum Refused {
     /// The store holds its foreign row and not its head's text.
     NoHead,
     /// No crate of the names library holds its key.
@@ -90,7 +90,7 @@ pub enum Refused {
 
 impl Refused {
     /// The refusal's words: the rule that refused, for a survey's class and a run's error.
-    pub fn form(self) -> &'static str {
+    pub(crate) fn form(self) -> &'static str {
         match self {
             Refused::NoHead => "a fn of an extern block in a block whose text the store does not hold",
             Refused::NoCrate => "a fn of an extern block in a block whose key no crate holds",
@@ -113,7 +113,7 @@ impl core::fmt::Display for Refused {
 /// The ABI (unquoted, as `placed` gives a module-level block's) of the block that declares the
 /// fn `key`, when an `extern` block in a body does: what makes it a foreign fn to the table.
 /// `None` for every other item.
-pub fn local_abi<'n>(store: &Store<'n>, key: ItemKey) -> Option<&'n str> {
+pub(crate) fn local_abi<'n>(store: &Store<'n>, key: ItemKey) -> Option<&'n str> {
     let f = store.locals.foreign(key)?;
     (f.kind == ForeignKind::Fn).then(|| crate::front_words::unquote(f.abi))
 }
@@ -121,7 +121,7 @@ pub fn local_abi<'n>(store: &Store<'n>, key: ItemKey) -> Option<&'n str> {
 /// The name the fn `key` is declared by, when an `extern` block in a body declares it: its
 /// symbol where it carries no `#[link_name]` (the names library names no local item, so the
 /// path a finding shows it by does not end in it). `Ok(None)` for every other item.
-pub fn local_name<'n>(store: &Store<'n>, key: ItemKey) -> Result<Option<&'n str>, Refused> {
+pub(crate) fn local_name<'n>(store: &Store<'n>, key: ItemKey) -> Result<Option<&'n str>, Refused> {
     if store.locals.foreign(key).is_none() {
         return Ok(None);
     }
@@ -135,7 +135,7 @@ pub fn local_name<'n>(store: &Store<'n>, key: ItemKey) -> Result<Option<&'n str>
 /// body: read from its own text's attribute rows, as its `#[link_name]` is. `Ok(false)` for
 /// every item no such block declares and for a declaration with no `#[lang]`. `alloc` holds
 /// the signature's lowering, dropped on return.
-pub fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey, alloc: Alloc<'_>) -> Result<bool, Refused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey, alloc: Alloc<'_>) -> Result<bool, Refused> {
     let Some(f) = store.locals.foreign(key) else { return Ok(false) };
     if f.kind != ForeignKind::Fn {
         return Ok(false);
@@ -162,7 +162,7 @@ pub fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKe
 /// has its handler: the program's `#[panic_handler]` fn (not generic: no arguments). `None`
 /// for every other item, and for a declaration [`reached`] refused (it is then in no table,
 /// and its caller is refused with that cause).
-pub fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey, alloc: Alloc<'_>) -> Option<ItemKey> {
+pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey, alloc: Alloc<'_>) -> Option<ItemKey> {
     match declares(names, store, item, alloc) {
         Ok(true) => index.lang(HANDLER_ROW).map(checker_of),
         Ok(false) | Err(_) => None,
@@ -177,7 +177,7 @@ fn failed(why: Refused) -> Reached {
 /// its callee: for the `panic_impl` declaration, [`Reached::NoBody`] and the program's
 /// `#[panic_handler]` fn (its key filed), or the refusal naming why there is none; for every
 /// other fn `(Reached::NoBody, None)`: what calls it is the table's to say.
-pub fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: Alloc<'_>) -> (Reached, Option<ItemKey>) {
+pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: Alloc<'_>) -> (Reached, Option<ItemKey>) {
     match declares(r.names, r.store, k, alloc) {
         Ok(false) => (Reached::NoBody, None),
         Err(why) => (failed(why), None),

@@ -281,7 +281,7 @@ pub(crate) struct States {
 }
 
 impl States {
-    pub(crate) fn new(alloc: Alloc<'static>) -> States {
+    pub(crate) fn new(_alloc: Alloc<'static>) -> States {
         let inner = StatesInner { made: Vec::new(), args: Vec::new() };
         States { inner: RefCell::new(inner) }
     }
@@ -596,7 +596,7 @@ pub(crate) fn self_is_coroutine(instance: Instance, ground: &PortableTys<'_>) ->
 /// it is), then the instance's own argument (the coroutine, which holds the ordinal). Never
 /// equal to the owner's own list (it is longer) nor to a closure method's (whose own
 /// arguments are a closure and a tuple).
-pub(crate) fn key_args(instance: Instance, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, BuildError> {
+pub(crate) fn key_args(instance: Instance, ground: &mut PortableTys<'_>, _scratch: Alloc<'_>) -> Result<List, BuildError> {
     let malformed = |_| BuildError::Malformed { what: "a coroutine instance's arguments past the ground table" };
     let full = |_| BuildError::Malformed { what: "the ground table is full" };
     let mut own: OwnedVec<'_, PTy> = Vec::new();

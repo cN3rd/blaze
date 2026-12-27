@@ -1,5 +1,4 @@
 //! Simulated front, worker completions and loop state shared by the tiered driver tests.
-use blaze_own::cap::VecCompat;
 use blaze_ladder::body_ids::{BodyId, Make, Read, RowKind};
 use blaze_ladder::run::RunError as LadderRunError;
 use blaze_ladder::run::special::{EntryLine, SpecialMade, StartHead};
@@ -10,7 +9,7 @@ use std::os::fd::FromRawFd as _;
 
 use super::{
     Alloc, BodyIds, Bounds, Builder, ByHash, CapVec, CasKey, Chosen, CodeStore, CodeSymbol, CompileDone,
-    CompileMade, CompileResult, ContentId, Covariant, Deadline, Driver, Duration, EntryError, EntryForm,
+    CompileMade, CompileResult, ContentId, Deadline, Driver, Duration, EntryError, EntryForm,
     ExportLtoMachine, Form, Frame, Front, ItemKey, JitWorkerId, Lazy, LoopError, ParentError, Publication,
     SharedAlloc, TierUpDispatch, TierUpFront, TierUpOutcome, TierUpWorkerId, TieredPool, Vec, WireOut, WireSymbol,
     run_parent, tiered_jit_error, wire_out,
@@ -272,7 +271,7 @@ impl Front for SimFront {
     type Ids = SimIds;
     type Maker = NoSerialMaker;
     fn start(&mut self) -> Result<SimStart, ParentError> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let _alloc = blaze_own::testing::heap().alloc();
         let mut roots = CapVec::new();
         for &item in self.roots {
             roots.push((ItemKey(item), name_of(item)));

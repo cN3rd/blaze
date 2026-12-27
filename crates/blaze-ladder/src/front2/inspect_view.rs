@@ -17,7 +17,6 @@
 //! iterative (zero recursion), zero panics, zero integer `as` casts, and allocator-parametric
 //! (`blaze_own` + `hashbrown`).
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::Write as _;
 
@@ -30,7 +29,7 @@ use blaze_zir::file_items::{Outline, outline_with_extensions};
 use blaze_zir::{Bodies, Extensions};
 use edition::PackageEdition;
 
-use crate::guarded::{Covariant, format_scratch, guard};
+use crate::guarded::{format_scratch, guard};
 
 use super::inspect::{
     Hint, InspectError, InspectOpts, LineIndex, clamp_char_boundary, decimal_digits,
@@ -38,7 +37,7 @@ use super::inspect::{
 };
 
 /// Default character cap for single-line inline `@doc` hover comments.
-pub const DEFAULT_MAX_INLINE_DOC_CHARS: usize = 120;
+pub(crate) const DEFAULT_MAX_INLINE_DOC_CHARS: usize = 120;
 
 /// Character cap for full doc comments stored in the Referenced Docs appendix.
 const MAX_APPENDIX_DOC_CHARS: usize = 600;
@@ -54,14 +53,14 @@ const MAX_SCAN_STEPS: usize = 262_144;
 
 /// Inclusive 1-based line range within a source file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LineRange {
-    pub start: u32,
-    pub end: u32,
+pub(crate) struct LineRange {
+    pub(crate) start: u32,
+    pub(crate) end: u32,
 }
 
 impl LineRange {
     /// Parses `"42"`, `"10-80"`, `"10..=80"`, `"10..80"`, or `"10-"` (open end -> `u32::MAX`).
-    pub fn parse(raw: &str) -> Option<Self> {
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
         let s = raw.trim();
         if s.is_empty() {
             return None;
@@ -87,7 +86,7 @@ impl LineRange {
     }
 
     /// Clamps this range to `1..=total_lines`.
-    pub fn clamp(self, total_lines: u32) -> Self {
+    pub(crate) fn clamp(self, total_lines: u32) -> Self {
         let max = total_lines.max(1);
         let start = self.start.clamp(1, max);
         let end = self.end.clamp(start, max);
@@ -95,7 +94,7 @@ impl LineRange {
     }
 
     /// Returns `true` when `[a_start, a_end]` overlaps this range.
-    pub const fn overlaps(self, a_start: u32, a_end: u32) -> bool {
+    pub(crate) const fn overlaps(self, a_start: u32, a_end: u32) -> bool {
         a_start <= self.end && a_end >= self.start
     }
 }
@@ -111,7 +110,7 @@ fn parse_line_num(s: &str) -> Option<u32> {
 
 /// Which slice of a target file [`inspect_file_view`] renders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InspectTarget<'a> {
+pub(crate) enum InspectTarget<'a> {
     WholeFile,
     Lines(LineRange),
     Item(&'a str),
@@ -120,20 +119,20 @@ pub enum InspectTarget<'a> {
 /// One additional workspace/crate file supplied to the sans-IO view builder for cross-file hover
 /// documentation resolution.
 #[derive(Clone, Copy, Debug)]
-pub struct ContextFile<'a> {
-    pub path: &'a str,
-    pub crate_name: &'a str,
-    pub text: &'a str,
+pub(crate) struct ContextFile<'a> {
+    pub(crate) path: &'a str,
+    pub(crate) crate_name: &'a str,
+    pub(crate) text: &'a str,
 }
 
 /// Options governing [`inspect_file_view`] and its LLM/JSON renderers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ViewOpts {
-    pub inspect: InspectOpts,
-    pub show_outline: bool,
-    pub show_docs: bool,
-    pub show_types: bool,
-    pub max_inline_doc_chars: usize,
+pub(crate) struct ViewOpts {
+    pub(crate) inspect: InspectOpts,
+    pub(crate) show_outline: bool,
+    pub(crate) show_docs: bool,
+    pub(crate) show_types: bool,
+    pub(crate) max_inline_doc_chars: usize,
 }
 
 impl Default for ViewOpts {
@@ -150,7 +149,7 @@ impl Default for ViewOpts {
 
 /// Explicit report of whether `front2` semantic typeck inlay hints ran for the inspected file.
 #[derive(Debug, PartialEq, Eq)]
-pub enum SemanticStatus<A: Allocator> {
+pub(crate) enum SemanticStatus<A: Allocator> {
     Complete { checked: u32 },
     Partial { checked: u32, skipped: u32, reason: OwnString<A> },
     Unavailable { reason: OwnString<A> },
@@ -159,67 +158,67 @@ pub enum SemanticStatus<A: Allocator> {
 
 /// One outline entry (top-level item or impl/trait/module member) overlapping the viewed slice.
 #[derive(Debug)]
-pub struct OutlineEntry<A: Allocator> {
-    pub kind: &'static str,
-    pub name: OwnString<A>,
-    pub signature: OwnString<A>,
-    pub doc_summary: Option<OwnString<A>>,
-    pub line: u32,
-    pub end_line: u32,
-    pub depth: u8,
+pub(crate) struct OutlineEntry<A: Allocator> {
+    pub(crate) kind: &'static str,
+    pub(crate) name: OwnString<A>,
+    pub(crate) signature: OwnString<A>,
+    pub(crate) doc_summary: Option<OwnString<A>>,
+    pub(crate) line: u32,
+    pub(crate) end_line: u32,
+    pub(crate) depth: u8,
 }
 
 /// Resolved hover documentation for a local or cross-file symbol referenced in the viewed slice.
 #[derive(Debug)]
-pub struct SymbolDoc<A: Allocator + Copy> {
-    pub name: OwnString<A>,
-    pub kind: &'static str,
-    pub signature: OwnString<A>,
-    pub doc: OwnString<A>,
-    pub summary: OwnString<A>,
-    pub defined_file: OwnString<A>,
-    pub defined_line: u32,
-    pub ref_lines: SharedVec<u32, A>,
+pub(crate) struct SymbolDoc<A: Allocator + Copy> {
+    pub(crate) name: OwnString<A>,
+    pub(crate) kind: &'static str,
+    pub(crate) signature: OwnString<A>,
+    pub(crate) doc: OwnString<A>,
+    pub(crate) summary: OwnString<A>,
+    pub(crate) defined_file: OwnString<A>,
+    pub(crate) defined_line: u32,
+    pub(crate) ref_lines: SharedVec<u32, A>,
 }
 
 /// First-reference inline `@doc` attachment for one source line in the viewed slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InlineDoc {
-    pub line: u32,
-    pub symbol_index: usize,
+pub(crate) struct InlineDoc {
+    pub(crate) line: u32,
+    pub(crate) symbol_index: usize,
 }
 
 /// Import & module hints extracted from a source file so a thin `bstd::fs` driver knows which
 /// sibling modules and workspace crates to read as [`ContextFile`]s.
 #[derive(Debug)]
-pub struct ImportHints<A: Allocator + Copy> {
+pub(crate) struct ImportHints<A: Allocator + Copy> {
     /// Non-inline `mod foo;` declarations (`(mod_name, optional_explicit_path)`).
-    pub mods: SharedVec<(OwnString<A>, Option<OwnString<A>>), A>,
+    pub(crate) mods: SharedVec<(OwnString<A>, Option<OwnString<A>>), A>,
     /// Expanded `use` path segments (e.g. `["crate", "foo", "Bar"]` or `["blaze_core", "Driver"]`).
-    pub use_paths: SharedVec<SharedVec<OwnString<A>, A>, A>,
+    pub(crate) use_paths: SharedVec<SharedVec<OwnString<A>, A>, A>,
 }
 
 /// Complete LLM-ready view of a file or file slice.
 #[derive(Debug)]
-pub struct FileView<A: Allocator + Copy> {
-    pub path: OwnString<A>,
-    pub edition: PackageEdition,
-    pub total_lines: u32,
-    pub view_range: LineRange,
-    pub module_doc: Option<OwnString<A>>,
-    pub semantic_status: SemanticStatus<A>,
-    pub outline: SharedVec<OutlineEntry<A>, A>,
-    pub source: OwnString<A>,
-    pub hints: SharedVec<Hint<A>, A>,
-    pub inline_docs: SharedVec<InlineDoc, A>,
-    pub referenced_docs: SharedVec<SymbolDoc<A>, A>,
-    pub show_outline: bool,
-    pub show_docs: bool,
+pub(crate) struct FileView<A: Allocator + Copy> {
+    pub(crate) path: OwnString<A>,
+    pub(crate) edition: PackageEdition,
+    pub(crate) total_lines: u32,
+    pub(crate) view_range: LineRange,
+    pub(crate) module_doc: Option<OwnString<A>>,
+    pub(crate) semantic_status: SemanticStatus<A>,
+    pub(crate) outline: SharedVec<OutlineEntry<A>, A>,
+    pub(crate) source: OwnString<A>,
+    pub(crate) hints: SharedVec<Hint<A>, A>,
+    pub(crate) inline_docs: SharedVec<InlineDoc, A>,
+    pub(crate) referenced_docs: SharedVec<SymbolDoc<A>, A>,
+    pub(crate) show_outline: bool,
+    pub(crate) show_docs: bool,
 }
 
 /// Extracts `mod` declarations and expanded `use` paths from `source` so the CLI driver can load
 /// referenced workspace/sibling files through `bstd::fs`.
-pub fn collect_import_hints<A: Allocator + Copy>(
+pub(crate) fn collect_import_hints<A: Allocator + Copy>(
     source: &str,
     edition: PackageEdition,
     alloc: A,
@@ -291,7 +290,7 @@ pub fn collect_import_hints<A: Allocator + Copy>(
 
 /// Builds a complete [`FileView`] for `source` (and optional cross-file `context_files`) with
 /// zero filesystem I/O.
-pub fn inspect_file_view<A: Allocator + Copy>(
+pub(crate) fn inspect_file_view<A: Allocator + Copy>(
     path: &str,
     source: &str,
     edition: PackageEdition,
@@ -470,7 +469,7 @@ pub fn inspect_file_view<A: Allocator + Copy>(
 
 /// Renders [`FileView`] into a clean, token-efficient Markdown/text view designed for LLMs and
 /// humans.
-pub fn render_llm_view<A: Allocator + Copy>(view: &FileView<A>, alloc: A) -> OwnString<A> {
+pub(crate) fn render_llm_view<A: Allocator + Copy>(view: &FileView<A>, alloc: A) -> OwnString<A> {
     let source = view.source.as_str();
     let lines = LineIndex::new(source, alloc);
     let mut out = OwnString::with_capacity_in(source.len().saturating_mul(2).clamp(1024, 65536), alloc);
@@ -653,7 +652,7 @@ pub fn render_llm_view<A: Allocator + Copy>(view: &FileView<A>, alloc: A) -> Own
 }
 
 /// Renders [`FileView`] as deterministic, properly escaped JSON.
-pub fn render_llm_json<A: Allocator + Copy>(view: &FileView<A>, alloc: A) -> OwnString<A> {
+pub(crate) fn render_llm_json<A: Allocator + Copy>(view: &FileView<A>, alloc: A) -> OwnString<A> {
     let mut out = OwnString::with_capacity_in(1024, alloc);
     out.push_str("{\n  \"file\": ");
     write_json_str(view.path.as_str(), &mut out);
@@ -884,7 +883,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
                 frame.container_kind,
                 Some(ItemKind::Impl | ItemKind::Trait | ItemKind::Enum | ItemKind::Struct | ItemKind::Union)
             );
-            let qualified = { let alloc = scratch;
+            let qualified = { let _alloc = scratch;
                 if let Some(cont) = frame.container.as_ref().filter(|cont| !cont.is_empty() && kind != ItemKind::Impl) {
                     let mut q = String::with_capacity(cont.len().saturating_add(short_name.len()).min(4096) + 2);
                     q.push_str(cont.as_str());
@@ -922,7 +921,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
             if matches!(kind, ItemKind::Impl | ItemKind::Trait | ItemKind::Enum | ItemKind::Module)
                 && frame.depth < 2
             {
-                { let alloc = scratch;
+                { let _alloc = scratch;
                     let container = (kind != ItemKind::Module)
                         .then(|| String::from(short_name));
                     next_frames.push(FrameItem {
@@ -935,7 +934,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
             }
 
             if index_item {
-                { let alloc = scratch;
+                { let _alloc = scratch;
                     let summary = String::from(summary_opt.unwrap_or(""));
                     let doc = doc_opt.unwrap_or_else(|| String::new());
                     out_defs.push(DefRecord {
@@ -1066,7 +1065,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
             .len()
             .checked_sub(2)
             .and_then(|i| imp.path.as_slice().get(i))
-            .and_then(|prev| { let alloc = scratch;
+            .and_then(|prev| { let _alloc = scratch;
                 qualified_index(&by_qualified.0, prev, last)
             })
             .or_else(|| by_short.0.get(last).copied());
@@ -1237,7 +1236,7 @@ fn resolve_token_path(
     by_qualified: &Map<&str, usize, foldhash::fast::FixedState>,
     by_short: &Map<&str, usize, foldhash::fast::FixedState>,
     method_by_name: &Map<&str, Option<usize>, foldhash::fast::FixedState>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Option<usize> {
     let first_pair = *segs.first()?;
     let first = source.get(first_pair.0..first_pair.1)?;
@@ -1323,7 +1322,7 @@ fn extract_clean_signature<'mem>(
     source: &str,
     item: &Item,
     attrs: &[Attr],
-    alloc: Alloc<'mem>,
+    _alloc: Alloc<'mem>,
 ) -> String {
     let sig_file = item.in_file(item.signature);
     let sig_start = usize::try_from(sig_file.start).unwrap_or(0).min(source.len());
@@ -1386,7 +1385,7 @@ fn extract_doc_from_slice<'mem>(
     item: Option<&Item>,
     attrs: &[Attr],
     max_chars: usize,
-    alloc: Alloc<'mem>,
+    _alloc: Alloc<'mem>,
 ) -> Option<String> {
     let mut out = String::new();
     let mut chars = 0usize;
@@ -1513,7 +1512,7 @@ fn expand_use_tree<'src, 'mem>(
     scratch: Alloc<'mem>,
 ) {
     let mut stack = Vec::new();
-    { let alloc = scratch;
+    { let _alloc = scratch;
         stack.push(UseTreeEntry { prefix: Vec::new(), rest_start: 0, rest_end: tree.len() });
     }
     let mut parts = Vec::new();
@@ -1538,7 +1537,7 @@ fn expand_use_tree<'src, 'mem>(
             if let Some(close) = find_matching_brace_rel(s, open) {
                 let Some(head) = s.get(..open) else { return };
                 let head = head.trim().trim_end_matches("::").trim();
-                let mut base = { let alloc = scratch;
+                let mut base = { let _alloc = scratch;
                     let mut base = Vec::with_capacity(entry.prefix.len().min(4096) + 4);
                     base.extend_from_slice(entry.prefix.as_slice());
                     base
@@ -1565,7 +1564,7 @@ fn expand_use_tree<'src, 'mem>(
                 }
                 {  parts.push((part_start, inner.len())) };
                 for &(ps, pe) in parts.iter().rev() {
-                    { let alloc = scratch;
+                    { let _alloc = scratch;
                         stack.push(UseTreeEntry {
                             prefix: <[_]>::to_vec(base.as_slice()),
                             rest_start: inner_base_off + ps,
@@ -1830,7 +1829,7 @@ fn is_generic_method_name(s: &str) -> bool {
 mod tests {
     use super::{
         Alloc, ContextFile, InspectTarget, LineRange, OwnString, SemanticStatus, Vec, ViewOpts,
-        collect_import_hints, expand_use_tree, guard, inspect_file_view, render_llm_json, render_llm_view,
+        collect_import_hints, expand_use_tree, inspect_file_view, render_llm_json, render_llm_view,
     };
     use crate::front2::inspect::RUST_2024;
 

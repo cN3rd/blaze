@@ -262,7 +262,7 @@ pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>,
 /// that stands names a record its own request put, so its absence is a bug of the store or of
 /// the stored answer, never a cue to outline the file again).
 #[derive(Debug)]
-pub enum OutlineBack {
+pub(crate) enum OutlineBack {
     /// No record is at the key the stored answer names for the file's row.
     Missing { name: Name, key: Key },
     /// The bytes there are no drive record, or not a whole one.

@@ -230,7 +230,7 @@ pub(crate) use pages::PagesAnswer;
 
 #[cfg(test)]
 mod pages {
-    use blaze_own::cap::VecCompat;
+
 use core::sync::atomic::{AtomicU64, Ordering};
 
     use blaze_answer::{CellDigest, Flags, Serial, TreeDigest};
@@ -270,7 +270,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
     }
 
     const fn len64(n: usize) -> u64 {
-        (n as u64)
+        n as u64
     }
 
     fn len32(n: usize) -> u32 {

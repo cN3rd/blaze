@@ -62,7 +62,7 @@ use super::world_items::Fill;
 use crate::resolve::{Kind, ResolveError, Target};
 
 /// The most inherent leaves one store keeps (rule 18): past it a head is refused by name.
-pub const MOST_LEAVES: usize = 512;
+pub(crate) const MOST_LEAVES: usize = 512;
 
 /// The most segments of a leaf's path (rule 18); a longer path is left in the text.
 const MOST_SEGS: usize = 8;
@@ -73,7 +73,7 @@ const MOST_IN_TEXT: usize = 32;
 
 /// Where one leaf is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State {
+pub(crate) enum State {
     /// Asked by a head; not answered yet.
     Asked,
     /// Being answered now (a head made meanwhile that asks it again needs itself).
@@ -88,20 +88,20 @@ pub enum State {
 
 /// One asked leaf.
 #[derive(Clone, Copy, Debug)]
-pub struct Entry {
+pub(crate) struct Entry {
     /// What `Why::NeedConst` and `Maps::const_bits` are keyed by ([`need_key`]).
-    pub need: LibKey,
+    pub(crate) need: LibKey,
     /// The type's checker key.
-    pub adt: ItemKey,
+    pub(crate) adt: ItemKey,
     /// The type's library key, where the leaf wrote a path (`None` for `Self`, whose type's
     /// key is filed already: its head is the one being made).
-    pub lib: Option<LibKey>,
+    pub(crate) lib: Option<LibKey>,
     /// The head's module: determines which traits are in scope when no inherent constant matches.
-    pub module: LibKey,
+    pub(crate) module: LibKey,
     /// The enclosing trait impl's trait (when `Self::NAME` is written inside `impl Tr for T`).
-    pub impl_trait: Option<LibKey>,
-    pub name: Name,
-    pub state: State,
+    pub(crate) impl_trait: Option<LibKey>,
+    pub(crate) name: Name,
+    pub(crate) state: State,
 }
 
 /// The asked leaves, kept with the heads (`Maps::inherents`), at most [`MOST_LEAVES`] (rule
@@ -117,7 +117,7 @@ pub struct Table {
 
 impl Table {
     /// No leaf asked yet; the entries in `alloc` (the store's, `Maps::new_in`).
-    pub fn new_in(alloc: Alloc<'static>) -> Table {
+    pub(crate) fn new_in(_alloc: Alloc<'static>) -> Table {
         Table { entries: Vec::new(), refusals: None }
     }
 
@@ -125,7 +125,7 @@ impl Table {
         self.entries.is_empty() && self.refusals.as_ref().map_or(true, |v| v.is_empty())
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let Table { entries, refusals } = self;
         entries.clear();
         *refusals = None;
@@ -134,7 +134,7 @@ impl Table {
 
 /// Reads the typed refusal of the leaf `need` (`None`: not refused) with `f`, while the table
 /// is borrowed: the head that wrote the leaf is refused naming the leaf and this.
-pub fn refusal<R>(table: &core::cell::RefCell<Table>, need: LibKey, f: impl FnOnce(Option<&InherentFail>) -> R) -> R {
+pub(crate) fn refusal<R>(table: &core::cell::RefCell<Table>, need: LibKey, f: impl FnOnce(Option<&InherentFail>) -> R) -> R {
     let t = table.borrow();
     let found = t.refusals.as_ref().and_then(|v| v.as_slice().iter().find(|(k, _)| *k == need)).map(|(_, why)| why);
     f(found)
@@ -144,7 +144,7 @@ pub fn refusal<R>(table: &core::cell::RefCell<Table>, need: LibKey, f: impl FnOn
 /// says the impl being made declares: a constant of that impl whose type names it waits for
 /// its value, and the impl's header is made without that constant's row (heads.rs
 /// `Store::impl_`, `ConstWait`). `None`: no such leaf.
-pub fn running_sibling(table: &core::cell::RefCell<Table>, adt: ItemKey, declares: &dyn Fn(Name) -> bool) -> Option<LibKey> {
+pub(crate) fn running_sibling(table: &core::cell::RefCell<Table>, adt: ItemKey, declares: &dyn Fn(Name) -> bool) -> Option<LibKey> {
     let t = table.borrow();
     t.entries.iter().find(|e| e.state == State::Running && e.adt == adt && declares(e.name)).map(|e| e.need)
 }
@@ -161,12 +161,12 @@ impl Table {
     }
 
     /// Whether `need` is a leaf's need key asked here.
-    pub fn has(&self, need: LibKey) -> bool {
+    pub(crate) fn has(&self, need: LibKey) -> bool {
         self.find(need).is_some()
     }
 
     /// The state of the leaf `need`, once asked.
-    pub fn state(&self, need: LibKey) -> Option<State> {
+    pub(crate) fn state(&self, need: LibKey) -> Option<State> {
         self.find(need).map(|e| e.state)
     }
 
@@ -193,7 +193,7 @@ impl Table {
 /// inputs so heads in different modules with different traits in scope never collide (rule 21).
 /// Bytes 0..8 keep `adt`'s crate prefix (as `anon_const_key` does) so `tables/task.rs` and the
 /// names library always resolve its crate in multi-crate workspaces.
-pub fn need_key(adt: ItemKey, module: LibKey, impl_trait: Option<LibKey>, name: &str) -> LibKey {
+pub(crate) fn need_key(adt: ItemKey, module: LibKey, impl_trait: Option<LibKey>, name: &str) -> LibKey {
     let base = anon_const_key(adt, name).0.to_be_bytes();
     let mut buf = [0u8; 16 + 32 + 1 + 32];
     let trait_bytes = impl_trait.map_or([0; 32], |tr| tr.0.0);
@@ -215,7 +215,7 @@ pub fn need_key(adt: ItemKey, module: LibKey, impl_trait: Option<LibKey>, name: 
 
 /// The checker key of `Self` where it is an ADT with no generic arguments (a struct's own
 /// definition, an inherent impl of a non-generic type and its members); `None` otherwise.
-pub fn ground_self_adt(tys: PTys<'_>, env: &Env<'_>) -> Option<ItemKey> {
+pub(crate) fn ground_self_adt(tys: PTys<'_>, env: &Env<'_>) -> Option<ItemKey> {
     let SelfTy::Ty(t, _) = env.self_ else { return None };
     match tys.get(t).copied()? {
         PNode::Adt(k, args) if args.len == 0 => Some(k),
@@ -230,7 +230,7 @@ pub fn ground_self_adt(tys: PTys<'_>, env: &Env<'_>) -> Option<ItemKey> {
 
 /// Why [`substitute`] has no text yet.
 #[derive(Debug)]
-pub enum Stop {
+pub(crate) enum Stop {
     /// A leaf has no value yet: the driver answers this need key (and every leaf asked with
     /// it) and the head is made again.
     Need(LibKey),
@@ -377,12 +377,13 @@ fn leaf_type<H: Heads + ?Sized>(heads: &H, resolve: &dyn Fn(bool, &[&str]) -> Re
     }
 }
 
+#[cfg(test)]
 /// `text` with every answered inherent leaf replaced by its value (a typed literal).
 /// `Ok(None)`: the text has no leaf (or only ones that are none: [`State::NotLeaf`]), or these
 /// heads have no evaluator behind them ([`Heads::inherent_leaves`] is `None`): the text is then
 /// read as written. `resolve` reads a path in the head's module, in the type namespace;
 /// `self_adt` is [`ground_self_adt`].
-pub fn substitute<'a, H: Heads + ?Sized>(
+pub(crate) fn substitute<'a, H: Heads + ?Sized>(
     heads: &H,
     resolve: &dyn Fn(bool, &[&str]) -> Result<Target, ResolveError>,
     self_adt: Option<ItemKey>,
@@ -397,7 +398,7 @@ pub fn substitute<'a, H: Heads + ?Sized>(
 /// [`substitute`], optionally recording each leaf replacement's byte mapping into `edits`
 /// so head-level anonymous constants keep their enclosing item's block coordinates.
 #[expect(clippy::too_many_arguments, reason = "module and enclosing trait scope leaf lookup")]
-pub fn substitute_mapped<'a, H: Heads + ?Sized>(
+pub(crate) fn substitute_mapped<'a, H: Heads + ?Sized>(
     heads: &H,
     resolve: &dyn Fn(bool, &[&str]) -> Result<Target, ResolveError>,
     self_adt: Option<ItemKey>,
@@ -473,7 +474,7 @@ pub fn substitute_mapped<'a, H: Heads + ?Sized>(
 
 /// Why a leaf is refused.
 #[derive(Debug)]
-pub enum InherentFail {
+pub(crate) enum InherentFail {
     /// Making the type's inherent impl headers failed.
     Fill { adt: ItemKey, error: super::check::CheckFail },
     /// The type's library key has no checker key of its own (rule 21).
@@ -795,7 +796,7 @@ fn file<'n, S: NamesSource<'n>>(
         Ok(None) => State::NotLeaf,
         Err(e) => {
             // Kept typed, in the allocator of the store's type table (the store's own).
-            let alloc = r.store.work_alloc();
+            let _alloc = r.store.work_alloc();
             let mut t = r.store.maps.inherents.borrow_mut();
             t.refusals.get_or_insert_with(|| Vec::new()).push((need, e));
             State::Refused
@@ -836,7 +837,7 @@ fn file<'n, S: NamesSource<'n>>(
 /// (nothing done). Called by `check::eval_len` before it evaluates `c` as a constant.
 /// An infrastructure failure (`HeadError::NoText`, `Cfg`, `Filed`) is propagated as `Some(Err(..))`
 /// instead of being filed as a leaf refusal.
-pub fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey) -> Option<Result<(), ConstFail>> {
+pub(crate) fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey) -> Option<Result<(), ConstFail>> {
     if !r.store.maps.inherents.borrow().has(c) {
         return None;
     }
@@ -909,7 +910,7 @@ pub fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
 /// is under way: answered with that evaluator. `None`: `c` is no leaf's need key. `Some(Err)`:
 /// the leaf's constant needs another constant first (`const_open::needed_first`): the leaf
 /// stays asked and the work list evaluates that one, then asks again.
-pub fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, c: LibKey) -> Option<Result<(), ConstFail>> {
+pub(crate) fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_, 'n, S>, prepared: &Prepares<'n>, c: LibKey) -> Option<Result<(), ConstFail>> {
     let e = *r.store.maps.inherents.borrow().find(c)?;
     if e.state != State::Asked {
         return Some(Ok(()));

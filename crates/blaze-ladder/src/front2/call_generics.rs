@@ -41,14 +41,14 @@ use blaze_typeck::borrow_air::{CallBounds, OutlivesType};
 use blaze_typeck::region_facts::{Outlives, RegionFacts, UnreadWhy};
 use blaze_typeck::regions::Region;
 
-use crate::guarded::{Covariant, dedup_sorted};
+use crate::guarded::dedup_sorted;
 
 use super::heads::FnHead;
 use super::reads::{Fact, FactKind, Read};
 use super::types::ParamBound;
 
 /// The `detail` of this module's `BorrowHead` rows (borrow_reads.rs files detail 0).
-pub const DETAIL: u64 = 1;
+pub(crate) const DETAIL: u64 = 1;
 
 /// The domain of this module's row answers.
 /// v4 (D148): bounds from the head's clauses and region facts, regions as
@@ -58,7 +58,7 @@ const DOMAIN: &str = "blaze-ladder front2 borrow call bounds read v4";
 /// Why no bounds were filed for a callee: its calls through `call_by_generic_signature` are
 /// not made, and stay refused (`CallWritesLifetimes`) or on `unify_call`'s one origin.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CallBoundsRefusal {
+pub(crate) enum CallBoundsRefusal {
     /// The store made no head for it.
     NoHead,
     /// Its clauses were not filed (`Store::preds` holds no row for it).
@@ -73,7 +73,7 @@ pub enum CallBoundsRefusal {
 }
 
 /// One callee's bounds, owned.
-pub struct CallBoundsBuf {
+pub(crate) struct CallBoundsBuf {
     outlives: Vec<(OutlivesType, Region)>,
     unread_below: u32,
     /// The parameters with a trait bound (the head's `bounds`, the container's and its own),
@@ -82,13 +82,13 @@ pub struct CallBoundsBuf {
 }
 
 /// Every callee's, sorted by checker key, and the rows read for them.
-pub struct CallBoundsTable {
+pub(crate) struct CallBoundsTable {
     rows: Vec<(u128, CallBoundsBuf)>,
     reads: Vec<Read>,
 }
 
 impl<'a> CallBoundsTable {
-    pub fn new_in(alloc: Alloc<'a>) -> CallBoundsTable {
+    pub(crate) fn new_in(_alloc: Alloc<'a>) -> CallBoundsTable {
         CallBoundsTable {
             rows: Vec::new(),
             reads: Vec::new(),
@@ -96,13 +96,13 @@ impl<'a> CallBoundsTable {
     }
 
     /// The callee `item`'s, if filed.
-    pub fn get(&self, item: tc::ItemKey) -> Option<CallBounds<'_>> {
+    pub(crate) fn get(&self, item: tc::ItemKey) -> Option<CallBounds<'_>> {
         let at = self.rows.binary_search_by_key(&item.0, |(k, _)| *k).ok()?;
         self.rows.as_slice().get(at).map(|(_, b)| CallBounds { outlives: b.outlives.as_slice(), unread_below: b.unread_below, trait_bounded: b.trait_bounded.as_slice() })
     }
 
     /// One `BorrowHead` row (detail [`DETAIL`]) per callee asked, for the body's read list.
-    pub fn reads(&self) -> &[Read] {
+    pub(crate) fn reads(&self) -> &[Read] {
         self.reads.as_slice()
     }
 
@@ -111,7 +111,7 @@ impl<'a> CallBoundsTable {
     /// the head records' region facts (head_record.rs `RegionTable::reader`); `future`: the
     /// `Future` lang item. Call in ascending `k`.
     #[expect(clippy::too_many_arguments, reason = "one callee's facts and the table's allocator")]
-    pub fn gather(
+    pub(crate) fn gather(
         &mut self,
         k: u128,
         head: Option<&FnHead<'_>>,
@@ -167,7 +167,7 @@ fn make<'a>(
     regions: &dyn RegionFacts,
     future: Option<blaze_id::ItemKey>,
     extra_outlives: &[(u32, Region)],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Result<CallBoundsBuf, CallBoundsRefusal> {
     let future = future.map(super::keys::checker_of);
     let declared = regions.outlives(item).map_err(|u| CallBoundsRefusal::Regions(u.why))?;
@@ -223,7 +223,7 @@ fn region(h: &mut StableHasher, r: Region) {
 }
 
 /// The row of what the borrow check took about the callee `item`'s type-outlives bounds.
-pub fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf, CallBoundsRefusal>) -> Read {
+pub(crate) fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf, CallBoundsRefusal>) -> Read {
     let mut h = StableHasher::new(DOMAIN);
     match made {
         Ok(b) => {

@@ -10,6 +10,7 @@
 //! frame (the `Front2`'s), so it names no allocator of its own.
 
 use blaze_own::{Alloc, Erased};
+#[cfg(test)]
 use crate::guarded::OwnedVec;
 
 use blaze_id::ItemKey as LibKey;
@@ -21,18 +22,18 @@ use crate::refusal::SourceFile;
 
 /// One text.
 #[derive(Clone, Copy)]
-pub struct Row<'n> {
-    pub krate: usize,
-    pub at: At,
+pub(crate) struct Row<'n> {
+    pub(crate) krate: usize,
+    pub(crate) at: At,
     /// The path a refusal prints.
-    pub shown: &'n str,
-    pub text: &'n str,
-    pub outline: &'n Outline,
+    pub(crate) shown: &'n str,
+    pub(crate) text: &'n str,
+    pub(crate) outline: &'n Outline,
 }
 
 /// Why the table could not be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TextsError {
+pub(crate) enum TextsError {
     /// A file of the caller's that the names library did not read as a file of the program's
     /// crate (a file no `mod` reaches is not read: the rungs give only reached files).
     NotRead { path: std::string::String },
@@ -62,7 +63,7 @@ fn at_key(krate: usize, at: At) -> AtKey {
 
 /// Every text, by index; and the index of each `(crate, At)`, sorted by [`AtKey`].
 pub struct Texts<'n> {
-    pub rows: &'n [Row<'n>],
+    pub(crate) rows: &'n [Row<'n>],
     by_at: &'n [(AtKey, u32)],
 }
 
@@ -77,16 +78,16 @@ impl<'n> Texts<'n> {
     /// A table with no row: what `Front2::from_records` starts with. A row holds its text's
     /// outline, which no crate record holds (the file's own `FileItems` record does): filling
     /// this on demand over records is owed with that record's reader.
-    pub fn empty() -> Texts<'n> {
+    pub(crate) fn empty() -> Texts<'n> {
         Texts { rows: &[], by_at: &[] }
     }
 
     /// The table: `user` (the program's files, as the caller gave them) first, then every other
     /// file and expansion of every crate in crate order. Its rows, its index and the scratch
     /// that makes them are in `frame` (the command's).
-    pub fn new(names: &'n Names<'n>, user: &[SourceFile<'_>], frame: &'n Frame) -> Result<Texts<'n>, TextsError> {
+    pub(crate) fn new(names: &'n Names<'n>, user: &[SourceFile<'_>], frame: &'n Frame) -> Result<Texts<'n>, TextsError> {
         let erased = Erased::new(frame);
-        let alloc = erased.handle();
+        let _alloc = erased.handle();
         let mut rows = Vec::new();
         rows.resize(user.len(), None);
         let mut rest = Vec::new();
@@ -122,18 +123,14 @@ impl<'n> Texts<'n> {
         Ok(Texts { rows, by_at })
     }
 
-    /// The row of `at` in `krate`.
-    pub fn index(&self, krate: usize, at: At) -> Option<u32> {
-        let key = at_key(krate, at);
-        self.by_at.binary_search_by_key(&key, |(k, _)| *k).ok().and_then(|i| self.by_at.get(i)).map(|row| row.1)
-    }
-
-    pub fn row(&self, i: u32) -> Option<&Row<'n>> {
+    #[cfg(test)]
+    pub(crate) fn row(&self, i: u32) -> Option<&Row<'n>> {
         usize::try_from(i).ok().and_then(|idx| self.rows.get(idx))
     }
 
+    #[cfg(test)]
     /// The rows as the refusal printer's files, in `alloc`.
-    pub fn files<'a>(&self, alloc: Alloc<'a>) -> OwnedVec<'a, SourceFile<'n>> {
+    pub(crate) fn files<'a>(&self, _alloc: Alloc<'a>) -> OwnedVec<'a, SourceFile<'n>> {
         let mut out = Vec::with_capacity(self.rows.len());
         out.extend(self.rows.iter().map(|r| SourceFile { path: r.shown, text: r.text }));
         out

@@ -41,7 +41,7 @@ struct Row {
 
 /// Why a closure's row holds no signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowRefusal {
+pub(crate) enum RowRefusal {
     /// blaze-build `layout::closure_facts` refused it (a node it does not copy): its text.
     Copy(&'static str),
 }
@@ -76,11 +76,11 @@ impl fmt::Display for Missing {
 }
 
 impl ClosureRows {
-    pub fn new_in(alloc: blaze_own::Alloc<'_>) -> ClosureRows {
+    pub fn new_in(_alloc: blaze_own::Alloc<'_>) -> ClosureRows {
         ClosureRows { owners: Vec::new(), rows: Vec::new() }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let ClosureRows { owners, rows } = self;
         owners.clear();
         rows.clear();
@@ -93,7 +93,7 @@ impl ClosureRows {
     /// (its check reads the same records whatever was checked before it: check.rs), so its
     /// closures are the same. The copy's scratch is `into`'s own allocator, handed down by the
     /// table's maker (D102).
-    pub fn file(&mut self, body: &tc::BodyView<'_>, checked: &tc::Checked<'_>, into: &mut PortableTys<'_>) {
+    pub(crate) fn file(&mut self, body: &tc::BodyView<'_>, checked: &tc::Checked<'_>, into: &mut PortableTys<'_>) {
         let owner = body.owner;
         let at = match self.owners.binary_search_by_key(&owner, |o| o.0) {
             Ok(_) => return,
@@ -149,13 +149,8 @@ impl ClosureRows {
     }
 
     /// Whether `owner`'s checked closures have been filed in this table.
-    pub fn has_owner(&self, owner: ItemKey) -> bool {
+    pub(crate) fn has_owner(&self, owner: ItemKey) -> bool {
         self.owners.binary_search_by_key(&owner, |o| o.0).is_ok()
-    }
-
-    /// How many owners filed rows.
-    pub fn owners(&self) -> usize {
-        self.owners.len()
     }
 }
 

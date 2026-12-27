@@ -35,7 +35,7 @@ use crate::{CliError, run_names};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
 
 use super::error::{
-    ErrorText, ExportCliError, Ignore, LtoCacheFault, box_err, owned_fmt, owned_str,
+    ErrorText, ExportCliError, LtoCacheFault, box_err, owned_fmt, owned_str,
 };
 use super::report_build_activity;
 use super::walk::{EXPORT_PAR_MIN_MISSES, ExportWalkCounts, walk_remaining_parallel};
@@ -268,11 +268,11 @@ impl ParDagState {
         let mut parked = Vec::with_capacity_in(worker_count, alloc);
         let mut parkers = Vec::with_capacity_in(worker_count, alloc);
         for _ in 0..worker_count {
-            parked.push((AtomicBool::new(false)));
-            parkers.push((blaze_core::wait::Parker::new()));
+            parked.push(AtomicBool::new(false));
+            parkers.push(blaze_core::wait::Parker::new());
         }
         Self {
-            heads: core::array::from_fn(|_| (AtomicU32::new(LPT_EMPTY))),
+            heads: core::array::from_fn(|_| AtomicU32::new(LPT_EMPTY)),
             non_empty_mask: (AtomicU64::new(0)),
             next,
             remaining_deps,
@@ -682,7 +682,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         let worker_count = active_workers.min(count);
         let batch = lto_batch_size(count, worker_count);
         let single_prefix = worker_count.saturating_mul(4);
-        let next = (core::sync::atomic::AtomicUsize::new(0));
+        let next = core::sync::atomic::AtomicUsize::new(0);
         let next_ref = &next;
         let f_ref = &f;
         let est_per_worker = (count / worker_count).saturating_add(batch);
@@ -948,7 +948,7 @@ impl<'a> CliLtoProgress<'a> {
         let slot_cap = if enabled { workers.clamp(1, MAX_WORKERS) } else { 0 };
         let mut slot_busy = Vec::with_capacity_in(slot_cap, shared);
         for _ in 0..slot_cap {
-            slot_busy.push((core::sync::atomic::AtomicBool::new(false)));
+            slot_busy.push(core::sync::atomic::AtomicBool::new(false));
         }
         let mut row_labels = Vec::with_capacity_in(if enabled { walk.len() } else { 0 }, shared);
         if enabled {
@@ -1968,7 +1968,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             |row| ids.grain(walk.tabled(row)) == Some(crate::run_ids::Grain::Workspace),
             |row| ids.grain(walk.tabled(row)) == Some(crate::run_ids::Grain::Toolchain),
             |row| matches!(row_sources_slice.get(row), Some(Some(DirectCallSource::LirStub(_)))),
-            |row, node_by_sym, out, scratch| match row_sources_slice
+            |row, node_by_sym, out, _scratch| match row_sources_slice
                 .get(row)
                 .and_then(Option::as_ref)
             {

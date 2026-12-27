@@ -10,7 +10,6 @@ use blaze_zir::nested::{NestedEnd, NestedKind};
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_mem::{Frame, Tag};
 use blaze_own::{Alloc, Erased, cap::Vec};
-use crate::guarded::Covariant;
 use blaze_surface::{Edition, Range};
 use blaze_typeck::ItemKey;
 

@@ -25,7 +25,6 @@
 
 use blaze_id::ItemKey as LibKey;
 use blaze_own::Alloc;
-use crate::guarded::OwnedVec;
 use blaze_scope::graph::CrateId;
 use blaze_scope::resolve::Names;
 use blaze_surface::ExternTarget;
@@ -115,7 +114,7 @@ impl Linked {
     pub fn closure<E>(
         crates: usize,
         roots: &[usize],
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
         mut links: impl FnMut(usize, &mut dyn FnMut(usize)) -> Result<(), E>,
         proc_macro: impl Fn(usize) -> Result<bool, E>,
     ) -> Result<Result<Linked, RootsError>, E> {
@@ -157,7 +156,7 @@ impl Linked {
 
     /// The link closure of the crates of the root fns `roots` (each a library key, of any
     /// crate): a root of no crate is [`RootsError::NoCrateOf`].
-    pub fn of_keys(names: &Names<'_>, roots: &[LibKey], alloc: Alloc<'_>) -> Result<Linked, RootsError> {
+    pub(crate) fn of_keys(names: &Names<'_>, roots: &[LibKey], alloc: Alloc<'_>) -> Result<Linked, RootsError> {
         let mut krates: Vec<usize> = Vec::with_capacity(roots.len());
         for &root in roots {
             krates.push(names.crate_of(root).ok_or(RootsError::NoCrateOf { root })?);
@@ -166,12 +165,12 @@ impl Linked {
     }
 
     /// The roots, sorted, each once: the key of what this holds (with the names).
-    pub fn roots(&self) -> &[usize] {
+    pub(crate) fn roots(&self) -> &[usize] {
         &self.roots
     }
 
     /// Whether crate `krate` is linked (a root, or reached from one).
-    pub fn links(&self, krate: usize) -> bool {
+    pub(crate) fn links(&self, krate: usize) -> bool {
         self.linked.as_slice().get(krate).copied().unwrap_or(false)
     }
 

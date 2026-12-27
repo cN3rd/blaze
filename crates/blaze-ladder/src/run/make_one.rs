@@ -49,7 +49,6 @@
 //! `BuiltParts` coroutine stash, `Needs`) outlive a single function.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use super::{
     Adts, Alloc, At, BackLangs, Bodies, BuildError, BuiltParts, Checked, CheckedExecBody,
     ClosureTable, ContentId, FnKind, FnLang, Front2Refusal, FrontAdts, FrontEnd, Global,
@@ -103,9 +102,8 @@ pub mod export_lto;
 pub(crate) mod session {
     use blaze_own::cap::VecInCompat;
 use super::{
-        Alloc, BuiltCallee, BuiltForeignStatic, BuiltLir, Callee, CapVec, CodeRecordError,
-        Covariant, InstanceNames, Isa, ItemKey, List, Named, OwnedVec, PolyShapeKey,
-        QuotientKey, RunError, TargetAbi, func_needs_soft_float, guard,
+        Alloc, BuiltCallee, BuiltForeignStatic, BuiltLir, Callee, CapVec, CodeRecordError, InstanceNames, Isa, ItemKey, List, Named, OwnedVec, PolyShapeKey,
+        QuotientKey, RunError, TargetAbi, func_needs_soft_float,
     };
     use crate::front2::builtins_shim::{Bound, BoundRef, Routines};
 
@@ -219,13 +217,6 @@ use super::{
 
     pub(super) fn callee_at<'t>(text: &'t [u8], funcs: &[BuiltCallee], place: u32) -> Option<Callee<'t>> {
         callee(text, *funcs.get(usize::try_from(place).ok()?)?)
-    }
-
-    pub(super) fn foreign_static<'t>(
-        text: &'t [u8], statics: &[BuiltForeignStatic], item: ItemKey,
-    ) -> Option<(&'t str, bool)> {
-        let cs = statics.iter().find(|cs| cs.item == item)?;
-        Some((c_str(text, cs.start, cs.len)?, cs.weak))
     }
 
     /// Return the guard intact so the caller can release it before moving the text.
@@ -347,7 +338,7 @@ use hashbrown::HashSet as CapSet;
             emit_code_record_for_machine_with_profile_and_abi_tracked, tier_err_to_code_record,
         };
         use crate::front2::builtins_shim::Routines;
-        use crate::guarded::{Covariant, Guarded, guard};
+        use crate::guarded::{Guarded, guard};
         use blaze_own::cap::Vec as CapVec;
         use crate::symbols::{fn_symbol_of_name, static_symbol, tls_symbol};
 
@@ -508,7 +499,7 @@ use core::alloc::Allocator;
         use blaze_own::Vec;
         use blaze_typeck::ItemKey;
         use super::{BuiltCallee, BuiltForeignStatic};
-        use crate::guarded::{OwnedVec, SharedVec};
+        use crate::guarded::SharedVec;
 
         /// BLZLIR03 writes to the CLI's buffer and to ladder-owned scratch buffers.
         pub(crate) trait ByteSink {
@@ -630,8 +621,8 @@ use core::alloc::Allocator;
         }
 
         pub(crate) struct ByteReader<'a> {
-            pub bytes: &'a [u8],
-            pub at: usize,
+            pub(crate) bytes: &'a [u8],
+            pub(crate) at: usize,
         }
 
         impl<'a> ByteReader<'a> {
@@ -809,16 +800,6 @@ impl<A: core::alloc::Allocator> BuiltLir<A> {
         session::callee_at(&self.c_text, &self.funcs, place)
     }
 
-    /// Returns the C static symbol name for `item`, if it is a foreign static.
-    pub fn foreign_static_name(&self, item: ItemKey) -> Option<&str> {
-        self.foreign_static(item).map(|(name, _)| name)
-    }
-
-    /// Returns `(c_name, weak)` for `item`, if it is a foreign static.
-    pub fn foreign_static(&self, item: ItemKey) -> Option<(&str, bool)> {
-        session::foreign_static(&self.c_text, &self.c_statics, item)
-    }
-
     /// Slices a UTF-8 C symbol name out of `self.c_text`.
     pub fn c_str(&self, start: u32, len: u32) -> Option<&str> {
         session::c_str(&self.c_text, start, len)
@@ -907,29 +888,29 @@ pub struct CheckCount {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct PolyCanonStats {
     /// Generic build requests, bodies built, and builds avoided by record or LIR reuse.
-    pub nominal_instances: u64,
-    pub canonical_shapes: u64,
-    pub dedup_saved: u64,
+    pub(crate) nominal_instances: u64,
+    pub(crate) canonical_shapes: u64,
+    pub(crate) dedup_saved: u64,
     /// Generic requests partitioned by pre-lowering outcome, including LIR sinks.
     pub quotient_hits: u64,
-    pub quotient_misses: u64,
-    pub quotient_ineligible: u64,
+    pub(crate) quotient_misses: u64,
+    pub(crate) quotient_ineligible: u64,
     /// Total generic direct-call references inspected for polymorphization canonicalization.
-    pub generic_calls: u64,
+    pub(crate) generic_calls: u64,
     /// Generic direct-call references rewritten to a strictly simpler canonical ground instance.
     pub canonicalized_calls: u64,
     /// Identical-layout generic instantiations served from the canonical layout-erased code
     /// record cache without re-lowering MIR -> LIR -> machine code.
-    pub shared_hits: u64,
+    pub(crate) shared_hits: u64,
     /// Compiled-entry reuse across the worker cache, shared cache, and persistent backing.
-    pub poly_dedup_hits: u64,
+    pub(crate) poly_dedup_hits: u64,
     /// Instance builds skipped by compiled-entry reuse.
-    pub poly_dedup_saved_items: u64,
+    pub(crate) poly_dedup_saved_items: u64,
     /// Machine emissions avoided after lowering and resolving every relocation.
     /// Separate from pre-lowering hits, which also save the build.
-    pub post_lir_hits: u64,
+    pub(crate) post_lir_hits: u64,
     /// Distinct canonical layout-erased generic instantiations compiled in this maker session.
-    pub unique_instances: u64,
+    pub(crate) unique_instances: u64,
     /// Concrete generic instantiations lowered as 2-instruction cold witness trampolines
     /// (Phase 2 ref/Box witness-table generics).
     pub witness_trampolines: u64,
@@ -940,9 +921,9 @@ pub struct PolyCanonStats {
 
 /// A made function at or past this many bytes of code or of estimated frame is reported
 /// ([`MakeSizes`]; rule 16: a huge function is a P0 until its profile names it).
-pub const MAKE_REPORT_BYTES: u64 = 1 << 20;
+pub(crate) const MAKE_REPORT_BYTES: u64 = 1 << 20;
 /// A make that took at least this long is reported ([`MakeSizes`]).
-pub const MAKE_REPORT_TIME: core::time::Duration = core::time::Duration::from_secs(1);
+pub(crate) const MAKE_REPORT_TIME: core::time::Duration = core::time::Duration::from_secs(1);
 
 /// What a maker reports its large or slow makes with: the clock the make's times are read on,
 /// and where each [`MakeSizes`] goes (the parent prints it, one line to stderr). Handed in at
@@ -984,9 +965,9 @@ fn blaze_stats_env_enabled() -> bool {
 /// The slots of a made function of one [`blaze_lir::func::SlotKind`]: how many, and their
 /// bytes, as the build wrote them (before the Fast tier's simplify scalarizes any).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct SlotSum {
-    pub count: u64,
-    pub bytes: u64,
+pub(crate) struct SlotSum {
+    pub(crate) count: u64,
+    pub(crate) bytes: u64,
 }
 
 /// A make can require several owners. Retain the single slowest type phase.
@@ -1078,9 +1059,9 @@ pub struct MakeSizes {
     /// func.rs `View::len`).
     pub insts: u64,
     /// The instructions the build's aggregate copies wrote (blaze-build `Built::copy_insts`).
-    pub copy_insts: u64,
+    pub(crate) copy_insts: u64,
     /// Slots by kind: `Temp`, `Named`, `ArgSpill` ([`blaze_lir::func::SlotKind::ALL`]'s order).
-    pub slots: [SlotSum; 3],
+    pub(crate) slots: [SlotSum; 3],
     /// An ESTIMATE of the frame: the slots' bytes plus 8 per instruction (blaze-emit lib.rs:
     /// every value its own 8-byte cell, a pair's 16; an instruction with no result has none).
     /// blaze-emit does not expose its `frame_bytes`.
@@ -1088,7 +1069,7 @@ pub struct MakeSizes {
     /// The entry's bytes (its record, declarations and tables): the code is no longer.
     pub entry_bytes: u64,
     /// The record's code, read from the entry when it is at least [`MAKE_REPORT_BYTES`].
-    pub code: CodeSize,
+    pub(crate) code: CodeSize,
     /// The make's time: the checks and constant pulls before and between builds (`lower`), the
     /// builds (`build`, every try of the instance), the emits (`emit`).
     pub lower: core::time::Duration,
@@ -1099,7 +1080,7 @@ pub struct MakeSizes {
 
 /// A made function's code, as [`MakeSizes`] reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CodeSize {
+pub(crate) enum CodeSize {
     /// The entry is shorter than [`MAKE_REPORT_BYTES`], so the code is too: not read.
     Small,
     /// The record's instruction bytes and its whole code (instructions and their data).
@@ -1334,10 +1315,6 @@ impl core::fmt::Display for TypingCounts {
 }
 
 impl CheckCount {
-    /// Every check the makes cost.
-    pub fn all(&self) -> usize {
-        self.check_one + self.by_construction
-    }
 }
 
 /// THE TYPING SEAM (D163 part 2, rule 78): where the make takes a body's checked columns from.
@@ -1392,7 +1369,7 @@ impl<'n, S: crate::front2::program::lazy::PositionSource<'n>, R: crate::front2::
 /// counted by kind. A gap in a kind that has records is the program's typed refusal naming the
 /// body (`LazyRefusal::Typed`), never a check in its place (rule 3).
 pub struct ByKind<K> {
-    pub kept: K,
+    pub(crate) kept: K,
     counts: TypingCounts,
 }
 
@@ -1989,7 +1966,7 @@ impl MakerState {
 
     /// The read-list tests' planted bug (code_reads.rs `ReadPlant`, rule 23): every build after
     /// this records with `plant`.
-    pub fn plant_reads(&mut self, plant: ReadPlant) {
+    pub(crate) fn plant_reads(&mut self, plant: ReadPlant) {
         self.core.work.read_plant = plant;
         self.core.work.reads = ReadLog::new(plant, self.core.work.alloc);
         self.core.work.poly_entries.clear();
@@ -2000,24 +1977,14 @@ impl MakerState {
 
     /// Times every later make on `clock`, and keeps a large or slow one's [`MakeSizes`] for
     /// [`MakerState::take_report`].
-    pub fn time_on(&mut self, clock: blaze_core::wait::Monotonic) {
+    pub(crate) fn time_on(&mut self, clock: blaze_core::wait::Monotonic) {
         self.core.work.clock = Some(clock);
     }
 
     /// Enables or disables Phase 2 callee-side interprocedural polymorphization (`compute_poly_summary`
     /// depth-4 BFS) for this maker state.
-    pub fn set_interproc_poly(&mut self, enabled: bool) {
+    pub(crate) fn set_interproc_poly(&mut self, enabled: bool) {
         self.core.work.interproc_poly = enabled;
-    }
-
-    /// The last make's report, when it was large or slow ([`MakeSizes`]); taken once.
-    pub fn take_report(&mut self) -> Option<MakeSizes> {
-        if self.core.work.last_make_reportable {
-            self.core.work.last_make_reportable = false;
-            self.core.work.last_make.take()
-        } else {
-            None
-        }
     }
 
     /// Reports the last make's [`MakeSizes`] once if it crossed the large/slow threshold, leaving
@@ -2033,13 +2000,13 @@ impl MakerState {
 
     /// Takes the last compiled function's [`MakeSizes`] (populated whenever `clock` is set),
     /// regardless of whether it crossed the large/slow reporting threshold.
-    pub fn take_last_make(&mut self) -> Option<MakeSizes> {
+    pub(crate) fn take_last_make(&mut self) -> Option<MakeSizes> {
         self.core.work.last_make_reportable = false;
         self.core.work.last_make.take()
     }
 
     /// Polymorphization canonicalization counters recorded by this worker state.
-    pub fn poly_stats(&self) -> PolyCanonStats {
+    pub(crate) fn poly_stats(&self) -> PolyCanonStats {
         self.core.work.poly_stats
     }
 
@@ -2048,7 +2015,7 @@ impl MakerState {
     }
 
     /// Cold AArch64 [`blaze_emit::opt::direct_isel::DirectFastIselSink`] hit/unsupported counters.
-    pub fn direct_isel_stats(&self) -> DirectIselCounters {
+    pub(crate) fn direct_isel_stats(&self) -> DirectIselCounters {
         self.core.work.direct_isel_stats
     }
 
@@ -2547,7 +2514,7 @@ fn finish_make_timing(core: &mut MakerCore, made_from: Option<core::time::Durati
 /// [`Maker::build_lir`] (LIR extraction for export LTO). All per-function transient data
 /// allocates in `fn_alloc` (the worker tile or [`MakerState::fn_frame`]).
 #[expect(clippy::too_many_arguments, reason = "The shared lowering loop takes its explicit worker state and output sink")]
-fn run_instance_loop<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocator + Copy>(
+fn run_instance_loop<'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocator + Copy>(
     program: &mut P,
     typing: &mut T,
     core: &mut MakerCore,
@@ -3245,7 +3212,7 @@ fn run_build_phase1<'f, P: FrontEnd, T: Typing<P>>(
 /// all missing impls/ADTs/object tables/head rows in one sweep per round without ever re-running
 /// `blaze_build::build`, and using `program.head_row` (not `core.ensure`) for untabled callees.
 #[inline(never)]
-fn run_resolve_and_emit_phase2<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocator + Copy>(
+fn run_resolve_and_emit_phase2<'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocator + Copy>(
     program: &mut P,
     typing: &mut T,
     core: &mut MakerCore,
@@ -4363,7 +4330,7 @@ pub fn reads_all_in_shared(mut rows: ReadRows<'_>, shared: &SharedLazyFront) -> 
 /// question many entries ask, the same ADT's layout, is asked of the front end once a run), or
 /// one decode, one front-end answer and one digest; the preparation above is once per item a
 /// run. Answers are kept only from an entry that held.
-pub fn verify_instance<'n, T: Typing<RecordsProgram<'n>>>(
+pub(crate) fn verify_instance<'n, T: Typing<RecordsProgram<'n>>>(
     program: &mut RecordsProgram<'n>,
     typing: &mut T,
     state: &mut MakerState,
@@ -5360,7 +5327,7 @@ fn build_regular_air<'a>(
     alloc: Alloc<'a>,
     timing: Option<(blaze_core::wait::Monotonic, &mut RegularBuild)>,
 ) -> Result<BuiltPhase<'a>, BuildError> {
-    use blaze_own::{DropWith, LinearGuard};
+
 
     let start = timing.as_ref().map(|(clock, _)| clock.now());
     let air = blaze_build::lower_checked_to_air(&exec.body(), exec.checked(), sig, subst, adts, alloc)?;
@@ -5583,7 +5550,7 @@ fn post_lir_key(
 /// Never re-runs `blaze_build::build`.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "Reference resolution takes the explicit build state, allocator, and sink")]
-fn resolve_and_emit_phase<'a, 'f, P: FrontEnd, A: core::alloc::Allocator + Copy>(
+fn resolve_and_emit_phase<'f, P: FrontEnd, A: core::alloc::Allocator + Copy>(
     program: &P,
     bodies: &Bodies<'_>,
     work: &mut Work,
@@ -9435,7 +9402,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     /// `typing`: where each body's checked columns come from (production: [`ByKind`]).
     /// `watch`: where large or slow makes are reported (`Some(MakeWatch)` in production so
     /// slow codegen is never silent, rule 16; `None` in untimed test fixtures).
-    pub fn of_roots(
+    pub(crate) fn of_roots(
         names: NamesRecords<'n>,
         entry: Option<ItemKey>,
         roots: &crate::run::special::Roots,
@@ -9448,7 +9415,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     }
 
     /// Like [`Self::of_roots`], with a live or framed compiled world.
-    pub fn of_roots_with_world(
+    pub(crate) fn of_roots_with_world(
         names: NamesRecords<'n>,
         entry: Option<ItemKey>,
         roots: &crate::run::special::Roots,
@@ -9512,7 +9479,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     }
 
     /// Borrow emission data even on walks with no misses.
-    pub fn world_fn_emit_view(&self, key: ItemKey) -> Option<FnEmitView<'n>> {
+    pub(crate) fn world_fn_emit_view(&self, key: ItemKey) -> Option<FnEmitView<'n>> {
         self.world_bridge()?.fn_emit_view(key)
     }
 
@@ -9599,7 +9566,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
 
     /// Enables or disables Phase 2 callee-side interprocedural polymorphization (`compute_poly_summary`
     /// depth-4 BFS) for this maker.
-    pub fn set_interproc_poly(&mut self, enabled: bool) {
+    pub(crate) fn set_interproc_poly(&mut self, enabled: bool) {
         self.interproc_poly = enabled;
         if let Some((_, state)) = self.made.as_mut() {
             state.set_interproc_poly(enabled);
@@ -9624,7 +9591,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     /// Locate a block-local function or static that mentions both `linkage` and an export
     /// attribute. Returns the crate index and text on a match, or `None` for other items.
     /// Only inner items require the lazy program. Construction errors propagate to the caller.
-    pub fn local_weak_export_text(&mut self, key: ItemKey) -> Result<Option<(usize, &str)>, RunError> {
+    pub(crate) fn local_weak_export_text(&mut self, key: ItemKey) -> Result<Option<(usize, &str)>, RunError> {
         if key.0.to_be_bytes().get(8).map_or(true, |&b| b & blaze_id::ItemKey::INNER == 0) {
             return Ok(None);
         }
@@ -9665,7 +9632,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
 
     /// Enables or disables direct `(watch.report)(sizes)` callbacks on slow/large functions
     /// (gated behind `--stats` / `BLAZE_STATS` so raw stderr writes never clobber the live TUI).
-    pub fn set_report_slow_makes(&mut self, enabled: bool) {
+    pub(crate) fn set_report_slow_makes(&mut self, enabled: bool) {
         self.report_slow_makes = enabled;
     }
 
@@ -9702,7 +9669,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     /// Whether an instance made in this session touched a thread-local. A FOUND record's use of
     /// one is said by bzcode03's declared rows (kinds 4 and 5); until that form lands the
     /// caller makes the getter's and ender's records when this is true or its own records say so.
-    pub fn made_thread_locals(&self) -> bool {
+    pub(crate) fn made_thread_locals(&self) -> bool {
         self.made.as_ref().is_some_and(|(_, s)| s.core.work.thread_locals)
     }
 
@@ -9718,7 +9685,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
 
     /// Cold AArch64 [`blaze_emit::opt::direct_isel::DirectFastIselSink`] hit/unsupported counters
     /// recorded during this maker session (Rule 23).
-    pub fn direct_isel_stats(&self) -> DirectIselCounters {
+    pub(crate) fn direct_isel_stats(&self) -> DirectIselCounters {
         self.made.as_ref().map_or_else(DirectIselCounters::default, |(_, state)| state.direct_isel_stats())
     }
 
@@ -9957,20 +9924,20 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
 
     /// Builds verified LIR and resolved outside references for one instance without emitting
     /// machine code yet (used by [`export_lto`] for whole-program cross-function inlining).
-    pub fn build_lir<'a>(&mut self, grant: &G, tabled: ItemKey, name: &[u8], alloc: Alloc<'a>) -> Result<BuiltLir<Alloc<'a>>, RunError> {
+    pub(crate) fn build_lir<'a>(&mut self, grant: &G, tabled: ItemKey, name: &[u8], alloc: Alloc<'a>) -> Result<BuiltLir<Alloc<'a>>, RunError> {
         self.build_lir_in(grant, tabled, name, alloc)
     }
 
     /// Allocator-generic variant of [`Self::build_lir`] so parallel export LTO can store
     /// [`BuiltLir`] in a `Send + Sync` [`blaze_own::SharedAlloc`].
-    pub fn build_lir_in<A: core::alloc::Allocator + Copy>(&mut self, grant: &G, tabled: ItemKey, name: &[u8], alloc: A) -> Result<BuiltLir<A>, RunError> {
+    pub(crate) fn build_lir_in<A: core::alloc::Allocator + Copy>(&mut self, grant: &G, tabled: ItemKey, name: &[u8], alloc: A) -> Result<BuiltLir<A>, RunError> {
         self.build_lir_with_reach_in(grant, tabled, name, None, alloc)
     }
 
     /// Lowers one instance to verified [`BuiltLir`] and optionally appends every reached callee
     /// instance `(tabled, name_bytes)` to `declared` (enabling single-pass whole-program LIR
     /// walks such as export LTO without native machine-code emission).
-    pub fn build_lir_with_reach_in<'r, A: core::alloc::Allocator + Copy>(
+    pub fn build_lir_with_reach_in<A: core::alloc::Allocator + Copy>(
         &mut self,
         grant: &G,
         tabled: ItemKey,
@@ -9983,7 +9950,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
 
     /// Tier-1 capture can lend its tile for temporary lowering allocations
     /// too. The declared names and returned LIR still use their own lifetimes.
-    pub fn build_lir_with_scratch<'r, A: core::alloc::Allocator + Copy>(
+    pub fn build_lir_with_scratch<A: core::alloc::Allocator + Copy>(
         &mut self,
         _grant: &G,
         tabled: ItemKey,
@@ -10002,7 +9969,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         made
     }
 
-    fn build_lir_over<'r, A: core::alloc::Allocator + Copy>(
+    fn build_lir_over<A: core::alloc::Allocator + Copy>(
         &mut self,
         tabled: ItemKey,
         name: &[u8],
@@ -10028,7 +9995,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     /// `self.made` is still `None` (warm builds with 100% `HomeCodeStore` hits) so `BLZOLT01`
     /// Merkle keys are identical across cold and warm runs and `f128` legalization works on
     /// partial rebuilds without constructing `RecordsProgram`.
-    pub fn prepare_routines(&self) -> Result<Option<crate::front2::builtins_shim::BoundRef<'_>>, CodeRecordError> {
+    pub(crate) fn prepare_routines(&self) -> Result<Option<crate::front2::builtins_shim::BoundRef<'_>>, CodeRecordError> {
         session::CompileSession::routines(&self.routines, || {
             let found = match self.made.as_ref() {
                 Some((program, _)) => program.soft_float_routines(self.alloc),
@@ -10350,7 +10317,7 @@ fn program_of<'n>(
 }
 
 /// The typed records' test double over a maker's names (lazy typed.rs `Rechecked`).
-pub type RecheckedRecords<'n> = crate::front2::program::lazy::typed::Rechecked<'n, &'n crate::front2::source::Records<'n>>;
+pub(crate) type RecheckedRecords<'n> = crate::front2::program::lazy::typed::Rechecked<'n, &'n crate::front2::source::Records<'n>>;
 
 impl<'n> FromRecord<RecheckedRecords<'n>> {
     /// THE TEST DOUBLE as a typing: each body's checked columns made by today's second check in
@@ -10369,7 +10336,7 @@ impl<'n> FromRecord<RecheckedRecords<'n>> {
 /// entries are equal LIR emitted the same way. The first difference refuses the make by its
 /// fn's key; `compared` counts the entries held equal. The walk keeps `checking`'s entry.
 pub struct Twin<A, B> {
-    pub checking: A,
+    pub(crate) checking: A,
     pub reading: B,
     /// Entries compared and found equal.
     pub compared: usize,
@@ -10554,7 +10521,7 @@ pub fn walk_records<M: Make<Error = RunError, Grant = Fixture>>(
 
 #[cfg(test)]
 mod ask_progress_tests {
-    use super::{AskKey, AskProgress, CapMap, CapVec, Covariant, ask_key, build_error_ask_key, guard};
+    use super::{AskKey, AskProgress, CapVec, ask_key, build_error_ask_key};
     use crate::front2::check::{MOST_PROGRESS_ROUNDS, MOST_ROUNDS};
     use crate::run::{Named, RunError, asks_again, build_error_asks_again};
     use blaze_build::BuildError;
@@ -10571,7 +10538,7 @@ mod ask_progress_tests {
     use crate::front2::keys::checker_of;
     use crate::front2::program::lazy::{LazyProgram, SharedLazyFront, SharedLazyFrontHandle};
     use crate::refusal::SourceFile;
-    use crate::run::{NewFront, OverflowChecks, run};
+    use crate::run::{NewFront, OverflowChecks};
     use crate::seam::FrontEnd;
     use crate::symbols::encode_instance_into;
     use blaze_code::record::Symbol;
@@ -13043,186 +13010,6 @@ pub extern "C" fn main() -> i32 {
             assert_eq!(exit, 74);
         }
     }
-
-    const IMPL_PARENT_CANON_SOURCE: &str = r#"#![feature(no_core, lang_items, intrinsics, rustc_attrs)]
-#![no_core]
-#![no_main]
-
-#[lang = "pointee_sized"]
-trait PointeeSized {}
-
-#[lang = "meta_sized"]
-trait MetaSized: PointeeSized {}
-
-#[lang = "sized"]
-trait Sized: MetaSized {}
-
-#[lang = "copy"]
-trait Copy {}
-
-#[lang = "drop"]
-trait Drop {
-    fn drop(&mut self);
-}
-
-#[lang = "drop_glue"]
-pub unsafe fn drop_glue<T: PointeeSized>(_: *mut T) {}
-
-#[lang = "phantom_data"]
-struct PhantomData<T: PointeeSized>;
-
-impl Copy for u8 {}
-impl Copy for i8 {}
-impl Copy for u32 {}
-impl Copy for i32 {}
-impl Copy for u64 {}
-impl Copy for usize {}
-impl Copy for bool {}
-impl Copy for () {}
-impl<T: PointeeSized> Copy for *const T {}
-impl<T: PointeeSized> Copy for *mut T {}
-impl<T: PointeeSized> Copy for &T {}
-impl<T: PointeeSized> Copy for PhantomData<T> {}
-
-#[rustc_intrinsic]
-const fn type_name<T: PointeeSized>() -> &'static str;
-
-#[rustc_intrinsic]
-const fn ptr_metadata<P: PointeeSized, M>(ptr: *const P) -> M;
-
-#[lang = "panic_cannot_unwind"]
-fn panic_cannot_unwind() -> ! {
-    loop {}
-}
-
-struct TagA;
-struct TagB;
-struct TagC;
-
-// 1. Unused parent param: `Idx<Tag>`
-struct Idx<Tag>(u32, PhantomData<Tag>);
-
-impl<Tag> Idx<Tag> {
-    #[inline(never)]
-    fn raw(self) -> u32 {
-        self.0
-    }
-}
-
-// 2. OpaquePtr parent param: `MiniVec<T>` (even with `impl Drop` on `MiniVec<T>`)
-struct MiniVec<T> {
-    ptr: *const T,
-    len: usize,
-}
-
-impl<T> Drop for MiniVec<T> {
-    fn drop(&mut self) {}
-}
-
-impl<T> MiniVec<T> {
-    #[inline(never)]
-    fn len(&self) -> usize {
-        self.len
-    }
-
-    #[inline(never)]
-    fn as_ptr(&self) -> *const T {
-        self.ptr
-    }
-}
-
-// 3. LayoutOnly parent param: `MyOpt<T>` (`Option<T>` equivalent)
-enum MyOpt<T> {
-    None,
-    Some(T),
-}
-
-impl<T> MyOpt<T> {
-    #[inline(never)]
-    fn is_some(&self) -> bool {
-        match self {
-            MyOpt::Some(_) => true,
-            MyOpt::None => false,
-        }
-    }
-}
-
-// 4. Soundness negative: reflection on `impl<T>` parent param MUST stay Concrete!
-struct ReflBox<T>(PhantomData<T>);
-
-impl<T> ReflBox<T> {
-    #[inline(never)]
-    fn name_len(&self) -> usize {
-        let s: &'static str = const { type_name::<T>() };
-        ptr_metadata::<str, usize>(s as *const str)
-    }
-}
-
-// 5. Soundness negative: `needs_drop` types under `LayoutOnly` MUST stay Concrete!
-struct DropA(u64);
-struct DropB(u64);
-impl Drop for DropA { fn drop(&mut self) {} }
-impl Drop for DropB { fn drop(&mut self) {} }
-
-#[unsafe(no_mangle)]
-pub extern "C" fn main() -> i32 {
-    // 3 distinct Idx<Tag>::raw calls -> MUST collapse to 1 Walk row (`Idx<()>::raw`)!
-    let i1 = Idx::<TagA>(3, PhantomData);
-    let i2 = Idx::<TagB>(4, PhantomData);
-    let i3 = Idx::<TagC>(5, PhantomData);
-    let sum_idx = i1.raw() + i2.raw() + i3.raw(); // 12
-
-    // 3 distinct MiniVec<T>::len & as_ptr calls -> MUST collapse to 1 Walk row each!
-    let a: u8 = 1;
-    let b: u64 = 2;
-    let d_a = DropA(10);
-    let v1 = MiniVec::<u8> { ptr: &a as *const u8, len: 2 };
-    let v2 = MiniVec::<u64> { ptr: &b as *const u64, len: 3 };
-    let v3 = MiniVec::<DropA> { ptr: &d_a as *const DropA, len: 4 };
-    let sum_vec = v1.len() + v2.len() + v3.len(); // 9
-    let p1 = v1.as_ptr() as usize;
-    let p2 = v2.as_ptr() as usize;
-    let p3 = v3.as_ptr() as usize;
-    let ptr_ok = if p1 != 0 && p2 != 0 && p3 != 0 { 1 } else { 0 };
-
-    // MyOpt<T>::is_some across:
-    // - `*const u8` & `*const u64` -> 1 Walk row (`*const ()`)
-    // - u32 and i32 retain distinct signedness despite identical register widths.
-    // - `u8` (Zext) & `i8` (Sext) -> 2 distinct Walk rows!
-    // - `&u8` (NON_NULL niche) vs `*const u8` (no niche) -> distinct! (`&u8` & `&u64` share 1 row)
-    // - `DropA` & `DropB` (`needs_drop`) -> 2 distinct Walk rows!
-    // Eight MyOpt::is_some rows for ten concrete instantiations.
-    let o_pu8 = MyOpt::Some(&a as *const u8);
-    let o_pu64 = MyOpt::Some(&b as *const u64);
-    let o_u32 = MyOpt::Some(10u32);
-    let o_i32 = MyOpt::Some(-5i32);
-    let o_u8 = MyOpt::Some(1u8);
-    let o_i8 = MyOpt::Some(-1i8);
-    let o_ru8 = MyOpt::Some(&a);
-    let o_ru64 = MyOpt::Some(&b);
-    let o_da = MyOpt::Some(DropA(1));
-    let o_db = MyOpt::Some(DropB(2));
-    let mut some_cnt: i32 = 0;
-    if o_pu8.is_some() { some_cnt = some_cnt + 1; }
-    if o_pu64.is_some() { some_cnt = some_cnt + 1; }
-    if o_u32.is_some() { some_cnt = some_cnt + 1; }
-    if o_i32.is_some() { some_cnt = some_cnt + 1; }
-    if o_u8.is_some() { some_cnt = some_cnt + 1; }
-    if o_i8.is_some() { some_cnt = some_cnt + 1; }
-    if o_ru8.is_some() { some_cnt = some_cnt + 1; }
-    if o_ru64.is_some() { some_cnt = some_cnt + 1; }
-    if o_da.is_some() { some_cnt = some_cnt + 1; }
-    if o_db.is_some() { some_cnt = some_cnt + 1; }
-
-    // Reflection negative control: ReflBox<u32> vs ReflBox<TagA> MUST stay 2 Walk rows!
-    let r1 = ReflBox::<u32>(PhantomData);
-    let r2 = ReflBox::<TagA>(PhantomData);
-    let refl_ok = if r1.name_len() != r2.name_len() { 1 } else { 0 };
-
-    // 12 + 9 + 1 + 10 + 1 = 33
-    (sum_idx as i32) + (sum_vec as i32) + ptr_ok + some_cnt + refl_ok
-}
-"#;
 
     #[test]
     #[cfg(target_arch = "aarch64")]

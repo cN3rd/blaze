@@ -38,20 +38,20 @@ use blaze_lir::interp::{
 use blaze_lir::{Op, View};
 use blaze_ladder::Covariant;
 use blaze_own::cap::Box as CapBox;
-use blaze_own::{Alloc, DropWith, LinearGuard, SharedAlloc};
+use blaze_own::{Alloc, SharedAlloc};
 use blaze_tier::record::RecordView;
 use blaze_tool_rt::guarded::Scratch;
 use crate::env::{EnvError, env_var};
 
 /// Environment override controlling in-process fast-run execution (`auto` | `1`/`inproc` | `0`/`native`).
-pub const BLAZE_INPROC_ENV: &str = "BLAZE_INPROC";
+pub(crate) const BLAZE_INPROC_ENV: &str = "BLAZE_INPROC";
 
 /// Reads the optional in-process execution override.
-pub fn read_opt_inproc_env() -> Result<Option<String>, EnvError> {
+pub(crate) fn read_opt_inproc_env() -> Result<Option<String>, EnvError> {
     env_var(BLAZE_INPROC_ENV)
 }
 /// Default Stage-B interpreter step budget before seamlessly handing off hot runs to native code.
-pub const DEFAULT_INPROC_MAX_STEPS: u64 = 250_000;
+pub(crate) const DEFAULT_INPROC_MAX_STEPS: u64 = 250_000;
 /// Bound speculative lowering independently of dynamic interpreter fuel.
 const MAX_FUNCTIONS: usize = 32;
 const MAX_INSTRUCTIONS: usize = 4096;
@@ -59,11 +59,11 @@ const MAX_FRAME_BYTES: usize = 16 * 1024;
 // EvalMem retains allocation identities after a frame returns.
 const MAX_SLOT_RECORDS: u64 = 128 * 1024;
 /// Default call-stack depth bound for in-process Stage-B execution.
-pub const DEFAULT_MAX_CALL_DEPTH: u32 = 32;
+pub(crate) const DEFAULT_MAX_CALL_DEPTH: u32 = 32;
 
 /// Requested execution routing mode for `blaze run`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FastRunMode {
+pub(crate) enum FastRunMode {
     /// Automatically execute eligible small/1-shot Stage-B programs in-process and hand off
     /// ineligible or `OutOfFuel` runs to the native launcher.
     Auto,
@@ -76,7 +76,7 @@ pub enum FastRunMode {
 
 impl FastRunMode {
     /// Parses `FastRunMode` from an optional environment variable and explicit `--inproc` flag.
-    pub fn from_env_and_flag(
+    pub(crate) fn from_env_and_flag(
         env_val: Option<&str>,
         inproc_flag: bool,
     ) -> Result<Self, FastRunError> {
@@ -109,15 +109,15 @@ impl FastRunMode {
 
 /// Policy tuning the in-process fast-run classifier and interpreter fuel bounds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FastRunPolicy {
-    pub mode: FastRunMode,
-    pub max_steps: u64,
-    pub max_call_depth: u32,
+pub(crate) struct FastRunPolicy {
+    pub(crate) mode: FastRunMode,
+    pub(crate) max_steps: u64,
+    pub(crate) max_call_depth: u32,
 }
 
 impl FastRunPolicy {
     /// Default automatic fast-run policy.
-    pub const fn auto_default() -> Self {
+    pub(crate) const fn auto_default() -> Self {
         Self {
             mode: FastRunMode::Auto,
             max_steps: DEFAULT_INPROC_MAX_STEPS,
@@ -126,28 +126,28 @@ impl FastRunPolicy {
     }
 
     /// Builds a policy with `mode` and the default fuel/loop thresholds.
-    pub const fn with_mode(mode: FastRunMode) -> Self {
+    pub(crate) const fn with_mode(mode: FastRunMode) -> Self {
         Self { mode, ..Self::auto_default() }
     }
 }
 
 /// Checked launch and reachable program properties inspected by [`is_pure_or_sandboxed_inproc_eligible`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct FastRunProgramFacts {
+pub(crate) struct FastRunProgramFacts {
     /// True if the program links or calls any C FFI symbol (`native.send.is_some()` or extern C).
-    pub has_native_ffi: bool,
+    pub(crate) has_native_ffi: bool,
     /// True if any crate in the closure declares `#[link(...)]` native libraries.
-    pub has_link_native_libs: bool,
+    pub(crate) has_link_native_libs: bool,
     /// True if the program defines a custom `#[global_allocator]`.
-    pub has_custom_global_allocator: bool,
+    pub(crate) has_custom_global_allocator: bool,
     /// True iff entry + reachable callees are verified LIR functions ready for `blaze_lir::interp`.
-    pub stage_b_air_complete: bool,
+    pub(crate) stage_b_air_complete: bool,
     /// True if `--live` / `--hot` long-lived hot-reload mode is active.
-    pub live_hot_reload: bool,
+    pub(crate) live_hot_reload: bool,
     /// True if the program requires ambient host I/O outside deterministic in-proc capture.
-    pub has_unhandled_host_io: bool,
-    pub functions: usize,
-    pub instructions: usize,
+    pub(crate) has_unhandled_host_io: bool,
+    pub(crate) functions: usize,
+    pub(crate) instructions: usize,
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
@@ -155,7 +155,7 @@ const _: () = assert!(core::mem::size_of::<FastRunProgramFacts>() == 24);
 
 /// Explicit reason a program is ineligible for in-process Stage-B fast execution.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum InprocIneligibleReason {
+pub(crate) enum InprocIneligibleReason {
     NativeOnlyRequested,
     LiveHotReloadMode,
     HasNativeFfi,
@@ -199,14 +199,14 @@ impl fmt::Display for InprocIneligibleReason {
 
 /// Sound eligibility verdict returned by [`is_pure_or_sandboxed_inproc_eligible`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FastRunEligibility {
+pub(crate) enum FastRunEligibility {
     Eligible,
     Ineligible(InprocIneligibleReason),
 }
 
 /// Sound classifier determining whether a 1-shot run may execute directly in-process on
 /// `blaze_lir::interp` without native codegen, `clonefile`, or `execve`.
-pub fn is_pure_or_sandboxed_inproc_eligible(
+pub(crate) fn is_pure_or_sandboxed_inproc_eligible(
     facts: &FastRunProgramFacts,
     policy: &FastRunPolicy,
 ) -> FastRunEligibility {
@@ -239,7 +239,7 @@ pub fn is_pure_or_sandboxed_inproc_eligible(
 
 /// Exact reason an execution was routed to the native launcher instead of completing in-process.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum NativeHandoffReason {
+pub(crate) enum NativeHandoffReason {
     Ineligible(InprocIneligibleReason),
     OutOfFuel { steps_executed: u64, max_steps: u64 },
     UnsupportedStageBOp { detail: &'static str },
@@ -264,7 +264,7 @@ impl fmt::Display for NativeHandoffReason {
 
 /// Hard error that must never be swallowed or silently downgraded to a fallback (Rule 3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FastRunError {
+pub(crate) enum FastRunError {
     InvalidModeEnv,
     FunctionIndexOverflow,
     ForceInprocRejected(NativeHandoffReason),
@@ -275,7 +275,7 @@ pub enum FastRunError {
 
 impl FastRunError {
     /// Static diagnostic for the command-line driver.
-    pub const fn summary(self) -> &'static str {
+    pub(crate) const fn summary(self) -> &'static str {
         match self {
             FastRunError::FunctionIndexOverflow => "Stage-B function index exceeds 32 bits",
             FastRunError::InvalidModeEnv => {
@@ -323,28 +323,28 @@ impl fmt::Display for FastRunError {
 
 /// Explicit causal counters recorded by [`FastRunGate`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct FastRunMetrics {
+pub(crate) struct FastRunMetrics {
     /// Runs completed directly in-process via `blaze_lir::interp` (`clonefile` & `execve` skipped).
-    pub inproc_hits: u64,
+    pub(crate) inproc_hits: u64,
     /// Runs deterministically routed to the native launcher (ineligible, `OutOfFuel`, or unsupported op).
-    pub native_handoffs: u64,
+    pub(crate) native_handoffs: u64,
     /// Number of `clonefile` operations bypassed (either in-proc execution or in-place slot patch).
-    pub clonefile_skipped: u64,
+    pub(crate) clonefile_skipped: u64,
     /// Number of `execve` child spawns bypassed via in-process execution.
-    pub execve_skipped: u64,
+    pub(crate) execve_skipped: u64,
     /// Number of dirty function slots patched in place via `BLZSLT01` `SlotTable`.
-    pub dirty_slots_patched: u64,
+    pub(crate) dirty_slots_patched: u64,
     /// Total Stage-B interpreter steps executed across in-proc attempts.
-    pub interp_steps: u64,
+    pub(crate) interp_steps: u64,
     /// Last recorded handoff reason when `native_handoffs > 0`.
-    pub last_handoff_reason: Option<NativeHandoffReason>,
+    pub(crate) last_handoff_reason: Option<NativeHandoffReason>,
 }
 
 /// Verified LIR entry closure ready for zero-fork in-process execution.
-pub struct StageBEntry<'a, C: CalleeProvider> {
-    pub view: View<'a>,
-    pub args: &'a [SimVal],
-    pub callees: &'a C,
+pub(crate) struct StageBEntry<'a, C: CalleeProvider> {
+    pub(crate) view: View<'a>,
+    pub(crate) args: &'a [SimVal],
+    pub(crate) callees: &'a C,
 }
 
 type Shared = SharedAlloc<'static>;
@@ -352,13 +352,13 @@ type Instance = (blaze_typeck::ItemKey, blaze_own::Vec<u8, Shared>);
 
 /// The root has index zero. Each discovered callee gets the next function index.
 /// RefId stays local to each caller. Only the external place is relocated.
-pub struct StageBProgram {
+pub(crate) struct StageBProgram {
     functions: Scratch<blaze_lir::Func<Shared>>,
 }
 
 impl<'a> StageBProgram {
     /// Preserve lowering errors while widening local failures into the caller's error type.
-    pub fn collect<E: From<FastRunError>>(
+    pub(crate) fn collect<E: From<FastRunError>>(
         root: blaze_ladder::run::special::RootRow<'_>,
         facts: &mut FastRunProgramFacts,
         shared: Shared,
@@ -463,11 +463,11 @@ impl<'a> StageBProgram {
         })
     }
 
-    pub fn entry(&self) -> StageBEntry<'_, Self> {
+    pub(crate) fn entry(&self) -> StageBEntry<'_, Self> {
         StageBEntry { view: self.functions[0].view(), args: &[], callees: self }
     }
 
-    pub fn bound_fuel(&self, policy: &mut FastRunPolicy) {
+    pub(crate) fn bound_fuel(&self, policy: &mut FastRunPolicy) {
         // Every frame except the entry consumes at least one call instruction.
         let slots = self.functions.iter().map(|f| f.slots.len()).max().unwrap_or(0);
         if slots != 0 {
@@ -489,7 +489,7 @@ impl CalleeProvider for StageBProgram {
 
 /// Outcome of attempting to execute a program through [`FastRunGate`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FastRunExecution {
+pub(crate) enum FastRunExecution {
     /// Program completed cleanly inside the current process with zero `clonefile` and zero `execve`.
     CompletedInproc {
         exit_code: u8,
@@ -513,14 +513,14 @@ pub enum FastRunExecution {
 
 /// Decision gate + in-process Stage-B runner with causal telemetry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FastRunGate {
+pub(crate) struct FastRunGate {
     policy: FastRunPolicy,
     metrics: FastRunMetrics,
 }
 
 impl FastRunGate {
     /// Creates a new fast-run gate with `policy`.
-    pub const fn new(policy: FastRunPolicy) -> Self {
+    pub(crate) const fn new(policy: FastRunPolicy) -> Self {
         Self { policy, metrics: FastRunMetrics {
             inproc_hits: 0,
             native_handoffs: 0,
@@ -534,19 +534,19 @@ impl FastRunGate {
 
     /// Borrowed snapshot of causal counters.
     #[inline]
-    pub const fn metrics(&self) -> FastRunMetrics {
+    pub(crate) const fn metrics(&self) -> FastRunMetrics {
         self.metrics
     }
 
     /// Mutable access to causal counters (used by native dirty-slot patcher).
     #[inline]
-    pub fn metrics_mut(&mut self) -> &mut FastRunMetrics {
+    pub(crate) fn metrics_mut(&mut self) -> &mut FastRunMetrics {
         &mut self.metrics
     }
 
     /// Evaluates eligibility and, when eligible with a verified `StageBEntry`, executes the entry
     /// directly via `blaze_lir::interp::eval_with_config`.
-    pub fn run_or_handoff<C: CalleeProvider>(
+    pub(crate) fn run_or_handoff<C: CalleeProvider>(
         &mut self,
         facts: &FastRunProgramFacts,
         entry: Option<&StageBEntry<'_, C>>,
@@ -583,7 +583,7 @@ impl FastRunGate {
     }
 
     /// Runs a verified Stage-B entry function directly on `blaze_lir::interp` under `self.policy`.
-    pub fn execute_stage_b_inproc<C: CalleeProvider>(
+    pub(crate) fn execute_stage_b_inproc<C: CalleeProvider>(
         &mut self,
         entry: &StageBEntry<'_, C>,
         alloc: Alloc<'_>,
@@ -718,7 +718,7 @@ impl FastRunGate {
 /// Normal structural/ABI/slot-capacity mismatches return `DirtySlotPatchOutcome::RequiresFullLink`
 /// rather than aborting the run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DirtySlotPatchError {
+pub(crate) enum DirtySlotPatchError {
     Export(ExportError),
 }
 
@@ -732,14 +732,14 @@ impl fmt::Display for DirtySlotPatchError {
 
 /// Request carrying a baseline binary image buffer, its decoded `BLZSLT01` [`SlotTable`], and the
 /// candidate updated `CodeRecord`s to patch in place without `clonefile`.
-pub struct DirtySlotPatchRequest<'img, 'rec> {
-    pub image: &'img mut [u8],
-    pub slots: &'rec SlotTable<'rec>,
-    pub records: &'rec [(Symbol, RecordView<'rec>)],
+pub(crate) struct DirtySlotPatchRequest<'img, 'rec> {
+    pub(crate) image: &'img mut [u8],
+    pub(crate) slots: &'rec SlotTable<'rec>,
+    pub(crate) records: &'rec [(Symbol, RecordView<'rec>)],
 }
 
 /// Result of [`patch_dirty_code_records`].
-pub enum DirtySlotPatchOutcome<'a> {
+pub(crate) enum DirtySlotPatchOutcome<'a> {
     /// Zero dirty slots differed from the baseline `BLZSLT01` metadata (and image identity passed).
     AlreadyUpToDate,
     /// Patched ONLY the dirty function slot spans in place with zero `clonefile`.
@@ -756,14 +756,14 @@ pub enum DirtySlotPatchOutcome<'a> {
 }
 
 /// Status returned by [`try_patch_dirty_code_records`] at the `blaze run` native handoff seam.
-pub enum DirtySlotPatchStatus<'a> {
+pub(crate) enum DirtySlotPatchStatus<'a> {
     NoBaselineSlots,
     Outcome(DirtySlotPatchOutcome<'a>),
 }
 
 /// Patches ONLY dirty `CodeRecord` slots inside `image` using a `BLZSLT01` [`SlotTable`]
 /// (skipping `clonefile` and full relinking on 1-function edits).
-pub fn patch_dirty_code_records<'a>(
+pub(crate) fn patch_dirty_code_records<'a>(
     image: &mut [u8],
     slots: &SlotTable<'_>,
     records: &[(Symbol, RecordView<'_>)],
@@ -851,7 +851,7 @@ pub fn patch_dirty_code_records<'a>(
 }
 
 /// Optional live entry point invoked at the native launcher handoff seam inside `engine_start.rs`.
-pub fn try_patch_dirty_code_records<'a>(
+pub(crate) fn try_patch_dirty_code_records<'a>(
     request: Option<DirtySlotPatchRequest<'_, '_>>,
     metrics: &mut FastRunMetrics,
     alloc: Alloc<'a>,

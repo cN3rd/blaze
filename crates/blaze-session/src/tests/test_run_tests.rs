@@ -24,7 +24,6 @@
 //! `test test_run::tests::on_linux_every_run_is_refused_for_want_of_a_sandbox ... ok`,
 //! `test test_run::tests::unbuilt_bodies_keep_the_not_run_line_per_test ... ok`.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::VecDeque;
 use blaze_own::Alloc;
 
@@ -456,7 +455,7 @@ impl Answers for SimAnswers {
         _entered: &[FnName],
         reads: &[ReadName],
         digests: &mut blaze_own::cap::Vec<(ReadName, ReadDigest)>,
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> Result<(Address, AtAddress<'s>), RunError> {
         for read in reads {
             digests.push((*read, ReadDigest([7; 32])));

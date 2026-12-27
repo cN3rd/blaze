@@ -456,7 +456,7 @@ impl ItemShown {
     /// a local item (`a::f::m`); its key is its own. The walk goes through at most 64 owners
     /// (rule 18). Past that, or at a segment no declaration names, this is [`ItemShown::of`]'s
     /// answer, never a guess.
-    pub fn of_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &super::heads::Store<'n>, k: ItemKey) -> ItemShown {
+    pub(crate) fn of_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &super::heads::Store<'n>, k: ItemKey) -> ItemShown {
         let mut idents: std::vec::Vec<String> = std::vec::Vec::new();
         let mut at = k;
         for _ in 0..64 {
@@ -641,7 +641,7 @@ fn lib_path<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Option<String> {
 pub(crate) fn shown_segments<'a, 'n, S: NamesSource<'n>>(
     names: S,
     module: LibKey,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Option<blaze_own::cap::Vec<&'n str>> {
     let Ok(mut named) = names.written_module(module, 0) else { return None };
     let mut path = names.module_path(named)?;
@@ -830,7 +830,7 @@ fn want_shown<'n, S: NamesSource<'n>>(names: S, w: Want) -> String {
 /// by its PATH (never a key or a range, so one cause of many bodies is one line); an item the
 /// names source holds no path for says so. The whole refusal, keys and all, stays in the
 /// finding's detail.
-pub fn check_fail_class<'n, S: NamesSource<'n>>(names: S, keys: &Keys, e: &super::check::CheckFail) -> String {
+pub(crate) fn check_fail_class<'n, S: NamesSource<'n>>(names: S, keys: &Keys, e: &super::check::CheckFail) -> String {
     use super::check::CheckFail;
     let path = |k: ItemKey| -> String {
         match ItemShown::of(names, keys, k).path() {
@@ -1012,7 +1012,7 @@ fn debug_class(d: &str, depth: usize) -> String {
 /// says, which holds no names and so prints keys. An [`HeadError::Item`] reads
 /// `item a::B (key ..): <why>`, so a census that cuts at the first `"): "` keeps one class per
 /// reason.
-pub fn head_error_shown<'n, S: NamesSource<'n>>(names: S, e: &HeadError) -> String {
+pub(crate) fn head_error_shown<'n, S: NamesSource<'n>>(names: S, e: &HeadError) -> String {
     let item = |k: LibKey| ItemShown::of_lib(names, k);
     match e {
         HeadError::NoText(k) => format!("the names library holds no text for item {}", item(*k)),

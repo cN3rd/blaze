@@ -33,32 +33,27 @@ pub(crate) use body_cache::{
 pub(crate) use body_cache::{compile_blzlir_to_opt_in, encode_built_lir_in};
 pub(crate) use failure::{FailurePolicy, WalkFailureCollector};
 pub(crate) use permit::PoolGrant;
-pub(crate) use procs::{
-    PROCS_HAND_WAIT, PROCS_WAIT, PoolClock, ProcsAnswer, ProcsRelayError, ProcsSide,
-    WorkerProcsClient, WorkerProcsRelay,
-};
+pub(crate) use procs::PoolClock;
 pub(crate) use progress::{
-    ActiveWorkerSlots, ProgressReporter, WalkProgress, format_item_short_label, format_slot_label,
-    write_short_path,
+    ActiveWorkerSlots, WalkProgress, format_item_short_label,
 };
 pub(crate) use telemetry::{
-    ActivePhaseGuard, ActiveTelemetryGuard, BuildPhase, BuildTelemetry, PhaseSnapshot, SpanLabel,
-    active_telemetry_snapshot, enter_active_phase, format_heartbeat_line,
+    BuildPhase, PhaseSnapshot,
+    active_telemetry_snapshot, enter_active_phase,
     format_profile_phase_line,
 };
 pub(crate) use reachable_wave::{Locality, ReachableRoots, ReachableWave};
 pub(crate) use sched::{
     BatchWalkBegin, BatchWalkConfig, BatchWalkDriver, BatchWalkHost, CachedLirTierDriver,
-    CachedLirTierPool, INTERACTIVE_HAND_WAIT, MAX_QUEUED_PER_WORKER, MAX_WORKERS, MultiSuiteConfig,
-    MultiSuiteDriver, MultiSuiteError, MultiSuitePool, PER_WORKER_IN_FLIGHT, STEAL_LOW_WATER,
-    SUITE_CODE_WAIT, SUITE_MOST_ASKS, SUITE_MOST_KEPT, SuiteAsker, TieredJitDriver, TieredJitError,
-    TieredJitPool, WALK_END_WAIT, WALK_HAND_WAIT, WALK_RECV_SLICE, WORKER_SCRATCH,
+    CachedLirTierPool, MAX_WORKERS, MultiSuiteConfig,
+    MultiSuiteDriver, MultiSuiteError, MultiSuitePool, PER_WORKER_IN_FLIGHT, SuiteAsker, TieredJitDriver, TieredJitError,
+    TieredJitPool, WALK_END_WAIT,
 };
 pub(crate) use worker::{
     CachedLirWork, CompileError, CompileOutcome, CompileRequest, CompileSuccess, LirKeySpec,
-    RunCratesSource, SUITE_WORKER_MOST_MAKERS, SerialMaker, SuiteFront, SuiteRequest, SuiteSource,
+    RunCratesSource, SerialMaker, SuiteFront, SuiteRequest, SuiteSource,
     TierUpOutcome, TierUpWork, VerifyCandidate, WorkerEpochParts, WorkerInitError, WorkerSource,
-    WorkerVerify, cross_walk_error, panicked_refusal,
+    WorkerVerify, panicked_refusal,
 };
 
 use blaze_ladder::body_ids::{BodyIds, Form, Make, One, Scratch, Walk, WalkError};

@@ -28,50 +28,49 @@ use blaze_expand::{CfgAttrError, CfgPredicateError, Delim, TokenKind};
 use blaze_zir::body::{Cfg, CfgAnswer};
 use blaze_own::{Alloc, cap::{String, Vec}};
 use blaze_scope::items_record::wasm_import_attr;
-use crate::guarded::Covariant;
 use blaze_surface::{AttrKind, Edition, ItemDetail, Range};
 
 /// What a foreign item of a block is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ForeignKind {
+pub(crate) enum ForeignKind {
     Fn,
     Static,
 }
 
 /// One fn or static an `extern` block declares, as ranges and slices of the block's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Declared<'t> {
-    pub kind: ForeignKind,
+pub(crate) struct Declared<'t> {
+    pub(crate) kind: ForeignKind,
     /// Its name, without `r#`.
-    pub name: &'t str,
+    pub(crate) name: &'t str,
     /// Its text: from its first outer attribute or doc comment to its `;`.
-    pub text: &'t str,
+    pub(crate) text: &'t str,
     /// Where `text` is in the block's text.
-    pub at: Range,
+    pub(crate) at: Range,
     /// The `safe` qualifier is written ("implicitly unsafe unless the safe function qualifier
     /// is present").
-    pub safe: bool,
+    pub(crate) safe: bool,
     /// Whether the enclosing `extern` block carries `#[link(wasm_import_module = ...)]`.
-    pub wasm_import: bool,
+    pub(crate) wasm_import: bool,
 }
 
 /// What a local foreign item's head and the code builder ask beyond its text: its block's ABI
 /// and its safety.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LocalForeign<'n> {
-    pub kind: ForeignKind,
+pub(crate) struct LocalForeign<'n> {
+    pub(crate) kind: ForeignKind,
     /// The block's ABI string as written, quotes included (`"Rust"`); `"C"` for a bare
     /// `extern` (the Reference, "External blocks", "ABI": "By default external blocks assume
     /// that the library they are calling uses the standard C ABI").
-    pub abi: &'n str,
-    pub safe: bool,
+    pub(crate) abi: &'n str,
+    pub(crate) safe: bool,
     /// Whether the enclosing `extern` block carries `#[link(wasm_import_module = ...)]`.
-    pub wasm_import: bool,
+    pub(crate) wasm_import: bool,
 }
 
 /// Why an `extern` block in a body was not read: each a form refused by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refused {
+pub(crate) enum Refused {
     /// The outline reports a syntax error in the block's text.
     Syntax,
     /// The text is not exactly one `extern` block.
@@ -97,7 +96,7 @@ pub enum Refused {
 
 impl Refused {
     /// The refusal's words, for `Why::Unsupported`.
-    pub fn form(self) -> &'static str {
+    pub(crate) fn form(self) -> &'static str {
         match self {
             Refused::Syntax => "an extern block in a block whose text has a syntax error",
             Refused::NotOneBlock => "an extern block in a block whose text is not one extern block",
@@ -137,7 +136,7 @@ fn slice(text: &str, r: Range) -> Result<&str, Refused> {
 /// (`link_name`, as the pinned library's `core::arch` writes it) stay in the declaration's
 /// text for its signature's lowering, which applies them under the same cfg
 /// (`blaze_zir::body::lower_signature`).
-pub fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, alloc: Alloc<'a>) -> Result<(&'t str, Vec<Declared<'t>>), Refused> {
+pub(crate) fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, alloc: Alloc<'a>) -> Result<(&'t str, Vec<Declared<'t>>), Refused> {
     let outline = blaze_zir::file_items::outline_with_syntax(
         block, edition, blaze_zir::Bodies::Skipped, parser::Extensions::NONE, cfg.verification_enabled(), alloc,
     );

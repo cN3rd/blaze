@@ -19,7 +19,6 @@
 //! Generic over the driver (rule 78): native filesystem threads in the command, or a
 //! simulated driver in lower-level store tests.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::marker::PhantomData;
 use core::alloc::Allocator;
@@ -34,7 +33,7 @@ use blaze_keyed::store::StoreError;
 use crate::guarded::Scratch;
 use super::roots::{Answer, Rooted};
 
-pub use blaze_cli_core::store_consts::StoreAlloc;
+pub(crate) use blaze_cli_core::store_consts::StoreAlloc;
 pub(crate) use blaze_cli_core::store_consts::{COMMIT_BYTES, STORE_DIR, STORE_ROOT};
 
 /// Stores of other forms beside this blaze's: the note said once, and what cleanup removes.
@@ -99,7 +98,7 @@ fn capped_watermark(watermark: u64, cap_bytes: u64) -> u64 {
 
 /// Why the store refused, by name (rule 19).
 #[derive(Debug)]
-pub enum PlaceError {
+pub(crate) enum PlaceError {
     /// The plain store would not open: its own typed error.
     Open { why: StoreError },
     /// The store's owner refused (two values, a namespace not writable, the arena, the store).
@@ -131,12 +130,12 @@ impl From<LentError> for PlaceError {
 
 /// The facts the store is opened with, passed in from the command's start (rule 75).
 #[derive(Clone, Copy, Debug)]
-pub struct Facts {
+pub(crate) struct Facts {
     /// The machine's boot (the driver's fact, hashed to 64 bits), or `None`: then every
     /// segment is taken as of another boot and checked once (blaze-cas `PlainConfig::boot`).
-    pub boot: Option<u64>,
+    pub(crate) boot: Option<u64>,
     /// Drawn at random by the caller: two processes never name a segment alike.
-    pub nonce: u64,
+    pub(crate) nonce: u64,
 }
 
 /// The plain store's configuration for the folder `dir` (as the driver names it), its lists in
@@ -166,9 +165,10 @@ pub(crate) fn config(dir: FileName, settings: &Settings, facts: Facts, alloc: St
     }
 }
 
+#[cfg(test)]
 /// The store opened lazily over `driver` (nothing mapped: a segment is mapped at its first
 /// probe), owned by a [`Lent`] whose arena is in `alloc`, the caller's (rule 75).
-pub fn open<D: Driver>(driver: D, cfg: PlainConfig<StoreAlloc>, alloc: StoreAlloc) -> Result<Lent<D, StoreAlloc>, PlaceError> {
+pub(crate) fn open<D: Driver>(driver: D, cfg: PlainConfig<StoreAlloc>, alloc: StoreAlloc) -> Result<Lent<D, StoreAlloc>, PlaceError> {
     open_par(driver, cfg, alloc, &Serial)
 }
 
@@ -186,8 +186,9 @@ pub(crate) fn exclude_store_from_backup(store_root: &std::path::Path) -> Result<
     Ok(())
 }
 
+#[cfg(test)]
 /// Parallel twin of [`open`]: verifies large earlier-boot segments through `par`.
-pub fn open_par<D: Driver, P: Par>(
+pub(crate) fn open_par<D: Driver, P: Par>(
     driver: D,
     cfg: PlainConfig<StoreAlloc>,
     alloc: StoreAlloc,
@@ -199,7 +200,7 @@ pub fn open_par<D: Driver, P: Par>(
 /// Opens the plain store through `driver`, and on macOS marks `host_store_root` (when given for
 /// a real native store directory, e.g. `<HOME>/.blaze/store`) excluded from Time Machine and
 /// Spotlight after the store's folder exists.
-pub fn open_par_at<D: Driver, P: Par>(
+pub(crate) fn open_par_at<D: Driver, P: Par>(
     driver: D,
     host_store_root: Option<&std::path::Path>,
     cfg: PlainConfig<StoreAlloc>,
@@ -226,7 +227,7 @@ pub fn open_par_at<D: Driver, P: Par>(
 ///
 /// It proves the bytes, not the form of the record they hold: a reader's form check is its own.
 #[derive(Clone, Copy, Debug)]
-pub struct Checked<'m> {
+pub(crate) struct Checked<'m> {
     _private: PhantomData<&'m ()>,
 }
 
@@ -236,7 +237,7 @@ impl<'s> Checked<'s> {
     /// `Proved` it rides in is the evidence, and the `Checked` lives exactly as long as the bytes
     /// it proves (`'s`, the snapshot's borrow). The way a pool worker's read
     /// (`Snapshot::get_proved`) reaches the engine's `StoreProof`.
-    pub fn of_snapshot(proved: blaze_cas::plain::Proved<'s>) -> (&'s [u8], Checked<'s>) {
+    pub(crate) fn of_snapshot(proved: blaze_cas::plain::Proved<'s>) -> (&'s [u8], Checked<'s>) {
         (proved.bytes, Checked { _private: PhantomData })
     }
 }
@@ -267,13 +268,13 @@ pub(crate) fn lent_with_checked<D: Driver, R>(
 
 /// A record lent in place for `'m`, the life of the [`Lent`] borrowed.
 #[derive(Clone, Copy, Debug)]
-pub struct Held<'m> {
-    pub bytes: &'m [u8],
-    pub proof: Checked<'m>,
+pub(crate) struct Held<'m> {
+    pub(crate) bytes: &'m [u8],
+    pub(crate) proof: Checked<'m>,
     /// The same bytes as a segment's mapping, aligned, for a reader that reads them in place
     /// (engine_records.rs); or why they are not: this command's own put, the arena's copy
     /// (blaze-cas lent.rs `Lend::in_place`).
-    pub place: Result<blaze_cas::plain::Aligned16<'m>, blaze_cas::plain::NotInPlace>,
+    pub(crate) place: Result<blaze_cas::plain::Aligned16<'m>, blaze_cas::plain::NotInPlace>,
 }
 
 /// A planted bug of the tests (`plain_place_tests.rs`): each one the oracle must catch.
@@ -289,20 +290,20 @@ pub(crate) enum PlacePlant {
 
 /// What the store did this command, for `--stats` and the profile.
 #[derive(Clone, Copy, Default, Debug)]
-pub struct Counts {
-    pub lent: LentCounts,
-    pub probes: Probes,
+pub(crate) struct Counts {
+    pub(crate) lent: LentCounts,
+    pub(crate) probes: Probes,
     /// Segments mapped of those the head names.
-    pub mapped: u32,
-    pub named: u32,
+    pub(crate) mapped: u32,
+    pub(crate) named: u32,
     /// Arena batches written on the command's path.
-    pub commits: u32,
-    pub segments_written: u32,
+    pub(crate) commits: u32,
+    pub(crate) segments_written: u32,
 }
 
 /// The store handle the command's `Store` seam is implemented on: the namespace a record goes
 /// to is decided here (drive.md). The live index only participates in reads.
-pub struct PlainPlace<'m, D: Driver> {
+pub(crate) struct PlainPlace<'m, D: Driver> {
     lent: &'m Lent<D, StoreAlloc>,
     live: hashbrown::HashMap<Key, &'m [u8], foldhash::fast::FixedState, StoreAlloc>,
     /// Whether this machine may write [`Namespace::PUBLIC`] (a trusted builder).
@@ -342,12 +343,12 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// is past [`COMMIT_BYTES`], or has waited [`CHECKPOINT_AGE_NS`] since the first boundary
     /// that saw it; else nothing (the phase's records are read from the shared arena). Whether
     /// it staged. Under `AfterCommit`, every boundary stages.
-    pub fn checkpoint(&mut self) -> Result<bool, PlaceError> {
+    pub(crate) fn checkpoint(&mut self) -> Result<bool, PlaceError> {
         self.checkpoint_par(&Serial)
     }
 
     /// Parallel phase checkpoint.
-    pub fn checkpoint_par<P: Par>(&mut self, par: &P) -> Result<bool, PlaceError> {
+    pub(crate) fn checkpoint_par<P: Par>(&mut self, par: &P) -> Result<bool, PlaceError> {
         let uncommitted = self.lent.uncommitted_bytes();
         if self.lent.visibility() == Visibility::AfterCommit {
             self.flush_intermediate_par(par)?;
@@ -365,7 +366,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         Ok(false)
     }
     /// `public_writer`: whether the settings name this machine a trusted writer.
-    pub fn new(lent: &'m Lent<D, StoreAlloc>, public_writer: bool) -> PlainPlace<'m, D> {
+    pub(crate) fn new(lent: &'m Lent<D, StoreAlloc>, public_writer: bool) -> PlainPlace<'m, D> {
         PlainPlace::planted(lent, public_writer, PlacePlant::None)
     }
 
@@ -378,19 +379,20 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     }
 
     /// Whether this machine is a trusted builder that may write [`Namespace::PUBLIC`].
-    pub fn is_public_writer(&self) -> bool {
+    pub(crate) fn is_public_writer(&self) -> bool {
         self.public_writer
     }
 
     /// The record's namespace (drive.md): `PUBLIC` only when every name in it is
     /// public AND this machine is a trusted builder; else `LOCAL`.
-    pub fn namespace(&self, all_names_public: bool) -> Namespace {
+    pub(crate) fn namespace(&self, all_names_public: bool) -> Namespace {
         if all_names_public && self.public_writer { Namespace::PUBLIC } else { Namespace::LOCAL }
     }
 
+    #[cfg(not(test))]
     /// Adds what names this machine (the checkout's and the home's paths, in each spelling the
     /// caller knows) to the scan of every put into a shared namespace (rule 25).
-    pub fn machine(&self, paths: &[&std::path::Path]) {
+    pub(crate) fn machine(&self, paths: &[&std::path::Path]) {
         self.lent.machine(paths);
     }
 
@@ -405,7 +407,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
 
     /// The record under `key`, in place, for `'m`: a live record, this command's own put, else the committed
     /// record of the first namespace read that holds it. `None`: absent.
-    pub fn get(&self, key: Key) -> Result<Option<Held<'m>>, PlaceError> {
+    pub(crate) fn get(&self, key: Key) -> Result<Option<Held<'m>>, PlaceError> {
         if let Some(held) = self.live_held(key) {
             return Ok(Some(held));
         }
@@ -416,7 +418,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// Stable in-place lookup. A live slice can be lent for `'m` without pinning a CAS
     /// arena. Misalignment is reported by `Held::place` since a CAS snapshot cannot
     /// supply a live record.
-    pub fn get_committed(&self, key: Key) -> Result<super::Committed<'m>, PlaceError> {
+    pub(crate) fn get_committed(&self, key: Key) -> Result<super::Committed<'m>, PlaceError> {
         if let Some(held) = self.live_held(key) {
             return Ok(super::Committed::Found(held));
         }
@@ -431,12 +433,12 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     }
 
     /// Non-lending existence check (uncommitted puts or committed segments); never pins an arena.
-    pub fn contains(&self, key: Key) -> Result<bool, PlaceError> {
+    pub(crate) fn contains(&self, key: Key) -> Result<bool, PlaceError> {
         Ok(self.live.contains_key(&key) || self.lent.tag_of(&CasKey(key.0))?.is_some())
     }
 
     /// Reads `key`'s bytes inside `f` without lending them past the call; never pins an arena.
-    pub fn with_bytes<R>(&self, key: Key, f: impl FnOnce(&[u8]) -> R) -> Result<Option<R>, PlaceError> {
+    pub(crate) fn with_bytes<R>(&self, key: Key, f: impl FnOnce(&[u8]) -> R) -> Result<Option<R>, PlaceError> {
         if let Some(&bytes) = self.live.get(&key) {
             return Ok(Some(f(bytes)));
         }
@@ -446,12 +448,12 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// Stages arena puts at a stage boundary when they reach [`STAGE_FLUSH_BYTES`] or have
     /// waited [`CHECKPOINT_AGE_NS`]. Under `Visibility::AfterCommit`, stages whenever the
     /// arena has puts. Returns `true` when staging ran.
-    pub fn flush_puts_if_large(&mut self) -> Result<bool, PlaceError> {
+    pub(crate) fn flush_puts_if_large(&mut self) -> Result<bool, PlaceError> {
         self.flush_puts_if_large_par(&Serial)
     }
 
     /// Parallel stage-boundary flush.
-    pub fn flush_puts_if_large_par<P: Par>(&mut self, par: &P) -> Result<bool, PlaceError> {
+    pub(crate) fn flush_puts_if_large_par<P: Par>(&mut self, par: &P) -> Result<bool, PlaceError> {
         let uncommitted = self.lent.uncommitted_bytes();
         if self.lent.visibility() == Visibility::AfterCommit {
             if uncommitted > 0 {
@@ -470,42 +472,42 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// Stage-boundary flush: delegates to [`PlainPlace::flush_puts_if_large`] so intermediate
     /// stages flush large (`>= STAGE_FLUSH_BYTES`) arenas while small edits stay in the shared
     /// `InArena` until [`after_answer`].
-    pub fn flush_puts(&mut self) -> Result<(), PlaceError> {
+    pub(crate) fn flush_puts(&mut self) -> Result<(), PlaceError> {
         self.flush_puts_par(&Serial)
     }
 
     /// Parallel stage-boundary flush when the caller does not need its outcome.
-    pub fn flush_puts_par<P: Par>(&mut self, par: &P) -> Result<(), PlaceError> {
+    pub(crate) fn flush_puts_par<P: Par>(&mut self, par: &P) -> Result<(), PlaceError> {
         let _ = self.flush_puts_if_large_par(par)?;
         Ok(())
     }
 
     /// Number of commits completed through this handle so far.
-    pub fn commits(&self) -> u32 {
+    pub(crate) fn commits(&self) -> u32 {
         self.commits
     }
 
     /// Number of shared arenas pinned past commit on the underlying `Lent`.
-    pub fn kept_arenas(&self) -> usize {
+    pub(crate) fn kept_arenas(&self) -> usize {
         self.lent.kept_arenas()
     }
 
     /// `bytes` under `key`, copied once into the arena. A key held with equal bytes is left as
     /// it is (rule 25); with other bytes it is refused (rule 21). Past [`COMMIT_BYTES`]
     /// uncommitted, one commit first.
-    pub fn put(&mut self, key: Key, all_names_public: bool, bytes: &[u8]) -> Result<(), PlaceError> {
+    pub(crate) fn put(&mut self, key: Key, all_names_public: bool, bytes: &[u8]) -> Result<(), PlaceError> {
         self.put_parts(key, all_names_public, &[bytes])
     }
 
     /// [`PlainPlace::put`] of the concatenation of `parts`, never joined (blaze-cas
     /// `Lent::put_parts`).
-    pub fn put_parts(&mut self, key: Key, all_names_public: bool, parts: &[&[u8]]) -> Result<(), PlaceError> {
+    pub(crate) fn put_parts(&mut self, key: Key, all_names_public: bool, parts: &[&[u8]]) -> Result<(), PlaceError> {
         self.put_parts_par(key, all_names_public, parts, &Serial)
     }
 
     /// Parallel twin of [`PlainPlace::put_parts`]: commits past [`COMMIT_BYTES`] through `par`,
     /// never splitting a root-staging transaction once root edits are pending.
-    pub fn put_parts_par<P: Par>(&mut self, key: Key, all_names_public: bool, parts: &[&[u8]], par: &P) -> Result<(), PlaceError> {
+    pub(crate) fn put_parts_par<P: Par>(&mut self, key: Key, all_names_public: bool, parts: &[&[u8]], par: &P) -> Result<(), PlaceError> {
         self.stage_drive_parts(key, all_names_public, parts, par, false)
     }
 
@@ -524,6 +526,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         Ok(())
     }
 
+    #[cfg(not(test))]
     /// Batched local-namespace write path for answer pages and header shards: constructs one `par`
     /// handle and commits cleanly whenever uncommitted arena bytes cross [`ANSWER_BATCH_COMMIT_BYTES`],
     /// keeping exact `TwoValues` verification while avoiding per-page `CxPar` / namespace dispatch
@@ -594,7 +597,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
             let mut bytes = lent.uncommitted_bytes();
             let mut end = start;
             while end < items.len() && bytes <= watermark {
-                bytes = bytes.saturating_add((items[end].2.len() as u64));
+                bytes = bytes.saturating_add(items[end].2.len() as u64);
                 end += 1;
             }
             lent.put_batch_with_crc(Namespace::LOCAL, &items[start..end], par)
@@ -610,12 +613,12 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// filed under [`ReservedTag::Drive`]), is [`Put::Same`], so a toolchain crate's public record and a
     /// workspace crate's local one share it; else put in the namespace `all_names_public` (its
     /// owner's) says. Other bytes under `key` are refused (rule 21).
-    pub fn put_record(&mut self, key: Key, all_names_public: bool, tag: Tag, bytes: &[u8]) -> Result<blaze_keyed::store::Put, PlaceError> {
+    pub(crate) fn put_record(&mut self, key: Key, all_names_public: bool, tag: Tag, bytes: &[u8]) -> Result<blaze_keyed::store::Put, PlaceError> {
         self.put_record_par(key, all_names_public, tag, bytes, &Serial)
     }
 
     /// Parallel twin of [`PlainPlace::put_record`]: commits past [`COMMIT_BYTES`] through `par`.
-    pub fn put_record_par<P: Par>(&mut self, key: Key, all_names_public: bool, tag: Tag, bytes: &[u8], par: &P) -> Result<blaze_keyed::store::Put, PlaceError> {
+    pub(crate) fn put_record_par<P: Par>(&mut self, key: Key, all_names_public: bool, tag: Tag, bytes: &[u8], par: &P) -> Result<blaze_keyed::store::Put, PlaceError> {
         if self.lent.uncommitted_bytes() > self.watermark {
             self.flush_intermediate_par(par)?;
         }
@@ -633,7 +636,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// a root is a name in the newest manifest, not a probe (drive.md). `None`: no
     /// root of that name. Uses the root's creation generation as a segment-locality hint so warm
     /// reads avoid mapping older/larger segments.
-    pub fn root(&self, name: &str) -> Result<Option<Held<'m>>, PlaceError> {
+    pub(crate) fn root(&self, name: &str) -> Result<Option<Held<'m>>, PlaceError> {
         let lent: &'m Lent<D, StoreAlloc> = self.lent;
         Ok(lent.get_root(name)?.map(|lend| Held { bytes: lend.bytes, proof: Checked { _private: PhantomData }, place: lend.in_place() }))
     }
@@ -654,6 +657,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         Ok(Rooted::new(self.lent.root_for(name, cas.as_slice(), ROOT_LIFE_NS)?))
     }
 
+    #[cfg(not(test))]
     /// [`PlainPlace::pin`] through index records: the root `name` names one index of `keys`
     /// and the index filed beside each of `owners` that this store holds ([`PlainPlace::beside`]),
     /// so reach keeps `keys` and every record an owner was put with (a names record's expansion
@@ -687,9 +691,10 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         Ok(self.lent.renew_root(name, life_ns).is_live())
     }
 
+    #[cfg(not(test))]
     /// O(segments + roots + retired) check of whether compaction or GC housekeeping is due at
     /// `now_ns` (`Lent::needs_housekeeping`).
-    pub fn needs_housekeeping(&self, now_ns: u64) -> bool {
+    pub(crate) fn needs_housekeeping(&self, now_ns: u64) -> bool {
         self.lent.needs_housekeeping(now_ns)
     }
 
@@ -702,6 +707,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         Ok(self.lent.index_beside(CasKey(owner.0), cas.as_slice())?)
     }
 
+    #[cfg(not(test))]
     /// Batch [`PlainPlace::index_beside`] for pre-sorted, pre-hashed inputs with known CRCs.
     pub(crate) fn index_beside_presorted_batch_par<P: Par>(
         lent: &Lent<D, StoreAlloc>,
@@ -724,25 +730,26 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         self.lent
     }
 
+    #[cfg(not(test))]
     /// Every segment named mapped, and every one parked checked: restricted to explicit
     /// maintenance, scrub, GC, and whole-store audit paths (never CLI/JIT boot; Rule 16, Rule 54).
-    pub fn map_all_for_maintenance(&self) -> Result<(), PlaceError> {
+    pub(crate) fn map_all_for_maintenance(&self) -> Result<(), PlaceError> {
         self.map_all_par_for_maintenance(&Serial)
     }
 
     /// Parallel twin of [`PlainPlace::map_all_for_maintenance`]: verifies large earlier-boot segments through `par`.
-    pub fn map_all_par_for_maintenance<P: Par>(&self, par: &P) -> Result<(), PlaceError> {
+    pub(crate) fn map_all_par_for_maintenance<P: Par>(&self, par: &P) -> Result<(), PlaceError> {
         Ok(self.lent.map_all_par_for_maintenance(par)?)
     }
 
     /// What is not yet committed, laid out as one segment per namespace, and one flip.
-    pub fn commit(&mut self) -> Result<(), PlaceError> {
+    pub(crate) fn commit(&mut self) -> Result<(), PlaceError> {
         self.commit_par(&Serial)
     }
 
     /// Parallel twin of [`PlainPlace::commit`]: runs `TwoValues` verification, BLAKE3 segment
     /// sealing, and Bloom construction through `par`.
-    pub fn commit_par<P: Par>(&mut self, par: &P) -> Result<(), PlaceError> {
+    pub(crate) fn commit_par<P: Par>(&mut self, par: &P) -> Result<(), PlaceError> {
         let _phase = crate::code_pool::enter_active_phase(
             crate::code_pool::BuildPhase::Commit,
             1,
@@ -790,18 +797,18 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
 
     /// A `Send + Sync` snapshot of committed and staged segments with its list in `alloc`.
     /// Under `Visibility::InArena` it also sees the arena puts at the time of the snapshot.
-    pub fn snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, PlaceError> {
+    pub(crate) fn snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, PlaceError> {
         self.lent.snapshot_in(alloc).map_err(PlaceError::Snapshot)
     }
 
     /// Lazy on-demand `Send + Sync` snapshot for CLI/JIT startup paths (maps 0 extra segments
     /// upfront on native OS drivers; maps individual segments on Ribbon sidecar hit).
-    pub fn lazy_snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, PlaceError> {
+    pub(crate) fn lazy_snapshot_in<B: Allocator>(&self, alloc: B) -> Result<Snapshot<B>, PlaceError> {
         self.lent.open_lazy_snapshot_in(alloc).map_err(PlaceError::Snapshot)
     }
 
     /// This command's counts so far (before the commit after the answer: [`after_answer`]).
-    pub fn counts(&self) -> Counts {
+    pub(crate) fn counts(&self) -> Counts {
         let (mapped, named) = self.lent.mapped_of_named();
         Counts { lent: self.lent.counts(), probes: self.lent.probes(), mapped, named, commits: self.commits, segments_written: self.segments_written }
     }
@@ -809,26 +816,21 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
 
 /// What the store did after the answer was printed ([`after_answer`]).
 #[derive(Clone, Copy, Default, Debug)]
-pub struct AfterAnswer {
-    pub segments_written: u32,
+pub(crate) struct AfterAnswer {
+    pub(crate) segments_written: u32,
     /// Whether the exit tail's seal flipped.
-    pub sealed: bool,
+    pub(crate) sealed: bool,
     /// Cleanup slices this command's flips named (at most blaze-cas `CLEANUP_SLICES_MOST`).
-    pub compaction_slices: u32,
+    pub(crate) compaction_slices: u32,
     /// The cleanup line: roots set, keys named, what the slice swept, carried, leases.
-    pub cleanup: super::roots::CleanupLine,
+    pub(crate) cleanup: super::roots::CleanupLine,
     /// The calling thread's QoS class around it (the measure of [`AFTER_ANSWER_QOS`]).
-    pub qos: QosSeen,
+    pub(crate) qos: QosSeen,
 }
 
 /// The seam (rule 78) of the class the work after the answer runs at (thoughts.md 2.5).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum AfterAnswerQos {
-    /// The calling thread as it is: blaze-cas lowers it to `utility` inside `fold_slice` and
-    /// `seal` (`lower_this_thread`) and never gives it back, so a commit with no slice folded
-    /// before it runs at the caller's class, and the caller's thread stays lowered after. The
-    /// control.
-    AsCalled,
+pub(crate) enum AfterAnswerQos {
     /// The whole stretch held at most at `blaze_core::threads::qos::AFTER_ANSWER` (`utility`),
     /// the caller's class given back after on every way out, a panic's included
     /// (`blaze_core::threads::qos::Lowered`). macOS only: Linux has no class, and its lowering
@@ -839,14 +841,14 @@ pub enum AfterAnswerQos {
 
 /// The choice [`after_answer`] makes: scoped (2026-11-21), `AsCalled` kept as the tested
 /// control.
-pub const AFTER_ANSWER_QOS: AfterAnswerQos = AfterAnswerQos::Scoped;
+pub(crate) const AFTER_ANSWER_QOS: AfterAnswerQos = AfterAnswerQos::Scoped;
 
 /// The calling thread's QoS class (a `qos_class_t`; 0 off macOS, which has no classes) as
 /// [`after_answer`] was called and as its last step ended.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct QosSeen {
-    pub called_at: u32,
-    pub ran_at: u32,
+pub(crate) struct QosSeen {
+    pub(crate) called_at: u32,
+    pub(crate) ran_at: u32,
 }
 
 /// The calling thread's class, as [`QosSeen`] holds it.
@@ -892,7 +894,7 @@ fn qos_now() -> Result<u32, PlaceError> {
 ///   segment of this boot awaiting a seal (`Plain::seal`), then one flip.
 ///
 /// At [`AFTER_ANSWER_QOS`]: the class it ran at and the caller's are in [`AfterAnswer::qos`].
-pub fn after_answer<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32) -> Result<AfterAnswer, PlaceError> {
+pub(crate) fn after_answer<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32) -> Result<AfterAnswer, PlaceError> {
     after_answer_at(lent, slices, AFTER_ANSWER_QOS)
 }
 

@@ -20,7 +20,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_build_script::guarded::GuardedVec;
 use blaze_drive::{WireError, WireWhy};
-pub use blaze_driver::edition::source_slot::{AT_BL, AT_MOD_RS, BOTH, MODULE, module_slot_stem};
+pub(crate) use blaze_driver::edition::source_slot::{AT_BL, AT_MOD_RS, BOTH, MODULE, module_slot_stem};
 pub(crate) use blaze_driver::edition::source_slot::{
     alternate_paths, both_id, real_path, real_path_parts, split_above,
 };
@@ -98,7 +98,7 @@ fn read_c_probe_reply_with(
         return Ok(crate::engine_script_reads::NONE);
     }
     let path = dir.join("build-script/records/c-probe").join(key_hex);
-    let mut file = match std::fs::File::open(path) {
+    let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(crate::engine_script_reads::NONE),
         Err(error) => return Err(CliError::Fs(error)),
@@ -241,21 +241,21 @@ pub(crate) fn with_fact_inputs<R>(pins: &blaze_proc_macro::spawn_route::FactPins
 /// What a stat says of a file, enough to prove it unchanged when every part is equal: git's
 /// index fields less the mode and owner, which a content id does not depend on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Stamp {
-    pub len: u64,
+pub(crate) struct Stamp {
+    pub(crate) len: u64,
     /// The last change of the content, and of the inode, in ns since the epoch.
-    pub mtime_ns: u64,
-    pub ctime_ns: u64,
-    pub ino: u64,
-    pub dev: u64,
+    pub(crate) mtime_ns: u64,
+    pub(crate) ctime_ns: u64,
+    pub(crate) ino: u64,
+    pub(crate) dev: u64,
 }
 
 /// File facts returned by checkout sources, including test-backed virtual files.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stat {
-    pub dir: bool,
-    pub len: u64,
-    pub stamp: Option<Stamp>,
+    pub(crate) dir: bool,
+    pub(crate) len: u64,
+    pub(crate) stamp: Option<Stamp>,
 }
 
 impl Stamp {
@@ -264,7 +264,7 @@ impl Stamp {
 
     /// The stamp proves the content only when its last change is more than `granularity` before
     /// the sweep began: a change after the stat, in the same tick, would leave the stamp equal.
-    pub fn settled(self, swept_at_ns: u64, granularity_ns: u64) -> bool {
+    pub(crate) fn settled(self, swept_at_ns: u64, granularity_ns: u64) -> bool {
         self.mtime_ns.max(self.ctime_ns).saturating_add(granularity_ns) < swept_at_ns
     }
 
@@ -285,7 +285,7 @@ impl Stamp {
 }
 
 /// Where a sweep's stamps come from, and the clock they are on.
-pub trait Stamps {
+pub(crate) trait Stamps {
     /// The stamp of what is at `path`, whose stat gave `meta`; `None` when unknown.
     fn stamp(&self, path: &str, meta: &Stat) -> Option<Stamp>;
     /// When the sweep began, on the stamps' clock.
@@ -296,12 +296,12 @@ pub trait Stamps {
 
 /// Filesystem stamps compared against Unix wall-clock nanoseconds captured as the sweep begins.
 #[derive(Clone, Copy)]
-pub struct FromMeta {
-    pub swept_at_ns: u64,
+pub(crate) struct FromMeta {
+    pub(crate) swept_at_ns: u64,
 }
 
 impl FromMeta {
-    pub fn now() -> FromMeta {
+    pub(crate) fn now() -> FromMeta {
         FromMeta { swept_at_ns: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos().min(u128::from(u64::MAX)) as u64 }
     }
 }
@@ -325,7 +325,7 @@ impl Stamps for FromMeta {
 
 /// A file's content id: re-exported from `blaze_zir::FILE_ITEMS_DOMAIN` (one digest of a file in
 /// the tree, single canonical home per Rule 30).
-pub const FILE_DOMAIN: &str = blaze_zir::FILE_ITEMS_DOMAIN;
+pub(crate) const FILE_DOMAIN: &str = blaze_zir::FILE_ITEMS_DOMAIN;
 
 /// One copy of a verified spelling, shared by the sweep and the request's outline.
 #[derive(Clone)]
@@ -402,7 +402,7 @@ const UNITS_SOURCE_DOMAIN: &str = "blaze-cli units source 2";
 
 /// What a row is of.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum LeafKind {
+pub(crate) enum LeafKind {
     /// A source file the walk opened, by the path its part names: a crate root, or a `mod x;`
     /// slot `x.rs` ([`MODULE`]).
     Slot = 0,
@@ -490,43 +490,43 @@ impl LeafKind {
 
     /// A row a build script's read made: followed by engine_script_reads.rs `now`, read by a
     /// `Given` cell and never by the layout.
-    pub fn by_script(self) -> bool {
+    pub(crate) fn by_script(self) -> bool {
         matches!(self, LeafKind::ScriptFile | LeafKind::ScriptListing | LeafKind::ScriptStat | LeafKind::ScriptGit)
     }
 }
 
 /// Nothing is there: a probe that came back absent. Its stamp is none and its id zeros.
-pub const ABSENT: u8 = 4;
+pub(crate) const ABSENT: u8 = 4;
 /// Set on a `ScriptFile` / `ScriptStat` / `ScriptListing` row when every path component from
 /// the checkout root to this path was verified not to be a symlink, so the journal's own reach
 /// (`Index::reaches`) suffices instead of re-reading every script file on unrelated edits.
-pub const DIRECT_PATH: u8 = 16;
+pub(crate) const DIRECT_PATH: u8 = 16;
 /// Set on post-graph `MacroFiles` / `MacroFile` / `MacroFolder` rows emitted for `[patch.*]`
 /// path closures reached by registry/git proc-macro crates (units.rs `emit_proc_macro_lock_files`).
 /// Those rows are excluded from `units_source` and do not set `layout_moved`, so editing them
 /// preserves `Stood` graph read-back while still appearing in `Followed::changed` so the
 /// affected `MacroModule` task updates on the phase path.
-pub const POST_GRAPH_MACRO: u8 = 32;
+pub(crate) const POST_GRAPH_MACRO: u8 = 32;
 
 /// One row: what was read (or probed) at a path, and how it was.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Leaf {
-    pub kind: LeafKind,
-    pub flags: u8,
+pub(crate) struct Leaf {
+    pub(crate) kind: LeafKind,
+    pub(crate) flags: u8,
     /// The path's index in its table's names.
-    pub path: u32,
-    pub stamp: Option<Stamp>,
-    pub id: ContentId,
+    pub(crate) path: u32,
+    pub(crate) stamp: Option<Stamp>,
+    pub(crate) id: ContentId,
 }
 
 impl Leaf {
-    pub fn absent(&self) -> bool {
+    pub(crate) fn absent(&self) -> bool {
         self.flags & ABSENT != 0
     }
 
     /// Whether this row is a post-graph `MacroFiles` / `MacroFile` / `MacroFolder` row excluded
     /// from `units_source` and `layout_moved`.
-    pub fn post_graph_macro(&self) -> bool {
+    pub(crate) fn post_graph_macro(&self) -> bool {
         self.flags & POST_GRAPH_MACRO != 0
     }
 
@@ -538,7 +538,7 @@ impl Leaf {
 
 /// A bug the sweep's test plants, to show the test catches it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Plant {
+pub(crate) enum Plant {
     None,
     /// A racy stamp is trusted: a change in the tick of the last sweep is missed.
     RacyTrusted,
@@ -549,7 +549,7 @@ pub enum Plant {
 
 /// UTF-8 runs in one frame slab. Only the matching frame may grow either column.
 /// The lifetime keeps both buffers inside that frame without storing an allocator.
-pub struct CapTexts<'f> {
+pub(crate) struct CapTexts<'f> {
     bytes: cap::CompactVec<u8>,
     // Bound the count as well as each offset, even for a run of empty strings.
     ends: cap::CompactVec<u32>,
@@ -595,8 +595,8 @@ impl<'f> CapTexts<'f> {
     }
 
     pub(crate) fn get(&self, i: usize) -> Option<&str> {
-        let end = ((*self.ends.get(i)?) as usize);
-        let start = if i == 0 { 0 } else { ((*self.ends.get(i - 1)?) as usize) };
+        let end = (*self.ends.get(i)?) as usize;
+        let start = if i == 0 { 0 } else { (*self.ends.get(i - 1)?) as usize };
         let bytes = self.bytes.get(start..end)?;
         match core::str::from_utf8(bytes) {
             Ok(text) => Some(text),
@@ -618,21 +618,21 @@ impl<'f> CapTexts<'f> {
 }
 
 /// Rows in a frame: the paths in one buffer.
-pub struct Rows<'f> {
-    pub names: CapTexts<'f>,
-    pub rows: Vec<Leaf, &'f Frame>,
+pub(crate) struct Rows<'f> {
+    pub(crate) names: CapTexts<'f>,
+    pub(crate) rows: Vec<Leaf, &'f Frame>,
     /// The checkout's workspace, when this request read its lock's bytes (the layout's
     /// [`read_manifest`] of it, or the follow of its row when its stamp did not prove it): what
     /// the save keys the home's bases by (engine_answer.rs `BASES_ROOT`). `None` when the lock
     /// was not read, or names no path package.
-    pub workspace: Option<crate::engine_answer::Workspace>,
+    pub(crate) workspace: Option<crate::engine_answer::Workspace>,
 }
 
 /// The checkout's lock, at its root: the one manifest row whose bytes name the workspace.
 const LOCK_ROW: &str = "Cargo.lock";
 
 impl<'f> Rows<'f> {
-    pub fn new_in(frame: &'f Frame) -> Rows<'f> {
+    pub(crate) fn new_in(frame: &'f Frame) -> Rows<'f> {
         Rows { names: CapTexts::new(), rows: Vec::new_in(frame), workspace: None }
     }
 
@@ -663,18 +663,18 @@ impl<'f> Rows<'f> {
             .map(|leaf| leaf.id)
     }
 
-    pub fn path(&self, leaf: &Leaf) -> &str {
-        self.names.text((leaf.path as usize))
+    pub(crate) fn path(&self, leaf: &Leaf) -> &str {
+        self.names.text(leaf.path as usize)
     }
 
-    pub fn push(&mut self, kind: LeafKind, flags: u8, path: &str, stamp: Option<Stamp>, id: ContentId) {
+    pub(crate) fn push(&mut self, kind: LeafKind, flags: u8, path: &str, stamp: Option<Stamp>, id: ContentId) {
         let arena = (*self.rows.allocator()).arena();
         let path = self.names.push(&arena, path);
         self.rows.push(Leaf { kind, flags, path, stamp, id });
     }
 
     /// The rows of `kind`, in (path) order.
-    pub fn of(&self, kind: LeafKind) -> impl Iterator<Item = &Leaf> + '_ {
+    pub(crate) fn of(&self, kind: LeafKind) -> impl Iterator<Item = &Leaf> + '_ {
         self.rows.iter().filter(move |leaf| leaf.kind == kind)
     }
 
@@ -688,7 +688,7 @@ impl<'f> Rows<'f> {
 
 /// The units' source: every manifest and listing row (path, where found, id), in path order.
 /// What the layout read: equal sources, equal layouts.
-pub fn units_source<'r>(rows: impl Iterator<Item = (&'r str, &'r Leaf)>, frame: &Frame) -> ContentId {
+pub(crate) fn units_source<'r>(rows: impl Iterator<Item = (&'r str, &'r Leaf)>, frame: &Frame) -> ContentId {
     let mut sorted = GuardedVec::new_in(frame.arena().alloc());
     // A build script's read is a cell its script reads, and a post-graph macro closure row is
     // tracked per `MacroModule` task: neither enters the layout's source.
@@ -830,7 +830,7 @@ fn look_at(
 
 /// The two conflicting candidate files currently present on disk for a [`BOTH`] module slot.
 /// Falls back to `(slot, x/mod.rs)` if disk state changed between sweep and outline.
-pub fn both_paths<'f>(
+pub(crate) fn both_paths<'f>(
     root: &Path,
     slot: &str,
     frame: &'f Frame,
@@ -926,23 +926,23 @@ fn slot_now(
 
 /// What a slot the drive asks for (`Effect::Open`) holds: its flags, stamp and id, read in
 /// `frame` (a pool worker's: the opens of a round run together, `work::open_all`).
-pub fn probe_slot(root: &Path, stamps: &impl Stamps, slot: &str, module: bool, frame: &Frame) -> Result<Probed, Unread> {
+pub(crate) fn probe_slot(root: &Path, stamps: &impl Stamps, slot: &str, module: bool, frame: &Frame) -> Result<Probed, Unread> {
     let mut bytes = std::vec::Vec::new();
     slot_now(root, stamps, Plant::None, slot, module, None, &mut bytes, frame)
 }
 
 /// A slot's flags, stamp and id, as [`slot_now`] found them.
-pub type Probed = (u8, Option<Stamp>, ContentId);
+pub(crate) type Probed = (u8, Option<Stamp>, ContentId);
 
 /// A probed slot's row, pushed onto `rows`; its id, or none when nothing is there.
-pub fn opened(slot: &str, (flags, stamp, id): Probed, rows: &mut Rows<'_>) -> Option<ContentId> {
+pub(crate) fn opened(slot: &str, (flags, stamp, id): Probed, rows: &mut Rows<'_>) -> Option<ContentId> {
     rows.push(LeafKind::Slot, flags, slot, stamp, id);
     (flags & ABSENT == 0).then_some(id)
 }
 
 /// The manifest at `path` for the layout: its text into `text` and its row onto `rows`; `false`
 /// when none is there.
-pub fn read_manifest(
+pub(crate) fn read_manifest(
     root: &Path,
     stamps: &impl Stamps,
     path: &str,
@@ -963,26 +963,9 @@ pub fn read_manifest(
         }
     }
 }
-
-/// The names in directory `dir` the layout may read: each subdirectory, `lib.rs` and `main.rs`,
-/// and in a directory named `bin` each `.rs` file; in a directory named `src`, only `lib.rs`,
-/// `main.rs` and `bin`. What blaze-manifest's layout reads of a listing (member globs match
-/// directories; targets are `src/lib.rs`, `src/main.rs`, `src/bin/*.rs`, `src/bin/*/main.rs`),
-/// and all it is handed: a file that is none of these never reaches it, so adding one moves
-/// nothing. `None` when no directory is there.
-///
-/// One level, from the filesystem's directory listing (sorted by name bytes): the folder's own entries and
-/// nothing beneath them. A symbolic link counts as a file and is not followed; a FIFO, a
-/// socket, a device or an entry gone since the listing is no name the layout reads.
-/// blaze's home in the checkout's root (`.blaze/...`): not listed. The rule's one home is
-/// blaze_build_script::served.
-pub const HOME: &str = blaze_build_script::served::BLAZE_FOLDER;
 /// The ignore file of blaze's folder in the checkout's root, made by the first command (print.rs
 /// `ensure_checkout_ignore`) so its state stays out of the checkout's git status.
-pub const HOME_IGNORE: &str = blaze_paths::checkout::GITIGNORE;
-/// Its bytes: every name beneath blaze's folder ignored (journal_sweep.rs
-/// `CheckoutChanges::ignored_whole` stands on exactly these).
-pub const HOME_IGNORE_TEXT: &[u8] = b"*\n";
+pub(crate) const HOME_IGNORE: &str = blaze_paths::checkout::GITIGNORE;
 /// git's entry in the checkout's root: a directory in a clone, a file (`gitdir: ...`) in a
 /// worktree or a submodule. Not listed, whichever it is.
 pub(crate) const GIT: &str = ".git";
@@ -1009,7 +992,7 @@ pub(crate) fn cargo_target_tagged(root: &Path) -> Result<bool, CliError> {
     Ok(tagged(Some(&head)))
 }
 
-pub fn list_dir<'f>(root: &Path, dir: &str, frame: &'f Frame) -> Result<Option<Listing<'f>>, CliError> {
+pub(crate) fn list_dir<'f>(root: &Path, dir: &str, frame: &'f Frame) -> Result<Option<Listing<'f>>, CliError> {
     let arena = frame.arena();
     let mut listing = Listing::new(&arena);
     if let Some(tree) = crate::source_tree::active_source_tree() {
@@ -1088,7 +1071,7 @@ pub(crate) fn wanted(last: &str, name: &str, is_dir: bool, target_tagged: bool) 
 }
 
 /// A directory's entries as the layout is handed them, in name order.
-pub struct Listing<'f> {
+pub(crate) struct Listing<'f> {
     names: CapTexts<'f>,
     /// Whether entry `i` is a directory.
     dirs: crate::guarded::Scratch<bool>,
@@ -1112,13 +1095,13 @@ impl<'f> Listing<'f> {
         self.names.len()
     }
 
-    pub fn entries(&self) -> impl Iterator<Item = (&str, bool)> + '_ {
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (&str, bool)> + '_ {
         self.names.iter().zip(self.dirs.iter().copied())
     }
 }
 
 /// The digest of a listing as handed to the layout: (name, is a directory), in name order.
-pub fn listing_id<'e>(entries: Option<impl Iterator<Item = (&'e str, bool)>>) -> (u8, ContentId) {
+pub(crate) fn listing_id<'e>(entries: Option<impl Iterator<Item = (&'e str, bool)>>) -> (u8, ContentId) {
     let Some(entries) = entries else { return (ABSENT, ContentId([0; 32])) };
     let mut h = blaze_ids::Hasher::new(LISTING_DOMAIN);
     for (name, is_dir) in entries {
@@ -1149,7 +1132,7 @@ pub(crate) fn dir_stamp(root: &Path, stamps: &impl Stamps, plant: Plant, dir: &s
 }
 
 /// A listing for the layout: its entries, and its row onto `rows`.
-pub fn read_listing<'f>(
+pub(crate) fn read_listing<'f>(
     root: &Path,
     stamps: &impl Stamps,
     dir: &str,
@@ -1166,7 +1149,7 @@ pub fn read_listing<'f>(
 /// The row of `dir` under blaze's folder in the home (`home`; none with no home, or no such
 /// folder: an absent row), onto `rows`: a [`LeafKind::HomeListing`]. Read once per layout; the
 /// sweep follows it as it follows a listing in the checkout.
-pub fn read_home_listing(home: Option<&Path>, stamps: &impl Stamps, dir: &str, rows: &mut Rows<'_>, frame: &Frame) -> Result<(), CliError> {
+pub(crate) fn read_home_listing(home: Option<&Path>, stamps: &impl Stamps, dir: &str, rows: &mut Rows<'_>, frame: &Frame) -> Result<(), CliError> {
     let (flags, stamp, id) = home_listing_now(home, stamps, Plant::None, dir, None, frame)?;
     rows.push(LeafKind::HomeListing, flags, dir, stamp, id);
     Ok(())
@@ -1197,54 +1180,57 @@ fn home_listing_now(
 
 /// The retired batched-look counters remain in the profile's stable row format.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct LookCounts {
-    pub asked: u32,
-    pub batches: u32,
-    pub listed: u32,
-    pub stamped: u32,
-    pub proved: u32,
+pub(crate) struct LookCounts {
+    pub(crate) asked: u32,
+    pub(crate) batches: u32,
+    pub(crate) listed: u32,
+    pub(crate) stamped: u32,
+    pub(crate) proved: u32,
 }
 
 /// A repeat of the last answer's reads: each row looked at again.
-pub struct Follow<S> {
-    pub stamps: S,
-    pub plant: Plant,
+pub(crate) struct Follow<S> {
+    pub(crate) stamps: S,
+    pub(crate) plant: Plant,
 }
 
 /// The last answer's reads as they are today.
-pub struct Followed<'f> {
+pub(crate) struct Followed<'f> {
     /// Today's rows, one per row of the table, in its order.
-    pub now: Rows<'f>,
+    pub(crate) now: Rows<'f>,
     /// Each row's state in the table: what changed is what differs.
-    pub was: GuardedVec<'f, (u8, ContentId)>,
+    pub(crate) was: GuardedVec<'f, (u8, ContentId)>,
     /// A manifest or a listing moved: the layout is read again.
-    pub layout_moved: bool,
+    pub(crate) layout_moved: bool,
     /// Legacy profile counters (the serial full-stat sweep does not batch looks).
-    pub looks: LookCounts,
+    pub(crate) looks: LookCounts,
 }
 
 impl Followed<'_> {
     /// Row `i` changed since the table.
-    pub fn changed(&self, i: usize) -> bool {
+    pub(crate) fn changed(&self, i: usize) -> bool {
         self.now.rows.get(i).zip(self.was.get(i)).map_or(true, |(row, old)| row.state() != *old)
     }
 }
 
 impl<S: Stamps> Follow<S> {
+    #[cfg(test)]
     /// Follow the last answer's rows on disk. `home` is Blaze's folder in the home.
-    pub fn follow<'f>(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>, frame: &'f Frame) -> Result<Followed<'f>, CliError> {
+    pub(crate) fn follow<'f>(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>, frame: &'f Frame) -> Result<Followed<'f>, CliError> {
         self.follow_marked(root, home, last, None, frame).map(|(followed, _)| followed)
     }
 
+    #[cfg(test)]
     /// [`Follow::follow`] of the rows `marked` (one mark a row of `last`; `None`: all) and the
     /// rows looked at: an unmarked row is today's row as the table has it, nothing asked of
     /// it (journal_sweep.rs says why that is sound: the journal named no change to it since
     /// its read). A [`LeafKind::MacroFiles`] row is decided by its files' and folders' rows
     /// either way, and not counted.
-    pub fn follow_marked<'f>(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>, marked: Option<&[bool]>, frame: &'f Frame) -> Result<(Followed<'f>, u32), CliError> {
+    pub(crate) fn follow_marked<'f>(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>, marked: Option<&[bool]>, frame: &'f Frame) -> Result<(Followed<'f>, u32), CliError> {
         self.follow_served(root, home, last, marked, None, frame)
     }
 
+    #[cfg(test)]
     /// Follow the script's served tree.
     pub(crate) fn follow_served<'f>(
         &self,
@@ -1622,7 +1608,7 @@ const HEADER: usize = 16;
 const ROW: usize = 4 + Stamp::BYTES + 32;
 
 /// The last answer's reads, read in place from the leaf table's bytes.
-pub struct Leaves<'f> {
+pub(crate) struct Leaves<'f> {
     bytes: &'f [u8],
     rows: u32,
     names: &'f str,
@@ -1636,11 +1622,11 @@ fn word(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 impl<'f> Leaves<'f> {
-    pub const EMPTY: Leaves<'static> = Leaves { bytes: &[], rows: 0, names: "", ends: 0, row_at: 0 };
+    pub(crate) const EMPTY: Leaves<'static> = Leaves { bytes: &[], rows: 0, names: "", ends: 0, row_at: 0 };
 
     /// The table in `bytes`, the pointer file's (seal.rs): none when there are none, empty with
     /// an [`Older`] when they are another form's.
-    pub fn of(bytes: &'f [u8]) -> Result<(Leaves<'f>, Option<Older>), CliError> {
+    pub(crate) fn of(bytes: &'f [u8]) -> Result<(Leaves<'f>, Option<Older>), CliError> {
         if bytes.is_empty() {
             return Ok((Leaves::EMPTY, None));
         }
@@ -1659,7 +1645,7 @@ impl<'f> Leaves<'f> {
         }
         let read = |at| word(bytes, at).ok_or_else(|| refuse(at, WireWhy::Short));
         let (rows, name_bytes) = (read(4)?, ((read(8)?) as usize));
-        let count = (rows as usize);
+        let count = rows as usize;
         let names = HEADER;
         // Bound both columns before multiplying or adding untrusted counts,
         // including on 32-bit readers.
@@ -1686,7 +1672,7 @@ impl<'f> Leaves<'f> {
         let mut previous = None;
         for k in 0..count {
             let raw_end = read(ends + 4 * k)?;
-            let end = (raw_end as usize);
+            let end = raw_end as usize;
             if end < start || end > name_bytes {
                 return Err(refuse(ends + 4 * k, WireWhy::Count(raw_end)));
             }
@@ -1726,16 +1712,12 @@ impl<'f> Leaves<'f> {
         Ok(leaves)
     }
 
-    pub fn len(&self) -> usize {
-        (self.rows as usize)
+    pub(crate) fn len(&self) -> usize {
+        self.rows as usize
     }
 
     pub(crate) fn has_snapshot(&self) -> bool {
         matches!(word(self.bytes, 12), Some(1 | 2))
-    }
-
-    pub(crate) fn matches_tree(&self, tree: &crate::source_tree::SourceTree) -> bool {
-        !tree.has_disk_backing() && self.matches_root(&tree.workspace_lthash())
     }
 
     fn matches_root(&self, root: &crate::source_tree::LtHash) -> bool {
@@ -1744,7 +1726,7 @@ impl<'f> Leaves<'f> {
     }
 
     /// Row `k`'s path: checked UTF-8 by [`Leaves::parse`].
-    pub fn path(&self, k: usize) -> &'f str {
+    pub(crate) fn path(&self, k: usize) -> &'f str {
         if k >= self.len() {
             return "";
         }
@@ -1754,7 +1736,7 @@ impl<'f> Leaves<'f> {
     }
 
     /// Row `k`, its `path` the row's own index.
-    pub fn row(&self, k: usize) -> Leaf {
+    pub(crate) fn row(&self, k: usize) -> Leaf {
         let path = u32::try_from(k).unwrap_or(u32::MAX);
         let absent = Leaf { kind: LeafKind::Slot, flags: ABSENT, path, stamp: None, id: ContentId([0; 32]) };
         if k >= self.len() {
@@ -1783,7 +1765,7 @@ impl<'f> Leaves<'f> {
     }
 
     /// The table of `rows`: sorted by (kind, path), one row a path of a kind (the last pushed).
-    pub fn bytes_in<'g>(rows: &Rows<'_>, frame: &'g Frame) -> Result<Vec<u8, &'g Frame>, CliError> {
+    pub(crate) fn bytes_in<'g>(rows: &Rows<'_>, frame: &'g Frame) -> Result<Vec<u8, &'g Frame>, CliError> {
         let too_big = |_| CliError::Text { what: "a leaf table past 4 GiB" };
         u32::try_from(rows.rows.len()).map_err(too_big)?;
         let mut order = GuardedVec::with_capacity_in(rows.rows.len(), frame.arena().alloc());
@@ -1853,24 +1835,13 @@ impl<'f> Leaves<'f> {
 
 /// The slots found at `x/mod.rs` or at both, by their file name's subject: where a slot's file
 /// is read and printed from.
-pub struct Found<'f> {
+pub(crate) struct Found<'f> {
     flags: BTreeMap<ContentId, u8, &'f Frame>,
 }
 
 impl<'f> Found<'f> {
-    pub fn new_in(frame: &'f Frame) -> Found<'f> {
+    pub(crate) fn new_in(frame: &'f Frame) -> Found<'f> {
         Found { flags: BTreeMap::new_in(frame) }
-    }
-
-    pub fn note(&mut self, slot: &str, flags: u8) {
-        if flags & (MODULE | AT_MOD_RS | BOTH | AT_BL) != 0 {
-            self.flags.insert(blaze_drive::Name::file(slot.as_bytes()).subject, flags);
-        }
-    }
-
-    /// The slot's flags: 0 for a file that is no `mod x;` slot (a crate root, a `#[path]` file).
-    pub fn flags(&self, slot: &[u8]) -> u8 {
-        self.flags.get(&blaze_drive::Name::file(slot).subject).copied().unwrap_or(0)
     }
 }
 

@@ -4504,12 +4504,6 @@ impl Scope<'_> {
     pub(crate) fn cut_name(&self, list: &blaze_world::crate_list::CrateList<'static>) -> Option<Name> {
         self.cut.as_ref().map(|(one, _)| blaze_drive::key::crate_scope_name(&list.key(*one)))
     }
-
-    /// The crate the scope was cut at and why, by its name: what a refusal of the cut scope
-    /// prints (`check scope holds `p`, which ...`).
-    pub(crate) fn cut_cause(&self, list: &blaze_world::crate_list::CrateList<'static>) -> Option<CutCause<'_>> {
-        self.cut.as_ref().map(|(one, why)| CutCause { krate: CrateGraph::name(list, *one), why })
-    }
 }
 
 /// Why a check scope was cut at one of its crates ([`Scope::cut`]).
@@ -6274,7 +6268,7 @@ struct SharedVerifiedTexts {
 }
 
 impl SharedVerifiedTexts {
-    fn new(heap: &'static blaze_own::Heap) -> Self {
+    fn new(_heap: &'static blaze_own::Heap) -> Self {
         Self {
             set: SharedSet::with_hasher(foldhash::fast::FixedState::default()),
             count: CachePadded::new(AtomicUsize::new(0)),
@@ -7312,7 +7306,7 @@ impl<'f> BodiesStage<'f> {
 
     /// One phase's entered tasks: its `CrateScope` and `ImplBucket` ones are kept for read
     /// grains, and its `FileItems` ones for standing-member invalidation, sorted, in `heap`.
-    pub(crate) fn note_entered(&mut self, names: impl Iterator<Item = Name>, heap: blaze_own::Alloc<'static>) {
+    pub(crate) fn note_entered(&mut self, names: impl Iterator<Item = Name>, _heap: blaze_own::Alloc<'static>) {
         let grains = self.grains_entered.get_or_insert_with(|| CapVec::new());
         let outlines = self.outlines_entered.get_or_insert_with(|| CapVec::new());
         for name in names {
@@ -8824,11 +8818,7 @@ impl<'f> BodiesStage<'f> {
         self.label(name).map_or(false, |label| into.write_str(label).is_ok())
     }
 
-    /// Whether body `name` was entered this request (else its row stands from the stored answer).
-    pub(crate) fn entered(&self, name: Name) -> bool {
-        self.ran.binary_search_by_key(&name, |one| one.name).is_ok()
-    }
-
+    #[cfg(test)]
     /// Whether body `name` is an item the check could not check (refused by this stage or by
     /// the checker), which `check` counts apart from failures (main.rs `UNCHECKED_ITEMS`); a
     /// finding or a task error is a failure instead.
@@ -9649,7 +9639,7 @@ impl<'w> ImplBucketWidener<'w> {
             self.own_widened = true;
             self.own_buckets.clear();
         } else {
-            let alloc = self.foreign.1;
+            let _alloc = self.foreign.1;
             self.foreign.0.insert(of, ForeignImplState::Widened);
             self.last_widened = Some(of);
         }
@@ -9690,7 +9680,7 @@ impl<'w> ImplBucketWidener<'w> {
         if self.last_widened == Some(of) {
             return WHOLE;
         }
-        let alloc = self.foreign.1;
+        let _alloc = self.foreign.1;
         match self.foreign.0.get_mut(&of) {
             Some(ForeignImplState::Widened) => {
                 self.last_widened = Some(of);
@@ -13562,11 +13552,10 @@ where
 
 #[cfg(test)]
 mod worker_frame_caps_tests {
-    use blaze_own::cap::VecCompat;
+
 use super::{
         ABSENT, BodiesStage, BodyDemand, BodyFinding, BodyMem, BodyMemLive, BodyNote, BodyReadKeyer,
-        CachedDepData, CapVec, Cell, CellDigests, CellId, ColdDepOutline, ContentId, DepFilePin,
-        DepFilesPlant, DependencyFiles, DistinctIds, EngineCheckError, EvalReadError,
+        CachedDepData, CapVec, Cell, CellDigests, CellId, ContentId, DepFilePin, DependencyFiles, DistinctIds, EngineCheckError, EvalReadError,
         FOREIGN_IMPL_WIDEN_THRESHOLD, FREEZE_SCRATCH_KEEP, FREEZE_SCRATCH_KEEP_MIN, FindingRange, FoundAt,
         Frame, FrozenScope, Global, HEADS_STRETCH_CAP, HEADS_STRETCH_CAP_MIN, HEADS_STRETCH_KEEP,
         HEADS_STRETCH_KEEP_MIN, ImplBucketWidener, ImplShelf, ItemKey, Key, Kind, LocalBodyMem,

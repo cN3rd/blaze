@@ -13,7 +13,6 @@
 use blaze_own::cap::SharedSliceIn;
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::fmt::Write as _;
 use std::collections::HashMap;
@@ -2037,9 +2036,9 @@ impl PublishedSafety {
 /// (Rule 75: zero ambient `env::var` or `current_exe` reads inside worker tasks).
 #[derive(Clone, Copy)]
 pub(crate) struct NativeHostEnv<'a> {
-    pub exe_dir: Result<&'a str, crate::fetch::ExeDirWhy>,
-    pub shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
-    pub linux_sysroot_env: crate::sdk::LinuxSysrootEnv<'a>,
+    pub(crate) exe_dir: Result<&'a str, crate::fetch::ExeDirWhy>,
+    pub(crate) shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
+    pub(crate) linux_sysroot_env: crate::sdk::LinuxSysrootEnv<'a>,
 }
 
 impl Default for NativeHostEnv<'_> {
@@ -2055,27 +2054,27 @@ impl Default for NativeHostEnv<'_> {
 /// Immutable inputs borrowed from the coordinator for on-demand native self-compilation.
 #[derive(Clone, Copy)]
 pub(crate) struct CompileInputs<'a> {
-    pub reflect_patches: blaze_proc_macro::hook::ComptimePatch,
+    pub(crate) reflect_patches: blaze_proc_macro::hook::ComptimePatch,
     /// Decodable host `UnitGraph` section bytes (`graph_payload::sections(payload)?.graph`).
-    pub graph: &'a [u8],
+    pub(crate) graph: &'a [u8],
     /// Raw `Cargo.lock` bytes, alive for the duration of the command.
-    pub lock: &'a [u8],
+    pub(crate) lock: &'a [u8],
     /// Resolved checkout root on disk; `None` in simulated test worlds (no on-disk self-compile).
-    pub checkout: Option<&'a blaze_proc_macro::script_sandbox::RealRoot>,
+    pub(crate) checkout: Option<&'a blaze_proc_macro::script_sandbox::RealRoot>,
     /// Workspace members and external path packages by lock id.
-    pub members: &'a [(LockId, &'a str, blaze_world::PathKind)],
+    pub(crate) members: &'a [(LockId, &'a str, blaze_world::PathKind)],
     /// Running binary's producer identities (Rule 21, Rule 52): keys `<store>/native-sysroot-v1/`
     /// and the internal LIR/native code builder.
-    pub producers: Producers,
+    pub(crate) producers: Producers,
     /// Process heap for `Maker` tables (reclaimed when `Maker` drops).
-    pub heap: &'static blaze_own::Heap,
+    pub(crate) heap: &'static blaze_own::Heap,
     /// Shared command-level lazy C-probe and derived-fact pin holder.
-    pub probes: Option<crate::scripts::CommandProbes<'a>>,
+    pub(crate) probes: Option<crate::scripts::CommandProbes<'a>>,
     /// Edge-read host executable dir, offline policy, and TLS cert locations (Rule 75).
-    pub host_env: NativeHostEnv<'a>,
+    pub(crate) host_env: NativeHostEnv<'a>,
     /// Optional pool-slot budget reserved by `engine_scripts` (`1` coordinator thread +
     /// `reserved.saturating_sub(1)` `CodePool` workers). `None` uses available parallelism.
-    pub worker_budget: Option<usize>,
+    pub(crate) worker_budget: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -3999,7 +3998,7 @@ const MAX_PROC_MACRO_MACROS_BYTES: usize = 8 * 1024 * 1024;
 struct MacroCatalog(blaze_own::cap::String);
 
 impl MacroCatalog {
-    fn encode(entries: &[blaze_scope::task::ProcHarnessEntry<'_>], alloc: Alloc<'static>) -> Result<Self, SelfCompileError> {
+    fn encode(entries: &[blaze_scope::task::ProcHarnessEntry<'_>], _alloc: Alloc<'static>) -> Result<Self, SelfCompileError> {
         struct Budget(usize);
 
         impl core::fmt::Write for Budget {
@@ -9625,7 +9624,7 @@ use crate::own_process::TestValue;
             let is_spike = idx % 8 <= 1;
             let words = if is_spike { ROW_SPIKE_WORDS } else { WORDS_PER_ITEM };
             let res: Result<(usize, usize), (usize, usize)> = with_item_frame(&mut row_frame, |rf| {
-                let buf = rf.alloc_slice_fill_with(words, |j| ((idx + j) as u64));
+                let buf = rf.alloc_slice_fill_with(words, |j| (idx + j) as u64);
                 let stats = (rf.used(), rf.committed());
                 if idx % 2 == 1 {
                     // Simulate early `?` / error return — guard must still reset & trim.
@@ -9684,7 +9683,7 @@ use crate::own_process::TestValue;
             let words = if is_spike { WORKER_SPIKE_WORDS } else { WORDS_PER_ITEM };
             let res: Result<(), ()> = with_worker_frame_batch(worker_frame.as_mut(), |wf| {
                 let wf = wf.must("worker frame present");
-                let _ = wf.alloc_slice_fill_with(words, |j| ((batch + j) as u64));
+                let _ = wf.alloc_slice_fill_with(words, |j| (batch + j) as u64);
                 if is_spike {
                     assert!(
                         wf.committed() > NATIVE_ASSEMBLE_WORKER_KEEP,

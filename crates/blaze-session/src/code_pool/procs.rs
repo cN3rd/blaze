@@ -82,8 +82,8 @@ impl<'p> ProcsSide<'p> {
 /// Typed coordinator-side failure while answering a worker's proc-macro runner ask (Rule 3, 19).
 #[derive(Debug)]
 pub(crate) struct ProcsRelayError {
-    pub worker: usize,
-    pub why: &'static str,
+    pub(crate) worker: usize,
+    pub(crate) why: &'static str,
 }
 
 impl fmt::Display for ProcsRelayError {
@@ -140,6 +140,7 @@ impl WorkerProcsRelay {
         Self { asked, answers, wake, shared }
     }
 
+    #[cfg(test)]
     #[inline]
     pub(crate) fn slots(&self) -> usize {
         self.answers.len()
@@ -231,6 +232,7 @@ impl WorkerProcsRelay {
         Ok(answered)
     }
 
+    #[cfg(test)]
     /// Convenience wrapper for callers that always hold `&dyn ProcsByNeed`.
     #[inline]
     pub(crate) fn poll_coordinator_by_need<'p>(

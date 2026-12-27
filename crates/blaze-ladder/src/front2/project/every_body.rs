@@ -40,9 +40,7 @@
 //! in the order checked bodies kept them (each body's rows in the lowering's order, a function
 //! of its text alone).
 
-use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::{Covariant, guard};
 use blaze_typeck::ItemKey;
 
 use super::super::keys::checker_of;
@@ -53,7 +51,7 @@ use super::{BodyAt, BodyRef, ProjectWorld};
 /// The offset of `text` in `base` when `text` is a slice of it (the same bytes, not a copy);
 /// `None` else. The one home of "where in its file is this text" for [`list_bodies`] and
 /// [`ProjectWorld::each_body`].
-pub fn offset_in(base: &str, text: &str) -> Option<u32> {
+pub(crate) fn offset_in(base: &str, text: &str) -> Option<u32> {
     let (b, t) = (base.as_ptr().addr(), text.as_ptr().addr());
     if t >= b && t + text.len() <= b + base.len() { u32::try_from(t - b).ok() } else { None }
 }
@@ -84,7 +82,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// [`ProjectWorld::each_body`]'s work list from `roots` instead of every listed body: each
     /// root checked, then each fn a checked body declares, at any depth. The command's check of
     /// one outline entry asks this with the entry's one root (blaze-cli body_types/covered.rs).
-    pub fn each_from<'a, T>(&mut self, roots: &[Listed<'n>], alloc: Alloc<'a>, mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
+    pub fn each_from<'a, T>(&mut self, roots: &[Listed<'n>], _alloc: Alloc<'a>, mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
         let mut work = {
             let mut work = Vec::with_capacity(roots.len());
             work.extend(roots.iter().map(|&listed| (listed, None)));

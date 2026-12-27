@@ -98,7 +98,7 @@ pub enum RunChecked {
 
 impl RunChecked {
     /// Every kind, in index order ([`RunChecked::index`]).
-    pub const ALL: [RunChecked; 4] = [RunChecked::Toolchain, RunChecked::Dependency, RunChecked::Local, RunChecked::Unrecorded];
+    pub(crate) const ALL: [RunChecked; 4] = [RunChecked::Toolchain, RunChecked::Dependency, RunChecked::Local, RunChecked::Unrecorded];
 
     pub fn index(self) -> usize {
         match self {
@@ -110,7 +110,7 @@ impl RunChecked {
     }
 
     /// The kind as the run's closing line names it.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             RunChecked::Toolchain => "toolchain",
             RunChecked::Dependency => "dependency",
@@ -206,7 +206,7 @@ pub struct Rechecked<'n, S: PositionSource<'n>> {
 impl<'n, S: PositionSource<'n>> Rechecked<'n, S> {
     /// The double over `program`: a lazy program no body was checked in yet, its start decided
     /// as the run's is. Each body's record is written and read back in `alloc`.
-    pub fn new(program: LazyProgram<'n, S>, alloc: Alloc<'static>) -> Rechecked<'n, S> {
+    pub(crate) fn new(program: LazyProgram<'n, S>, alloc: Alloc<'static>) -> Rechecked<'n, S> {
         Rechecked { program, alloc }
     }
 }

@@ -204,7 +204,7 @@ pub(super) fn shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, callee: Item
 ///
 /// Returns `Some(feature)` when calling `callee` (whose head `callee_head` carries
 /// `#[rustc_const_unstable(feature = ..)]`) from `owner` in module `caller_module` is refused.
-pub fn const_unstable_denied<'n, S: NamesSource<'n>>(
+pub(crate) fn const_unstable_denied<'n, S: NamesSource<'n>>(
     names: S,
     store: &Store<'n>,
     owner: ItemKey,
@@ -259,7 +259,7 @@ pub fn const_unstable_denied<'n, S: NamesSource<'n>>(
 /// Checks whether `callee` may be called from a `const` context in `owner` (module `caller_module`).
 /// Returns `None` when `callee`'s head is not yet present in `store` (so `BodyWorld` should load it
 /// via `want`), or `Some(ConstCallStatus)` once known.
-pub fn const_call_status<'n, S: NamesSource<'n>>(
+pub(crate) fn const_call_status<'n, S: NamesSource<'n>>(
     names: S,
     keys: &Keys,
     index: &Index<'n>,

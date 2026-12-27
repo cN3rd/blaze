@@ -39,7 +39,6 @@
 //! static, each fn its initializer queued); an entry's own body names its statics from
 //! [`super::AMBIENT`] (the entries' bodies are not tabled by key here: a superset, named).
 
-use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::vec::Vec;
 
@@ -54,7 +53,6 @@ use crate::front2::body::{Body, lower_fn, lower_member};
 use crate::front2::check::{Records, check_body};
 use crate::front2::spell::Spelling;
 use crate::front2::statics::MOST_STATICS;
-use crate::guarded::{Covariant, guard};
 
 /// The statics and constants whose initializers one walk has read.
 pub(super) struct Initializers {
@@ -107,7 +105,7 @@ impl Initializers {
     where
         B: core::ops::Deref<Target = [(Body<'n>, Checked<'static>)]> + Extend<(Body<'n>, Checked<'static>)>,
     {
-        let alloc = Alloc::global();
+        let _alloc = Alloc::global();
         let mut todo = CapVec::new();
         let todo = &mut todo;
         if !self.firsts_read {

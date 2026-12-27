@@ -42,7 +42,6 @@
 //!   borrow rows that `check_borrows` files with `file_borrow_reads` (one row per fact; a fact
 //!   with two answers refuses the list by name).
 
-use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use std::alloc::Global;
 use std::string::String;
@@ -63,20 +62,16 @@ use super::reads::{Read, ReadsError, facts_with_buckets};
 use super::source::NamesSource;
 use super::spell::Spelling;
 use super::world_items::Gap;
-use crate::guarded::{Covariant, dedup_sorted, guard};
-
-/// The decision met a goal the solver leaves open on the exact interior (a variable, an alias
-/// it could not normalize): not built, refused by name, never taken as met.
-pub const STALLED_AMBIGUOUS: &str = "an auto trait (`Send`, `Sync`) of an async block's future that the solver leaves open on its exact interior";
+use crate::guarded::dedup_sorted;
 
 /// The exact interiors' table does not hold the record's table as its prefix: a bug of this
 /// driver (it forks the record's own table), refused by name.
-pub const STALLED_TABLE: &str = "an auto trait of an async block's future decided over a type table that does not extend the body's record";
+pub(crate) const STALLED_TABLE: &str = "an auto trait of an async block's future decided over a type table that does not extend the body's record";
 
 /// Which entry of the type check a body's check takes for an auto-trait goal of an async
 /// block's future that fails only on the check's superset interior.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stalls {
+pub(crate) enum Stalls {
     /// `blaze_typeck::check`: the typed gap `INTERIOR_GAP` (every caller that lowers no async
     /// body: `ProjectWorld::check`, the census, the counted checks).
     Gap,
@@ -88,7 +83,7 @@ pub enum Stalls {
 
 /// The exact interiors of a body's async blocks, made from the lowering the borrow check makes
 /// of each (front2 borrows.rs `borrows_of`): only when the check stalled a goal.
-pub struct AsyncInteriors<'a> {
+pub(crate) struct AsyncInteriors<'a> {
     /// Whether the check stalled a goal: otherwise no interior is computed (rule 77).
     wanted: bool,
     /// The record's table forked (`Checked::types` as its prefix): the interiors' types.
@@ -113,7 +108,7 @@ enum Storage {
 
 impl<'a> AsyncInteriors<'a> {
     /// For a body whose type check gave `done`.
-    pub fn new_in(done: &tc::Checked<'_>, alloc: Alloc<'a>) -> AsyncInteriors<'a> {
+    pub(crate) fn new_in(done: &tc::Checked<'_>, _alloc: Alloc<'a>) -> AsyncInteriors<'a> {
         AsyncInteriors {
             wanted: !done.stalled.is_empty(),
             out: None,
@@ -133,7 +128,7 @@ impl<'a> AsyncInteriors<'a> {
     /// 45 rows "no lowered async block supplied its captures and saved locals"). A witness
     /// refused by form or layout leaves its block without one: its stalled goal stays the gap
     /// ([`decide_stalled_goals`]).
-    pub fn witness_all(&mut self, view: &tc::BodyView<'_>, done: &tc::Checked<'_>, facts: &NestedFacts<'_, '_>, alloc: Alloc<'a>) {
+    pub(crate) fn witness_all(&mut self, view: &tc::BodyView<'_>, done: &tc::Checked<'_>, facts: &NestedFacts<'_, '_>, alloc: Alloc<'a>) {
         if !self.wanted {
             return;
         }
@@ -263,7 +258,7 @@ fn storage_tuple<'a>(
 }
 
 /// What deciding a body's stalled goals gave, filed into its type verdict by [`Decision::file`].
-pub enum Decision {
+pub(crate) enum Decision {
     /// No goal stalled.
     Nothing,
     /// Every stalled goal holds on its exact interior: nothing to file.
@@ -281,7 +276,7 @@ pub enum Decision {
 impl<'a> Decision {
     /// Files the decision into the body's type verdict (after `file_borrow_reads`, which made
     /// the digest over the decision's rows). A verdict that is not an answer has no digest.
-    pub fn file(self, verdict: &mut BodyVerdict<'a>) {
+    pub(crate) fn file(self, verdict: &mut BodyVerdict<'a>) {
         match self {
             Decision::Nothing | Decision::Proved => {}
             Decision::Findings(found) => {
@@ -313,14 +308,14 @@ impl<'a> Decision {
 /// Decides `done`'s stalled goals on the exact interiors `interiors` made: round by round as the
 /// check is (a record the decision needs is made, at most [`MOST_ROUNDS`] times), its read
 /// rows pushed into `reads` (the module doc).
-pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     exec: &tc::CheckedExecBody<'_>,
     interiors: &AsyncInteriors<'_>,
     reads: &mut impl Extend<Read>,
     scratch: Alloc<'_>,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Decision {
     let done = exec.checked();
     let written = exec.body();
@@ -640,7 +635,7 @@ pub(crate) mod tests {
     use blaze_typeck as tc;
 
     use super::{AsyncInteriors, CapVec, Decision, Stalls, decide_stalled_goals};
-    use crate::guarded::{ExtendScratch, guard};
+    use crate::guarded::ExtendScratch;
     use crate::crates::{DirShelf, Inputs, Toolchain, UserCrate};
     use crate::front2::project::{BodyRef, ProjectWorld};
     use crate::refusal::SourceFile;

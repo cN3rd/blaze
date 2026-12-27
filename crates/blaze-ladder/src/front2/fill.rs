@@ -78,36 +78,3 @@ pub fn want_of_item<'n, S: super::source::NamesSource<'n>>(names: S, lib: LibKey
 pub fn want_of_key<'n, S: super::source::NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey) -> Result<Want, FillError> {
     key_want(names, keys, key, kind_of_key(names, keys, key)?)
 }
-
-/// The want that answers `q`, for the questions answered from item heads.
-pub fn want_of<'n, S: super::source::NamesSource<'n>>(names: S, keys: &Keys, q: Question) -> Result<Want, FillError> {
-    match q {
-        Question::FnSig(k)
-        | Question::Predicates(k)
-        | Question::Adt(k)
-        | Question::ImplHeader(k)
-        | Question::TraitDef(k)
-        | Question::AssocParent(k)
-        | Question::Attrs(k)
-        | Question::AssocItem(k, _)
-        | Question::AssocGenerics(k, _)
-        | Question::TypeAlias(k)
-        | Question::FieldDefaults(k)
-        | Question::MemberVisible(k, _)
-        | Question::MemberUnstable(k, _)
-        | Question::ConstCall(k)
-        | Question::SameCrate(k) => want_of_key(names, keys, k),
-        Question::AdtHeader(k) => {
-            if let Some(lib) = keys.library_in(names, k) {
-                if matches!(names.detail_of(lib), Some(blaze_surface::ItemDetail::Struct | blaze_surface::ItemDetail::Enum | blaze_surface::ItemDetail::Union)) {
-                    return Ok(Want::Head(lib));
-                }
-            }
-            want_of_key(names, keys, k)
-        }
-        Question::ImplsOf(..) | Question::Inherent(..) | Question::TraitsInScope(..)
-        | Question::Path(..) | Question::Lang(..) | Question::LangPath(..)
-        | Question::Const(..) | Question::Opaque(..) | Question::ConstHolds(..)
-        | Question::ConstParams(..) | Question::Closure(..) | Question::Coroutine(..) => Err(FillError::NotAHead(Box::new(q))),
-    }
-}

@@ -3,7 +3,6 @@
 //! proc-macro runner bridging for parallel workers, unbuilt-stub generation/reporting, and
 //! [`run_export_walk_phase`] over [`WalkInputs`] and [`WalkState`].
 
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::VecInCompat;
 use core::fmt;
 
@@ -447,8 +446,8 @@ mod window_tests {
     #[test]
     fn dense_walk_barrier_drains_tail_and_remounts_committed_shards() {
         use super::{
-            AsyncShardFlusher, CrateIdx, DenseShardId, InRamShardWorld, LinearGuard, LocalItemIdx,
-            ShardPhase, WalkShardSink, drain_shards,
+            AsyncShardFlusher, CrateIdx, DenseShardId, InRamShardWorld, LocalItemIdx,
+            ShardPhase, WalkShardSink,
         };
         use crate::store::plain_place::{Facts, config, open};
         use blaze_build::compiled_world::ShardId;

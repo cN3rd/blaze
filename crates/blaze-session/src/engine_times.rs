@@ -27,7 +27,6 @@
 //! printed with the chain that ended the stage, what limited each instant of its wall and a
 //! timeline (`NamesPath`).
 
-use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -35,19 +34,19 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use blaze_drive::Name;
 use blaze_engine::{Phase, STAGES, SVec, Stage};
 use blaze_own::SharedAlloc;
-use blaze_int::{Int as _, idx};
+use blaze_int::Int as _;
 
 use crate::util::{adjacent_runs, metric};
 
 /// How many of a phase's slowest tasks the profile names.
-pub const SLOWEST: usize = 5;
+pub(crate) const SLOWEST: usize = 5;
 
 /// How many tasks of the other stage a row's account names, and a stage's (the most first).
 const ROW_WAITS: usize = 3;
 const STAGE_WAITS: usize = 5;
 
 /// A duration in nanoseconds, saturated.
-pub fn ns(d: core::time::Duration) -> u64 {
+pub(crate) fn ns(d: core::time::Duration) -> u64 {
     u64::try_from(d.as_nanos()).unwrap_or(u64::MAX)
 }
 
@@ -71,7 +70,7 @@ impl Interval {
 /// A stretch of the coordinator thread (engine_check.rs's phase loop), timed so a stretch of a
 /// stage's wall in which no task of either stage ran is said by what the coordinator did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Coordinator {
+pub(crate) enum Coordinator {
     /// From the loop's top to its choice of a phase: the next phase found, the ready Scripts and
     /// Names tasks admitted (engine_scripts.rs `Pipeline::admit`, which reads each admitted
     /// crate's dependencies' exports and its script's bytes from the store on this thread).
@@ -116,13 +115,13 @@ impl Coordinator {
 
 /// Worker bounds for stages that already keep their own per-task durations.
 /// All their task handles have joined before the coordinator takes the pair.
-pub struct WorkerBounds {
+pub(crate) struct WorkerBounds {
     first: AtomicU64,
     last: AtomicU64,
 }
 
 impl WorkerBounds {
-    pub fn start<'b>(&'b self, clock: &'b std::time::Instant) -> WorkerSpan<'b> {
+    pub(crate) fn start<'b>(&'b self, clock: &'b std::time::Instant) -> WorkerSpan<'b> {
         self.first.fetch_min(ns(clock.elapsed()), Ordering::Relaxed);
         WorkerSpan { bounds: self, clock }
     }
@@ -134,7 +133,7 @@ impl WorkerBounds {
     }
 }
 
-pub struct WorkerSpan<'b> {
+pub(crate) struct WorkerSpan<'b> {
     bounds: &'b WorkerBounds,
     clock: &'b std::time::Instant,
 }
@@ -147,7 +146,7 @@ impl Drop for WorkerSpan<'_> {
 
 /// A pool job's kind and the barrier it joins in its phase ([`Times::job`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Step {
+pub(crate) enum Step {
     /// A Bodies run (engine_bodies.rs `run_phase`: a run of entries, or one slice of an entry).
     BodiesRun,
     /// Heads: a crate's impl tables (engine_heads.rs, "the tables, at once, on the workers").
@@ -184,8 +183,8 @@ const BUCKETS: usize = 100;
 /// How many of the critical path's tasks are printed, the longest first.
 const CHAIN_SHOWN: usize = 10;
 
-pub struct Times<'a> {
-    pub workers: WorkerBounds,
+pub(crate) struct Times<'a> {
+    pub(crate) workers: WorkerBounds,
     alloc: SharedAlloc<'a>,
     rows: SVec<'a, (Name, u64)>,
     /// This phase's task intervals, by task.
@@ -212,7 +211,7 @@ pub struct Times<'a> {
 }
 
 impl<'a> Times<'a> {
-    pub fn new_in(alloc: SharedAlloc<'a>) -> Self {
+    pub(crate) fn new_in(alloc: SharedAlloc<'a>) -> Self {
         Self { workers: WorkerBounds { first: AtomicU64::new(u64::MAX), last: AtomicU64::new(0) }, alloc,
             rows: SVec::new_in(alloc), intervals: SVec::new_in(alloc), queued: SVec::new_in(alloc), scripts: SVec::new_in(alloc),
             names: SVec::new_in(alloc), coordinator: SVec::new_in(alloc), admitted: SVec::new_in(alloc), edges: SVec::new_in(alloc),
@@ -222,26 +221,26 @@ impl<'a> Times<'a> {
     /// A job of barrier step `step` ran on a thread from `start` to `end` (ns since the clock's
     /// start). Its task rows are pushed apart ([`Times::push`]); this is what the step's floor
     /// and its most jobs at once are read from.
-    pub fn job(&mut self, step: Step, start: u64, end: u64) {
+    pub(crate) fn job(&mut self, step: Step, start: u64, end: u64) {
         self.jobs.push((step, Interval { start, end: end.max(start) }));
     }
 
     /// Names task `task` was admitted with these producers (engine_names.rs `NamesQueue::submit`).
-    pub fn depends(&mut self, edges: &[(Name, Name)]) {
+    pub(crate) fn depends(&mut self, edges: &[(Name, Name)]) {
         self.edges.extend_from_slice(edges);
     }
 
     /// The most Names tasks the queue runs at once.
-    pub fn names_width(&mut self, width: u32) {
+    pub(crate) fn names_width(&mut self, width: u32) {
         self.names_width = self.names_width.max(width);
     }
 
     /// Task `name` ran for `ns` on its worker.
-    pub fn push(&mut self, name: Name, ns: u64) {
+    pub(crate) fn push(&mut self, name: Name, ns: u64) {
         self.rows.push((name, ns));
     }
 
-    pub fn interval(&mut self, name: Name, start: u64, end: u64) {
+    pub(crate) fn interval(&mut self, name: Name, start: u64, end: u64) {
         let span = Interval { start, end };
         self.rows.push((name, span.duration()));
         self.intervals.push((name, span));
@@ -249,19 +248,19 @@ impl<'a> Times<'a> {
 
     /// Task `name` was admitted at `submitted` and its worker started at `start` (ns since the
     /// clock's start): the time it was queued for a worker slot.
-    pub fn queued(&mut self, name: Name, submitted: u64, start: u64) {
+    pub(crate) fn queued(&mut self, name: Name, submitted: u64, start: u64) {
         self.queued.push((name, start.saturating_sub(submitted)));
         self.admitted.push((name, submitted));
     }
 
     /// The coordinator was in stretch `what` from `start` to `end` (ns since the clock's start).
-    pub fn coordinator(&mut self, what: Coordinator, start: u64, end: u64) {
+    pub(crate) fn coordinator(&mut self, what: Coordinator, start: u64, end: u64) {
         if end > start {
             self.coordinator.push((what, Interval { start, end }));
         }
     }
 
-    pub fn fold(&mut self, phase: Phase, begin: u64, end: u64, merge: u64, put: u64) -> PhaseTime {
+    pub(crate) fn fold(&mut self, phase: Phase, begin: u64, end: u64, merge: u64, put: u64) -> PhaseTime {
         let cpu = self.rows.iter().fold(0u64, |sum, (_, ns)| sum.saturating_add(*ns));
         let timed = u32::try_from(self.rows.len()).unwrap_or(u32::MAX);
         let bounds = self.intervals.iter().map(|one| one.1).chain(self.workers.take()).reduce(Interval::cover);
@@ -293,7 +292,7 @@ impl<'a> Times<'a> {
 
     /// Keep the overlap once in the returned profile, and account each Scripts and Names row's
     /// wall and each of the two stages' (module doc). Request-sized interval storage ends here.
-    pub fn finish(self, phases: &mut [PhaseTime], workers: NonZeroU32) -> Accounts {
+    pub(crate) fn finish(self, phases: &mut [PhaseTime], workers: NonZeroU32) -> Accounts {
         let names = self.account_stage(Stage::Names, &self.names, &self.scripts, phases);
         let scripts = self.account_stage(Stage::Scripts, &self.scripts, &self.names, phases);
         let path = self.names_path();
@@ -685,7 +684,7 @@ fn chain(nodes: &[Node], link: &[u32], ready: &[u64], end: usize, window: Interv
                 if one.names {
                     out.admission = out.admission.saturating_add(one.admitted.saturating_sub(ready_at));
                 }
-                at = (producer as usize);
+                at = producer as usize;
             }
         }
     }
@@ -946,21 +945,21 @@ fn account(segments: &[(Interval, Class)], span: Interval, mine: Option<&[Interv
 /// A stretch of wall accounted (module doc), in nanoseconds: `own + same + other + coordinator
 /// + unaccounted` is the stretch's wall.
 #[derive(Clone, Copy, Debug)]
-pub struct Account {
+pub(crate) struct Account {
     /// A task of the row ran (the stage's own account: a task of the stage).
-    pub own: u64,
+    pub(crate) own: u64,
     /// No task of the row ran, another of its stage's did (none in a stage's own account).
-    pub same: u64,
+    pub(crate) same: u64,
     /// Of `own` in a stage's account: exactly one of its tasks ran, and those tasks.
-    pub alone: u64,
+    pub(crate) alone: u64,
     alone_most: [Option<(Name, u64)>; STAGE_WAITS],
     /// No task of the stage ran, one of the other stage's did; by the one running longest.
-    pub other: u64,
+    pub(crate) other: u64,
     waits: [Option<(Name, u64)>; STAGE_WAITS],
     /// No task of either stage ran, the coordinator was in each [`Coordinator`] stretch.
     coordinator: [u64; Coordinator::COUNT],
     /// None of these.
-    pub unaccounted: u64,
+    pub(crate) unaccounted: u64,
 }
 
 impl Account {
@@ -975,9 +974,9 @@ impl Account {
 
 /// The Names and Scripts stages' accounts over their walls ([`Times::finish`]).
 #[derive(Clone, Copy, Debug)]
-pub struct Accounts {
-    pub names: Option<Account>,
-    pub scripts: Option<Account>,
+pub(crate) struct Accounts {
+    pub(crate) names: Option<Account>,
+    pub(crate) scripts: Option<Account>,
     /// Nanoseconds when Names and Scripts ran concurrently.
     beside_scripts: u64,
     /// The Names stage's critical path and timeline.
@@ -990,23 +989,23 @@ pub struct Accounts {
 
 /// One phase's time, in nanoseconds.
 #[derive(Clone, Copy, Debug)]
-pub struct PhaseTime {
-    pub phase: Phase,
+pub(crate) struct PhaseTime {
+    pub(crate) phase: Phase,
     bounds: Option<Interval>,
     /// Time from the first task's start to the last task's end.
-    pub wall: u64,
+    pub(crate) wall: u64,
     /// The tasks' times summed, each on its worker.
-    pub cpu: u64,
-    pub merge: u64,
-    pub put: u64,
+    pub(crate) cpu: u64,
+    pub(crate) merge: u64,
+    pub(crate) put: u64,
     /// How many tasks were timed (a task a stage only writes a failure row for is not).
-    pub timed: u32,
-    pub slowest: [Option<(Name, u64)>; SLOWEST],
+    pub(crate) timed: u32,
+    pub(crate) slowest: [Option<(Name, u64)>; SLOWEST],
     /// Its tasks' waits from their admission to their worker's start, summed, and the longest.
-    pub queued: u64,
+    pub(crate) queued: u64,
     queued_most: Option<(Name, u64)>,
     /// Its wall accounted ([`Times::finish`]): a Scripts or Names row's.
-    pub account: Option<Account>,
+    pub(crate) account: Option<Account>,
 }
 
 fn ceil_ns(ns: u64, parts: u64) -> u64 {
@@ -1019,7 +1018,7 @@ fn ms(ns: u64) -> f64 {
 
 /// A task by what it is about (a path, a crate, a body's item), written into the text; `false`:
 /// it has no label, and its name is written instead.
-pub type Label<'l> = dyn Fn(Name, &mut dyn core::fmt::Write) -> bool + 'l;
+pub(crate) type Label<'l> = dyn Fn(Name, &mut dyn core::fmt::Write) -> bool + 'l;
 
 fn shown<W: core::fmt::Write>(text: &mut W, label: &Label<'_>, name: Name) -> core::fmt::Result {
     if !label(name, &mut *text) {
@@ -1132,7 +1131,7 @@ fn names_path<W: core::fmt::Write>(text: &mut W, label: &Label<'_>, path: &Names
 /// named by `label` (a path, a crate), else by the task's name; each Scripts and Names row's wall
 /// accounted, each of the two stages' too, and each stage's largest task against its wall and
 /// its floor (rule 67, D167 (a)) for `workers`.
-pub fn write<W: core::fmt::Write>(times: &[PhaseTime], accounts: &Accounts, workers: NonZeroU32, label: &Label<'_>, text: &mut W) -> core::fmt::Result {
+pub(crate) fn write<W: core::fmt::Write>(times: &[PhaseTime], accounts: &Accounts, workers: NonZeroU32, label: &Label<'_>, text: &mut W) -> core::fmt::Result {
     writeln!(text, "engine phase times (stage, wave: wall ms, task ms summed, merge ms, put ms, tasks timed; task ms / wall ms)")?;
     for one in times.iter() {
         writeln!(

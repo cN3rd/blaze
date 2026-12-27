@@ -1,6 +1,5 @@
 //! Unit and deterministic simulation tests for `blaze build`.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -37,7 +36,6 @@ use blaze_lir::{
 use blaze_mem::Frame;
 use blaze_own::{Alloc, Erased, SharedAlloc, String, Vec};
 use blaze_typeck::ItemKey;
-use std::path::Path;
 
 use crate::phases::Phases;
 use crate::store::plain_place::{Facts, after_answer, config, open};
@@ -79,18 +77,6 @@ fn must_ok<T, E: fmt::Debug>(result: Result<T, E>, context: &str) -> T {
         Err(error) => {
             let message = std::format!("{context}: {error:?}");
             drop(error);
-            panic!("{message}");
-        }
-    }
-}
-
-#[track_caller]
-fn must_err<T: fmt::Debug, E>(result: Result<T, E>, context: &str) -> E {
-    match result {
-        Err(error) => error,
-        Ok(value) => {
-            let message = std::format!("{context}: {value:?}");
-            drop(value);
             panic!("{message}");
         }
     }

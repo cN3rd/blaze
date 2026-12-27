@@ -9,7 +9,6 @@
 //! The lazy parent's model program: `main` calls `a` and `b`, `a` calls `leaf`. An entry is its
 //! declared rows ([`ToyForm`]), its record the entry's bytes; the maker counts its calls.
 
-use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
@@ -21,7 +20,7 @@ use blaze_ladder::body_ids::{BodyId, DeclaredList, EntryBuffer, Make, Read, RowK
 use blaze_ladder::code_records::MemoryStore;
 use blaze_ladder::run::special::EntryForm as LineForm;
 use blaze_ladder::run::special::EntryLine;
-use blaze_ladder::{Covariant, format_covariant};
+use blaze_ladder::format_covariant;
 use blaze_own::cap::String as CapString;
 use blaze_tier::record::{self, BasicDeclares, Emitted, Reloc, RelocKind};
 use blaze_mem::{Frame, Tag};

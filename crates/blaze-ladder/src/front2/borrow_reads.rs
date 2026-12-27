@@ -57,7 +57,7 @@ const ADT_DOMAIN: &str = "blaze-ladder front2 borrow adt read v10";
 const HEAD_DOMAIN: &str = "blaze-ladder front2 borrow head read v5";
 
 /// What the borrow check took about one ADT.
-pub enum AdtAnswer<'f> {
+pub(crate) enum AdtAnswer<'f> {
     /// The store could not make its row: the lowering refuses a body that needs it.
     NotMade,
     Made {
@@ -95,7 +95,7 @@ pub enum AdtAnswer<'f> {
 }
 
 /// What the borrow check took about one fn's head.
-pub enum HeadAnswer<'s> {
+pub(crate) enum HeadAnswer<'s> {
     /// The store could not make its head: a call of it is related coarsely.
     NotMade,
     Made {
@@ -163,7 +163,7 @@ pub(super) fn hash_text(h: &mut StableHasher, text: &str) {
 }
 
 /// The row of what the borrow check took about the ADT `adt`.
-pub fn adt_read(adt: u128, answer: AdtAnswer<'_>) -> Read {
+pub(crate) fn adt_read(adt: u128, answer: AdtAnswer<'_>) -> Read {
     let mut h = StableHasher::new(ADT_DOMAIN);
     match answer {
         AdtAnswer::NotMade => h.tag(0),
@@ -294,7 +294,7 @@ pub fn adt_read(adt: u128, answer: AdtAnswer<'_>) -> Read {
 }
 
 /// The row of what the borrow check took about the head of the fn `item`.
-pub fn head_read(item: u128, answer: HeadAnswer<'_>) -> Read {
+pub(crate) fn head_read(item: u128, answer: HeadAnswer<'_>) -> Read {
     let mut h = StableHasher::new(HEAD_DOMAIN);
     match answer {
         HeadAnswer::NotMade => h.tag(0),
@@ -356,7 +356,7 @@ pub fn head_read(item: u128, answer: HeadAnswer<'_>) -> Read {
 
 /// The `detail` of an impl's row ([`impl_read`]): `BorrowHead` rows are 0 (a head),
 /// call_generics.rs 1, borrows_ties.rs 4 and 5.
-pub const IMPL_DETAIL: u64 = 6;
+pub(crate) const IMPL_DETAIL: u64 = 6;
 
 /// The row of what the borrow check took about impl `imp`'s REGIONS, which the type check's
 /// reads do not hold (they cover the impl's types: `type A = Inner<'i>` and `type A =
@@ -365,7 +365,7 @@ pub const IMPL_DETAIL: u64 = 6;
 /// projections selected it for (`names` sorted, deduplicated). Each is the head record's, or
 /// why it was not read. A lifetime-only edit of the impl then moves the reading body's list
 /// (rule 21); an edit of another impl moves nothing.
-pub fn impl_read(imp: u128, names: &[tc::Name], regions: &dyn blaze_typeck::borrow_air::RegionFacts) -> Read {
+pub(crate) fn impl_read(imp: u128, names: &[tc::Name], regions: &dyn blaze_typeck::borrow_air::RegionFacts) -> Read {
     let mut h = StableHasher::new(HEAD_DOMAIN);
     h.tag(b'i');
     let key = tc::ItemKey(imp);
@@ -423,17 +423,17 @@ pub fn impl_read(imp: u128, names: &[tc::Name], regions: &dyn blaze_typeck::borr
 }
 
 /// The `detail` of a trait's `Self` supertraits read for transitive `Copy` and `Self: 'r` bounds (borrows.rs).
-pub const COPY_SUPERTRAIT_DETAIL: u64 = 9;
+pub(crate) const COPY_SUPERTRAIT_DETAIL: u64 = 9;
 const COPY_SUPERTRAIT_DOMAIN: &str = "blaze-ladder front2 borrow copy supertrait v3";
 
 /// The `detail` of a nested ADT's drop summary read (borrow_fields.rs `drop_facts_of`).
-pub const DROP_ADT_DETAIL: u64 = 10;
+pub(crate) const DROP_ADT_DETAIL: u64 = 10;
 const DROP_ADT_DOMAIN: &str = "blaze-ladder front2 borrow drop adt v1";
 
 /// The row of what the borrow check took about trait `trait_key`'s direct `Self` supertraits
 /// and `Self: 'r` outlives bounds.
 /// `supers` is `None` when the trait head was not made, else `(sorted direct supertrait keys, sorted Self: 'r bounds)`.
-pub fn copy_supertrait_read(trait_key: u128, supers: Option<(&[u128], &[Region])>) -> Read {
+pub(crate) fn copy_supertrait_read(trait_key: u128, supers: Option<(&[u128], &[Region])>) -> Read {
     let mut h = StableHasher::new(COPY_SUPERTRAIT_DOMAIN);
     match supers {
         None => h.tag(0),
@@ -457,7 +457,7 @@ pub fn copy_supertrait_read(trait_key: u128, supers: Option<(&[u128], &[Region])
 /// its `Drop` impl answer, its generic count, and the structural digest of its fields' types
 /// (`fields_digest`).
 #[expect(clippy::too_many_arguments, reason = "each structural drop input hashed into the read answer")]
-pub fn drop_adt_read(
+pub(crate) fn drop_adt_read(
     adt: u128,
     made: bool,
     union: bool,
@@ -480,7 +480,7 @@ pub fn drop_adt_read(
 
 /// The detail of a [`FactKind::BorrowHead`] row holding a trait's or opaque's region clauses
 /// (supertrait elaboration and `impl Trait` bounds in `blaze-borrow`).
-pub const CLAUSES_DETAIL: u64 = 11;
+pub(crate) const CLAUSES_DETAIL: u64 = 11;
 const CLAUSES_DOMAIN: &str = "blaze-ladder front2 borrow clauses v2";
 
 /// Hashes the full structural shape of a portable type `root` in `tys` using canonical DFS
@@ -492,7 +492,7 @@ fn hash_clause_ty(
     h: &mut StableHasher,
     stack: &mut Vec<tc::PTy>,
     seen: &mut Map<u32, u32, foldhash::fast::FixedState>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) {
     stack.clear();
     seen.clear();
@@ -668,7 +668,7 @@ fn hash_clause_ty(
 }
 
 /// The row of what the borrow check read of item `item`'s region clauses and lifetime count.
-pub fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFacts, tys: tc::PTys<'_>, alloc: Alloc<'_>) -> Read {
+pub(crate) fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFacts, tys: tc::PTys<'_>, alloc: Alloc<'_>) -> Read {
     let mut h = StableHasher::new(CLAUSES_DOMAIN);
     let key = tc::ItemKey(item);
     match regions.lifetime_params(key) {
@@ -714,11 +714,11 @@ pub fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFa
 
 /// The detail of a [`FactKind::BorrowHead`] row holding whether an associated type item's own
 /// bounds include `Copy` (directly or via supertraits).
-pub const ASSOC_COPY_DETAIL: u64 = 12;
+pub(crate) const ASSOC_COPY_DETAIL: u64 = 12;
 const ASSOC_COPY_DOMAIN: &str = "blaze-ladder front2 borrow assoc copy v1";
 
 /// The row of whether associated type `assoc_item` is bounded by `Copy` in its trait definition.
-pub fn assoc_copy_read(assoc_item: u128, is_copy: bool) -> Read {
+pub(crate) fn assoc_copy_read(assoc_item: u128, is_copy: bool) -> Read {
     let mut h = StableHasher::new(ASSOC_COPY_DOMAIN);
     flag(&mut h, is_copy);
     Read { fact: Fact { kind: FactKind::BorrowHead, key: assoc_item, detail: ASSOC_COPY_DETAIL }, answer: Some(h.finish()) }
@@ -726,49 +726,49 @@ pub fn assoc_copy_read(assoc_item: u128, is_copy: bool) -> Read {
 
 /// The detail of a [`FactKind::BorrowAdt`] row holding an ADT inspected by `inst_needs_drop`
 /// (rule 21).
-pub const INST_DROP_ADT_DETAIL: u64 = 13;
+pub(crate) const INST_DROP_ADT_DETAIL: u64 = 13;
 
 /// The detail of a [`FactKind::BorrowHead`] row holding a trait impl inspected by `inst_needs_drop`
 /// (rule 21).
-pub const INST_DROP_IMPL_DETAIL: u64 = 14;
+pub(crate) const INST_DROP_IMPL_DETAIL: u64 = 14;
 
 /// The detail of a [`FactKind::BorrowHead`] row holding the candidate impl queries for a trait
 /// inspected by `inst_needs_drop` (rule 21).
-pub const INST_DROP_TRAIT_DETAIL: u64 = 15;
+pub(crate) const INST_DROP_TRAIT_DETAIL: u64 = 15;
 
-pub fn inst_drop_adt_read(adt: u128, digest: u64) -> Read {
+pub(crate) fn inst_drop_adt_read(adt: u128, digest: u64) -> Read {
     Read { fact: Fact { kind: FactKind::BorrowAdt, key: adt, detail: INST_DROP_ADT_DETAIL }, answer: Some(digest) }
 }
 
-pub fn inst_drop_impl_read(imp: u128, digest: u64) -> Read {
+pub(crate) fn inst_drop_impl_read(imp: u128, digest: u64) -> Read {
     Read { fact: Fact { kind: FactKind::BorrowHead, key: imp, detail: INST_DROP_IMPL_DETAIL }, answer: Some(digest) }
 }
 
-pub fn inst_drop_trait_read(trait_: u128, digest: u64) -> Read {
+pub(crate) fn inst_drop_trait_read(trait_: u128, digest: u64) -> Read {
     Read { fact: Fact { kind: FactKind::BorrowHead, key: trait_, detail: INST_DROP_TRAIT_DETAIL }, answer: Some(digest) }
 }
 
 /// The detail of a [`FactKind::BorrowHead`] row holding whether a trait named in an ADT field's
 /// `PNode::Alias` has any blanket impls (`Shape::Param`), inspected by `suppressed_alias_fields`
 /// (rule 21).
-pub const FIELD_ALIAS_BLANKET_DETAIL: u64 = 16;
+pub(crate) const FIELD_ALIAS_BLANKET_DETAIL: u64 = 16;
 
 /// The detail of a [`FactKind::BorrowHead`] row holding the projection supertraits of a trait
 /// inspected by `suppressed_alias_fields` (rule 21).
-pub const FIELD_ALIAS_SUPER_DETAIL: u64 = 17;
+pub(crate) const FIELD_ALIAS_SUPER_DETAIL: u64 = 17;
 
-pub fn field_alias_blanket_read(trait_: u128, digest: u64) -> Read {
+pub(crate) fn field_alias_blanket_read(trait_: u128, digest: u64) -> Read {
     Read { fact: Fact { kind: FactKind::BorrowHead, key: trait_, detail: FIELD_ALIAS_BLANKET_DETAIL }, answer: Some(digest) }
 }
 
-pub fn field_alias_super_read(trait_: u128, digest: u64) -> Read {
+pub(crate) fn field_alias_super_read(trait_: u128, digest: u64) -> Read {
     Read { fact: Fact { kind: FactKind::BorrowHead, key: trait_, detail: FIELD_ALIAS_SUPER_DETAIL }, answer: Some(digest) }
 }
 
 /// Files the borrow check's `rows` into the body's read list in `verdict` (sorted by fact, one
 /// row per fact) and makes its digest again. A list already refused stays refused; one fact
 /// with two answers refuses the list by name (rule 21), never merged.
-pub fn file_borrow_reads<'a>(verdict: &mut BodyVerdict<'a>, rows: &[Read], alloc: Alloc<'a>) {
+pub(crate) fn file_borrow_reads<'a>(verdict: &mut BodyVerdict<'a>, rows: &[Read], alloc: Alloc<'a>) {
     if rows.is_empty() {
         return;
     }

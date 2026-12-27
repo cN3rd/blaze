@@ -37,7 +37,7 @@ pub struct BodyPlace<'p> {
 /// the item's text is a macro's expansion, or the names give it no file.
 /// Records hold only the package-relative path. Use the include host's path
 /// in the reader's tree, keeping the original solve path even without an environment.
-pub fn body_place<'p, 'n: 'p, S: NamesSource<'n>>(
+pub(crate) fn body_place<'p, 'n: 'p, S: NamesSource<'n>>(
     names: S, krate: usize, item: LibKey, len: usize, calling: impl FnOnce() -> Option<&'p str>,
 ) -> Option<BodyPlace<'p>> {
     if let Some(loc) = super::body_host::included_body(names, krate, item) {
@@ -91,7 +91,7 @@ pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Optio
 /// must not acquire a dependency on the crate's file paths (engine_edit_rows_tests R6).
 /// `None`: the body has no file, and its host refused every include (`HostAsk::Include`):
 /// nothing to tell.
-pub fn file_body_left_includes<'p>(
+pub(crate) fn file_body_left_includes<'p>(
     sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calling: impl Fn() -> Option<&'p str>,
     included: &hashbrown::HashMap<u32, (&str, u32), foldhash::fast::FixedState>, calls: &[CallReads], reads: &Reads,
     alloc: Alloc<'_>,

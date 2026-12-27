@@ -64,12 +64,11 @@
 
 #![cfg_attr(not(test), allow(dead_code, reason = "wired by the driver's lane: main.rs `command`'s test arm hands the loop's runs to a `Runner` over `Unbuilt`"))]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::Alloc;
 use blaze_own::cap::Vec as CapVec;
-use crate::guarded::{Guarded, Scratch, guard};
+use crate::guarded::Scratch;
 use blaze_run::head::ReadDigest;
 use blaze_run::plan::{Address, Config, Exit, NotKept, Ran};
 use blaze_run::postings::{Ask, FnName, ReadName};
@@ -120,20 +119,20 @@ impl Host {
 /// One run's end as the zygote said it: blaze-run's `zygote::Finished`, read from its message.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ChildEnd<'e> {
-    pub row: u32,
-    pub test: TestId,
-    pub micros: u64,
-    pub how: How,
-    pub keep: Result<(), NotKept>,
+    pub(crate) row: u32,
+    pub(crate) test: TestId,
+    pub(crate) micros: u64,
+    pub(crate) how: How,
+    pub(crate) keep: Result<(), NotKept>,
     /// Optional finer detail when `keep.is_err()` (e.g. exact offending foreign C symbol).
-    pub not_kept_detail: Option<&'e str>,
+    pub(crate) not_kept_detail: Option<&'e str>,
     /// The panic message or what was refused; empty otherwise.
-    pub text: &'e str,
+    pub(crate) text: &'e str,
     /// The functions it entered, sorted, once each (empty unless its report counted).
-    pub entered: &'e [FnName],
+    pub(crate) entered: &'e [FnName],
     /// Its outside reads, sorted, once each.
-    pub reads: &'e [ReadName],
-    pub output: Captured<'e>,
+    pub(crate) reads: &'e [ReadName],
+    pub(crate) output: Captured<'e>,
 }
 
 impl<'e> ChildEnd<'e> {
@@ -261,7 +260,7 @@ pub(crate) trait Answers {
 /// keeps today's `NOT RUN` line per test; a zygote's work asked of it is an error by name.
 pub(crate) struct Unbuilt<C: Fn() -> Nanos> {
     /// The driver's clock.
-    pub now: C,
+    pub(crate) now: C,
 }
 
 impl<C: Fn() -> Nanos> Zygotes for Unbuilt<C> {
@@ -359,8 +358,6 @@ pub(crate) enum RunError {
 }
 
 impl RunError {
-    /// The command's status when the runner stops it: blaze could not run the tests (D86).
-    pub(crate) const STATUS: u8 = crate::program::NOT_RUN;
 }
 
 impl From<LoopError> for RunError {
@@ -818,7 +815,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                         return Err(RunError::WrongTest { suite, row: end.row });
                     }
                     flight.expired = true;
-                    let alloc = self.alloc;
+                    let _alloc = self.alloc;
                     self.timeouts.push(Timeout {
                         row: end.row, test: end.test, deadline: flight.deadline, after, keep: end.keep,
                         micros: end.micros, digest: end.output.digest, total: end.output.total,

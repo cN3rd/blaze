@@ -27,7 +27,6 @@
 //! `test test_loop::tests::control_a_kept_failure_is_caught ... ok`,
 //! `test test_loop::tests::control_a_pass_for_a_test_not_run_is_caught ... ok`.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 
 use crate::guarded::Scratch;

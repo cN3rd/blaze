@@ -36,7 +36,7 @@ use blaze_build::StaticItem;
 use blaze_build::data::{DataRecord, DataTarget};
 use blaze_own::Alloc;
 use blaze_typeck as tc;
-use blaze_typeck::{Checked, ItemKey};
+use blaze_typeck::ItemKey;
 use blaze_zir::body::head;
 
 use super::check::Records;
@@ -45,51 +45,31 @@ use super::source::NamesSource;
 
 /// The most statics one program evaluates: a bound on the work list (rule 18); past it the
 /// program is refused by the static it stopped at.
-pub const MOST_STATICS: usize = 65_536;
+pub(crate) const MOST_STATICS: usize = 65_536;
 
 /// Every static the program's bodies reach, each evaluated once.
-pub struct Statics {
+pub(crate) struct Statics {
     /// Each static's record, sorted by key: the seam's `static_records`.
-    pub values: Vec<(ItemKey, DataRecord<Global>), Global>,
+    pub(crate) values: Vec<(ItemKey, DataRecord<Global>), Global>,
     /// Each static's kind, sorted by key: the seam's `static_item`.
-    pub kinds: Vec<(ItemKey, StaticItem), Global>,
+    pub(crate) kinds: Vec<(ItemKey, StaticItem), Global>,
     /// Each static an `extern` block declares, with its C symbol, sorted by key: the seam's
     /// `foreign_static`. Its kind is in `kinds`; it has no record in `values` (no initializer).
-    pub foreign: Vec<(ItemKey, Box<str>), Global>,
+    pub(crate) foreign: Vec<(ItemKey, Box<str>), Global>,
 }
 
 impl Statics {
     /// Static `item`'s kind; `None` for an item that is no static of the program.
-    pub fn kind(&self, item: ItemKey) -> Option<StaticItem> {
+    pub(crate) fn kind(&self, item: ItemKey) -> Option<StaticItem> {
         let at = self.kinds.binary_search_by_key(&item, |(k, _)| *k).ok()?;
         Some(self.kinds.get(at)?.1)
     }
 
     /// Static `item`'s C symbol when an `extern` block declares it; `None` for any other.
-    pub fn foreign(&self, item: ItemKey) -> Option<&str> {
+    pub(crate) fn foreign(&self, item: ItemKey) -> Option<&str> {
         let at = self.foreign.binary_search_by_key(&item, |(k, _)| *k).ok()?;
         Some(&self.foreign.get(at)?.1)
     }
-}
-
-/// Every static `bodies` name (`Def::Static`), and every static a record among them points
-/// at, evaluated once by the evaluator in `r.consts`, by a work list in key order. Returns the
-/// statics made and each static refused with its words (the evaluator's refusal, no head, an
-/// attribute row that does not read): a run stops at the first, a survey files them.
-///
-/// A static an `extern` block declares is never evaluated (the Reference, "External blocks",
-/// "Statics": it has no initializer; its storage is the foreign object's): its kind and C
-/// symbol are filed (program.rs `foreign_static_symbol`, the one rule), and a body's path to
-/// it is a place at that symbol (code_records.rs `InstanceNames::c_statics`). secp256k1-sys's
-/// `extern "C" { pub static secp256k1_context_no_precomp: *const Context; }` was evaluated
-/// as a Rust static and refused for its missing initializer (tempo t1855d).
-pub fn static_values<'c, 'n, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>,
-    bodies: impl Iterator<Item = &'c Checked<'static>>,
-) -> (Statics, Vec<(ItemKey, Box<str>), Alloc<'static>>) {
-    static_values_by_key(r, bodies.flat_map(|c| c.expr_defs.column::<1>().iter().filter_map(|d| {
-        if let tc::Def::Static(k, _) = *d { Some(k) } else { None }
-    })))
 }
 
 /// Eager and lazy programs must walk the same relocations, even on a cache hit.

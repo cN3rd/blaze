@@ -7,7 +7,6 @@
 //! The body's types are in the store's table ([`super::body`] converts it there): the table
 //! only grows, so the body's view is taken again each round, after the fills.
 
-use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
@@ -31,12 +30,12 @@ use super::consts::{ConstFail, Consts, HeadEval};
 use super::types::SelfTy;
 use blaze_scope::body_macros::Prepares;
 use super::world_items::{BodyWorld, Counted, Fill, Gap};
-pub use super::body_reads::{check_body_asked, check_body_filed};
+pub(crate) use super::body_reads::check_body_asked;
 
 impl Body<'_> {
     /// Pair a completed check with the original lowering before executable publication.
     /// The verifier can inspect logical owners too, even though they have no runtime row.
-    pub fn verification_body<'a>(
+    pub(crate) fn verification_body<'a>(
         &'a self,
         types: tc::PTys<'a>,
         checked: &'a tc::Checked<'a>,
@@ -46,11 +45,11 @@ impl Body<'_> {
 }
 
 /// The base round cap for loops and for a body check that stops discovering new holes.
-pub const MOST_ROUNDS: u32 = 256;
+pub(crate) const MOST_ROUNDS: u32 = 256;
 
 /// The upper round cap for a body check while it keeps discovering new holes (e.g., large
 /// async test bodies whose transitive demand chains legitimately exceed `MOST_ROUNDS`).
-pub const MOST_PROGRESS_ROUNDS: u32 = 2048;
+pub(crate) const MOST_PROGRESS_ROUNDS: u32 = 2048;
 
 /// Once a body check passes `MOST_ROUNDS`, stop if this many consecutive rounds discover no
 /// new distinct holes so a stuck fill loop cannot burn to `MOST_PROGRESS_ROUNDS`.
@@ -59,30 +58,30 @@ const MOST_STALLED_ROUNDS: u32 = 64;
 /// Only the requested owner's check rounds count. Nested owners may use the
 /// same store while a fill is being made between rounds.
 pub(super) struct RoundWatch {
-    pub owner: ItemKey,
-    pub clock: blaze_core::wait::Monotonic,
-    pub rounds: u32,
-    pub elapsed: core::time::Duration,
+    pub(crate) owner: ItemKey,
+    pub(crate) clock: blaze_core::wait::Monotonic,
+    pub(crate) rounds: u32,
+    pub(crate) elapsed: core::time::Duration,
 }
 
 /// Where a body is written: what its paths are resolved against.
 pub struct BodyScope<'s> {
     /// The body's checker key (its blocks' local items are its).
-    pub owner: ItemKey,
+    pub(crate) owner: ItemKey,
     pub module: LibKey,
-    pub params: &'s [(Name, u32)],
-    pub self_: &'s SelfTy,
-    pub spell: &'s Spelling<'s>,
+    pub(crate) params: &'s [(Name, u32)],
+    pub(crate) self_: &'s SelfTy,
+    pub(crate) spell: &'s Spelling<'s>,
     /// The traits in scope at `module`, checker keys, sorted.
-    pub traits: &'s [ItemKey],
+    pub(crate) traits: &'s [ItemKey],
     /// The traits in scope at the body's blocks whose list is not `traits`.
-    pub blocks: &'s super::block_traits::BlockTraits,
+    pub(crate) blocks: &'s super::block_traits::BlockTraits,
     /// Parallel to the checked body's paths: each path's first word's mark (blaze-zir
     /// `TypeckBody::path_marks`), where `BodyWorld::path` reads it.
-    pub path_marks: &'s [Option<blaze_zir::body::mark_site::TextMark>],
+    pub(crate) path_marks: &'s [Option<blaze_zir::body::mark_site::TextMark>],
     /// Parallel to the same paths: the namespace each is resolved in (blaze-zir
     /// `TypeckBody::path_ns`).
-    pub path_ns: &'s [blaze_typeck::zir::PathNs],
+    pub(crate) path_ns: &'s [blaze_typeck::zir::PathNs],
 }
 
 /// Why a body did not check.
@@ -557,7 +556,7 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
     done: &mut tc::Checked<'static>,
     facts: &tc::infer::FactCache<'static>,
     alloc: blaze_own::Alloc<'static>,
-    round_alloc: blaze_own::Alloc<'_>,
+    _round_alloc: blaze_own::Alloc<'_>,
 ) -> Result<(), CheckFail> {
     if !facts.has_replayed_reads() {
         return Ok(());
@@ -846,7 +845,7 @@ fn run_one_round<'r, 'n, S: NamesSource<'n>>(
     if round == 0 && meter.is_some() {
         r.store.gate.borrow_mut().freeze(alloc);
     }
-    let (mut out, report) = match out {
+    let (out, report) = match out {
         Ok(out) => out,
         Err(error) => {
             drop(world);
@@ -1306,7 +1305,7 @@ struct RoundHoles {
 }
 
 impl RoundHoles {
-    fn new_in(alloc: blaze_own::Alloc<'static>) -> RoundHoles {
+    fn new_in(_alloc: blaze_own::Alloc<'static>) -> RoundHoles {
         RoundHoles { per_round: Vec::new(), seen: Vec::new() }
     }
 
@@ -1992,11 +1991,11 @@ fn unmet_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>
 /// `awaits`, item-relative ranges, filed as the finding's notes (`BodyDiagnostic::notes`) for
 /// whoever prints findings to turn into `file:line:col`.
 pub(super) struct HeldSlot {
-    pub coroutine: tc::WhyDef,
-    pub slot: u32,
-    pub words: String,
-    pub declared: Vec<tc::Range>,
-    pub awaits: Vec<tc::Range>,
+    pub(crate) coroutine: tc::WhyDef,
+    pub(crate) slot: u32,
+    pub(crate) words: String,
+    pub(crate) declared: Vec<tc::Range>,
+    pub(crate) awaits: Vec<tc::Range>,
 }
 
 /// [`diag_about`] with what the exact interior says of each held slot (`held`): a stalled
@@ -2740,7 +2739,7 @@ pub(super) fn world_at<'w, 'n, S: NamesSource<'n>>(r: &'w Records<'_, 'n, S>, sc
 /// What a call site runs, from the checker's recorded callee and its arguments (the Reference,
 /// "Method-call expressions" and "Trait objects"; instance resolution picks the body).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Target {
+pub(crate) enum Target {
     /// This fn's body: a free fn, an impl's member, or, for a trait's method on a concrete
     /// receiver, the selected impl's method (or the trait's provided one it does not override).
     Body(ItemKey),
@@ -2756,7 +2755,7 @@ pub enum Target {
 
 /// What the call of `item` at `args` (in `ground`, the calling body's checked types) runs, in
 /// the calling body's world `scope`; the fills the selection needs are made on the way.
-pub fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,scope: &BodyScope<'_>, owner: ItemKey, item: ItemKey, args: tc::List, ground: &mut tc::PortableTys<'_>) -> Result<Target, CheckFail> {
+pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,scope: &BodyScope<'_>, owner: ItemKey, item: ItemKey, args: tc::List, ground: &mut tc::PortableTys<'_>) -> Result<Target, CheckFail> {
     if r.store.ctors.contains_key(&item) {
         return Ok(Target::Ctor(item));
     }
@@ -2929,7 +2928,7 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
     item: ItemKey,
     module: LibKey,
     args: &[tc::PTy],
-    output: blaze_own::Alloc<'a>,
+    _output: blaze_own::Alloc<'a>,
     scratch: blaze_own::Alloc<'_>,
 ) -> Result<Option<(ItemKey, OwnedVec<'a, tc::PTy>)>, CheckFail> {
     // The existing type copier requires a static-backed destination. Its traversal buffers
@@ -3038,7 +3037,7 @@ fn copy_trait<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: ItemKey
 /// has no upvars yet). A capture by `&` is `Copy` and by `&mut` is not, with nothing to read.
 /// A closure of another body, or one whose types hold a parameter, is asked at its instance,
 /// where no record is made: the build refuses it by the record it missed.
-pub fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, scope: &BodyScope<'_>, owner: ItemKey, c: &mut tc::Checked<'_>, args: tc::List) -> Result<(), CheckFail> {
+pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, scope: &BodyScope<'_>, owner: ItemKey, c: &mut tc::Checked<'_>, args: tc::List) -> Result<(), CheckFail> {
     let shown = |e| CheckFail::Check { owner, error: e };
     let Some(&me) = c.types.view().list(args).map_err(shown)?.first() else { return Ok(()) };
     let tc::PNode::Closure { owner: of, ordinal, .. } = c.types.view().node(me).map_err(shown)? else { return Ok(()) };
@@ -3400,7 +3399,7 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
     // Infrastructure errors (`HeadError::NoText`, `Cfg`, `Filed`) are NEVER swallowed into
     // `anon_failed` so they propagate cleanly and can never poison a cached `AliasGap`.
     let anonymous = |k: LibKey| super::anon::need_key(checker_of(k)) == k;
-    let eval_alloc = r.store.work_alloc();
+    let _eval_alloc = r.store.work_alloc();
     let mut more: OwnedVec<'static, (LibKey, u128, Option<tc::PNode>)> = Vec::new();
     let mut failed: OwnedVec<'static, (LibKey, Box<str>)> = Vec::new();
     let mut infra_err: Option<ConstFail> = None;
@@ -3698,9 +3697,9 @@ pub(super) trait ImplHeads<'n> {
 
 /// Heads lowered (or seeded) between rounds, through `&mut` ([`ImplHeads`]).
 pub(super) struct Lowering<'a, 'n, S> {
-    pub names: S,
-    pub keys: &'a mut Keys,
-    pub store: &'a mut Store<'n>,
+    pub(crate) names: S,
+    pub(crate) keys: &'a mut Keys,
+    pub(crate) store: &'a mut Store<'n>,
 }
 
 impl<'n, S: NamesSource<'n>> ImplHeads<'n> for Lowering<'_, 'n, S> {
@@ -3723,9 +3722,9 @@ impl<'n, S: NamesSource<'n>> ImplHeads<'n> for Lowering<'_, 'n, S> {
 /// ([`ImplHeads`]; world_items.rs `BodyWorld::impl_question`). Each head filed counts in
 /// `Store::imported`, as `store_want`'s does.
 pub(super) struct Importing<'a, 'n> {
-    pub keys: &'a Keys,
-    pub store: &'a Store<'n>,
-    pub seeds: &'n dyn super::tables::seeds::HeadSeed<'n>,
+    pub(crate) keys: &'a Keys,
+    pub(crate) store: &'a Store<'n>,
+    pub(crate) seeds: &'n dyn super::tables::seeds::HeadSeed<'n>,
 }
 
 impl<'n> ImplHeads<'n> for Importing<'_, 'n> {
@@ -3931,7 +3930,7 @@ mod round_cap_tests {
 mod replay_read_tests {
     use super::{ItemKey, Name, Question, merge_read_rows};
     use blaze_own::{Soa, testing::heap};
-    use crate::guarded::OwnedVec;
+
     use blaze_typeck::{ReadList, Shape};
 
     fn reads(rows: &[(Question, u64)]) -> ReadList<'static> {

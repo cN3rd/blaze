@@ -5,7 +5,6 @@
 //! Every stage's refusal is a [`RunError`] naming the function it is about (rule 19); nothing
 //! outside a stage's subset is skipped (rule 3).
 
-use blaze_own::cap::VecCompat;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::alloc::Global;
@@ -29,7 +28,7 @@ use blaze_emit::{Code, EmitError, Isa, Os, Via};
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, LinearGuard};
+use blaze_own::Alloc;
 use blaze_typeck::{
     Adt, CheckError, DiagCode, ExprId, ItemKey, LangItem, List, Mutbl, PNode, PTy, PatId, PortableTys,
     ResolveError,
@@ -252,7 +251,7 @@ pub enum RunError {
 /// The Itanium ABI's entry that starts an unwind (`_Unwind_RaiseException`): a call of it by a
 /// placed function is a stub that stops the run ([`RunError::UnwindRaised`], D91) until each
 /// placed body's unwind entry is registered (run.md piece 11, part C).
-pub const UNWIND_RAISE: &str = "_Unwind_RaiseException";
+pub(crate) const UNWIND_RAISE: &str = "_Unwind_RaiseException";
 
 /// What a run that stubs its refused instances ([`build_stubbed`], then [`ran_built`]) ended with: the program's
 /// status, and how many of the instances it reaches are not built (none of them was called).
@@ -597,7 +596,7 @@ const MOST_HELD_COROUTINES: usize = 4096;
 /// evaluator checked (front2/consts.rs `Consts::closures`) each add their closures here, keyed
 /// by the owner the checker wrote into the closure's type (`BodyView::owner`, writeback.rs).
 /// A closure whose owner did not check has no row: the builder refuses it, naming it.
-pub struct ClosureTable {
+pub(crate) struct ClosureTable {
     tys: PortableTys<'static>,
     rows: CapVec<(ItemKey, u32, Result<(blaze_build::FnTrait, PTy, PTy), BuildError>)>,
 }
@@ -605,7 +604,7 @@ pub struct ClosureTable {
 impl ClosureTable {
     /// An empty table; `alloc` holds its types and its rows for the build or evaluator that
     /// keeps it.
-    pub fn new(alloc: Alloc<'static>) -> ClosureTable {
+    pub(crate) fn new(alloc: Alloc<'static>) -> ClosureTable {
         ClosureTable { tys: PortableTys::new_in(alloc), rows: CapVec::new() }
     }
 
@@ -626,7 +625,7 @@ impl ClosureTable {
     /// parameter count, parents first), under the body's owner. A body whose owner already
     /// has rows (one fn body checked again for each of its const blocks) adds none: one body
     /// is one check, so its facts are the same.
-    pub fn add(&mut self, exec: &CheckedExecBody<'_>, generics: u32, scratch: Alloc<'_>) {
+    pub(crate) fn add(&mut self, exec: &CheckedExecBody<'_>, generics: u32, scratch: Alloc<'_>) {
         let body = &exec.body();
         let checked = exec.checked();
         let owner = body.owner;
@@ -643,7 +642,7 @@ impl ClosureTable {
         }
     }
 
-    pub fn get(&self, owner: ItemKey, ordinal: u32) -> Option<blaze_build::layout::ClosureFacts<'_>> {
+    pub(crate) fn get(&self, owner: ItemKey, ordinal: u32) -> Option<blaze_build::layout::ClosureFacts<'_>> {
         let at = self.rows.binary_search_by_key(&(owner, ordinal), |r| (r.0, r.1)).ok()?;
         let (kind, sig, env) = *self.rows.as_slice().get(at)?.2.as_ref().ok()?;
         Some(blaze_build::layout::ClosureFacts { types: self.tys.view(), kind, sig, env })
@@ -1449,31 +1448,6 @@ pub(crate) fn witness_builtin<P: FrontEnd>(program: &P, item: ItemKey) -> Option
     Some(builtin)
 }
 
-/// What this build of blaze runs today: the closing line of a refusal.
-pub const RUNS_TODAY: &str = "this build of blaze runs a package with no dependencies and no standard library \
-     (`#![no_core]`), in the subset its ladder covers (crates/blaze-cli/tests/ladder/README.md)";
-
-/// Refusals as plain lines, `path:line:col: words` each (positions become lines only here, at
-/// print), then [`RUNS_TODAY`]. The stand-in for the renderer's drawing.
-pub fn plain(files: &[SourceFile<'_>], refusals: &[Refusal]) -> std::string::String {
-    use core::fmt::Write;
-    let mut text = std::string::String::new();
-    for r in refusals {
-        if let Some(sf) = r.file.and_then(|f| files.get(usize::try_from(f).ok()?)) {
-            if let Some(before) = r.place.checked_add(r.start).and_then(|at| sf.text.get(..usize::try_from(at).ok()?)) {
-                let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
-                let col = before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1;
-                let _ = write!(text, "{}:{line}:{col}: ", sf.path);
-            } else {
-                let _ = write!(text, "{}:invalid byte offset {}+{}: ", sf.path, r.place, r.start);
-            }
-        }
-        let _ = writeln!(text, "{}", r.message);
-    }
-    let _ = write!(text, "{RUNS_TODAY}");
-    text
-}
-
 /// How `main` is called, from its signature: `fn main()`, `extern "C" fn main() -> i32`, a C
 /// `extern "C" fn main(argc: i32, argv: *const *const c_char) -> i32`, or bstd's hosted entry.
 fn entry_shape<P: FrontEnd>(program: &P, main: usize) -> Result<Start, RunError> {
@@ -1537,7 +1511,7 @@ fn entry_shape<P: FrontEnd>(program: &P, main: usize) -> Result<Start, RunError>
 
 /// How the program starts: a plain entry, or bstd's hosted entry, given the host's table.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Start {
+pub(crate) enum Start {
     Plain(Entry),
     Hosted,
     /// A C `main(argc, argv)`: called with the run's argument vector ([`Given::args`]).
@@ -1576,9 +1550,6 @@ pub struct Built {
 type GlobalSlots<T> = CapVec<T>;
 
 fn global_slots<T>() -> GlobalSlots<T> {
-    fn free<T>( slots: CapVec<T>) {
-        {  drop(slots) };
-    }
 
     CapVec::new()
 }
@@ -1643,7 +1614,7 @@ fn static_image<P: FrontEnd>(
     values: &[(ItemKey, DataRecord<Global>)],
     refused: Option<&mut Vec<(Box<str>, Box<str>), Global>>,
 ) -> Result<(Option<StaticImage<Global>>, Option<TlsVars>), RunError> {
-    let alloc = Alloc::global();
+    let _alloc = Alloc::global();
     let mut keys = CapVec::new();
     // `eval_consts`'s records (a front's tabled statics; front2 tables none) and the front end's own
     // (front2's, `static_records`): never both for one front.
@@ -1741,16 +1712,6 @@ pub struct HostTable<'a> {
 }
 
 impl<'a> HostTable<'a> {
-    /// Erase the host types at the wire ABI boundary.
-    ///
-    /// # Safety
-    /// `table` must be a compatible bstd `wire::HostTable` for `owner`. Its callbacks,
-    /// state and exchange buffer must remain valid at stable addresses for 'a.
-    /// Reserve the exchange buffer for this run and ensure all guest access ends
-    /// before the entry returns, including on traps and on other threads.
-    pub unsafe fn new<T, H>(table: &'a T, _owner: &'a H) -> Self {
-        Self { raw: NonNull::from(table).cast(), _borrow: core::marker::PhantomData }
-    }
 }
 
 /// Runs the program of `files` (crate root `root`, package `new`) in this process: its status.
@@ -1893,48 +1854,6 @@ pub fn build_over(names: &blaze_scope::resolve::Names<'_>, files: &[SourceFile<'
     build_with(&mut program, texts.overflow, alloc)
 }
 
-/// `blaze run`'s first question of the program of `files` (crate root `root`, package `new`,
-/// built with the profile's `panic`): WHICH START it has, as the launcher's form
-/// ([`special::EntryForm`]), from the cheapest facts that decide it, before any body is
-/// lowered, checked or built. Every program runs in the launcher's child (run.md, "Every
-/// program runs in the child"); the form says how the child starts its entry.
-///
-/// One rule, [`crate::front2::program::start_of`] (through [`entry_start_of`]), so the run and
-/// the build cannot disagree:
-/// - the package's edition alone, first: a blaze edition's `std` is bstd, which links no
-///   `#[lang = "start"]` (start.rs `may_link_lang_start`), and its root's `fn main` is always
-///   expanded by `bstd::main` into the exported hosted entry (D104), so its form is
-///   [`special::EntryForm::Hosted`] with no file read and no name resolved (a root that exports
-///   none is refused by the walk's roots, `Front2Refusal::NoHostedStart`, never started);
-/// - otherwise the program's names, resolved as the run resolves them, and [`entry_start_of`]
-///   over them: crate 0's items (its exports), its root's attributes, the linked crates' lang
-///   rows, and for a Rust start `main`'s head (its return type is `lang_start`'s `T`).
-///
-/// `alloc` is the caller's, handed down from its entry: the names live in it for the call.
-pub fn entry_start(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, panic: Panic, alloc: Alloc<'static>) -> Result<special::EntryForm, RunError> {
-    let edition = edition::PackageEdition::of_manifest(new.edition).map_err(|_| RunError::Edition { written: new.edition.into() })?;
-    if !crate::front2::start::may_link_lang_start(crate::crates::program_implicit(edition).std) {
-        return Ok(special::EntryForm::Hosted);
-    }
-    let tc = crate::library_set::toolchain_for(files, root, new, panic, alloc)?;
-    let texts = ProgramTexts::new(files, root, new, &tc, panic)?;
-    let user = texts.user();
-    let frame = infer_frame()?;
-    let erased = blaze_own::Erased::new(&frame);
-    let inputs = Inputs::new(&user, &tc).map_err(RunError::Crates)?;
-    let crates = inputs.crates();
-    let names = inputs.resolve(&crates, erased.bump()).map_err(|e| RunError::Names { shown: std::format!("{e}").into_boxed_str() })?;
-    Ok(entry_start_of(&names, &frame, alloc, alloc)?.form)
-}
-
-/// The run's roots over any names source (run/special.rs [`special::roots`]): `blaze run`'s
-/// parent asks it over the names RECORDS with nothing solved (D124), [`entry_start`] over the
-/// solved names. `frame` and `tables` hold the head store `main`'s head is lowered in (for a
-/// Rust start); `alloc` holds the roots.
-pub fn entry_start_of<'n, 'a, S: crate::front2::source::NamesSource<'n>>(names: S, frame: &'n blaze_mem::Frame, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<special::Roots, RunError> {
-    special::roots(names, frame, tables, alloc).map_err(RunError::Roots)
-}
-
 /// [`build_over`] for a run that starts although some reached function cannot be built: a
 /// function not yet compiled is a stub (docs/plan/design/bottom.md, section 11), and the
 /// first call of a stub whose function blaze cannot build stops the program AT THAT CALL with
@@ -1983,43 +1902,6 @@ pub fn build_with<P: FrontEnd>(program: &mut P, overflow: OverflowChecks, alloc:
     build_from(program, None, None, plan, alloc)?.ok_or(RunError::NoMain)
 }
 
-/// Instantiate a checked, constant-free generic leaf with nominal types published
-/// by the comptime resolver. The caller supplies the ground substitution explicitly
-/// until front2 can resolve these type applications in source.
-#[cfg(feature = "testing")]
-pub fn build_nominal_instance(
-    program: &mut Front2Program<'_>,
-    row: usize,
-    subst: &mut Subst<'_, '_>,
-    types: &blaze_build::comptime_type::ComptimeTypes<'_>,
-    alloc: Alloc<'static>,
-) -> Result<blaze_build::Built<Alloc<'static>>, RunError> {
-    let mut checked = program.check_all()?;
-    let result = (|| {
-        let done = checked.get(row).and_then(Option::as_ref).ok_or_else(|| missing_row(row))?;
-        let exec = published_exec(program, row, done)?;
-        let signature = program.sig(row).ok_or_else(|| missing_row(row))?;
-        let langs = BackLangs::of(program)?;
-        let bodies = Bodies {
-            target: native_target(isa()),
-            checked: &checked,
-            closures: ClosureTable::of(program, &checked, alloc)?,
-            coroutines: crate::front2::coroutines::Coroutines::of(program, &checked, alloc),
-            const_at: crate::front2::const_at::ConstTable::new_in(alloc),
-            overflow: OverflowChecks::Off,
-            ub: IN_PROCESS_UB,
-            panic: Panic::Abort,
-            alloc,
-        };
-        let front = FrontAdts(&*program, row, &[], &langs, &bodies);
-        let facts = blaze_build::comptime_type::ComptimeAdts::new(&front, types);
-        blaze_build::build(&exec.body(), exec.checked(), &signature, subst, &facts, alloc)
-            .map_err(|error| map_step_build_error(program, row, error))
-    })();
-    program.restore_checked(&mut checked);
-    result
-}
-
 /// Builds one test row of a whole-program suite ([`crate::front2::program::suite::SuiteEntry`]):
 /// either the test fn directly (`Direct`, `Entry::Unit`) or its test report shim (`Report`,
 /// `Entry::I32`, calling `test()` then `<R as Termination>::report`, returning the `ExitCode` byte).
@@ -2048,7 +1930,7 @@ const IN_PROCESS_UB: blaze_build::UbChecks = blaze_build::UbChecks::Off;
 /// statics are data, not records here: placed by the launcher's piece.
 /// The walk's overflow setting and panic strategy are the ones the records are keyed by
 /// (`records.builder`): the key is where the record path's strategy lives.
-pub fn build_records<P: FrontEnd>(program: &mut P, records: &mut crate::code_records::RecordRun<'_>, alloc: Alloc<'static>) -> Result<(), RunError> {
+pub(crate) fn build_records<P: FrontEnd>(program: &mut P, records: &mut crate::code_records::RecordRun<'_>, alloc: Alloc<'static>) -> Result<(), RunError> {
     let overflow = records.builder.settings.overflow_checks;
     let panic = crate::panic_strategy::of_strategy(records.builder.settings.panic);
     let ub = blaze_build::UbChecks::of_debug_assertions(records.builder.settings.debug_assertions);
@@ -2123,7 +2005,7 @@ pub fn build_records_for_unit(
 pub struct SurveyCounts {
     pub built: usize,
     pub tried: usize,
-    pub no_instance: Vec<Box<str>, Global>,
+    pub(crate) no_instance: Vec<Box<str>, Global>,
 }
 
 /// What the back half builds of a program, never run: EVERY clean fn, not only what the entry
@@ -2246,7 +2128,7 @@ fn callee_refusal<P: FrontEnd>(program: &P, function: Named, at: List, callee: I
 
 /// Why a vtable was not made, named.
 #[derive(Debug)]
-pub enum VtableFail {
+pub(crate) enum VtableFail {
     /// The object trait's shape: no facts for a trait on its supertrait tree, or too large.
     Shape(blaze_build::vtable::VtableError),
     /// The concrete type's size and alignment.
@@ -4009,7 +3891,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
             counts.built = self.bodies.len();
             counts.tried = self.reached.instances.len();
             let mut met = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc);
-            { let alloc = self.alloc;
+            { let _alloc = self.alloc;
                 for instance in &self.reached.instances {
                     met.0.insert(instance.item);
                 }
@@ -4418,9 +4300,9 @@ mod missing_record_retry_tests {
     use core::cell::RefCell;
 
     use super::{
-        Abi, Alloc, BuildError, CapVec, Checked, ContentId, Covariant, DataRecord, FnLang,
+        Abi, Alloc, BuildError, CapVec, Checked, ContentId, DataRecord, FnLang,
         Front2Program, Global, Inputs, Instance, NewFront, OverflowChecks, ProgramTexts,
-        RunError, SourceFile, StaticItem, VtableKey, VtableRef, build_with, guard, infer_frame,
+        RunError, SourceFile, StaticItem, VtableKey, VtableRef, build_with, infer_frame,
         isa, make_one,
     };
     use crate::seam::{CheckedBodies, FnFacts, FrontEnd, LangRefusal};

@@ -20,14 +20,12 @@
 //! The core is sans-IO: [`AdtFactsInput`] is filled by the driver (borrows.rs
 //! `adt_facts_of`), then [`AdtFactsInput::solve`] makes the [`AdtFactsTable`].
 
-use crate::guarded::OwnedVec;
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;
 use blaze_typeck as tc;
 use tc::{ContentHash, StableHasher};
 use tc::regions::{Arity, Region};
 
-use crate::guarded::{Covariant, guard};
 
 use super::adt_outlives::{Mode, OutlivesBuf, OutlivesRefusal, Required, Requirements, declared, requirements_of};
 use super::adt_variance::{AdtLang, LaidError, LaidNode, Solving, VarianceOf, VarianceRefusal, constrain_field, lang_variances, lay_out};
@@ -36,14 +34,14 @@ use super::borrows_unmade::AdtUnmade;
 
 /// The version of the facts' form and rules: in every domain below, so a change of either
 /// moves every digest.
-pub const ADT_FACTS_VERSION: u32 = 5;
+pub(crate) const ADT_FACTS_VERSION: u32 = 5;
 
 /// The `detail` of a `BorrowAdt` read row that says an ADT's head was read by the group
 /// computation (detail 0 is borrow_reads.rs `adt_read`'s).
-pub const ADT_FACTS_DETAIL: u64 = 7;
+pub(crate) const ADT_FACTS_DETAIL: u64 = 7;
 
 /// The most ADTs one table is computed over (rule 18): more is a typed refusal of the rest.
-pub const MOST_ADTS: usize = 1 << 14;
+pub(crate) const MOST_ADTS: usize = 1 << 14;
 
 const INPUT_DOMAIN: &str = "blaze-ladder front2 adt facts input v3";
 const GROUP_DOMAIN: &str = "blaze-ladder front2 adt facts group v3";
@@ -51,7 +49,7 @@ const RESULT_DOMAIN: &str = "blaze-ladder front2 adt facts result v3";
 
 /// Why an ADT has no facts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AdtFactsRefusal {
+pub(crate) enum AdtFactsRefusal {
     /// Its head was not made.
     Unmade(AdtUnmade),
     /// A field's region column, or its clauses' regions, were not read.
@@ -110,7 +108,7 @@ enum DeclKind<'s> {
 /// fields with [`AdtFactsInput::field`] (a lang ADT gets none) and its declared bounds with
 /// [`AdtFactsInput::declared_type`] and [`AdtFactsInput::declared_region`]; or
 /// [`AdtFactsInput::refused`].
-pub struct AdtFactsInput<'s, 'a> {
+pub(crate) struct AdtFactsInput<'s, 'a> {
     rows: Vec<InRow>,
     declared: Vec<Solving>,
     fields: Vec<FieldIn<'s>>,
@@ -120,7 +118,7 @@ pub struct AdtFactsInput<'s, 'a> {
 }
 
 impl<'s, 'a> AdtFactsInput<'s, 'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
         AdtFactsInput {
             rows: Vec::new(),
             declared: Vec::new(),
@@ -132,7 +130,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     }
 
     /// Begins ADT `key`: `lifetimes` lifetime parameters, `generics` others, `lang`.
-    pub fn adt(&mut self, key: u128, lang: AdtLang, lifetimes: u32, generics: u32) {
+    pub(crate) fn adt(&mut self, key: u128, lang: AdtLang, lifetimes: u32, generics: u32) {
         let mut h = StableHasher::new(INPUT_DOMAIN);
         h.u32(ADT_FACTS_VERSION);
         h.u128(key);
@@ -150,7 +148,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     }
 
     /// ADT `key` has no facts, for `why`.
-    pub fn refused(&mut self, key: u128, why: AdtFactsRefusal) {
+    pub(crate) fn refused(&mut self, key: u128, why: AdtFactsRefusal) {
         let mut h = StableHasher::new(INPUT_DOMAIN);
         h.u32(ADT_FACTS_VERSION);
         h.u128(key);
@@ -198,7 +196,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
 
     /// The next field of the ADT begun last: its type `ty` and column `col` (or why the column
     /// was not read), laid by the one region counter's `arity`.
-    pub fn field<F: Arity + ?Sized>(&mut self, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: Result<&'s [Region], tc::region_facts::RegionsUnread>) {
+    pub(crate) fn field<F: Arity + ?Sized>(&mut self, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: Result<&'s [Region], tc::region_facts::RegionsUnread>) {
         if self.last_refused(false) {
             return;
         }
@@ -217,7 +215,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// A declared `subject: region` of the ADT begun last (its head's clause, `Outlives::Type`),
     /// the subject's type `ty` and column `col` as its clause column lays them. One that cannot
     /// be laid refuses the ADT's requirements, not its variances.
-    pub fn declared_type<F: Arity + ?Sized>(&mut self, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: Result<&'s [Region], tc::region_facts::RegionsUnread>, region: Region) {
+    pub(crate) fn declared_type<F: Arity + ?Sized>(&mut self, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: Result<&'s [Region], tc::region_facts::RegionsUnread>, region: Region) {
         if self.last_refused(true) {
             return;
         }
@@ -234,7 +232,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     }
 
     /// The ADT begun last has no requirements, for `why` (a declared bound not read).
-    pub fn outlives_refused(&mut self, why: AdtFactsRefusal) {
+    pub(crate) fn outlives_refused(&mut self, why: AdtFactsRefusal) {
         let Some(row) = self.rows.last_mut() else { return };
         if row.orefused.is_none() {
             row.input.tag(0xfb);
@@ -244,7 +242,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     }
 
     /// A declared `'long: 'short` of the ADT begun last.
-    pub fn declared_region(&mut self, long: Region, short: Region) {
+    pub(crate) fn declared_region(&mut self, long: Region, short: Region) {
         if self.last_refused(true) {
             return;
         }
@@ -325,7 +323,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     }
 
     /// The facts of every ADT given.
-    pub fn solve(mut self) -> AdtFactsTable {
+    pub(crate) fn solve(mut self) -> AdtFactsTable {
         self.solve_asserted()
     }
 
@@ -771,14 +769,14 @@ struct FactsRow {
 }
 
 /// The facts of a set of ADTs, by checker key: a record of the computation, read in place.
-pub struct AdtFactsTable {
+pub(crate) struct AdtFactsTable {
     rows: Vec<FactsRow>,
     variances: Vec<Solving>,
     params: Vec<(u32, Region)>,
     regions: Vec<(Region, Region)>,
 }
 
-impl<'a> AdtFactsTable {
+impl AdtFactsTable {
     fn row(&self, adt: u128) -> Option<&FactsRow> {
         let at = self.rows.binary_search_by_key(&adt, |r| r.key).ok()?;
         self.rows.as_slice().get(at)
@@ -786,7 +784,7 @@ impl<'a> AdtFactsTable {
 
     /// The variance of each of `adt`'s parameters, lifetimes first then its other generics in
     /// order; `None` where its facts were refused or not given.
-    pub fn variances(&self, adt: u128) -> Option<&[Solving]> {
+    pub(crate) fn variances(&self, adt: u128) -> Option<&[Solving]> {
         let r = self.row(adt)?;
         match r.state {
             RowState::Made => self.variances.as_slice().get(usize::try_from(r.at.0).ok()?..usize::try_from(r.at.1).ok()?),
@@ -796,7 +794,7 @@ impl<'a> AdtFactsTable {
 
     /// `adt`'s outlives requirements, declared and inferred, in its own numbering; `None`
     /// where they were refused or not given.
-    pub fn outlives(&self, adt: u128) -> Option<Requirements<'_>> {
+    pub(crate) fn outlives(&self, adt: u128) -> Option<Requirements<'_>> {
         let r = self.row(adt)?;
         match r.ostate {
             RowState::Made => {
@@ -812,7 +810,7 @@ impl<'a> AdtFactsTable {
 
     /// Why `adt` has no variances, then why it has no requirements (`None`: it has them, or
     /// was not given).
-    pub fn refused(&self, adt: u128) -> (Option<AdtFactsRefusal>, Option<AdtFactsRefusal>) {
+    pub(crate) fn refused(&self, adt: u128) -> (Option<AdtFactsRefusal>, Option<AdtFactsRefusal>) {
         let Some(r) = self.row(adt) else { return (None, None) };
         let why = |s: RowState| match s {
             RowState::Refused(why) => Some(why),
@@ -821,14 +819,9 @@ impl<'a> AdtFactsTable {
         (why(r.state), why(r.ostate))
     }
 
-    /// The result digest of `adt`'s facts.
-    pub fn digest(&self, adt: u128) -> Option<u64> {
-        self.row(adt).map(|r| r.result)
-    }
-
     /// Every ADT the computation read, by key, and its input digest: one `BorrowAdt` row of
     /// detail [`ADT_FACTS_DETAIL`] each (rule 21).
-    pub fn reads(&self) -> impl Iterator<Item = (u128, u64)> + '_ {
+    pub(crate) fn reads(&self) -> impl Iterator<Item = (u128, u64)> + '_ {
         self.rows.iter().map(|r| (r.key, r.input))
     }
 
@@ -836,7 +829,7 @@ impl<'a> AdtFactsTable {
     /// over `col` in the fn's numbering: every reference's and every ADT's requirements
     /// anywhere in it, `'static` included, into `out`. An ADT it names whose requirements are
     /// not known refuses the whole answer, by name.
-    pub fn implied(&self, laid: &[LaidNode], col: &[Region], out: &mut OutlivesBuf) -> Result<(), OutlivesRefusal> {
+    pub(crate) fn implied(&self, laid: &[LaidNode], col: &[Region], out: &mut OutlivesBuf) -> Result<(), OutlivesRefusal> {
         requirements_of(laid, col, Mode::Fn, self, out)
     }
 
@@ -883,7 +876,7 @@ impl Required for AdtFactsTable {
 
 /// Why a fn's implied bounds are not known: none are then assumed beyond its declared ones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImpliedRefusal {
+pub(crate) enum ImpliedRefusal {
     /// A signature's or an impl header's column was not read.
     Regions(tc::region_facts::RegionsUnread),
     /// Its type could not be laid over its column.
@@ -897,7 +890,7 @@ pub enum ImpliedRefusal {
 /// type, the trait reference), each laid over its column in the fn's numbering. Filled before
 /// the ADT facts are computed ([`ImpliedInput::adts`] names the ADTs they need), then answered
 /// by [`ImpliedInput::solve`].
-pub struct ImpliedInput<'a> {
+pub(crate) struct ImpliedInput<'a> {
     laid: Vec<LaidNode>,
     cols: Vec<Region>,
     /// Each piece: its range in `laid`, its range in `cols`.
@@ -911,12 +904,12 @@ pub struct ImpliedInput<'a> {
 
 /// The `detail` of the `BorrowHead` row of what the implied bounds read of an item (its
 /// signature's or impl header's types over their columns): [`ImpliedInput::reads`].
-pub const IMPLIED_DETAIL: u64 = 8;
+pub(crate) const IMPLIED_DETAIL: u64 = 8;
 
 const IMPLIED_DOMAIN: &str = "blaze-ladder front2 implied v1";
 
 impl<'a> ImpliedInput<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
         ImpliedInput {
             laid: Vec::new(),
             cols: Vec::new(),
@@ -929,7 +922,7 @@ impl<'a> ImpliedInput<'a> {
 
     /// A type the fn assumes well-formed whose column was not read, of item `who`: the
     /// answer's refusal.
-    pub fn unread(&mut self, who: u128, u: tc::region_facts::RegionsUnread) {
+    pub(crate) fn unread(&mut self, who: u128, u: tc::region_facts::RegionsUnread) {
         let at = self.who(who);
         let Some((_, h)) = self.whos.as_mut_slice().get_mut(at) else {
             self.refused = Some(ImpliedRefusal::Regions(u));
@@ -957,7 +950,7 @@ impl<'a> ImpliedInput<'a> {
     }
 
     /// One type the fn assumes well-formed, read of item `who`: `ty` over `col`.
-    pub fn piece<F: Arity + ?Sized>(&mut self, who: u128, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: &[Region]) {
+    pub(crate) fn piece<F: Arity + ?Sized>(&mut self, who: u128, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: &[Region]) {
         let at = self.who(who);
         let Some((_, h)) = self.whos.as_mut_slice().get_mut(at) else {
             self.refused = Some(ImpliedRefusal::Laid(LaidError::Bound { ty }));
@@ -981,12 +974,12 @@ impl<'a> ImpliedInput<'a> {
     /// Each item a piece was read of, and the digest of what was read: one `BorrowHead` row
     /// of detail [`IMPLIED_DETAIL`] each (rule 21). The ADTs' requirements are the table's
     /// rows ([`AdtFactsTable::reads`]).
-    pub fn reads(&self) -> impl Iterator<Item = (u128, u64)> + '_ {
+    pub(crate) fn reads(&self) -> impl Iterator<Item = (u128, u64)> + '_ {
         self.whos.iter().map(|&(k, h)| (k, h.finish()))
     }
 
     /// The ADTs the pieces name: the roots the ADT facts must be computed for.
-    pub fn adts(&self) -> impl Iterator<Item = u128> + '_ {
+    pub(crate) fn adts(&self) -> impl Iterator<Item = u128> + '_ {
         use tc::PNode as N;
         self.laid.iter().filter_map(|n| match n.node {
             N::Adt(k, _) => Some(k.0),
@@ -999,7 +992,7 @@ impl<'a> ImpliedInput<'a> {
     }
 
     /// The bounds the pieces imply, by `table`'s requirements, into `out` (cleared first).
-    pub fn solve(&self, table: &AdtFactsTable, out: &mut OutlivesBuf) -> Result<(), ImpliedRefusal> {
+    pub(crate) fn solve(&self, table: &AdtFactsTable, out: &mut OutlivesBuf) -> Result<(), ImpliedRefusal> {
         out.clear();
         if let Some(why) = self.refused {
             return Err(why);
@@ -1023,7 +1016,7 @@ struct Groups {
 
 const UNSEEN: u32 = u32::MAX;
 
-fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option<Groups> {
+fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], _alloc: Alloc<'a>) -> Option<Groups> {
     let n = edge_at.len();
     let mut index = Vec::from_iter(core::iter::repeat_n(UNSEEN, n));
     let mut low = Vec::from_iter(core::iter::repeat_n(0u32, n));

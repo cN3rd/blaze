@@ -10,7 +10,8 @@
 //! main.rs `close` prints one line a cause and kind ([`lines`]) and fails the command.
 
 use blaze_drive::Kind;
-use blaze_mem::{Frame, Tag};
+#[cfg(test)]
+use blaze_mem::Frame;
 use blaze_run::guarded::GuardedVec;
 
 use crate::CliError;
@@ -45,6 +46,7 @@ pub(crate) fn keep<'f>(
     Ok(())
 }
 
+#[cfg(test)]
 /// Each (cause, kind)'s line over `tasks`, in cause order, handed to `each` (the caller prints
 /// it as a note): "not checked because <cause> failed: N <kind> task(s)". Returns how many
 /// tasks were not run.

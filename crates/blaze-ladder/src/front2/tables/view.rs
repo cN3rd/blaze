@@ -42,7 +42,7 @@ pub struct BodyHeadFacts<'s, 't, S> {
 }
 
 impl<'s, 't, 'n, S: NamesSource<'n>> BodyHeadFacts<'s, 't, S> {
-    pub fn new(store: &'s Store<'t>, names: S) -> Self {
+    pub(crate) fn new(store: &'s Store<'t>, names: S) -> Self {
         Self { store, names }
     }
 
@@ -62,12 +62,12 @@ impl<'s, 't, 'n, S: NamesSource<'n>> BodyHeadFacts<'s, 't, S> {
         }
     }
 
-    pub fn adt(self, key: blaze_typeck::ItemKey) -> Option<&'s AdtRow> {
+    pub(crate) fn adt(self, key: blaze_typeck::ItemKey) -> Option<&'s AdtRow> {
         self.read(key);
         self.store.adts.get(&key)
     }
 
-    pub fn marks(self, lib: ItemKey) -> Option<CoherenceMarks> {
+    pub(crate) fn marks(self, lib: ItemKey) -> Option<CoherenceMarks> {
         let key = checker_of(lib);
         self.read(key);
         self.store.adt_declarations.get(&key).map(|decl| decl.marks).or_else(|| self.store.maps.traits.get(&lib).map(|row| row.marks))
@@ -75,7 +75,7 @@ impl<'s, 't, 'n, S: NamesSource<'n>> BodyHeadFacts<'s, 't, S> {
 
     /// Type and const parameter count (including `Self`), and whether every parameter
     /// after `Self` defaults to it. A bare impl path uses those defaults.
-    pub fn trait_parameters(self, lib: ItemKey) -> Option<(u32, bool)> {
+    pub(crate) fn trait_parameters(self, lib: ItemKey) -> Option<(u32, bool)> {
         self.read(checker_of(lib));
         self.store.maps.traits.get(&lib).map(|head| (head.generics, head.all_self_defaults))
     }
@@ -116,7 +116,7 @@ impl<'t, 'n> Tables<'t, 'n> {
     }
 
     /// The crates whose lang rows name the lang items.
-    pub fn lang_crates(self) -> &'n [usize] {
+    pub(crate) fn lang_crates(self) -> &'n [usize] {
         self.lang_crates
     }
 
@@ -126,7 +126,7 @@ impl<'t, 'n> Tables<'t, 'n> {
     }
 
     /// Where the view puts its reads.
-    pub fn reads(self) -> &'t dyn ReadSink {
+    pub(crate) fn reads(self) -> &'t dyn ReadSink {
         self.reads
     }
 

@@ -2,7 +2,7 @@
 
 /// Execution tier for a JIT compilation worker.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum JitTier {
+pub(crate) enum JitTier {
     Jit,
     Opt,
 }
@@ -25,7 +25,7 @@ fn stored_str(bytes: &[u8], len: usize) -> &str {
 
 /// The command whose build this is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Command {
+pub(crate) enum Command {
     Build,
     Check,
     Run,
@@ -35,7 +35,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const fn word(self) -> &'static str {
+    pub(crate) const fn word(self) -> &'static str {
         match self {
             Command::Build | Command::Other => "build",
             Command::Check => "check",
@@ -46,42 +46,40 @@ impl Command {
 }
 
 /// Maximum build phases shown in the pipeline bar.
-pub const MAX_PHASES: usize = 10;
+pub(crate) const MAX_PHASES: usize = 10;
 /// Maximum crates (active + blocked frontier) kept in a [`DashboardSnapshot`].
-pub const MAX_CRATES: usize = 24;
+pub(crate) const MAX_CRATES: usize = 24;
 /// Maximum active worker lanes kept in a [`DashboardSnapshot`].
-pub const MAX_WORKERS: usize = 64;
+pub(crate) const MAX_WORKERS: usize = 64;
 /// Maximum slowest items shown in the bottom strip.
-pub const MAX_SLOWEST: usize = 8;
+pub(crate) const MAX_SLOWEST: usize = 8;
 /// Maximum UTF-8 bytes for a phase name.
-pub const PHASE_NAME_BYTES: usize = 24;
+pub(crate) const PHASE_NAME_BYTES: usize = 24;
 /// Maximum UTF-8 bytes for a crate name.
-pub const CRATE_NAME_BYTES: usize = 48;
-/// Maximum UTF-8 bytes for a wait-reason target (`build.rs(...)` / `dep(...)`).
-pub const WAIT_DETAIL_BYTES: usize = 48;
+pub(crate) const CRATE_NAME_BYTES: usize = 48;
 /// Maximum UTF-8 bytes for a worker task label.
-pub const WORKER_LABEL_BYTES: usize = 96;
+pub(crate) const WORKER_LABEL_BYTES: usize = 96;
 /// Maximum UTF-8 bytes for a slowest-item label.
-pub const SLOW_LABEL_BYTES: usize = 64;
+pub(crate) const SLOW_LABEL_BYTES: usize = 64;
 /// Maximum UTF-8 bytes for an optional live viewer URL.
-pub const URL_BYTES: usize = 96;
+pub(crate) const URL_BYTES: usize = 96;
 /// Maximum UTF-8 bytes for an optional top root-cause hint.
-pub const ROOT_CAUSE_BYTES: usize = 96;
+pub(crate) const ROOT_CAUSE_BYTES: usize = 96;
 
 /// Stack-allocated UTF-8 string of at most `N` bytes (`N <= 255`), zero-padded so derived
 /// `PartialEq`/`Eq` is exact.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FixedStr<const N: usize> {
+pub(crate) struct FixedStr<const N: usize> {
     bytes: [u8; N],
     len: u8,
 }
 
 impl<const N: usize> FixedStr<N> {
     /// Empty string constant.
-    pub const EMPTY: Self = Self { bytes: [0; N], len: 0 };
+    pub(crate) const EMPTY: Self = Self { bytes: [0; N], len: 0 };
 
     /// Copies the longest valid UTF-8 prefix of `src` that fits in `N` bytes (capped at 255).
-    pub fn new(src: &str) -> Self {
+    pub(crate) fn new(src: &str) -> Self {
         let mut out = Self::EMPTY;
         let len = copy_prefix(&mut out.bytes, src, usize::from(u8::MAX));
         out.len = u8::try_from(len).unwrap_or(0);
@@ -89,7 +87,7 @@ impl<const N: usize> FixedStr<N> {
     }
 
     /// Borrowed UTF-8 slice.
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         stored_str(&self.bytes, usize::from(self.len))
     }
 
@@ -98,7 +96,7 @@ impl<const N: usize> FixedStr<N> {
     }
 
     /// Whether zero bytes are stored.
-    pub const fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.len == 0
     }
 }
@@ -117,25 +115,24 @@ impl<const N: usize> fmt::Display for FixedStr<N> {
 
 /// Lifecycle state of one build phase in the pipeline bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PhaseState {
+pub(crate) enum PhaseState {
     Done,
     Active,
-    Blocked,
     Pending,
 }
 
 /// Progress of one pipeline phase (`fetch`, `build.rs`, `names`, `bodies`, `codegen`, `link`...).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PhaseProgress {
-    pub name: FixedStr<PHASE_NAME_BYTES>,
-    pub state: PhaseState,
-    pub done: u32,
-    pub total: u32,
-    pub elapsed_ms: u64,
+pub(crate) struct PhaseProgress {
+    pub(crate) name: FixedStr<PHASE_NAME_BYTES>,
+    pub(crate) state: PhaseState,
+    pub(crate) done: u32,
+    pub(crate) total: u32,
+    pub(crate) elapsed_ms: u64,
 }
 
 impl PhaseProgress {
-    pub const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         name: FixedStr::EMPTY,
         state: PhaseState::Pending,
         done: 0,
@@ -143,7 +140,7 @@ impl PhaseProgress {
         elapsed_ms: 0,
     };
 
-    pub fn new(name: &str, state: PhaseState, done: u32, total: u32, elapsed_ms: u64) -> Self {
+    pub(crate) fn new(name: &str, state: PhaseState, done: u32, total: u32, elapsed_ms: u64) -> Self {
         Self { name: FixedStr::new(name), state, done, total, elapsed_ms }
     }
 }
@@ -156,55 +153,32 @@ impl Default for PhaseProgress {
 
 /// Why a frontier crate is waiting rather than actively compiling.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum WaitReason {
+pub(crate) enum WaitReason {
     /// Actively executing; not blocked.
     #[default]
     None,
-    /// Blocked on an external `build.rs` script (`← build.rs(<name>)`).
-    BuildScript(FixedStr<WAIT_DETAIL_BYTES>),
-    /// Blocked on an upstream crate dependency (`← dep(<name>)`).
-    Dep(FixedStr<WAIT_DETAIL_BYTES>),
-    /// Blocked on a proc-macro crate (`← proc-mac(<name>)`).
-    ProcMacro(FixedStr<WAIT_DETAIL_BYTES>),
-    /// Blocked on fetching source (`← fetch(<name>)`).
-    Fetch(FixedStr<WAIT_DETAIL_BYTES>),
 }
 
 impl WaitReason {
-    pub fn build_script(detail: &str) -> Self {
-        Self::BuildScript(FixedStr::new(detail))
-    }
 
-    pub fn dep(detail: &str) -> Self {
-        Self::Dep(FixedStr::new(detail))
-    }
-
-    pub fn proc_macro(detail: &str) -> Self {
-        Self::ProcMacro(FixedStr::new(detail))
-    }
-
-    pub fn fetch(detail: &str) -> Self {
-        Self::Fetch(FixedStr::new(detail))
-    }
-
-    pub const fn is_blocked(&self) -> bool {
+    pub(crate) const fn is_blocked(&self) -> bool {
         !matches!(self, WaitReason::None)
     }
 }
 
 /// Progress or frontier wait state of one crate in the left pane.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct CrateProgress {
-    pub name: FixedStr<CRATE_NAME_BYTES>,
-    pub done: u32,
-    pub total: u32,
-    pub elapsed_ms: u64,
-    pub active_workers: u16,
-    pub wait: WaitReason,
+pub(crate) struct CrateProgress {
+    pub(crate) name: FixedStr<CRATE_NAME_BYTES>,
+    pub(crate) done: u32,
+    pub(crate) total: u32,
+    pub(crate) elapsed_ms: u64,
+    pub(crate) active_workers: u16,
+    pub(crate) wait: WaitReason,
 }
 
 impl CrateProgress {
-    pub const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         name: FixedStr::EMPTY,
         done: 0,
         total: 0,
@@ -213,7 +187,7 @@ impl CrateProgress {
         wait: WaitReason::None,
     };
 
-    pub fn active(name: &str, done: u32, total: u32, elapsed_ms: u64, active_workers: u16) -> Self {
+    pub(crate) fn active(name: &str, done: u32, total: u32, elapsed_ms: u64, active_workers: u16) -> Self {
         Self {
             name: FixedStr::new(name),
             done,
@@ -222,10 +196,6 @@ impl CrateProgress {
             active_workers,
             wait: WaitReason::None,
         }
-    }
-
-    pub fn blocked(name: &str, elapsed_ms: u64, wait: WaitReason) -> Self {
-        Self { name: FixedStr::new(name), done: 0, total: 0, elapsed_ms, active_workers: 0, wait }
     }
 }
 
@@ -237,22 +207,22 @@ impl Default for CrateProgress {
 
 /// One active worker lane shown in the right pane (or top stacked section in medium mode).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct WorkerLane {
-    pub kind: WorkKind,
-    pub crate_name: FixedStr<CRATE_NAME_BYTES>,
-    pub label: FixedStr<WORKER_LABEL_BYTES>,
-    pub elapsed_ms: u64,
+pub(crate) struct WorkerLane {
+    pub(crate) kind: WorkKind,
+    pub(crate) crate_name: FixedStr<CRATE_NAME_BYTES>,
+    pub(crate) label: FixedStr<WORKER_LABEL_BYTES>,
+    pub(crate) elapsed_ms: u64,
 }
 
 impl WorkerLane {
-    pub const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         kind: WorkKind::Blaze,
         crate_name: FixedStr::EMPTY,
         label: FixedStr::EMPTY,
         elapsed_ms: 0,
     };
 
-    pub fn new(kind: WorkKind, crate_name: &str, label: &str, elapsed_ms: u64) -> Self {
+    pub(crate) fn new(kind: WorkKind, crate_name: &str, label: &str, elapsed_ms: u64) -> Self {
         Self {
             kind,
             crate_name: FixedStr::new(crate_name),
@@ -270,16 +240,16 @@ impl Default for WorkerLane {
 
 /// One slowest completed or running item shown in the bottom strip.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct SlowItem {
-    pub kind: WorkKind,
-    pub label: FixedStr<SLOW_LABEL_BYTES>,
-    pub elapsed_ms: u64,
+pub(crate) struct SlowItem {
+    pub(crate) kind: WorkKind,
+    pub(crate) label: FixedStr<SLOW_LABEL_BYTES>,
+    pub(crate) elapsed_ms: u64,
 }
 
 impl SlowItem {
-    pub const EMPTY: Self = Self { kind: WorkKind::Blaze, label: FixedStr::EMPTY, elapsed_ms: 0 };
+    pub(crate) const EMPTY: Self = Self { kind: WorkKind::Blaze, label: FixedStr::EMPTY, elapsed_ms: 0 };
 
-    pub fn new(kind: WorkKind, label: &str, elapsed_ms: u64) -> Self {
+    pub(crate) fn new(kind: WorkKind, label: &str, elapsed_ms: u64) -> Self {
         Self { kind, label: FixedStr::new(label), elapsed_ms }
     }
 }
@@ -292,50 +262,50 @@ impl Default for SlowItem {
 
 /// Fixed-capacity build progress snapshot carried by [`Step::Dashboard`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct DashboardSnapshot {
+pub(crate) struct DashboardSnapshot {
     /// Concise active verb (`"checking"`, `"building"`, `"linking"`, `"testing"`).
-    pub verb: &'static str,
+    pub(crate) verb: &'static str,
     /// Snapshot elapsed time in milliseconds.
-    pub elapsed_ms: u64,
+    pub(crate) elapsed_ms: u64,
     /// Completed work items so far.
-    pub done: u32,
+    pub(crate) done: u32,
     /// Total planned work items so far.
-    pub total: u32,
+    pub(crate) total: u32,
     /// Upper bound (`0..=100` percent) on rendered progress while downstream phases remain
     /// unplanned; `100` removes the cap.
-    pub progress_cap: u8,
+    pub(crate) progress_cap: u8,
     /// Completed items satisfied from the cache/store.
-    pub cached_count: u32,
+    pub(crate) cached_count: u32,
     /// Currently active worker count.
-    pub active_workers: u16,
+    pub(crate) active_workers: u16,
     /// Total available worker threads/cores (`0` falls back to [`Step::Workers`]).
-    pub total_workers: u16,
+    pub(crate) total_workers: u16,
     /// Current process RSS / memory footprint in bytes (`0` = omitted).
-    pub rss_bytes: u64,
+    pub(crate) rss_bytes: u64,
     /// Peak process RSS / memory footprint in bytes (`0` = omitted).
-    pub peak_rss_bytes: u64,
+    pub(crate) peak_rss_bytes: u64,
     /// Pipeline phases (`0..=MAX_PHASES`).
-    pub phases: [PhaseProgress; MAX_PHASES],
-    pub phase_count: u8,
+    pub(crate) phases: [PhaseProgress; MAX_PHASES],
+    pub(crate) phase_count: u8,
     /// Active and blocked frontier crates (`0..=MAX_CRATES`).
-    pub crates: [CrateProgress; MAX_CRATES],
-    pub crate_count: u8,
+    pub(crate) crates: [CrateProgress; MAX_CRATES],
+    pub(crate) crate_count: u8,
     /// Active worker lanes (`0..=MAX_WORKERS`).
-    pub workers: [WorkerLane; MAX_WORKERS],
-    pub worker_count: u8,
+    pub(crate) workers: [WorkerLane; MAX_WORKERS],
+    pub(crate) worker_count: u8,
     /// Slowest items (`0..=MAX_SLOWEST`).
-    pub slowest: [SlowItem; MAX_SLOWEST],
-    pub slowest_count: u8,
+    pub(crate) slowest: [SlowItem; MAX_SLOWEST],
+    pub(crate) slowest_count: u8,
     /// Diagnostic error count so far.
-    pub errors: u32,
+    pub(crate) errors: u32,
     /// Diagnostic warning count so far.
-    pub warnings: u32,
+    pub(crate) warnings: u32,
     /// Optional live trace viewer URL (empty = omitted).
-    pub viewer_url: FixedStr<URL_BYTES>,
+    pub(crate) viewer_url: FixedStr<URL_BYTES>,
     /// Optional top root-cause / stall hint (empty = omitted).
-    pub top_root_cause: FixedStr<ROOT_CAUSE_BYTES>,
+    pub(crate) top_root_cause: FixedStr<ROOT_CAUSE_BYTES>,
     /// Busy duty cycle of Blaze's worker slots (`CoreUtilization::EMPTY` = omitted).
-    pub core_util: CoreUtilization,
+    pub(crate) core_util: CoreUtilization,
 }
 
 pub(super) fn push_row<T>(rows: &mut [T], count: &mut u8, item: T) -> bool {
@@ -349,7 +319,7 @@ pub(super) fn push_row<T>(rows: &mut [T], count: &mut u8, item: T) -> bool {
 
 impl DashboardSnapshot {
     /// Empty snapshot with `progress_cap = 100` (uncapped).
-    pub const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         verb: "building",
         elapsed_ms: 0,
         done: 0,
@@ -375,51 +345,56 @@ impl DashboardSnapshot {
         core_util: CoreUtilization::EMPTY,
     };
 
-    pub fn push_phase(&mut self, phase: PhaseProgress) -> bool {
+    pub(crate) fn push_phase(&mut self, phase: PhaseProgress) -> bool {
         push_row(&mut self.phases, &mut self.phase_count, phase)
     }
 
-    pub fn push_crate(&mut self, item: CrateProgress) -> bool {
+    pub(crate) fn push_crate(&mut self, item: CrateProgress) -> bool {
         push_row(&mut self.crates, &mut self.crate_count, item)
     }
 
-    pub fn push_worker(&mut self, worker: WorkerLane) -> bool {
+    #[cfg(test)]
+    pub(crate) fn push_worker(&mut self, worker: WorkerLane) -> bool {
         push_row(&mut self.workers, &mut self.worker_count, worker)
     }
 
-    pub fn push_slowest(&mut self, item: SlowItem) -> bool {
+    pub(crate) fn push_slowest(&mut self, item: SlowItem) -> bool {
         push_row(&mut self.slowest, &mut self.slowest_count, item)
     }
 
-    pub fn set_viewer_url(&mut self, url: &str) {
+    #[cfg(test)]
+    pub(crate) fn set_viewer_url(&mut self, url: &str) {
         self.viewer_url = FixedStr::new(url);
     }
 
-    pub fn set_top_root_cause(&mut self, hint: &str) {
+    pub(crate) fn set_top_root_cause(&mut self, hint: &str) {
         self.top_root_cause = FixedStr::new(hint);
     }
 
-    pub fn phases(&self) -> &[PhaseProgress] {
+    pub(crate) fn phases(&self) -> &[PhaseProgress] {
         self.phases.get(..usize::from(self.phase_count)).unwrap_or(&self.phases)
     }
 
-    pub fn crates(&self) -> &[CrateProgress] {
+    #[cfg(test)]
+    pub(crate) fn crates(&self) -> &[CrateProgress] {
         self.crates.get(..usize::from(self.crate_count)).unwrap_or(&self.crates)
     }
 
-    pub fn workers(&self) -> &[WorkerLane] {
+    pub(crate) fn workers(&self) -> &[WorkerLane] {
         self.workers.get(..usize::from(self.worker_count)).unwrap_or(&self.workers)
     }
 
-    pub fn slowest(&self) -> &[SlowItem] {
+    #[cfg(test)]
+    pub(crate) fn slowest(&self) -> &[SlowItem] {
         self.slowest.get(..usize::from(self.slowest_count)).unwrap_or(&self.slowest)
     }
 
-    pub fn viewer_url(&self) -> Option<&str> {
+    #[cfg(test)]
+    pub(crate) fn viewer_url(&self) -> Option<&str> {
         self.viewer_url.nonempty()
     }
 
-    pub fn top_root_cause(&self) -> Option<&str> {
+    pub(crate) fn top_root_cause(&self) -> Option<&str> {
         self.top_root_cause.nonempty()
     }
 }
@@ -431,41 +406,43 @@ impl Default for DashboardSnapshot {
 }
 
 /// Minimum utilization percentage (`5%`) for a core or worker slot to count as active.
-pub const CORE_ACTIVE_THRESHOLD_PCT: u8 = 5;
+pub(crate) const CORE_ACTIVE_THRESHOLD_PCT: u8 = 5;
 
 /// Sliding-window depth (in samples) for [`WorkerDutyTracker`] (8 × ~200–250 ms ≈ 1.6–2.0 s).
-pub const WORKER_DUTY_WINDOW: u8 = 8;
+pub(crate) const WORKER_DUTY_WINDOW: u8 = 8;
 
 /// Fixed-capacity, zero-allocation snapshot of Blaze's worker-slot busy duty cycle.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct CoreUtilization {
+pub(crate) struct CoreUtilization {
     /// Blaze's own per-worker-slot sliding-window busy percentage (`0..=100`).
-    pub worker_busy_pct: [u8; MAX_WORKERS],
+    pub(crate) worker_busy_pct: [u8; MAX_WORKERS],
     /// Number of valid worker slots in `worker_busy_pct` (`0..=MAX_WORKERS`).
-    pub worker_slot_count: u8,
+    pub(crate) worker_slot_count: u8,
 }
 
 impl CoreUtilization {
     /// Empty snapshot with no readings.
-    pub const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         worker_busy_pct: [0; MAX_WORKERS],
         worker_slot_count: 0,
     };
 
+    #[cfg(not(test))]
     /// Builds a snapshot populated from Blaze's per-worker-slot busy percentages (`0..=100`).
-    pub fn from_worker_busy_pct(samples: &[u8]) -> Self {
+    pub(crate) fn from_worker_busy_pct(samples: &[u8]) -> Self {
         let mut out = Self::EMPTY;
         out.set_worker_busy_pct(samples);
         out
     }
 
     /// Replaces Blaze's per-worker-slot busy percentages (clamping each value to `0..=100`).
-    pub fn set_worker_busy_pct(&mut self, samples: &[u8]) {
+    pub(crate) fn set_worker_busy_pct(&mut self, samples: &[u8]) {
         self.worker_slot_count = copy_percentages(&mut self.worker_busy_pct, samples);
     }
 
+    #[cfg(not(test))]
     /// Merges non-empty worker-slot readings from `other`.
-    pub fn merge_from(&mut self, other: &Self) {
+    pub(crate) fn merge_from(&mut self, other: &Self) {
         if other.worker_slot_count > 0 {
             self.set_worker_busy_pct(sample_prefix(
                 &other.worker_busy_pct,
@@ -475,33 +452,36 @@ impl CoreUtilization {
     }
 
     /// Returns worker-slot busy percentages.
-    pub fn active_slice(&self) -> &[u8] {
+    pub(crate) fn active_slice(&self) -> &[u8] {
         sample_prefix(&self.worker_busy_pct, self.worker_slot_count)
     }
 
+    #[cfg(not(test))]
     /// Whether no worker-slot samples are present.
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.active_slice().is_empty()
     }
 
     /// Rounded mean utilization (`0..=100`) across the active slice.
-    pub fn aggregate_pct(&self) -> u8 {
+    pub(crate) fn aggregate_pct(&self) -> u8 {
         mean_pct(self.active_slice())
     }
 
+    #[cfg(not(test))]
     /// Rounded mean busy percentage across Blaze's own worker slots, if tracked.
-    pub fn worker_aggregate_pct(&self) -> Option<u8> {
+    pub(crate) fn worker_aggregate_pct(&self) -> Option<u8> {
         let samples = sample_prefix(&self.worker_busy_pct, self.worker_slot_count);
         (!samples.is_empty()).then(|| mean_pct(samples))
     }
 
     /// Number of cores/slots in the active slice at or above [`CORE_ACTIVE_THRESHOLD_PCT`] (`5%`).
-    pub fn active_count(&self) -> usize {
+    pub(crate) fn active_count(&self) -> usize {
         self.active_slice().iter().filter(|&&p| p >= CORE_ACTIVE_THRESHOLD_PCT).count()
     }
 
+    #[cfg(not(test))]
     /// Peak utilization (`0..=100`) across the active slice.
-    pub fn peak_pct(&self) -> u8 {
+    pub(crate) fn peak_pct(&self) -> u8 {
         self.active_slice().iter().copied().max().unwrap_or(0).min(100)
     }
 }
@@ -541,22 +521,17 @@ pub(super) fn mean_pct(slice: &[u8]) -> u8 {
 /// Stores an 8-tick bitmask per slot so each ~200–250 ms sample yields a smooth `0..=100%`
 /// saturation reading over the trailing ~1.6–2.0 s window even when OS CPU sampling is unavailable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct WorkerDutyTracker {
+pub(crate) struct WorkerDutyTracker {
     history: [u8; MAX_WORKERS],
     slot_count: u8,
     samples: u8,
 }
 
 impl WorkerDutyTracker {
-    pub const EMPTY: Self = Self { history: [0; MAX_WORKERS], slot_count: 0, samples: 0 };
+    pub(crate) const EMPTY: Self = Self { history: [0; MAX_WORKERS], slot_count: 0, samples: 0 };
 
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self::EMPTY
-    }
-
-    /// Records one tick of per-slot busy booleans (`busy.len()` clamped to [`MAX_WORKERS`]).
-    pub fn record_busy(&mut self, busy: &[bool]) {
-        self.record_slots(busy.len(), |i| busy.get(i).copied().unwrap_or(false));
     }
 
     fn record_slots(&mut self, count: usize, busy: impl Fn(usize) -> bool) {
@@ -573,13 +548,13 @@ impl WorkerDutyTracker {
 
     /// Convenience tick when only `(active, total)` worker counts are known: marks slots
     /// `0..active` busy and `active..total` idle.
-    pub fn record_active_count(&mut self, active: usize, total: usize) {
+    pub(crate) fn record_active_count(&mut self, active: usize, total: usize) {
         self.record_slots(total.max(active), |i| i < active);
     }
 
     /// Writes each tracked worker slot's sliding-window busy percentage (`0..=100`) into `out`
     /// and returns the number of valid slots.
-    pub fn write_pct(&self, out: &mut [u8; MAX_WORKERS]) -> u8 {
+    pub(crate) fn write_pct(&self, out: &mut [u8; MAX_WORKERS]) -> u8 {
         let count = usize::from(self.slot_count).min(MAX_WORKERS);
         let denom = u32::from(self.samples);
         if count == 0 || denom == 0 {
@@ -593,13 +568,6 @@ impl WorkerDutyTracker {
         }
         self.slot_count
     }
-
-    /// Builds a [`CoreUtilization`] populated from this tracker's worker-slot busy percentages.
-    pub fn to_utilization(&self) -> CoreUtilization {
-        let mut pcts = [0u8; MAX_WORKERS];
-        let count = self.write_pct(&mut pcts);
-        CoreUtilization::from_worker_busy_pct(sample_prefix(&pcts, count))
-    }
 }
 
 impl Default for WorkerDutyTracker {
@@ -609,20 +577,20 @@ impl Default for WorkerDutyTracker {
 }
 
 /// Minimum cadence for generating grouped activity snapshots.
-pub const RUN_EVERY_MS: u64 = 50;
+pub(crate) const RUN_EVERY_MS: u64 = 50;
 /// Maximum active items rendered per category row (longest-running first).
-pub const MAX_GROUP_ITEMS: usize = 3;
+pub(crate) const MAX_GROUP_ITEMS: usize = 3;
 /// Maximum UTF-8 bytes kept for one active item's label.
-pub const ITEM_LABEL_BYTES: usize = 96;
+pub(crate) const ITEM_LABEL_BYTES: usize = 96;
 /// Maximum UTF-8 bytes kept for the concise stage hint (e.g. `names / bodies`).
-pub const HINT_BYTES: usize = 48;
+pub(crate) const HINT_BYTES: usize = 48;
 /// Number of distinct work categories in [`WorkKind`].
-pub const WORK_KINDS: usize = 4;
+pub(crate) const WORK_KINDS: usize = 4;
 
 /// What kind of work an active task belongs to: separates slow external work
 /// (`build.rs` / C/C++ compiles, crate `fetch`, `proc-macro`) from Blaze itself.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum WorkKind {
+pub(crate) enum WorkKind {
     /// External build script (`build.rs`) and its native C/C++ compiles (`cc`/`c++`/`make`).
     BuildScript = 0,
     /// Downloading or adopting crate sources (`fetch`).
@@ -634,12 +602,9 @@ pub enum WorkKind {
 }
 
 impl WorkKind {
-    /// All categories in display order (external work first so slow `build.rs` stands out).
-    pub const ALL: [WorkKind; WORK_KINDS] =
-        [WorkKind::BuildScript, WorkKind::Fetch, WorkKind::ProcMacro, WorkKind::Blaze];
 
     /// Fixed index in `0..WORK_KINDS`.
-    pub const fn index(self) -> usize {
+    pub(crate) const fn index(self) -> usize {
         match self {
             WorkKind::BuildScript => 0,
             WorkKind::Fetch => 1,
@@ -649,7 +614,7 @@ impl WorkKind {
     }
 
     /// Short display label for this category; `Blaze` takes the current command verb.
-    pub const fn label(self, verb: &'static str) -> &'static str {
+    pub(crate) const fn label(self, verb: &'static str) -> &'static str {
         match self {
             WorkKind::BuildScript => "build.rs",
             WorkKind::Fetch => "fetch",
@@ -661,39 +626,39 @@ impl WorkKind {
 
 /// One active task item passed into [`Step::Activity`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ActiveItemRef<'a> {
-    pub label: &'a str,
-    pub elapsed_ms: u64,
+pub(crate) struct ActiveItemRef<'a> {
+    pub(crate) label: &'a str,
+    pub(crate) elapsed_ms: u64,
 }
 
 /// One category's active tasks (at most [`MAX_GROUP_ITEMS`], slowest first, plus `extra`
 /// additional active tasks in this category not listed).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ActiveGroupRef<'a> {
-    pub kind: WorkKind,
-    pub items: &'a [ActiveItemRef<'a>],
-    pub extra: u16,
+pub(crate) struct ActiveGroupRef<'a> {
+    pub(crate) kind: WorkKind,
+    pub(crate) items: &'a [ActiveItemRef<'a>],
+    pub(crate) extra: u16,
 }
 
 /// Live snapshot of active build work passed through [`Step::Activity`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Activity<'a> {
+pub(crate) struct Activity<'a> {
     /// Concise verb for Blaze's own work (`"checking"`, `"building"`, `"linking"`, `"testing"`).
-    pub verb: &'static str,
+    pub(crate) verb: &'static str,
     /// Overall `(done, total)` progress bar counts, when known.
-    pub progress: Option<(u32, u32)>,
+    pub(crate) progress: Option<(u32, u32)>,
     /// Total currently active tasks across all categories.
-    pub active: u32,
+    pub(crate) active: u32,
     /// Optional concise sub-stage hint for Blaze's row (e.g. `"names / bodies"`).
-    pub hint: Option<&'a str>,
+    pub(crate) hint: Option<&'a str>,
     /// Non-empty groups (up to [`WORK_KINDS`]), ordered by [`WorkKind`].
-    pub groups: &'a [ActiveGroupRef<'a>],
+    pub(crate) groups: &'a [ActiveGroupRef<'a>],
 }
 
 /// A stretch of a command's work before its items: what the status line names while no item
 /// is being worked on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Stage {
+pub(crate) enum Stage {
     /// The workspace checked (the gate: a body that is not clean is never built).
     Checking,
     /// The crates of the program found (`run_names::found_answered`).
@@ -716,7 +681,7 @@ pub enum Stage {
 
 impl Stage {
     /// The stage as the status line says it.
-    pub const fn word(self) -> &'static str {
+    pub(crate) const fn word(self) -> &'static str {
         match self {
             Stage::Checking => "checking",
             Stage::Crates => "finding crates",
@@ -733,7 +698,7 @@ impl Stage {
 
 /// How a function's first call was answered.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Answered {
+pub(crate) enum Answered {
     /// Its code record was in the store under its key.
     Found,
     /// It was built now and put under its key.
@@ -745,7 +710,7 @@ pub enum Answered {
 /// One thing a command did, as it happens. `path` borrows the caller's words for the event's
 /// moment only: a sink that keeps it copies it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Step<'a> {
+pub(crate) enum Step<'a> {
     /// A stage begun.
     Began(Stage),
     /// `rows` functions placed ahead from today's start list: answered before they are asked.
@@ -786,7 +751,7 @@ pub enum Step<'a> {
 /// that does the work; what it does with one must be quick, and a sink that draws must have
 /// erased what it drew by the time it returns from [`Step::Started`], [`Step::Answers`] and
 /// [`Step::Says`] (the terminal is the program's, or the command's own line's, after them).
-pub trait Watch {
+pub(crate) trait Watch {
     /// One event.
     fn see(&self, step: Step<'_>);
     /// Whether [`Step::Resolving`] should carry the item's path (naming it costs a lookup in
@@ -796,7 +761,7 @@ pub trait Watch {
 
 /// The sink that keeps nothing: a command off a terminal, and every caller with no sink.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Unwatched;
+pub(crate) struct Unwatched;
 
 impl Watch for Unwatched {
     fn see(&self, _step: Step<'_>) {}
@@ -808,12 +773,12 @@ impl Watch for Unwatched {
 
 /// A command's current progress, independent of any terminal or output stream.
 #[derive(Clone, Copy, Debug)]
-pub struct RunStatusOpts {
-    pub command: Command,
+pub(crate) struct RunStatusOpts {
+    pub(crate) command: Command,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct RunStatus {
+pub(crate) struct RunStatus {
     command: Command,
     stage: Option<&'static str>,
     done: u32,
@@ -822,24 +787,21 @@ pub struct RunStatus {
 }
 
 impl RunStatus {
-    pub const fn new(opts: RunStatusOpts) -> Self {
+    pub(crate) const fn new(opts: RunStatusOpts) -> Self {
         Self { command: opts.command, stage: None, done: 0, total: 0, active: 0 }
     }
 
-    pub const fn command(&self) -> Command {
+    pub(crate) const fn command(&self) -> Command {
         self.command
     }
-    pub const fn stage(&self) -> Option<&'static str> {
+    pub(crate) const fn stage(&self) -> Option<&'static str> {
         self.stage
     }
-    pub const fn progress(&self) -> (u32, u32) {
+    pub(crate) const fn progress(&self) -> (u32, u32) {
         (self.done, self.total)
     }
-    pub const fn active(&self) -> u32 {
-        self.active
-    }
 
-    pub fn see(&mut self, step: Step<'_>) {
+    pub(crate) fn see(&mut self, step: Step<'_>) {
         match step {
             Step::Began(stage) => {
                 self.stage = Some(stage.word());

@@ -8,7 +8,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
-pub const CC_OBJECTS_ROOT: &str = "cc-objects";
+pub(crate) const CC_OBJECTS_ROOT: &str = "cc-objects";
 const MAGIC: &[u8; 6] = b"BZCC01";
 const FOOTER_LEN: u64 = 38;
 const PREFIX_MAPS: [&str; 3] = ["-ffile-prefix-map", "-fdebug-prefix-map", "-fmacro-prefix-map"];
@@ -16,7 +16,7 @@ const PATH_OPTIONS: [&str; 4] = ["-isystem", "-iquote", "-include", "-I"];
 const OUTPUT_OPTIONS: [&str; 4] = ["-o", "-MF", "-MT", "-MQ"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CcCachePlant {
+pub(crate) enum CcCachePlant {
     #[default]
     None,
     #[cfg(test)]
@@ -26,19 +26,19 @@ pub enum CcCachePlant {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CcArtifactKind {
+pub(crate) enum CcArtifactKind {
     Object,
     Archive,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CcObjectKey(pub [u8; 32]);
+pub(crate) struct CcObjectKey(pub(crate) [u8; 32]);
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(core::mem::size_of::<CcObjectKey>() == 32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CcBypassReason {
+pub(crate) enum CcBypassReason {
     UnknownProgram,
     PreprocessOnly,
     DependencyOnly,
@@ -53,20 +53,20 @@ pub enum CcBypassReason {
 
 #[derive(Debug)]
 #[must_use]
-pub enum Cacheability {
+pub(crate) enum Cacheability {
     Cacheable(NormalizedCcRequest),
     Bypass(CcBypassReason),
 }
 
 #[derive(Clone, Copy)]
-pub struct CcRoots<'a> {
-    pub worktree_root: &'a Path,
-    pub target_dir: &'a Path,
-    pub cwd: &'a Path,
+pub(crate) struct CcRoots<'a> {
+    pub(crate) worktree_root: &'a Path,
+    pub(crate) target_dir: &'a Path,
+    pub(crate) cwd: &'a Path,
 }
 
 #[derive(Debug)]
-pub struct NormalizedCcRequest {
+pub(crate) struct NormalizedCcRequest {
     kind: CcArtifactKind,
     output: PathBuf,
     inputs: Vec<PathBuf>,
@@ -74,28 +74,28 @@ pub struct NormalizedCcRequest {
 }
 
 impl NormalizedCcRequest {
-    pub fn kind(&self) -> CcArtifactKind {
+    pub(crate) fn kind(&self) -> CcArtifactKind {
         self.kind
     }
 
-    pub fn output(&self) -> &Path {
+    pub(crate) fn output(&self) -> &Path {
         &self.output
     }
 
     /// Ordered source or archive member paths, resolved against the original working directory.
-    pub fn inputs(&self) -> &[PathBuf] {
+    pub(crate) fn inputs(&self) -> &[PathBuf] {
         &self.inputs
     }
 
     /// A hit also requires the caller to reproduce any dependency-file side effect.
-    pub fn emits_dependencies(&self) -> bool {
+    pub(crate) fn emits_dependencies(&self) -> bool {
         self.emits_dependencies
     }
 }
 
 /// Interpret an argv from build.rs. Archive requests are cacheable only when executed against
 /// a fresh output. The caller must bypass archive updates that depend on an existing archive.
-pub fn normalize_cc_request(
+pub(crate) fn normalize_cc_request(
     program: &str,
     args: &[&str],
     roots: CcRoots<'_>,
@@ -381,10 +381,10 @@ fn has_ambiguous_anchor(path: &Path) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CcCacheStats {
-    pub hits: u64,
-    pub misses: u64,
-    pub bypasses: u64,
+pub(crate) struct CcCacheStats {
+    pub(crate) hits: u64,
+    pub(crate) misses: u64,
+    pub(crate) bypasses: u64,
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
@@ -395,7 +395,7 @@ static MISSES: AtomicU64 = AtomicU64::new(0);
 static BYPASSES: AtomicU64 = AtomicU64::new(0);
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
-pub fn snapshot_telemetry() -> CcCacheStats {
+pub(crate) fn snapshot_telemetry() -> CcCacheStats {
     CcCacheStats {
         hits: HITS.load(Ordering::Relaxed),
         misses: MISSES.load(Ordering::Relaxed),
@@ -403,33 +403,33 @@ pub fn snapshot_telemetry() -> CcCacheStats {
     }
 }
 
-pub fn record_bypass() {
+pub(crate) fn record_bypass() {
     BYPASSES.fetch_add(1, Ordering::Relaxed);
 }
 
-pub fn cc_object_rel_path(key: CcObjectKey) -> PathBuf {
+pub(crate) fn cc_object_rel_path(key: CcObjectKey) -> PathBuf {
     let mut encoded = [0; 64];
     let hex = const_hex::encode_to_str(&key.0, &mut encoded).expect("exact hex output buffer");
     Path::new(CC_OBJECTS_ROOT).join(&hex[..2]).join(format!("{hex}.bzcc"))
 }
 
-pub struct OsCcCache {
+pub(crate) struct OsCcCache {
     store_root: PathBuf,
 }
 
 impl OsCcCache {
-    pub fn new(store_root: PathBuf) -> Self {
+    pub(crate) fn new(store_root: PathBuf) -> Self {
         Self { store_root }
     }
 
     /// Publish an artifact from a successful subprocess. The caller owns coverage of secondary
     /// outputs and diagnostics. The record's checksum covers both the request key and the bytes.
     #[cfg(test)]
-    pub fn store(&self, key: CcObjectKey, output: &Path) -> io::Result<()> {
+    pub(crate) fn store(&self, key: CcObjectKey, output: &Path) -> io::Result<()> {
         self.publish(key, &mut File::open(output)?)
     }
 
-    pub fn store_bytes(&self, key: CcObjectKey, mut payload: &[u8]) -> io::Result<()> {
+    pub(crate) fn store_bytes(&self, key: CcObjectKey, mut payload: &[u8]) -> io::Result<()> {
         self.publish(key, &mut payload)
     }
 
@@ -481,7 +481,7 @@ impl OsCcCache {
         Ok(Some((record, payload_len, checksum)))
     }
 
-    pub fn load_bytes(&self, key: CcObjectKey) -> io::Result<Option<Vec<u8>>> {
+    pub(crate) fn load_bytes(&self, key: CcObjectKey) -> io::Result<Option<Vec<u8>>> {
         let path = self.store_root.join(cc_object_rel_path(key));
         let Some((record, payload_len, checksum)) = Self::open_record(&path)? else {
             return Ok(None);
@@ -498,7 +498,7 @@ impl OsCcCache {
     /// Verify a cached artifact and atomically materialize it. An absent record leaves output
     /// untouched. A corrupt record returns an error and never replaces an existing output.
     #[cfg(test)]
-    pub fn materialize(&self, key: CcObjectKey, output: &Path) -> io::Result<bool> {
+    pub(crate) fn materialize(&self, key: CcObjectKey, output: &Path) -> io::Result<bool> {
         let record_path = self.store_root.join(cc_object_rel_path(key));
         let Some((record, payload_len, checksum)) = Self::open_record(&record_path)? else {
             return Ok(false);

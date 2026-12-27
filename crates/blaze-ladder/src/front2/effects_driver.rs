@@ -27,7 +27,6 @@ use blaze_effects::{EffectError, EffectSet};
 use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec as CapVec};
 
-use crate::guarded::{Covariant, guard};
 use blaze_typeck::{ItemKey, List, Mutbl, PNode, PTy, PTys};
 
 /// Maximum wrapper indirections (`PNode::Pat`, `PNode::Ref`, `PNode::Param`) peeled in one type
@@ -117,7 +116,7 @@ impl<'a> FnEffectSummary<'a> {
 
 /// Identity of a body instance scanned and solved by [`blaze_effects`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum EffectInst {
+pub(crate) enum EffectInst {
     /// A function, method, or associated-item body, optionally specialized with interned type
     /// arguments living in [`EffectProvider::store_tys`].
     Item { key: ItemKey, args: Option<List> },
@@ -486,23 +485,23 @@ pub(crate) enum Callback {
 
 pub(crate) struct EffectAir<'a> {
     /// The defining body's target travels with its AIR, including cached callees.
-    pub layout: blaze_ty::TargetLayout,
-    pub air: crate::guarded::Covariant<'a, blaze_build::LoweredAir<Alloc<'a>>>,
-    pub ground: blaze_typeck::PortableTys<'a>,
-    pub calls: CapVec<(Range, List)>,
-    pub callbacks: CapVec<(AirTy, Callback)>,
-    pub drops: CapVec<((AirTy, AirTy), List)>,
+    pub(crate) layout: blaze_ty::TargetLayout,
+    pub(crate) air: crate::guarded::Covariant<'a, blaze_build::LoweredAir<Alloc<'a>>>,
+    pub(crate) ground: blaze_typeck::PortableTys<'a>,
+    pub(crate) calls: CapVec<(Range, List)>,
+    pub(crate) callbacks: CapVec<(AirTy, Callback)>,
+    pub(crate) drops: CapVec<((AirTy, AirTy), List)>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct EffectAirView<'a> {
-    pub layout: blaze_ty::TargetLayout,
-    pub body: VerifiedAirBody<'a>,
-    pub ground: PTys<'a>,
-    pub ground_types: &'a [PTy],
-    pub calls: &'a [(Range, List)],
-    pub callbacks: &'a [(AirTy, Callback)],
-    pub drops: &'a [((AirTy, AirTy), List)],
+    pub(crate) layout: blaze_ty::TargetLayout,
+    pub(crate) body: VerifiedAirBody<'a>,
+    pub(crate) ground: PTys<'a>,
+    pub(crate) ground_types: &'a [PTy],
+    pub(crate) calls: &'a [(Range, List)],
+    pub(crate) callbacks: &'a [(AirTy, Callback)],
+    pub(crate) drops: &'a [((AirTy, AirTy), List)],
 }
 
 impl EffectAir<'_> {
@@ -1757,7 +1756,7 @@ fn format_effect_row(set: EffectSet, out: &mut String) {
     set.intrinsic_only().emit_canonical(|s| out.push_str(s));
 }
 
-fn format_chain<'a, P: EffectProvider>(
+fn format_chain<P: EffectProvider>(
     steps: Option<&[Step<EffectInst>]>,
     provider: &P,
     out: &mut String
@@ -1848,7 +1847,7 @@ mod unmarked_tests {
     use blaze_effects::EffectSet;
     use blaze_effects::check::Declared;
     use blaze_effects::facts::{Answer, StaticKind, Target};
-    use blaze_effects::scan::{Cause, Op};
+
     use blaze_effects::solve::Solver;
     use blaze_own::Alloc;
     use blaze_own::cap::String;

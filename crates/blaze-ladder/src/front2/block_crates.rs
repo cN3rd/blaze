@@ -20,7 +20,7 @@
 
 /// What an `extern crate` item's text binds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExternBinding<'t> {
+pub(crate) enum ExternBinding<'t> {
     /// The name bound in the type namespace of the block.
     Named(&'t str),
     /// `as _`: the crate is linked, no name is bound.
@@ -29,7 +29,7 @@ pub enum ExternBinding<'t> {
 
 /// An `extern crate` text not read: which part of the grammar it left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExternCrateUnread {
+pub(crate) enum ExternCrateUnread {
     /// No whole words `extern crate` in the text.
     NoKeywords,
     /// No identifier (or `self`) after `extern crate`.
@@ -42,7 +42,7 @@ pub enum ExternCrateUnread {
 
 impl ExternCrateUnread {
     /// The words of the refusal (a `Why::Unsupported` form).
-    pub fn form(self) -> &'static str {
+    pub(crate) fn form(self) -> &'static str {
         match self {
             ExternCrateUnread::NoKeywords => "an extern crate in a block whose text has no `extern crate`",
             ExternCrateUnread::NoCrateName => "an extern crate in a block with no crate name after `extern crate`",
@@ -94,7 +94,7 @@ fn after_keywords(text: &str) -> Option<usize> {
 }
 
 /// What the `extern crate` item `text` binds (see the module's doc for the grammar).
-pub fn extern_crate_binding(text: &str) -> Result<ExternBinding<'_>, ExternCrateUnread> {
+pub(crate) fn extern_crate_binding(text: &str) -> Result<ExternBinding<'_>, ExternCrateUnread> {
     let at = after_keywords(text).ok_or(ExternCrateUnread::NoKeywords)?;
     let rest = text.get(at..).ok_or(ExternCrateUnread::NoKeywords)?.trim_start();
     let (krate, rest) = ident(rest).ok_or(ExternCrateUnread::NoCrateName)?;

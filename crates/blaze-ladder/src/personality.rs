@@ -43,13 +43,6 @@ pub enum PersonalityError {
 }
 
 impl PersonalityError {
-    /// The rule that refused, for a finding's class.
-    pub const fn class(&self) -> &'static str {
-        match self {
-            PersonalityError::Twice { .. } => "two personality routines",
-            PersonalityError::Lang(_) => "a lang item declared twice",
-        }
-    }
 }
 
 impl core::fmt::Display for PersonalityError {

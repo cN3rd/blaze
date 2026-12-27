@@ -41,7 +41,7 @@ pub use blaze_build::PositionGap;
 /// the one list both front ends answer from, so each tables the same set. A front end that
 /// tables only what it walks starts its walk at each one the program's world declares.
 impl FnLang {
-    pub const ALL: [FnLang; 14] = [
+    pub(crate) const ALL: [FnLang; 14] = [
         FnLang::PanicBoundsCheck,
         FnLang::DropInPlace,
         FnLang::EhPersonality,
@@ -59,7 +59,7 @@ impl FnLang {
     ];
 
     /// Its `#[lang = ".."]` name.
-    pub const fn lang(self) -> &'static str {
+    pub(crate) const fn lang(self) -> &'static str {
         match self {
             FnLang::PanicBoundsCheck => "panic_bounds_check",
             FnLang::DropInPlace => "drop_in_place",
@@ -69,7 +69,7 @@ impl FnLang {
         }
     }
 
-    pub fn named(lang: &str) -> Option<FnLang> {
+    pub(crate) fn named(lang: &str) -> Option<FnLang> {
         FnLang::ALL.into_iter().find(|l| l.lang() == lang)
     }
 
@@ -80,7 +80,7 @@ impl FnLang {
     /// and calls it); a `#![no_core]` program written to the older form declares
     /// `#[lang = "drop_in_place"] unsafe fn drop_in_place<T: ?Sized>(_: *mut T)`. Both are one
     /// fn of one type parameter and one thin-or-wide pointer parameter, built as the glue.
-    pub const fn declared_as(self) -> &'static [&'static str] {
+    pub(crate) const fn declared_as(self) -> &'static [&'static str] {
         match self {
             FnLang::PanicBoundsCheck => &["panic_bounds_check"],
             FnLang::DropInPlace => &["drop_glue", "drop_in_place"],
@@ -94,8 +94,8 @@ impl FnLang {
 /// A lang item core marks that the front end could not answer: the item and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LangRefusal {
-    pub item: LangItem,
-    pub why: &'static str,
+    pub(crate) item: LangItem,
+    pub(crate) why: &'static str,
 }
 
 /// One function as the back half reads it, borrowed from its front end.
@@ -122,7 +122,7 @@ pub struct FnFacts<'a> {
 }
 
 impl FnFacts<'_> {
-    pub fn named(&self) -> Named {
+    pub(crate) fn named(&self) -> Named {
         Named { path: self.path.into(), at: self.at }
     }
 }
@@ -140,30 +140,30 @@ pub enum TypeRecordSource {
 /// attached via [`FrontEnd::set_clock`], drained by [`crate::run::make_one`] into `LowerBreakdown`.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct CheckTimings {
-    pub open_names_ns: u64,
-    pub lower_body_ns: u64,
+    pub(crate) open_names_ns: u64,
+    pub(crate) lower_body_ns: u64,
     /// Includes inference on a miss, or importing the checked columns and
     /// filing closures and opaque witnesses. Excludes the typing adapter's
     /// earlier snapshot lookup, singleflight wait and later persistence.
-    pub type_record_ns: u64,
+    pub(crate) type_record_ns: u64,
     /// Absent when no body reached the type phase.
-    pub type_record_source: Option<TypeRecordSource>,
+    pub(crate) type_record_source: Option<TypeRecordSource>,
     /// Owner inference rounds within Check, excluding fills between rounds.
-    pub rounds: u32,
-    pub rounds_ns: u64,
+    pub(crate) rounds: u32,
+    pub(crate) rounds_ns: u64,
     /// Owner and dependency heads, constants, statics, object and coroutine
     /// facts, and the lowering retained for future instances of this owner.
-    pub table_facts_ns: u64,
+    pub(crate) table_facts_ns: u64,
     /// Both ADT closure passes. Head filling includes opaque owner resolution.
-    pub fact_adts_ns: u64,
-    pub fact_heads_ns: u64,
-    pub fact_opaque_ns: u64,
+    pub(crate) fact_adts_ns: u64,
+    pub(crate) fact_heads_ns: u64,
+    pub(crate) fact_opaque_ns: u64,
     /// Coroutine, closure, operator and formatting heads, then object tables.
-    pub fact_lang_ns: u64,
-    pub fact_objects_ns: u64,
+    pub(crate) fact_lang_ns: u64,
+    pub(crate) fact_objects_ns: u64,
     /// Subsets of table_facts_ns spent locating and evaluating data dependencies.
-    pub fact_consts_ns: u64,
-    pub fact_statics_ns: u64,
+    pub(crate) fact_consts_ns: u64,
+    pub(crate) fact_statics_ns: u64,
 }
 
 /// What the back half asks of a front end. Functions are told apart by a dense index in
@@ -366,7 +366,7 @@ pub trait FrontEnd {
         _i: usize,
         _drop_with_trait: ItemKey,
         _shape: blaze_typeck::Shape,
-        alloc: Alloc<'a>,
+        _alloc: Alloc<'a>,
     ) -> Result<crate::guarded::OwnedVec<'a, crate::front2::drop_with::ImplPattern>, ResolveError>
     {
         Ok(Vec::new())

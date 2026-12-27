@@ -90,7 +90,6 @@
 //! from the last table or refused [`RunIdsError::NotWalked`], never guessed.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::num::NonZeroU32;
 
@@ -101,7 +100,7 @@ use blaze_drive::{Cell, Key, Kind, Name, Tool, WireError};
 use blaze_engine::last::LastError;
 pub(crate) use blaze_driver::run_shards::body_bucket;
 use blaze_driver::run_shards::{
-    self, CrateDigestRow, RowError, body_row_acc_term, bucket_bit_set, page_masks_intersect,
+    self, CrateDigestRow, RowError, bucket_bit_set, page_masks_intersect,
     prefix_of, set_bucket_bit,
 };
 use blaze_id::CrateItemKey;
@@ -111,9 +110,8 @@ use blaze_ladder::code_records::CodeClass;
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_ladder::Covariant;
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, Bump, LinearGuard, Vec};
+use blaze_own::{Alloc, Bump, Vec};
 use blaze_toolchain::ToolchainId;
 use blaze_typeck::ItemKey;
 use blaze_ladder::body_ids::is_synthetic_item_key;
@@ -274,10 +272,10 @@ impl<'n> CrateTable<'n> for CrateList<'n> {
 /// the body's key folds in: body_types.rs `body_check_key`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct WorkspaceBody {
-    pub item: ItemKey,
-    pub check: Name,
-    pub text: ContentId,
-    pub file: Name,
+    pub(crate) item: ItemKey,
+    pub(crate) check: Name,
+    pub(crate) text: ContentId,
+    pub(crate) file: Name,
 }
 
 /// What a drive name's record is TODAY, as a reader of it sees it (its out): the one question
@@ -295,8 +293,10 @@ pub(crate) trait Today {
 pub(crate) struct SortedToday<'t>(&'t [(Name, ContentId)]);
 
 impl<'t> SortedToday<'t> {
+    #[cfg(test)]
     pub(crate) const EMPTY: SortedToday<'static> = SortedToday(&[]);
 
+    #[cfg(test)]
     pub(crate) fn new<'n>(outs: &'t [(Name, ContentId)]) -> Result<SortedToday<'t>, RunIdsError<'n>> {
         match outs.windows(2).position(|pair| pair[0].0 >= pair[1].0) {
             Some(at) => Err(RunIdsError::TodayUnsorted { at: at + 1 }),
@@ -331,13 +331,13 @@ pub(crate) enum Seen<'b> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct BodyFacts {
     /// What [`BodyId::key`] is made from (the engine: the task's row key).
-    pub key: ContentId,
+    pub(crate) key: ContentId,
     /// The check's verdict today ([`Checked`]).
-    pub checked: Checked,
+    pub(crate) checked: Checked,
     /// The body's entry text digest (what `WorkspaceBody::text` holds).
-    pub text: ContentId,
+    pub(crate) text: ContentId,
     /// The body's file's `FileItems` name (what `WorkspaceBody::file` holds).
-    pub file: Name,
+    pub(crate) file: Name,
 }
 
 /// The list [`Answer::body`] fills, owned by the caller so one serves every body (rule 11).
@@ -966,6 +966,7 @@ pub(crate) fn unit_roots_scoped<'n, 'a>(list: &CrateList<'n>, scoped: Option<&cr
     Ok(units)
 }
 
+#[cfg(test)]
 /// Every member unit of `list` (whole workspace).
 pub(crate) fn unit_roots<'n, 'a>(list: &CrateList<'n>, alloc: Alloc<'a>) -> Result<Scratch<UnitRoot>, RunIdsError<'n>> {
     unit_roots_scoped(list, None, alloc)
@@ -1404,6 +1405,7 @@ pub(crate) enum WalkFrom {
     UnitRoots,
 }
 
+#[cfg(test)]
 pub(crate) fn workspace_of<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], previous: Option<&RunIds<'_>>, alloc: Alloc<'a>) -> Result<Walked, RunIdsError<'static>> {
     workspace_of_scoped(answer, tool, units, WalkFrom::Workspace, previous, alloc)
 }
@@ -1986,9 +1988,7 @@ impl Checked {
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Runnable {
-    #[cfg_attr(not(test), expect(dead_code, reason = "a proof is held, not read: its body says what it is of, in Debug and the tests' `covers`"))]
     body: RunsFor,
-    #[expect(dead_code, reason = "a proof is held, not read: which maker made it, in Debug")]
     basis: Basis,
 }
 
@@ -2943,6 +2943,7 @@ const _: fn() = || {
     assert_send_sync::<ShardTable<'static>>();
 };
 
+#[cfg(test)]
 static EMPTY_SHARD_TABLE: ShardTable<'static> = ShardTable {
     dir: &[],
     bucket_to_slot: [u16::MAX; SHARD_COUNT],
@@ -3011,6 +3012,7 @@ impl<'a> ShardTable<'a> {
         }
     }
 
+    #[cfg(test)]
     fn mounted_count(&self) -> usize {
         self.slots.iter().filter(|s| s.get().is_some()).count()
     }
@@ -3148,12 +3150,6 @@ impl IdsLookup<'_> {
 
     fn today_row(&self, fact: &[u8; 32]) -> Option<&Read> {
         self.today.binary_search_by_key(fact, |read| read.fact).ok().map(|at| &self.today[at])
-    }
-
-    /// O(log C) workspace crate bodies digest straight from the `BZRM` manifest (ZERO shard mount!).
-    pub(crate) fn crate_bodies_digest(&self, prefix: [u8; 8]) -> Option<ContentId> {
-        let at = self.crate_digests.binary_search_by_key(&prefix, |r| r.prefix).ok()?;
-        Some(self.crate_digests[at].digest())
     }
 
     /// The grain `item`'s body is keyed at; `None`: its key's prefix is of no crate of the list.
@@ -3560,7 +3556,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
     at += today_len;
     let trailing = &bytes[at..];
 
-    let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity_in((n_crates as usize), bump);
+    let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity_in(n_crates as usize, bump);
     for (i, row) in crates.chunks_exact(CRATE_ROW).enumerate() {
         let grain = GrainTag::try_from(row[40]).map_err(|tag| TableError::Tag { what: "crate row", at: i, tag })?;
         if row[41..48] != [0; 7] {
@@ -3572,7 +3568,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         grains.push(grain);
     }
 
-    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::with_capacity_in((n_crate_digests as usize), bump);
+    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::with_capacity_in(n_crate_digests as usize, bump);
     for (i, row) in crate_digest_bytes.chunks_exact(CRATE_DIGEST_ROW).enumerate() {
         let decoded = CrateDigestRow::decode(row)?;
         if crate_digests.last().map_or(false, |prev| prev.prefix >= decoded.prefix) {
@@ -3581,7 +3577,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         crate_digests.push(decoded);
     }
 
-    let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity_in((n_shards as usize), bump);
+    let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity_in(n_shards as usize, bump);
     let mut sum_bodies: u64 = 0;
     let mut sum_edges: u64 = 0;
     let mut sum_shard_bytes: u64 = 0;
@@ -3617,7 +3613,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         return Err(TableError::Size { expected: expected_total, found: bytes.len() });
     }
 
-    let mut today: Vec<Read, Bump<'a>> = Vec::with_capacity_in((n_today as usize), bump);
+    let mut today: Vec<Read, Bump<'a>> = Vec::with_capacity_in(n_today as usize, bump);
     for row in today_bytes.chunks_exact(READ) {
         today.push(Read { fact: field(row, 0)?, digest: field(row, 32)? });
     }
@@ -4343,11 +4339,6 @@ impl<'a> RunIds<'a> {
         self.producers
     }
 
-    /// The `page_bits` used for `ShardDirRow::page_mask` (0 if none).
-    pub(crate) fn page_bits(&self) -> u8 {
-        self.page_bits
-    }
-
     /// The manifest's sorted non-empty radix shard directory.
     pub(crate) fn shard_dir(&self) -> &[ShardDirRow] {
         self.shards.dir()
@@ -4534,7 +4525,7 @@ impl<'a> RunIds<'a> {
         let mut verified: Scratch<VerifiedShard<'a>> = { Scratch::with_capacity(parsed.dir.len(), alloc) };
         let mut offset = 0usize;
         for dir in parsed.dir {
-            let end = offset.saturating_add((dir.byte_len as usize));
+            let end = offset.saturating_add(dir.byte_len as usize);
             let raw = parsed.trailing.get(offset..end).ok_or(TableError::Size { expected: end as u64, found: parsed.trailing.len() })?;
             verified.push(verify_shard(raw, dir)?);
             offset = end;
@@ -4644,7 +4635,7 @@ impl<'a> RunIds<'a> {
             counts[usize::from(edge_bucket(e.parent()))] += 1;
         }
         for (b, bucket) in (0..=u8::MAX).enumerate() {
-            let dir_edges = self.shards.dir_row(bucket).map_or(0, |d| (d.edge_count as usize));
+            let dir_edges = self.shards.dir_row(bucket).map_or(0, |d| d.edge_count as usize);
             if dir_edges != counts[b] {
                 return false;
             }
@@ -4690,7 +4681,7 @@ impl<'a> RunIds<'a> {
     /// Every workspace body row as the [`WorkspaceBody`] it was made from, sorted by `item`, in `alloc`.
     #[cfg(test)]
     pub(crate) fn workspace_rows<'b>(&self, alloc: Alloc<'b>) -> Scratch<WorkspaceBody> {
-        let mut rows: Scratch<WorkspaceBody> = { Scratch::with_capacity((self.total_bodies as usize), alloc) };
+        let mut rows: Scratch<WorkspaceBody> = { Scratch::with_capacity(self.total_bodies as usize, alloc) };
         self.for_each_body_row(|row| {
             rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
         });
@@ -5310,10 +5301,10 @@ impl BodyIds for RunIds<'_> {
 
 #[cfg(test)]
 mod delta_tests {
-    use blaze_own::cap::VecCompat;
+
 use super::{
         Alloc, Answer, Asked, BodyFacts, BodyIds, BodyReads, BodyScratch, CapVec, Cell, Checked,
-        CodeClass, ContentId, Covariant, CrateItemKey, CrateTable, Edge, Grain, ItemKey, Kind,
+        CodeClass, ContentId, CrateItemKey, CrateTable, Edge, Grain, ItemKey, Kind,
         LastError, Most, Name, NonZeroU32, Place, Production, Proof, ProofFold, ReadsFrom,
         ReuseOracle, RunIds, RunIdsError, Scratch, Seen, SyncAnswer, SyncWalkError, Today, Tool,
         ToolchainId, UnitRoot, UnitView, Unread, Vec, ViewKey, WalkFrom, Walked, at_view,

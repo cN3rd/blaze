@@ -560,6 +560,7 @@ impl LiveReloadSession {
         self.inline_records.contains(&record.0)
     }
 
+    #[cfg(test)]
     /// Registers a live slot explicitly (used by incremental compiler drivers and tests).
     pub(crate) fn register_live_slot(
         &mut self,
@@ -776,7 +777,7 @@ impl LiveReloadSession {
                 }
                 let mut at = 0;
                 let chunk = usize::try_from(BYTES_PART_MOST).map_err(|_| WireError::Long { len: BYTES_PART_MOST })?;
-                let total = (cand.code_bytes.len() as u64);
+                let total = cand.code_bytes.len() as u64;
                 for part in cand.code_bytes.chunks(chunk) {
                     Down::Bytes {
                         record: cand.record_id,
@@ -785,7 +786,7 @@ impl LiveReloadSession {
                         part,
                     }.encode(next, out)?;
                     next = next.wrapping_add(1);
-                    at += (part.len() as u64);
+                    at += part.len() as u64;
                 }
             }
             Down::PatchSlot { txn, binds: List::of(binds.as_slice()), together: patched > 1 }
@@ -801,21 +802,6 @@ impl LiveReloadSession {
         self.next_txn = self.next_txn.wrapping_add(1);
         self.pending_txns.insert(txn.0, PendingTxn { edit, started_ns: now_ns, updates });
         Ok(DiffOutcome::Dispatched { txn, patched })
-    }
-
-    /// Encodes a live `Down::UpdateBlob` frame for hot-swapping comptime tables or GPU shaders.
-    pub(crate) fn emit_blob_update(
-        &mut self,
-        asset_id: u64,
-        bytes: &[u8],
-        out: &mut WireOut<Alloc<'_>>,
-        seq: &mut u64,
-    ) -> Result<(), HotReloadError> {
-        Down::UpdateBlob { asset_id, bytes }
-            .encode(*seq, out)
-            .map_err(HotReloadError::Wire)?;
-        *seq = seq.wrapping_add(1);
-        Ok(())
     }
 
     /// Handles a child `HotPatchUp` reply, updating `slot_state` ONLY on commit (`HotPatchAck`),

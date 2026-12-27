@@ -30,11 +30,9 @@
 //! [`Seeded::Lower`] for it, so the body's own store lowers it from its own rows, as a store with
 //! no seed always did.
 
-use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::Covariant;
 
 use super::super::heads::{Seeded, Store, Want};
 use super::super::keys::Keys;
@@ -100,71 +98,21 @@ impl core::fmt::Display for SeedError {
     }
 }
 
-/// THE GATE'S FETCH (D168): the head cells
-/// of a body's gate set (its last read list's head cells, on an edit) filed into the body's
-/// store before the body is entered, together, by `seeds`. One entry for the gate and for the
-/// engine's writer.
-///
-/// A fetch is never a read: nothing here reaches the body's recorder. `seeds` must read its
-/// names through a view whose sink is [`FetchReads`] (`Tables::reading_into(&FetchReads)`), so
-/// a cell the check then never asks leaves no row in the read list, and one it asks is
-/// recorded by the check's own fact (task.rs `fact_read`), as without a fetch. The list a
-/// fetched body records is the list it records unfetched (the gate's oracle compares the two).
-///
-/// A cell already made is skipped; a cell its seed answers [`Seeded::Lower`] (an item of the
-/// body, or one its own store makes) is left to the body's store and counted. A seed's refusal
-/// is the fetch's, naming the cell (rule 19): never fetched another way (rule 3).
-pub fn fetch_cells<'n, 'c>(store: &Store<'n>, keys: &Keys, seeds: &dyn HeadSeed<'n>, cells: &'c [Want], scratch: Alloc<'static>) -> Result<Fetched<'c>, FetchError> {
-    let (mut filed, mut left) = (0u32, 0u32);
-    for &cell in cells {
-        if store.made(cell) {
-            continue;
-        }
-        match seeds.seed(store, keys, cell, scratch) {
-            Ok(Seeded::Filed) => filed += 1,
-            Ok(Seeded::Lower) => left += 1,
-            Err(error) => return Err(FetchError { cell, error }),
-        }
-    }
-    Ok(Fetched { cells, filed, left })
-}
-
 /// The proof a gate's cells were fetched (rule 74): made only by [`fetch_cells`], taken by the
 /// body's entry, so a body is entered after its fetch, never before.
 #[derive(Debug)]
-pub struct Fetched<'c> {
+pub(crate) struct Fetched<'c> {
     cells: &'c [Want],
     filed: u32,
     left: u32,
 }
 
 impl Fetched<'_> {
-    /// The cells of the gate set.
-    pub fn cells(&self) -> &[Want] {
-        self.cells
-    }
-
-    /// How many the fetch filed from frozen records.
-    pub fn filed(&self) -> u32 {
-        self.filed
-    }
-
-    /// How many were left to the body's store ([`Seeded::Lower`]).
-    pub fn left(&self) -> u32 {
-        self.left
-    }
-}
-
-/// A gate cell whose seed refused (rule 19: the cell and the seed's error).
-#[derive(Debug)]
-pub struct FetchError {
-    pub cell: Want,
-    pub error: SeedError,
 }
 
 /// The sink a fetch reads names through: it keeps no read, by design ([`fetch_cells`]: a fetch
 /// is not a read; what the check asks is recorded by the check).
-pub struct FetchReads;
+pub(crate) struct FetchReads;
 
 impl super::recorder::ReadSink for FetchReads {
     fn read(&self, _: super::recorder::TableRead) {}
@@ -220,8 +168,8 @@ unsafe impl Sync for FrozenTable<'_> {}
 /// One group's view of the request's [`FrozenTable`]: its names turn a need into a cell, the
 /// table gives the cell's bytes. Copied freely; nothing in it changes.
 pub struct TableView<'t, 'a, N> {
-    pub names: N,
-    pub table: &'t FrozenTable<'a>,
+    pub(crate) names: N,
+    pub(crate) table: &'t FrozenTable<'a>,
 }
 
 /// Why a table could not be made.
@@ -283,11 +231,6 @@ impl<'a> FrozenTable<'a> {
         Ok(FrozenTable { cells })
     }
 
-    /// Every cell and its bytes, sorted by the cell's bytes.
-    pub fn iter(&self) -> impl Iterator<Item = (Want, &[u8])> + '_ {
-        self.cells.iter().map(|head| (head.view().want(), head.view().bytes()))
-    }
-
     /// This table read through `names`: what a body of that names' group is handed.
     pub fn view<N>(&self, names: N) -> TableView<'_, 'a, N> {
         TableView { names, table: self }
@@ -296,16 +239,6 @@ impl<'a> FrozenTable<'a> {
     /// How many cells it holds.
     pub fn len(&self) -> usize {
         self.cells.len()
-    }
-
-    /// Whether it holds none.
-    pub fn is_empty(&self) -> bool {
-        self.cells.is_empty()
-    }
-
-    /// Cell `cell`'s frozen bytes (the `BZFZ` form), if the request froze it.
-    pub fn bytes_of(&self, cell: Want) -> Option<&[u8]> {
-        self.frozen(cell).map(|head| head.bytes())
     }
 
     fn frozen(&self, cell: Want) -> Option<FrozenHead<'_>> {
@@ -378,42 +311,15 @@ pub struct RequestSeed<'k, 'n, 'a, N, H> {
     heads: &'k H,
     freezer: RefCell<SeededHeads<'n, 'a, N>>,
     /// Asks answered from the request's heads.
-    pub known: Cell<u32>,
+    pub(crate) known: Cell<u32>,
     /// Asks whose cell this stretch froze (with what that freeze needed and froze first).
-    pub froze: Cell<u32>,
+    pub(crate) froze: Cell<u32>,
     /// Asks of an item declared in the asking body, lowered in its own store ([`of_the_body`]).
-    pub own: Cell<u32>,
+    pub(crate) own: Cell<u32>,
     body_locals: BodyLocals,
 }
 
-/// What a [`RequestSeed`] is made over. `freezer` is made with `known: Some(heads)`, so a
-/// freeze takes every need the request knows.
-pub struct RequestSeedOpts<'k, 'n, 'a, N, H> {
-    pub names: N,
-    pub heads: &'k H,
-    pub freezer: SeededHeads<'n, 'a, N>,
-    /// Where a need of an item declared in the asking body is made: [`BodyLocals::Lowered`],
-    /// or a test's plant.
-    pub body_locals: BodyLocals,
-}
-
 impl<'k, 'n, 'a, N: NamesSource<'n>, H: RequestHeads> RequestSeed<'k, 'n, 'a, N, H> {
-    pub fn new(o: RequestSeedOpts<'k, 'n, 'a, N, H>) -> RequestSeed<'k, 'n, 'a, N, H> {
-        RequestSeed { names: o.names, heads: o.heads, freezer: RefCell::new(o.freezer), known: Cell::new(0), froze: Cell::new(0), own: Cell::new(0), body_locals: o.body_locals }
-    }
-
-    /// The wants this stretch's freezes lowered, and the freeze attempts they took.
-    pub fn freezer_counts(&self) -> (u32, u32) {
-        let freezer = self.freezer.borrow();
-        (freezer.lowered, freezer.attempts)
-    }
-
-    /// Inspect the cell's retained failure while its freezer is borrowed.
-    pub fn with_failure<R>(&self, cell: Want, inspect: impl FnOnce(CellFailure<'_>) -> R) -> Option<R> {
-        let freezer = self.freezer.borrow();
-        let (failure, _) = freezer.failure(cell)?;
-        Some(inspect(failure))
-    }
 }
 
 impl<'n, N: NamesSource<'n>, H: RequestHeads> HeadSeed<'n> for RequestSeed<'_, 'n, '_, N, H> {

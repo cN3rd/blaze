@@ -36,7 +36,7 @@ use core::cell::{Cell, OnceCell};
 pub use blaze_consteval::code_id::{CrateInputs, HashedEnvironment};
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
-use blaze_id::{CrateItemKey, ItemKey as LibKey};
+use blaze_id::ItemKey as LibKey;
 use blaze_own::Alloc;
 use blaze_own::cap::String;
 use blaze_scope::resolve::{At, SourceTexts};
@@ -44,7 +44,6 @@ use blaze_zir::body::{BodyCall, BodyOut, CallInput, Expand, Expansion};
 
 use super::heads::CrateCfg;
 use super::source::{FilePaths, NamesSource};
-use crate::guarded::Covariant;
 
 fn refused(ask: HostAsk) -> HostError {
     HostError { ask, why: HostWhy::Refused }
@@ -234,36 +233,36 @@ pub(super) fn body_file<'h, S: NamesSource<'h>>(names: S, krate: usize, item: Li
 /// callsite `static`) is its outermost enclosing item's, at the local's place in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BodyAt<'h> {
-    pub lib: LibKey,
+    pub(crate) lib: LibKey,
     /// Where the body's text starts in `lib`'s text (`fixed`: where every call in it is).
-    pub off: u32,
+    pub(crate) off: u32,
     /// Synthetic prefix bytes prepended to the body's text (a head anonymous constant's
     /// `"const _: {prim} = { "` wrapper): subtracted from each call's byte offset before
     /// adding to `lib`'s file start + `off`. Zero for every other body.
-    pub sub: u32,
+    pub(crate) sub: u32,
     /// The body's text is a copy of an expansion's (a local a macro call in the enclosing body
     /// wrote): every call in it is placed at that call, written at `off` (core `line!`: "the
     /// first macro invocation leading up to the expansion"), not at its own byte in the copy.
-    pub fixed: bool,
+    pub(crate) fixed: bool,
     /// Leaf substitutions (`const_inherent`/`const_qpath`) applied to a head anonymous constant's
     /// text, mapping offsets past `sub` back to original source offsets.
-    pub edits: &'h [super::anon::TextEdit],
+    pub(crate) edits: &'h [super::anon::TextEdit],
 }
 
 /// [`BodyAt`] with its item's file text and first byte read: what [`BodyHost::place_of_call`]
 /// counts in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Placed<'h> {
+pub(crate) struct Placed<'h> {
     /// The whole text of the file.
-    pub text: &'h str,
+    pub(crate) text: &'h str,
     /// The byte of `text` the body's text starts at (`fixed`: every call's).
-    pub start: u32,
+    pub(crate) start: u32,
     /// Synthetic prefix bytes prepended to the body's text (`BodyAt::sub`): subtracted from
     /// `call` before adding to `start`.
-    pub sub: u32,
-    pub fixed: bool,
+    pub(crate) sub: u32,
+    pub(crate) fixed: bool,
     /// Leaf substitutions (`BodyAt::edits`) applied to the expression text.
-    pub edits: &'h [super::anon::TextEdit],
+    pub(crate) edits: &'h [super::anon::TextEdit],
 }
 
 impl<'h> Placed<'h> {
@@ -357,7 +356,7 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
                 }),
         };
         if let Some(site) = parent {
-            { let alloc = self.files.bump.alloc();
+            { let _alloc = self.files.bump.alloc();
                 self.sites.insert(call.range.start, (site.path, site.byte.unwrap_or(0)));
             }
         }
@@ -413,7 +412,7 @@ impl<T: Copy, F: FnOnce() -> Option<T>> Lookup<T, F> {
 }
 
 /// The expansion host of one body: see the module's doc.
-pub struct BodyHost<'h, F = fn() -> Option<FilePaths<'h>>, G = fn() -> Option<Placed<'h>>> {
+pub(crate) struct BodyHost<'h, F = fn() -> Option<FilePaths<'h>>, G = fn() -> Option<Placed<'h>>> {
     includes: Option<&'h IncludeFiles<'h>>,
     sources: Option<&'h dyn BodySources>,
     krate: usize,
@@ -432,7 +431,7 @@ impl<'h> BodyHost<'h> {
     /// The host of the body of `item` (a fn, or a member's container), written in `module` of
     /// the crate at `krate`; `sources` is the run's ([`super::heads::Store::sources`]): `None`
     /// refuses every env read, include and proc macro by name.
-    pub fn of<S: NamesSource<'h>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey, alloc: Alloc<'h>) -> impl ExpandCx {
+    pub(crate) fn of<S: NamesSource<'h>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey, alloc: Alloc<'h>) -> impl ExpandCx {
         Self::of_body(names, sources, krate, item, Some(BodyAt { lib: item, off: 0, sub: 0, fixed: false, edits: &[] }), module, None, alloc)
     }
 
@@ -447,10 +446,11 @@ impl<'h> BodyHost<'h> {
         host
     }
 
+    #[cfg(test)]
     /// The host of a body whose item was written by a macro. The body stage supplies the
     /// physical file of the invocation because records do not retain the expansion-origin
     /// column needed to recover it from the item key alone.
-    pub fn of_with_file<S: NamesSource<'h>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey, file: FilePaths<'h>, alloc: Alloc<'h>) -> impl ExpandCx {
+    pub(crate) fn of_with_file<S: NamesSource<'h>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey, file: FilePaths<'h>, alloc: Alloc<'h>) -> impl ExpandCx {
         Self::from_file_lookup(
             names,
             sources,
@@ -679,7 +679,7 @@ mod tests {
         fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
             (krate == 0).then_some(blaze_expand::seen::SeenRoot::Package)
         }
-        fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<String> {
+        fn shown_file<'b>(&self, krate: usize, path: &str, _alloc: Alloc<'b>) -> Option<String> {
             // As `CrateEnv::shown_file` for the dependency tempo-node 1.0.0.
             let mut out = String::new();
             core::fmt::Write::write_fmt(&mut out, format_args!("tempo-node-1.0.0/{path}")).ok()?;

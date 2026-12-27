@@ -18,13 +18,12 @@ use blaze_typeck::drop_with::{
     resolve_drop_with_context,
 };
 
-use crate::guarded::guard;
 
 /// Maximum number of generic parameters supported on a `DropWith` impl header.
-pub const MAX_IMPL_PARAMS: usize = 16;
+pub(crate) const MAX_IMPL_PARAMS: usize = 16;
 
 /// Maximum number of `where Inner: DropWith<C>` delegate clauses extracted per impl header.
-pub const MAX_DELEGATES: usize = 8;
+pub(crate) const MAX_DELEGATES: usize = 8;
 
 /// Maximum recursion depth for composite `DropWith` wrappers (`Option<T>`, `Result<T, E>`, `(T, U)`).
 const MAX_DELEGATE_DEPTH: u32 = 8;
@@ -34,7 +33,7 @@ const MAX_TY_DEPTH: u32 = 64;
 
 /// Context passing shape demanded by a `DropWith<C>` impl's `C` parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum NeedKind {
+pub(crate) enum NeedKind {
     /// `C = &X` (satisfied by `X`, `&X`, or `&mut X`).
     Shared,
     /// `C = &mut X` / `&uniq X` (satisfied by `X` or `&mut X`).
@@ -46,7 +45,7 @@ pub enum NeedKind {
 impl NeedKind {
     /// Converts into a [`ContextNeed`] tagged with `ty`.
     #[inline]
-    pub const fn to_context_need(self, ty: TyId) -> ContextNeed {
+    pub(crate) const fn to_context_need(self, ty: TyId) -> ContextNeed {
         match self {
             NeedKind::Shared => ContextNeed::Shared(ty),
             NeedKind::Exclusive => ContextNeed::Exclusive(ty),
@@ -59,41 +58,41 @@ impl NeedKind {
 /// `store_tys`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ImplPattern {
-    pub generics: u32,
+    pub(crate) generics: u32,
     /// The impl's `Self` type in `store_tys`.
-    pub self_ty: tc::PTy,
+    pub(crate) self_ty: tc::PTy,
     /// The impl's `C` argument in `DropWith<C>`, in `store_tys`.
-    pub ctx_ty: tc::PTy,
+    pub(crate) ctx_ty: tc::PTy,
     /// Every `Inner` in a `where Inner: DropWith<C>` clause sharing the header's context.
     /// Extraction rejects a header whose obligations do not fit.
-    pub delegates: [Option<tc::PTy>; MAX_DELEGATES],
+    pub(crate) delegates: [Option<tc::PTy>; MAX_DELEGATES],
 }
 
 /// A matched `DropWith<C>` requirement for a concrete or generic body type `self_ty`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MatchedNeed {
+pub(crate) struct MatchedNeed {
     /// Whether `C` is `&X`, `&mut X`, or `X`.
-    pub kind: NeedKind,
+    pub(crate) kind: NeedKind,
     /// The peeled inner context pattern `X` in `store_tys`.
-    pub base_pat: tc::PTy,
+    pub(crate) base_pat: tc::PTy,
     /// Impl generic substitutions bound by matching `Self` against `self_ty` (handles in `body_tys`).
-    pub subst: [Option<tc::PTy>; MAX_IMPL_PARAMS],
+    pub(crate) subst: [Option<tc::PTy>; MAX_IMPL_PARAMS],
 }
 
 /// One live lexical candidate binding visible at a `DropWith<C>` drop point.
 #[derive(Clone, Copy, Debug)]
-pub struct CandidateBinding {
-    pub local: u32,
+pub(crate) struct CandidateBinding {
+    pub(crate) local: u32,
     /// Peeled base type (`X` for `X`, `&X`, `&mut X`) in the caller's `body_tys` table.
-    pub base_ty: tc::PTy,
-    pub form: BindingForm,
-    pub initialized: bool,
-    pub borrow: BorrowState,
+    pub(crate) base_ty: tc::PTy,
+    pub(crate) form: BindingForm,
+    pub(crate) initialized: bool,
+    pub(crate) borrow: BorrowState,
 }
 
 /// Result of resolving a type's candidate `DropWith<C>` impls against live lexical bindings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MultiResolveOutcome {
+pub(crate) enum MultiResolveOutcome {
     /// Exactly one `(impl, binding)` pair matched cleanly.
     Resolved { need_idx: usize, local: u32 },
     /// No live initialized binding matched any `DropWith<C>` impl.
@@ -107,7 +106,7 @@ pub enum MultiResolveOutcome {
 }
 
 /// Extracts an [`ImplPattern`] from an impl's header and where-clauses.
-pub fn extract_pattern(
+pub(crate) fn extract_pattern(
     drop_with_tr: tc::ItemKey,
     store_tys: tc::PTys<'_>,
     generics: u32,
@@ -147,7 +146,7 @@ pub fn extract_pattern(
 }
 
 /// The impl-bucket [`tc::Shape`] of `ty` in `tys`, if `ty` can have a `DropWith` impl.
-pub fn shape_of(tys: tc::PTys<'_>, ty: tc::PTy) -> Option<tc::Shape> {
+pub(crate) fn shape_of(tys: tc::PTys<'_>, ty: tc::PTy) -> Option<tc::Shape> {
     match tys.node(ty).ok()? {
         tc::PNode::Adt(k, _) => Some(tc::Shape::Adt(k)),
         tc::PNode::Tuple(l) => Some(tc::Shape::Tuple(u32::try_from(tys.list(l).ok()?.len()).ok()?)),
@@ -166,7 +165,7 @@ pub fn shape_of(tys: tc::PTys<'_>, ty: tc::PTy) -> Option<tc::Shape> {
 }
 
 /// Peels at most one top-level reference from `ty` in `tys`, returning `(base_ty, BindingForm)`.
-pub fn peel_binding_ty(tys: tc::PTys<'_>, ty: tc::PTy) -> (tc::PTy, BindingForm) {
+pub(crate) fn peel_binding_ty(tys: tc::PTys<'_>, ty: tc::PTy) -> (tc::PTy, BindingForm) {
     let Ok(tc::PNode::Ref(mutability, inner)) = tys.node(ty) else {
         return (ty, BindingForm::Owned);
     };
@@ -332,7 +331,7 @@ impl MatchedNeed {
 }
 
 /// Structural equality between two portable type tables.
-pub fn ptys_equal(
+pub(crate) fn ptys_equal(
     tys_a: tc::PTys<'_>,
     a: tc::PTy,
     tys_b: tc::PTys<'_>,
@@ -345,7 +344,7 @@ pub fn ptys_equal(
 }
 
 /// Bind impl parameters to body types, requiring each repeated occurrence to agree.
-pub fn unify_pattern(
+pub(crate) fn unify_pattern(
     pat_tys: tc::PTys<'_>,
     pat: tc::PTy,
     val_tys: tc::PTys<'_>,
@@ -376,7 +375,7 @@ pub fn unify_pattern(
 /// Unlike single-match lookup, this tests every impl header whose `Self` pattern unifies with
 /// `self_ty`, enabling a type like `Vec<T>` to implement both `DropWith<&BumpArena>` and
 /// `DropWith<Alloc<'_>>` and disambiguate against the live context or pinned region.
-pub fn resolve_all_needs<'p, F>(
+pub(crate) fn resolve_all_needs<'p, F>(
     lookup_impls: &F,
     store_tys: tc::PTys<'_>,
     body_tys: &mut tc::PortableTys<'_>,
@@ -515,7 +514,7 @@ fn scope_bindings<'s>(
 
 /// Selects the unique `(need_idx, local)` pair across all `needs` matching `self_ty` against live
 /// lexical `candidates` in scope (shared by both linearity checking and drop elaboration).
-pub fn select_need_for_candidates(
+pub(crate) fn select_need_for_candidates(
     needs: &[MatchedNeed],
     candidates: &[CandidateBinding],
     store_tys: tc::PTys<'_>,
@@ -590,7 +589,7 @@ fn select_need(
 
 /// Returns `true` iff a lexical binding whose peeled base type is `binding_base_ty` (in `body_tys`)
 /// satisfies `need`'s context pattern `base_pat` (in `store_tys`).
-pub fn binding_matches(
+pub(crate) fn binding_matches(
     need: &MatchedNeed,
     store_tys: tc::PTys<'_>,
     body_tys: tc::PTys<'_>,
@@ -726,7 +725,7 @@ pub(crate) fn resolve_instance<P: crate::seam::FrontEnd>(
 mod tests {
     use super::{
         BindingForm, BorrowState, CandidateBinding, ImplPattern, MAX_DELEGATES, MultiResolveOutcome,
-        Vec, extract_pattern, guard, resolve_all_needs, select_need_for_candidates, tc,
+        Vec, extract_pattern, resolve_all_needs, select_need_for_candidates, tc,
     };
 
     #[test]

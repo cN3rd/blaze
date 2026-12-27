@@ -183,7 +183,7 @@ fn active_form_reopens_a_delta_chain_and_is_excluded_from_cleanup() {
 #[test]
 fn a_pin_keeps_a_programs_records_through_compaction_past_the_cap() {
     use blaze_cas::plain::Liveness;
-    use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
+    use blaze_keyed::kind::{Namespace, ReservedTag};
     let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
     let alloc = blaze_own::testing::heap().alloc();

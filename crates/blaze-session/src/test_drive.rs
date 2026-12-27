@@ -788,18 +788,6 @@ impl<'w> TestTuiBridge<'w> {
     }
 }
 
-fn failure_short_label(why: blaze_run::plan::Failure) -> &'static str {
-    match why {
-        blaze_run::plan::Failure::Panicked => "panicked",
-        blaze_run::plan::Failure::DidNotPanic => "did not panic",
-        blaze_run::plan::Failure::PanicTextMissing => "panic text mismatch",
-        blaze_run::plan::Failure::Signal { number } => blaze_run::result::signal_name(number).unwrap_or("killed by signal"),
-        blaze_run::plan::Failure::Refused => "sandbox refused",
-        blaze_run::plan::Failure::TimedOut { .. } => "timed out",
-        blaze_run::plan::Failure::NoReport { .. } => "exited without report",
-    }
-}
-
 /// Continue driving an already-begun [`TestLoop`] whose initial `Effect::Look`s have been
 /// resolved and whose pending `Effect::Run`s are in `out`.
 #[expect(clippy::too_many_arguments, reason = "the driver's edge: each argument one seam of it")]
@@ -908,7 +896,7 @@ fn look_test_pass<D: blaze_core::Driver>(
     test: TestId,
     row: u32,
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<bool, DriveError> {
     let pass = cache.look_pass(suite, test)?;
     if let Some(digest) = pass.and_then(|pass| pass.output) {
@@ -934,7 +922,7 @@ struct OutputStream {
 }
 
 impl<'o> OutputStream {
-    fn new(alloc: Alloc<'o>) -> Self {
+    fn new(_alloc: Alloc<'o>) -> Self {
         Self { tail: cap::Vec::new(), total: 0, hasher: Hasher::new(OUTPUT_DOMAIN) }
     }
 
@@ -1000,12 +988,12 @@ impl FinishedOutput {
 /// What one child's run produced: its exit, whether its pass is provably pure/kept, the
 /// sorted list of walked Rust functions/statics it entered, and any sandbox-observed outside reads.
 pub(crate) struct RunOutcome {
-    pub how: How,
-    pub keep: Result<(), NotKept>,
-    pub keep_detail: Option<cap::String>,
-    pub panic_text: cap::String,
-    pub entered: Scratch<FnName>,
-    pub reads: Scratch<ReadName>,
+    pub(crate) how: How,
+    pub(crate) keep: Result<(), NotKept>,
+    pub(crate) keep_detail: Option<cap::String>,
+    pub(crate) panic_text: cap::String,
+    pub(crate) entered: Scratch<FnName>,
+    pub(crate) reads: Scratch<ReadName>,
 }
 
 #[cfg(test)]
@@ -1139,9 +1127,9 @@ impl fmt::Display for Doing {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Turn {
     /// The runner's (flat) row.
-    pub row: u32,
-    pub nanos: u64,
-    pub doing: Doing,
+    pub(crate) row: u32,
+    pub(crate) nanos: u64,
+    pub(crate) doing: Doing,
 }
 
 impl Signals {
@@ -1193,11 +1181,6 @@ impl Signals {
     #[cfg(test)]
     fn set_terminated_for_test(&self) {
         self.stopped_by.set(Some(By::Interrupt));
-    }
-
-    #[cfg(test)]
-    fn arm_token_for_test(&self, token: CancelToken) {
-        self.cancel.set(token);
     }
 
     fn terminate(&self, now: Duration) -> bool {
@@ -1265,16 +1248,16 @@ pub(crate) struct OneEach<'b, R: RunOne, C: Fn() -> Nanos> {
     batch: Scratch<Item>,
     /// The error that stopped a run in blaze, and the tests record row it was of: printed by
     /// [`run_suites`] as one line naming the test, before the command's own error line.
-    pub failed: Option<(u32, OneError)>,
+    pub(crate) failed: Option<(u32, OneError)>,
     /// An unattached host-side failure (e.g. a pre-handshake workspace binary server error)
     /// that does not belong to any single test row.
-    pub failed_unowned: Option<OneError>,
+    pub(crate) failed_unowned: Option<OneError>,
     /// One pump's failures that are one test's each (flat row, cause), turned into that test's
     /// NOT RUN by [`OneEach::bin_not_run`] before anything else of the wait.
     not_served: Scratch<(u32, crate::test_bins::BinServeError)>,
     /// The longest turn any child's poll took ([`Turn`]): printed by [`run_suites`] when the
     /// runner stops, so a zygote "silent" past an allowance says what held the thread.
-    pub longest: Option<Turn>,
+    pub(crate) longest: Option<Turn>,
 }
 
 impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
@@ -1827,7 +1810,7 @@ mod pool_tests {
                 if self.pumped.replace(true) {
                     return Ok(false);
                 }
-                let heap = blaze_own::testing::heap().alloc();
+                let _heap = blaze_own::testing::heap().alloc();
                 Err(OneError::BinServe(crate::test_bins::BinServeError {
                     owner: self.owner,
                     package: {  str::to_owned("binapp") },
@@ -1902,7 +1885,7 @@ mod pool_tests {
         }
 
         fn pump_bins(&self, not_served: &mut dyn FnMut(u32, crate::test_bins::BinServeError)) -> Result<bool, OneError> {
-            let heap = blaze_own::testing::heap().alloc();
+            let _heap = blaze_own::testing::heap().alloc();
             let mut any = false;
             for &row in self.bad {
                 let bit = 1 << row;
@@ -2031,7 +2014,7 @@ mod pool_tests {
             _entered: &[FnName],
             _reads: &[ReadName],
             _digests: &mut cap::Vec<(ReadName, ReadDigest)>,
-            alloc: Alloc<'_>,
+            _alloc: Alloc<'_>,
         ) -> Result<(Address, AtAddress<'s>), RunError> {
             Ok((Address(test.0), AtAddress::EMPTY))
         }
@@ -2377,15 +2360,15 @@ impl<'a, T> RootsCache<'a, T> {
 /// cached in `roots_cache` for [`Launched::run_captured`] to consume without recomputing, and any
 /// refusal's words are kept for the caller.
 pub(crate) struct EntryCheck<'c, 'h, 'a> {
-    pub tests: TestRows<'c>,
-    pub names: NamesRecords<'h>,
-    pub builder: Builder,
-    pub tables: Alloc<'static>,
+    pub(crate) tests: TestRows<'c>,
+    pub(crate) names: NamesRecords<'h>,
+    pub(crate) builder: Builder,
+    pub(crate) tables: Alloc<'static>,
     /// Its suite's native image's exports (`NativeSend::items`, roots of every row), else why the
     /// image could not be had ([`Suite::native`]): every row's refusal.
-    pub image: Result<&'c [LibKey], &'c str>,
-    pub roots_cache: &'c RefCell<RootsCache<'a>>,
-    pub roots_alloc: Alloc<'a>,
+    pub(crate) image: Result<&'c [LibKey], &'c str>,
+    pub(crate) roots_cache: &'c RefCell<RootsCache<'a>>,
+    pub(crate) roots_alloc: Alloc<'a>,
     said: cap::String,
 }
 
@@ -2836,64 +2819,64 @@ fn may_load_test_image(keep: Result<(), NotKept>, form: blaze_ladder::run::speci
 /// A test's run under the lazy parent, as `blaze run`'s program runs (own_process.rs
 /// `run_own`), with the test's roots, its own folder and profile, piped output and a deadline.
 pub(crate) struct Launched<'e, 'w, 'c, 'h, 'l, 'a, 'p, 's, 'n, 'q> {
-    pub clock: PoolClock,
-    pub err: &'e Mutex<&'w mut (dyn std::io::Write + Send + 'w)>,
-    pub package: &'c str,
-    pub target: &'c str,
+    pub(crate) clock: PoolClock,
+    pub(crate) err: &'e Mutex<&'w mut (dyn std::io::Write + Send + 'w)>,
+    pub(crate) package: &'c str,
+    pub(crate) target: &'c str,
     /// `blaze-launcher` beside this binary (own_process.rs `launcher_beside`).
-    pub launcher: &'c str,
+    pub(crate) launcher: &'c str,
     /// Absolute path of the records folder (run_parent.rs `RECORDS` under the home): the
     /// launcher's `BLAZE_LAUNCH_STORE`.
-    pub store: &'c str,
+    pub(crate) store: &'c str,
     /// This suite's lazy folder of per-test temporary folders, and its absolute path.
-    pub temps: &'c LazySuiteDir<'c>,
-    pub temp: &'c str,
+    pub(crate) temps: &'c LazySuiteDir<'c>,
+    pub(crate) temp: &'c str,
     /// The command's environment.
-    pub env: &'c [(&'c str, &'c str)],
+    pub(crate) env: &'c [(&'c str, &'c str)],
     /// The package's root (each test's working directory) and its run-time variables
     /// ([`PackageRun`]).
-    pub place: PackageRun<'c>,
+    pub(crate) place: PackageRun<'c>,
     /// Arguments of a harnessless target's main. A harnessed entry takes none.
-    pub args: &'c [&'c str],
-    pub tests: TestRows<'c>,
-    pub names: NamesRecords<'h>,
-    pub ids: &'c ReadableRunIds<'h>,
-    pub builder: Builder,
-    pub lent: &'c CommandLent,
+    pub(crate) args: &'c [&'c str],
+    pub(crate) tests: TestRows<'c>,
+    pub(crate) names: NamesRecords<'h>,
+    pub(crate) ids: &'c ReadableRunIds<'h>,
+    pub(crate) builder: Builder,
+    pub(crate) lent: &'c CommandLent,
     boot: &'c TestBoot<'c>,
     suite_cert: [u8; 32],
-    pub tables: Alloc<'static>,
-    pub shared_alloc: SharedAlloc<'static>,
-    pub watch: &'c dyn Watch,
+    pub(crate) tables: Alloc<'static>,
+    pub(crate) shared_alloc: SharedAlloc<'static>,
+    pub(crate) watch: &'c dyn Watch,
     /// Its suite's native library ([`Suite::native`]), as `blaze run` starts its program
     /// (own_process.rs `run_own`): named in the start (`BLAZE_LAUNCH_NATIVE`), told as the first
     /// frame (`Down::Native`, before the personality and any `Declare`), and the one file the
     /// profile lets the launcher map executable. `None` sends neither.
-    pub native: Option<crate::engine_native::NativeSend<'c>>,
+    pub(crate) native: Option<crate::engine_native::NativeSend<'c>>,
     /// Where its code is made ([`CODES`]): `None`, in its own turn (`Serial`); else the
     /// shared `code_pool` [`MultiSuitePool`] (`Pooled`, D194).
-    pub codes: Option<&'p MultiSuitePool<'s, 'n>>,
+    pub(crate) codes: Option<&'p MultiSuitePool<'s, 'n>>,
     prefetch: &'c Cell<Option<SuitePrefetch<'q, 'h, 'p, 's, 'n>>>,
     /// Its suite, named in each make it hands a worker (`SuiteRequest::suite`).
-    pub suite: SuiteId,
+    pub(crate) suite: SuiteId,
     /// Its suite's first child id in the relay: row `n`'s test is child `child_base + n`.
-    pub child_base: usize,
+    pub(crate) child_base: usize,
     /// Command-thread sink for walked function metadata observed during runs; borrowed only at
     /// run completion, never across an `.await` (rule 27).
-    pub entered_sink: &'c RefCell<Scratch<(SuiteId, crate::test_cache::EnteredFn)>>,
+    pub(crate) entered_sink: &'c RefCell<Scratch<(SuiteId, crate::test_cache::EnteredFn)>>,
     /// Allocator matching `entered_sink`'s lifetime.
-    pub cache_alloc: Alloc<'a>,
+    pub(crate) cache_alloc: Alloc<'a>,
     /// Suite-wide shared walk, maker, verified set, and publication cache (borrowed strictly
     /// within synchronous calls, never across `.await`, rule 27).
-    pub suite_cache: &'c RefCell<suite_cache::SuiteCache<'h>>,
+    pub(crate) suite_cache: &'c RefCell<suite_cache::SuiteCache<'h>>,
     /// Command-wide binary launcher stub server (`CARGO_BIN_EXE_*`, `test.md` piece 17), borrowed
     /// strictly within synchronous calls (never across `.await`, rule 27).
-    pub bins: Option<&'c RefCell<crate::test_bins::BinServer<'a, 'h, 'l, 'p, 's, 'n>>>,
+    pub(crate) bins: Option<&'c RefCell<crate::test_bins::BinServer<'a, 'h, 'l, 'p, 's, 'n>>>,
     /// Whether this suite exposes `CARGO_BIN_EXE_*` (integration tests and benchmarks only).
-    pub expose_bins: bool,
+    pub(crate) expose_bins: bool,
     /// Per-suite validated `Roots<'a>` populated by [`EntryCheck::refusal`] and consumed here
     /// synchronously before spawning (never held across `.await`, rule 27).
-    pub roots_cache: &'c RefCell<RootsCache<'a>>,
+    pub(crate) roots_cache: &'c RefCell<RootsCache<'a>>,
 }
 
 /// Formats the D177 `__BLAZE_PROVIDER` environment value (`1:<64-hex-seed>:os`) for a harnessed
@@ -2978,28 +2961,6 @@ impl StderrCapture<'_> {
             file.write_all(bytes).map_err(OneError::Capture)?;
         }
         self.bytes = end;
-        Ok(())
-    }
-
-    fn print(&self, err: &Mutex<&mut (dyn std::io::Write + Send)>) -> Result<(), OneError> {
-        err_write(err, self.prefix.as_slice()).map_err(OneError::Diagnostic)?;
-        if !self.spilled {
-            return Ok(());
-        }
-        let mut file = self.file.as_ref().ok_or(OneError::CaptureBounds)?.try_clone().map_err(OneError::Capture)?;
-        let mut chunk = [0; 16 * 1024];
-        let mut at = 0;
-        let spilled = self.bytes - self.prefix.len() as u64;
-        while at < spilled {
-            file.seek(std::io::SeekFrom::Start(at)).map_err(OneError::Capture)?;
-            let n = file.read(&mut chunk).map_err(OneError::Capture)?;
-            if n == 0 {
-                return Err(OneError::ShortCapture { read: self.prefix.len() as u64 + at, written: self.bytes });
-            }
-            let bytes = chunk.get(..n).ok_or_else(|| OneError::CaptureBounds)?;
-            at = at.checked_add(n as u64).filter(|&end| end <= spilled).ok_or_else(|| OneError::CaptureBounds)?;
-            err_write(err, bytes).map_err(OneError::Diagnostic)?;
-        }
         Ok(())
     }
 
@@ -4514,20 +4475,20 @@ pub(crate) fn list(suites: &[(Found<'_>, TestUnit<'_>)], config: LoopConfig<'_>,
 }
 
 pub(crate) struct Suite<'s, 'h> {
-    pub unit: TestUnit<'s>,
-    pub names: NamesRecords<'h>,
+    pub(crate) unit: TestUnit<'s>,
+    pub(crate) names: NamesRecords<'h>,
     /// What its names records were made of (run_names.rs `RunCrates`): each code worker makes
     /// its own of them under `Codes::Pooled` (`code_pool::MultiSuitePool`).
-    pub crates: crate::run_names::RunCrates<'h>,
-    pub builder: Builder,
+    pub(crate) crates: crate::run_names::RunCrates<'h>,
+    pub(crate) builder: Builder,
     /// Where its tests run and what of their package they are told ([`package_run`]).
-    pub place: PackageRun<'s>,
+    pub(crate) place: PackageRun<'s>,
     /// Its test program's native image (engine_native.rs `image_for`, engine_start.rs
     /// `run_tests`): `Ok(Some(..))` when the C of a crate it links is in it, told to every test's
     /// start before any of its code ([`Launched::native`]); `Err(why)`: the image could not be
     /// had, and each of its tests is NOT RUN with `why` ([`EntryCheck`]), never started without
     /// the C it may call (rule 3).
-    pub native: Result<Option<crate::engine_native::NativeSend<'s>>, &'s str>,
+    pub(crate) native: Result<Option<crate::engine_native::NativeSend<'s>>, &'s str>,
 }
 
 /// Where a package's tests run and what of the package they are told at run time, as
@@ -4544,14 +4505,14 @@ pub(crate) struct Suite<'s, 'h> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PackageRun<'s> {
     /// The package's root, absolute: the tests' working directory.
-    pub dir: &'s str,
+    pub(crate) dir: &'s str,
     /// The checkout's root, absolute, no trailing `/`: what the guest root `/workspace` names in
     /// the test process, so a path built from the compiled-in `env!("CARGO_MANIFEST_DIR")`
     /// (`/workspace/<member dir>`) opens the package's file (the launcher's
     /// `BLAZE_LAUNCH_WORKSPACE`, bin_remap.rs `install_workspace`).
-    pub checkout: &'s str,
+    pub(crate) checkout: &'s str,
     /// Each variable, sorted by name, each name once.
-    pub vars: &'s [(&'s str, &'s str)],
+    pub(crate) vars: &'s [(&'s str, &'s str)],
 }
 
 /// Why a test unit's run place could not be made: each names the crate (rule 19).
@@ -4680,12 +4641,12 @@ pub(crate) fn suite_matches_plan(unit: TestUnit<'_>, plan: &blaze_run::plan::Con
 /// linking native images or opening crate names records.
 #[derive(Clone, Copy)]
 pub(crate) struct SuiteSpec<'s> {
-    pub unit: TestUnit<'s>,
-    pub builder: Builder,
+    pub(crate) unit: TestUnit<'s>,
+    pub(crate) builder: Builder,
     /// Absent for a filtered suite, which retains its inventory index but has no cache slot.
-    pub digests: Option<crate::test_cache::SuiteDigests>,
+    pub(crate) digests: Option<crate::test_cache::SuiteDigests>,
     /// Grants and host execution inputs hashed into `suite_id` and `test_id` (Rule 21).
-    pub grants_digest: [u8; 32],
+    pub(crate) grants_digest: [u8; 32],
 }
 
 /// Outcome of the pure `TestCache` + `TestLoop` planning pass ([`prepare_suites`]).
@@ -4744,84 +4705,6 @@ impl<'a, 'm, D: blaze_core::Driver> DirtySuites<'a, 'm, D> {
     pub(crate) fn is_suite_dirty(&self, index: usize) -> bool {
         self.dirty_suites.get(index).copied().unwrap_or(false)
     }
-
-    /// Number of initial `Effect::Run` dispatches queued in `pending_runs`.
-    #[cfg(test)]
-    pub(crate) fn pending_count(&self) -> usize {
-        self.pending_runs.len()
-    }
-}
-
-/// Opens `TestCache` and resolves all pure `Effect::Look` cache checks BEFORE materializing
-/// per-suite native images/names records, spawning code workers, or creating `$TMPDIR` folders:
-/// - When every targeted test hits `TestCache` (0 tests left to run), commits `TestCache` and
-///   returns [`PreparedSuites::Done`] with ZERO worker/process spawns and ZERO setup overhead.
-/// - When some tests are dirty, returns [`PreparedSuites::Dirty`] naming the exact subset of
-///   suites that need execution so clean suites pay zero setup.
-#[expect(clippy::too_many_arguments, reason = "pure cache-resolution edge takes the suite specs, run ids, and cache handles")]
-pub(crate) fn prepare_suites<'a, 'm: 'a, D: blaze_core::Driver>(
-    out: &mut dyn std::io::Write,
-    specs: &[SuiteSpec<'a>],
-    ids: &RunIds<'_>,
-    certificate: &crate::start_list::Certificate,
-    tools_digest: [u8; 32],
-    config: LoopConfig<'a>,
-    check_errors: u32,
-    args: &[&str],
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    watch: &dyn Watch,
-    bump: blaze_own::Bump<'a>,
-) -> Result<PreparedSuites<'a, 'm, D>, DriveError> {
-    let started = std::time::Instant::now();
-    let now = || Nanos(u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX));
-    let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
-        watch.see(blaze_cli_core::status::Step::Says);
-        for chunk in bytes.utf8_chunks() {
-            out.write_all(chunk.valid().as_bytes()).map_err(|_| DriveError::Print)?;
-            if !chunk.invalid().is_empty() {
-                out.write_all("\u{FFFD}".as_bytes()).map_err(|_| DriveError::Print)?;
-            }
-        }
-        Ok(())
-    };
-    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Testing));
-    let prepared = prepare_suites_with(specs, ids, certificate, tools_digest, config, check_errors, args, lent, &now, &mut print, bump)?;
-    if matches!(prepared, PreparedSuites::Done(_)) {
-        watch.see(blaze_cli_core::status::Step::Says);
-    }
-    Ok(prepared)
-}
-
-/// Sans-IO core of [`prepare_suites`]: resolves `TestCache` and pure `TestLoop` effects over an
-/// injected clock and print sink so tests can verify the zero-spawn fast path deterministically.
-#[expect(clippy::too_many_arguments, reason = "sans-IO test-cache preparation core")]
-pub(crate) fn prepare_suites_with<'a, 'm: 'a, D: blaze_core::Driver>(
-    specs: &[SuiteSpec<'a>],
-    ids: &RunIds<'_>,
-    certificate: &crate::start_list::Certificate,
-    tools_digest: [u8; 32],
-    config: LoopConfig<'a>,
-    check_errors: u32,
-    args: &[&str],
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    now: &dyn Fn() -> Nanos,
-    print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
-    bump: blaze_own::Bump<'a>,
-) -> Result<PreparedSuites<'a, 'm, D>, DriveError> {
-    prepare_suites_with_opts(
-        specs,
-        ids,
-        certificate,
-        tools_digest,
-        config,
-        check_errors,
-        args,
-        lent,
-        crate::test_cache::OpenOpts::default(),
-        now,
-        print,
-        bump,
-    )
 }
 
 /// Sans-IO [`prepare_suites_with`] accepting explicit [`crate::test_cache::OpenOpts`] (per-checkout
@@ -4891,7 +4774,7 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     for (index, spec) in specs.iter().enumerate() {
         let unit = spec.unit;
         let tests = unit.tests;
-        let Some(digests) = spec.digests else {
+        let Some(_digests) = spec.digests else {
             let count = u32::try_from(tests.len()).map_err(|_| DriveError::TooManyRows { count: tests.len() })?;
             filtered = filtered.checked_add(count).ok_or_else(|| DriveError::TooManyRows {
                 count: usize::try_from(filtered).unwrap_or(usize::MAX).saturating_add(tests.len()),
@@ -6320,7 +6203,7 @@ mod should_panic_tests {
             _entered: &[FnName],
             _reads: &[ReadName],
             _digests: &mut cap::Vec<(ReadName, ReadDigest)>,
-            alloc: Alloc<'_>,
+            _alloc: Alloc<'_>,
         ) -> Result<(Address, AtAddress<'s>), RunError> {
             Ok((Address(test.0), AtAddress::EMPTY))
         }

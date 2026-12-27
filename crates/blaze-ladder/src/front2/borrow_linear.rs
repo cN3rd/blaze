@@ -38,7 +38,6 @@
 //! **Asked past the gathering.** One the check asks about that has no answer is
 //! [`BorrowRefused::LinearUngathered`], by the ADT's path and where it was met.
 
-use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::fmt::Write as _;
 
@@ -57,7 +56,7 @@ use super::super::item_shown::ItemShown;
 use super::super::keys::{MemberKind, member_key_of};
 use super::super::reads::{Fact, FactKind};
 use super::{AdtUnmade, Body, BorrowDiagnostic, BorrowFacts, BorrowLangs, BorrowRefused, BorrowVerdict, FactUnread, NamesSource, Origin, Read, Records, Want, Words, checker_of};
-use crate::guarded::{Covariant, dedup_sorted, guard};
+use crate::guarded::dedup_sorted;
 
 /// The `detail` of an ADT's linearity summary read.
 pub(super) const LINEAR_DETAIL: u64 = 18;
@@ -101,7 +100,7 @@ pub(super) struct Summaries {
 }
 
 impl<'a> Summaries {
-    fn new(alloc: Alloc<'a>, consumes: bool, linear_params: u64, consumes_params: u64) -> Self {
+    fn new(_alloc: Alloc<'a>, consumes: bool, linear_params: u64, consumes_params: u64) -> Self {
         Self {
             nodes: Vec::new(),
             index: Vec::new(),
@@ -199,7 +198,7 @@ fn alternatives(
     count: usize,
     used: &mut dyn FnMut(u32, bool) -> Result<(), LinearKind>,
     mut visit: impl FnMut(usize, &mut dyn FnMut(u32, bool) -> Result<(), LinearKind>) -> Option<Result<(), LinearKind>>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Option<Result<(), LinearKind>> {
     if count == 1 {
         return visit(0, used);
@@ -902,7 +901,7 @@ struct Gather {
     owner: tc::ItemKey,
 }
 
-impl<'a> Gather {
+impl Gather {
     /// The ADTs in owned positions of `t` (a type of `tys`) reached.
     fn reach(&mut self, tys: tc::PTys<'_>, t: tc::PTy) -> Result<(), FactUnread> {
         let owner = self.owner;
@@ -1112,7 +1111,7 @@ fn held_word(fixed: u8) -> &'static str {
 /// first marked or holding ADT its type names (`via v0.f2 L (blaze_std::fs::txn::Txn)`), or
 /// `args <bits>` for a field that holds a type parameter. An ADT with no answer (head not made)
 /// is `unread <path>`.
-fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), r: &Records<'_, 'n, S>, s: &Summaries, alloc: Alloc<'a>) -> core::fmt::Result {
+fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), r: &Records<'_, 'n, S>, s: &Summaries, _alloc: Alloc<'a>) -> core::fmt::Result {
     writeln!(w, "linear marks of the types the body reaches ({} ADTs):", s.nodes.len())?;
     let tys = r.store.tys.view();
     let mut stack = Vec::new();
@@ -1281,7 +1280,7 @@ fn callee_kind<'n, 'a, S: NamesSource<'n>>(
     langs: BorrowLangs,
     desugar_containers: &[tc::ItemKey],
     k: tc::ItemKey,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Result<Callee, FactUnread> {
     if r.store.ctors.contains_key(&k) {
         return Ok(Callee::Plain);
@@ -1500,7 +1499,7 @@ pub(super) fn check_body<'n, 'a, S: NamesSource<'n>>(
 mod tests {
     use super::{
         DropWithCandidate, HOLDS_LINEAR, Holds, ImplPattern, LinearAdt, LinearFacts, LinearKind,
-        LinearView, Mark, N, Node, RefCell, Summaries, Vec, adts_in, drop_with, guard, tc, ty_holds,
+        LinearView, Mark, N, Node, RefCell, Summaries, Vec, adts_in, drop_with, tc, ty_holds,
         FactUnread, MOST_STEPS, unmarked,
     };
     use tc::drop_with::{BindingForm, BorrowState};

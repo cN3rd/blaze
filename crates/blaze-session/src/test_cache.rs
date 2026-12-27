@@ -33,7 +33,6 @@ use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_ids::{ContentId, Hasher};
 use blaze_keyed::kind::{Kind as _, TestIndex, TestPostings, TestRun};
-use blaze_ladder::Covariant;
 use blaze_ladder::body_ids::{BodyIds as _, each_item, instance_key};
 use blaze_ladder::code_records::{Builder, CodeKey, EntryView, PanicStrategy, TierName, statics::{STATIC_ENTRY_MAGIC, StaticEntryView}, triple};
 use blaze_own::Alloc;
@@ -771,10 +770,10 @@ impl core::fmt::Display for CacheError {
 
 /// One Rust function or static instance entered during a test run.
 pub(crate) struct EnteredFn {
-    pub symbol: FnName,
-    pub code_key: [u8; 32],
-    pub tabled: ItemKey,
-    pub name: Scratch<u8>,
+    pub(crate) symbol: FnName,
+    pub(crate) code_key: [u8; 32],
+    pub(crate) tabled: ItemKey,
+    pub(crate) name: Scratch<u8>,
 }
 
 /// Deterministic digest of the `--grant`/`--grants` wire specification (`None` = default sandbox
@@ -1147,7 +1146,7 @@ impl CheckoutHash {
 
 /// Formats the logical per-checkout head name `test.head.<checkout_hash>.<suite_id>`.
 #[cfg_attr(not(test), allow(dead_code, reason = "diagnostic and cache-naming helper"))]
-pub(crate) fn suite_head_name<'a>(checkout: CheckoutHash, suite: ContentId, alloc: Alloc<'a>) -> String {
+pub(crate) fn suite_head_name<'a>(checkout: CheckoutHash, suite: ContentId, _alloc: Alloc<'a>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     {
         let mut out = String::with_capacity(10 + 64 + 1 + 64);
@@ -1490,7 +1489,7 @@ pub(crate) enum PurityDetail<'a> {
 }
 
 /// Formats a [`PurityDetail`] into an owned display string for `not kept` diagnostics.
-pub(crate) fn format_purity_detail(detail: PurityDetail<'_>, alloc: Alloc<'static>) -> String {
+pub(crate) fn format_purity_detail(detail: PurityDetail<'_>, _alloc: Alloc<'static>) -> String {
     {
         let mut out = String::new();
         match detail {
@@ -2115,8 +2114,8 @@ type CrateFactRow = ([u8; 8], [u8; 32], [u8; 32]);
 /// One checkout-relative or logical outside read recorded during a test run, handed from
 /// `test_drive` to [`TestCache::record_reads`].
 pub(crate) struct RecordedRead {
-    pub kind: ReadKind,
-    pub target: String,
+    pub(crate) kind: ReadKind,
+    pub(crate) target: String,
 }
 
 struct ReadEntry {
@@ -2134,7 +2133,7 @@ struct ItemToFnsCsr {
     fn_indices: Scratch<u32>,
 }
 
-impl<'a> ItemToFnsCsr {
+impl ItemToFnsCsr {
     fn lookup(&self, item: ItemKey) -> &[u32] {
         let Ok(pos) = self.item_keys.binary_search(&item) else {
             return &[];
@@ -2275,18 +2274,6 @@ pub(crate) struct TestCache<'a, 'm, D: Driver> {
 }
 
 impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
-    /// Opens previously persisted heads, postings, and entered-function identity maps for each
-    /// suite with default [`OpenOpts`].
-    pub(crate) fn open(
-        lent: &'m Lent<D, StoreAlloc>,
-        suite_specs: &[crate::test_drive::SuiteSpec<'_>],
-        ids: &RunIds<'_>,
-        certificate: &crate::start_list::Certificate,
-        tools_digest: [u8; 32],
-        alloc: Alloc<'a>,
-    ) -> Result<(TestCache<'a, 'm, D>, Scratch<Head<'m>>, Scratch<Postings<'m>>, Scratch<Ask>), DriveError> {
-        Self::open_with(lent, suite_specs, ids, certificate, tools_digest, OpenOpts::default(), alloc)
-    }
 
     /// Opens previously persisted heads, postings, read catalogs, and `item_to_fns` CSR maps for
     /// each suite under `opts.checkout`, evaluates `Head::moved_reads` against `opts.reads`, and
@@ -3003,7 +2990,7 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
         entered: &[FnName],
         reads: &[ReadName],
         digests: &mut Vec<(ReadName, ReadDigest)>,
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> Result<(Address, AtAddress<'s>), RunError> {
         let suite = self.resolve_suite(suite, test);
         let Some(Some(slot)) = usize::try_from(suite.0).ok().and_then(|i| self.suites.get_mut(i)) else {
@@ -3412,47 +3399,6 @@ fn encode_suite_state(
     }
 }
 
-/// Zero-allocation scanner checking whether a `BZSR` v4 `SuiteState` record contains any
-/// `ReadKind::EnvVar` entries (whose digests are keyed by the local per-install `EnvSecret` and
-/// therefore must never be published to remote or shared caches, issue #1623).
-pub(crate) fn state_has_env_var_reads(bytes: &[u8]) -> Option<bool> {
-    let read_u32 = |buf: &[u8], off: usize| -> Option<u32> {
-        Some(u32::from_le_bytes(buf.get(off..off.checked_add(4)?)?.try_into().ok()?))
-    };
-    let header_len = 4 + 4 + 32 * 5 + 4 * 7;
-    if bytes.len() < header_len || bytes.get(0..4) != Some(&STATE_MAGIC) || read_u32(bytes, 4)? != STATE_VERSION {
-        return None;
-    }
-    let fn_count = usize::try_from(read_u32(bytes, 168)?).ok()?;
-    let res_count = usize::try_from(read_u32(bytes, 172)?).ok()?;
-    let crate_count = usize::try_from(read_u32(bytes, 176)?).ok()?;
-    let read_count = usize::try_from(read_u32(bytes, 180)?).ok()?;
-    let ws_crate_count = usize::try_from(read_u32(bytes, 192)?).ok()?;
-    if read_count == 0 {
-        return Some(false);
-    }
-    let mut at = header_len;
-    let fixed_fn = 32 + 32 + 16 + 4 + 4;
-    for _ in 0..fn_count {
-        let nlen = usize::try_from(read_u32(bytes, at.checked_add(84)?)?).ok()?;
-        at = at.checked_add(fixed_fn)?.checked_add(nlen)?;
-    }
-    at = at
-        .checked_add(crate_count.checked_mul(72)?)?
-        .checked_add(ws_crate_count.checked_mul(72)?)?
-        .checked_add(res_count.checked_mul(32)?)?;
-    let fixed_read = 32 + 4 + 4;
-    for _ in 0..read_count {
-        let kind = ReadKind::from_tag(*bytes.get(at.checked_add(32)?)?)?;
-        if kind == ReadKind::EnvVar {
-            return Some(true);
-        }
-        let tlen = usize::try_from(read_u32(bytes, at.checked_add(36)?)?).ok()?;
-        at = at.checked_add(fixed_read)?.checked_add(tlen)?;
-    }
-    Some(false)
-}
-
 fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuiteState> {
     let read_u32 = |buf: &[u8], off: usize| -> Option<u32> {
         let slice: [u8; 4] = buf.get(off..off.checked_add(4)?)?.try_into().ok()?;
@@ -3847,11 +3793,11 @@ fn load_suite_state<'a, 'm, D: Driver>(
 mod tests {
     use super::{
         Address, Alloc, Answers, Ask, AtAddress, BuildKeyHasher, Builder, CacheError, CasKey, CheckoutHash,
-        CodeKey, CodeSymbol, ContentId, Covariant, EMPTY_READ_SOURCE, EnteredFn, FN_FLAG_CLOSED,
+        CodeKey, CodeSymbol, ContentId, EMPTY_READ_SOURCE, EnteredFn, FN_FLAG_CLOSED,
         FN_FLAG_INDEXED_IN_CSR, Filed, FixedState, FnEntry, FnName, Head, ItemKey, Last,
         MOST_EXTRA_RESULT_KEYS, Map, Namespace, NotKept, OpenOpts, PURE_OUTSIDE_SYMBOLS,
         PurityDetail, ReadDigest, ReadEntry, ReadKind, ReadSource, RecordedRead, RelocKind, RunError, RunIds,
-        STATE_MAGIC, Scratch, Set, ShouldPanic, Slot, StatKind, StdPurityGrant, String, SuiteDigests, SuiteId,
+        STATE_MAGIC, Scratch, Set, ShouldPanic, Slot, StatKind, StdPurityGrant, SuiteDigests, SuiteId,
         SuiteSlot, TestCache, TestCachePlant, TestId, TestIndex, TestRow, TestRun, TestUnit, VERIFIED_MAGIC,
         VERIFIED_STATE_DOMAIN, Verdict, VerifiedCache, VerifiedDecode, VerifiedRead, build_item_to_fns_csr,
         check_datum_purity, check_datum_purity_detail, check_record_purity, check_record_purity_detail,

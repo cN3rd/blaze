@@ -56,47 +56,47 @@ use crate::front_words::{At, FnKind};
 /// Number of cache-line-padded shards per hot concurrent table. Power of two so shard selection is
 /// a single bitmask with zero division and zero false sharing across 128-core ARM64 servers and
 /// Apple Silicon M-series (128-byte cache lines).
-pub const SHARDS: usize = 64;
+pub(crate) const SHARDS: usize = 64;
 
 /// Maximum frozen head cells retained in one command's [`SharedLazyFront`] (Rule 18).
-pub const MAX_FROZEN_HEADS: usize = 512_000;
+pub(crate) const MAX_FROZEN_HEADS: usize = 512_000;
 /// Maximum evaluated constant bit patterns (`LibKey -> u128`) retained (Rule 18).
-pub const MAX_CONST_BITS: usize = 256_000;
+pub(crate) const MAX_CONST_BITS: usize = 256_000;
 /// Maximum pure constant [`DataRecord`]s retained (Rule 18).
-pub const MAX_PURE_CONSTS: usize = 131_072;
+pub(crate) const MAX_PURE_CONSTS: usize = 131_072;
 /// Maximum pure static [`DataRecord`]s retained (Rule 18).
-pub const MAX_PURE_STATICS: usize = 65_536;
+pub(crate) const MAX_PURE_STATICS: usize = 65_536;
 /// Maximum freshly checked dependency/toolchain `Typed` records retained (Rule 18).
-pub const MAX_TYPED_BODIES: usize = 131_072;
+pub(crate) const MAX_TYPED_BODIES: usize = 131_072;
 /// Maximum converged polymorphization usage summaries retained across parallel workers (Rule 18).
-pub const MAX_POLY_USAGE: usize = 131_072;
+pub(crate) const MAX_POLY_USAGE: usize = 131_072;
 /// Maximum canonical poly code entries retained across workers in one command.
-pub const MAX_POLY_CODE_ENTRIES: usize = 8192;
+pub(crate) const MAX_POLY_CODE_ENTRIES: usize = 8192;
 /// Maximum per-crate member indexes retained (Rule 18).
-pub const MAX_CRATE_MEMBER_INDEXES: usize = 4_096;
+pub(crate) const MAX_CRATE_MEMBER_INDEXES: usize = 4_096;
 /// Maximum verified read-list answers shared across parallel workers and epochs (Rule 18).
-pub const MAX_VERIFY_ANSWERS: usize = 1_048_576;
+pub(crate) const MAX_VERIFY_ANSWERS: usize = 1_048_576;
 /// Maximum verified fn-text proofs shared across `FrozenImportCache` instances (Rules 18, 74).
-pub const MAX_VERIFIED_TEXTS: usize = 524_288;
+pub(crate) const MAX_VERIFIED_TEXTS: usize = 524_288;
 /// Maximum immutable `FnRow` head-fact entries shared across parallel workers (Rule 18).
-pub const MAX_FN_ROW_FACTS: usize = 262_144;
+pub(crate) const MAX_FN_ROW_FACTS: usize = 262_144;
 /// Maximum canonical `resolve` query entries shared across parallel workers (Rule 18).
-pub const MAX_RESOLVE_CACHE: usize = 262_144;
+pub(crate) const MAX_RESOLVE_CACHE: usize = 262_144;
 /// Maximum `adt_drop_impl` query entries shared across parallel workers (Rule 18).
-pub const MAX_DROP_IMPL_CACHE: usize = 262_144;
+pub(crate) const MAX_DROP_IMPL_CACHE: usize = 262_144;
 /// Maximum `track_caller` query entries shared across parallel workers (Rule 18).
-pub const MAX_TRACK_CALLER_CACHE: usize = 262_144;
+pub(crate) const MAX_TRACK_CALLER_CACHE: usize = 262_144;
 /// Maximum concurrent in-flight singleflight claims tracked per shard (Rule 18).
-pub const MAX_SINGLEFLIGHT_PER_SHARD: usize = 256;
+pub(crate) const MAX_SINGLEFLIGHT_PER_SHARD: usize = 256;
 /// Bounded wait for a sibling worker finishing an in-flight `typed` body check (Rule 18).
 pub const TYPED_SINGLEFLIGHT_WAIT: Duration = Duration::from_millis(40);
 /// Bounded wait for a sibling worker finishing an in-flight `heads` freeze (Rule 18).
-pub const HEAD_SINGLEFLIGHT_WAIT: Duration = Duration::from_millis(15);
+pub(crate) const HEAD_SINGLEFLIGHT_WAIT: Duration = Duration::from_millis(15);
 /// Bounded wait for a sibling worker building a per-crate member index (Rule 18).
-pub const CRATE_MEMBERS_SINGLEFLIGHT_WAIT: Duration = Duration::from_millis(250);
+pub(crate) const CRATE_MEMBERS_SINGLEFLIGHT_WAIT: Duration = Duration::from_millis(250);
 /// Lease expiry for an in-flight singleflight claim whose owner errored, hit CAS, or panicked
 /// without publishing (Rule 18: guarantees zero permanent stalls).
-pub const SINGLEFLIGHT_LEASE: Duration = Duration::from_millis(250);
+pub(crate) const SINGLEFLIGHT_LEASE: Duration = Duration::from_millis(250);
 
 /// Immutable shared byte buffer allocated in [`SharedAlloc`], returned from shard lookups with an
 /// O(1) atomic refcount increment so shard locks are dropped immediately.
@@ -141,21 +141,21 @@ pub type BackingPolyCodeHandle = Arc<dyn PolyCodeBacking, SharedAlloc<'static>>;
 /// Every input needed to share canonical code between workers before binding its symbol.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct SharedPolyCodeKey {
-    pub sink_variant: u8,
-    pub item: ItemKey,
-    pub shape_key: PolyShapeKey,
-    pub opt_tier: OptTier,
-    pub body_digest: ContentId,
-    pub config_digest: ContentId,
+    pub(crate) sink_variant: u8,
+    pub(crate) item: ItemKey,
+    pub(crate) shape_key: PolyShapeKey,
+    pub(crate) opt_tier: OptTier,
+    pub(crate) body_digest: ContentId,
+    pub(crate) config_digest: ContentId,
 }
 
 /// Immutable canonical code and its verification inputs, with optional captured LIR.
 pub struct SharedPolyCodeEntry {
-    pub prefix: SharedBytes,
-    pub reads: SharedVec<(SharedBytes, ContentId)>,
-    pub lir: Option<SharedBytes>,
+    pub(crate) prefix: SharedBytes,
+    pub(crate) reads: SharedVec<(SharedBytes, ContentId)>,
+    pub(crate) lir: Option<SharedBytes>,
     /// The canonical entry to publish or retain when an instance using this code finishes.
-    pub artifact: Option<crate::code_records::PolyCanonicalArtifact>,
+    pub(crate) artifact: Option<crate::code_records::PolyCanonicalArtifact>,
 }
 
 /// 128-byte cache-line-padded wrapper preventing false sharing across 128-core NUMA/SMP servers
@@ -168,11 +168,11 @@ struct CachePadded<T>(T);
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct SharedLazyFrontStats<T = u64> {
     pub head_hits: T,
-    pub head_backing_hits: T,
+    pub(crate) head_backing_hits: T,
     pub head_misses: T,
     pub head_puts: T,
-    pub head_singleflight_waits: T,
-    pub head_singleflight_hits: T,
+    pub(crate) head_singleflight_waits: T,
+    pub(crate) head_singleflight_hits: T,
     pub const_bit_hits: T,
     pub const_bit_misses: T,
     pub pure_const_hits: T,
@@ -184,36 +184,36 @@ pub struct SharedLazyFrontStats<T = u64> {
     pub typed_hits: T,
     pub typed_misses: T,
     pub typed_puts: T,
-    pub typed_singleflight_waits: T,
-    pub typed_singleflight_hits: T,
+    pub(crate) typed_singleflight_waits: T,
+    pub(crate) typed_singleflight_hits: T,
     pub poly_usage_hits: T,
     pub poly_usage_misses: T,
     pub poly_usage_puts: T,
-    pub poly_witness_hits: T,
-    pub poly_witness_misses: T,
+    pub(crate) poly_witness_hits: T,
+    pub(crate) poly_witness_misses: T,
     pub poly_witness_puts: T,
-    pub adt_param_use_hits: T,
-    pub adt_param_use_misses: T,
-    pub adt_param_use_puts: T,
+    pub(crate) adt_param_use_hits: T,
+    pub(crate) adt_param_use_misses: T,
+    pub(crate) adt_param_use_puts: T,
     pub poly_generic_calls: T,
     pub poly_canonicalized_calls: T,
     pub poly_dedup_hits: T,
     pub poly_dedup_saved_items: T,
-    pub verified_text_hits: T,
-    pub verified_text_misses: T,
-    pub verified_text_puts: T,
-    pub fn_row_facts_hits: T,
-    pub fn_row_facts_misses: T,
-    pub fn_row_facts_puts: T,
-    pub resolve_hits: T,
-    pub resolve_misses: T,
-    pub resolve_puts: T,
-    pub drop_impl_hits: T,
-    pub drop_impl_misses: T,
-    pub drop_impl_puts: T,
-    pub track_caller_hits: T,
-    pub track_caller_misses: T,
-    pub track_caller_puts: T,
+    pub(crate) verified_text_hits: T,
+    pub(crate) verified_text_misses: T,
+    pub(crate) verified_text_puts: T,
+    pub(crate) fn_row_facts_hits: T,
+    pub(crate) fn_row_facts_misses: T,
+    pub(crate) fn_row_facts_puts: T,
+    pub(crate) resolve_hits: T,
+    pub(crate) resolve_misses: T,
+    pub(crate) resolve_puts: T,
+    pub(crate) drop_impl_hits: T,
+    pub(crate) drop_impl_misses: T,
+    pub(crate) drop_impl_puts: T,
+    pub(crate) track_caller_hits: T,
+    pub(crate) track_caller_misses: T,
+    pub(crate) track_caller_puts: T,
 }
 
 type ShardCounterRow = SharedLazyFrontStats<AtomicU64>;
@@ -320,7 +320,7 @@ struct ShardedMap<K, V> {
 }
 
 impl<K: Eq + core::hash::Hash, V> ShardedMap<K, V> {
-    fn new_in(lock_name: &'static str, cap: usize, alloc: SharedAlloc<'static>) -> Self {
+    fn new_in(_lock_name: &'static str, cap: usize, alloc: SharedAlloc<'static>) -> Self {
         // Tiny tables need a single write lock for the capacity check and insert.
         // Summing counts under independent locks lets two writers take the last slot.
         let shard_count = if cap < SHARDS { 1 } else { SHARDS };
@@ -529,7 +529,7 @@ fn current_thread_id() -> u64 {
 }
 
 impl<K: Copy + Eq + core::hash::Hash> ShardedSingleflight<K> {
-    fn new_in(lock_name: &'static str, sig_name: &'static str, alloc: SharedAlloc<'static>) -> Self {
+    fn new_in(_lock_name: &'static str, _sig_name: &'static str, alloc: SharedAlloc<'static>) -> Self {
         let mut shards = SharedVec::with_capacity_in(SHARDS, alloc);
         for _ in 0..SHARDS {
             let map = Map::with_hasher_in(FixedState::default(), alloc);
@@ -699,13 +699,13 @@ impl<K: Copy + Eq + core::hash::Hash> ShardedSingleflight<K> {
 }
 
 /// Immutable self-contained constant or static [`DataRecord`] shared across all workers.
-pub struct SharedDataRecord(DataRecord<SharedAlloc<'static>>);
+pub(crate) struct SharedDataRecord(DataRecord<SharedAlloc<'static>>);
 
 /// Returns `true` iff `record` has zero evaluator-local relocations (`DataTarget::Fn` or
 /// `DataTarget::Vtable`) and zero body-local static relocations (`DataTarget::Static` with
 /// `is_body_local`), so its bytes + relocations can be reused safely on any worker without
 /// consulting the producing worker's `Consts` table or body-local `Keys` entries.
-pub fn is_self_contained_data_record<A: core::alloc::Allocator>(record: &DataRecord<A>) -> bool {
+pub(crate) fn is_self_contained_data_record<A: core::alloc::Allocator>(record: &DataRecord<A>) -> bool {
     record.allocs.iter().all(|alloc| {
         alloc.relocs.iter().all(|reloc| match reloc.target {
             DataTarget::Local(_) => true,
@@ -733,7 +733,7 @@ fn copy_record<A: core::alloc::Allocator, B: core::alloc::Allocator + Copy>(
 
 impl SharedDataRecord {
     /// Materializes a local copy for a worker's `LazyProgram` const or static table.
-    pub fn to_global_record(&self) -> DataRecord<Global> {
+    pub(crate) fn to_global_record(&self) -> DataRecord<Global> {
         copy_record(&self.0, Global)
     }
 }
@@ -741,8 +741,8 @@ impl SharedDataRecord {
 /// One indexed member row inside [`SharedMemberIndex`] referencing a slice of its flat name buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SharedMemberRow {
-    pub container: LibKey,
-    pub kind: MemberKind,
+    pub(crate) container: LibKey,
+    pub(crate) kind: MemberKind,
     name_start: usize,
     name_end: usize,
 }
@@ -752,7 +752,7 @@ pub(super) struct SharedMemberRow {
 pub(super) struct SharedMemberIndex {
     rows: Map<ItemKey, Option<SharedMemberRow>, FixedState, SharedAlloc<'static>>,
     names: OwnString<SharedAlloc<'static>>,
-    pub containers: u32,
+    pub(crate) containers: u32,
 }
 
 impl SharedMemberIndex {
@@ -903,20 +903,16 @@ pub struct SharedVerifiedTexts {
 }
 
 impl SharedVerifiedTexts {
-    pub fn new_in(cap: usize, alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(cap: usize, alloc: SharedAlloc<'static>) -> Self {
         Self { entries: ShardedMap::new_in("lazy.shared.verified_texts", cap, alloc) }
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.entries.len() == 0
-    }
-
     #[inline]
-    pub fn insert_checked(&self, entry: VerifiedTextKey) -> bool {
+    pub(crate) fn insert_checked(&self, entry: VerifiedTextKey) -> bool {
         self.entries.insert_if_absent(shard_of_verified_text(&entry), entry, || ())
     }
 }
@@ -937,16 +933,16 @@ impl VerifiedTextCache for SharedVerifiedTexts {
 /// workers and worker epochs, avoiding repeated `RowPath::of`, `symbols_of`, `placed_of`,
 /// `head_abi`, and intrinsic classification in `LazyProgram::row`.
 pub struct SharedFnRowFacts {
-    pub kind: FnKind,
-    pub abi: blaze_build::Abi,
-    pub nounwind: bool,
-    pub track_caller: bool,
+    pub(crate) kind: FnKind,
+    pub(crate) abi: blaze_build::Abi,
+    pub(crate) nounwind: bool,
+    pub(crate) track_caller: bool,
     pub fn_attrs: blaze_lir::func::FnAttrs,
     pub at: At,
     pub path: OwnString<SharedAlloc<'static>>,
     pub symbol: OwnString<SharedAlloc<'static>>,
     pub export: Option<OwnString<SharedAlloc<'static>>>,
-    pub intrinsic: Option<blaze_build::Intrinsic>,
+    pub(crate) intrinsic: Option<blaze_build::Intrinsic>,
 }
 
 /// RAII singleflight guard for freezing one frozen head cell into [`SharedLazyFront::heads`]:
@@ -994,13 +990,13 @@ pub enum SharedKeyOrigin {
 
 impl SharedKeyOrigin {
     /// Constructs a [`SharedKeyOrigin::Member`] with `name` allocated in `alloc`.
-    pub fn member_in(container: LibKey, kind: MemberKind, name: &str, alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn member_in(container: LibKey, kind: MemberKind, name: &str, alloc: SharedAlloc<'static>) -> Self {
         Self::Member { container, kind, name: OwnString::from_str_in(name, alloc) }
     }
 
     /// Returns `true` iff this origin's backing `LibKey` has the body-local `INNER` bit set.
     #[inline]
-    pub fn is_body_local(&self) -> bool {
+    pub(crate) fn is_body_local(&self) -> bool {
         let lib = match self {
             Self::Item(lib) => *lib,
             Self::Member { container, .. } => *container,
@@ -1010,7 +1006,7 @@ impl SharedKeyOrigin {
 
     /// Verifies that `key` is the exact checker [`ItemKey`] derived from this origin.
     #[inline]
-    pub fn matches_key(&self, key: ItemKey) -> bool {
+    pub(crate) fn matches_key(&self, key: ItemKey) -> bool {
         match self {
             Self::Item(lib) => crate::front2::keys::checker_of(*lib) == key,
             Self::Member { container, kind, name } => {
@@ -1024,47 +1020,47 @@ impl SharedKeyOrigin {
 /// One dependency (`dep` or `adt_dep`) in [`SharedPolyUsage`] paired with its verified non-local
 /// [`SharedKeyOrigin`].
 #[derive(Debug, PartialEq, Eq)]
-pub struct SharedPolyItem {
-    pub key: ItemKey,
-    pub origin: SharedKeyOrigin,
+pub(crate) struct SharedPolyItem {
+    pub(crate) key: ItemKey,
+    pub(crate) origin: SharedKeyOrigin,
 }
 
 /// Immutable converged polymorphization summary shared across parallel workers for one non-local
 /// generic function `ItemKey`.
-pub struct SharedPolyUsage {
-    pub usage: SharedVec<crate::front2::poly_canon::ParamUse>,
+pub(crate) struct SharedPolyUsage {
+    pub(crate) usage: SharedVec<crate::front2::poly_canon::ParamUse>,
     /// Function items (self + any analyzed transitive callees) whose `ReadKind::PolyBodyText`
     /// must be logged whenever a caller canonicalizes a call to this function, paired with their
     /// verified non-local [`SharedKeyOrigin`]s.
-    pub deps: SharedVec<SharedPolyItem>,
+    pub(crate) deps: SharedVec<SharedPolyItem>,
     /// ADTs whose layout/drop summaries contributed to `usage` (so callers log `ReadKind::Adt`
     /// / `ReadKind::DropImpl` when canonicalizing), paired with their verified non-local
     /// [`SharedKeyOrigin::Item`]s.
-    pub adt_deps: SharedVec<SharedPolyItem>,
-    pub can_canon: bool,
+    pub(crate) adt_deps: SharedVec<SharedPolyItem>,
+    pub(crate) can_canon: bool,
 }
 
 /// Immutable witness-free (`Unused`, `OpaquePtr`, `LayoutOnly`, `Concrete`) polymorphization
 /// summary derived purely from immutable head/signature/item-text/impl-header/ADT-fields and
 /// shared across parallel workers (zero `check_one`, zero `try_ensure`, 100% worker-order
 /// independent; Rule 25).
-pub struct SharedWitnessFreeUsage {
-    pub usage: SharedVec<crate::front2::poly_canon::ParamUse>,
+pub(crate) struct SharedWitnessFreeUsage {
+    pub(crate) usage: SharedVec<crate::front2::poly_canon::ParamUse>,
     /// Transitive generic ADT `ItemKey`s (in BFS order from signature roots) whose `AdtParamUse`
     /// informed `usage`, so callers record `ReadKind::Adt` on canonical rewrite (Rule 21).
-    pub adt_deps: SharedVec<ItemKey>,
-    pub can_canon: bool,
+    pub(crate) adt_deps: SharedVec<ItemKey>,
+    pub(crate) can_canon: bool,
 }
 
 /// Immutable per-ADT generic parameter layout usage (`analyze_adt_graph`) shared across parallel
 /// workers so `impl<T>` witness-free analysis reads `AdtParamUse` lock-free/once (zero `check_one`,
 /// 100% worker-order independent; Rule 25).
-pub struct SharedAdtParamUse {
-    pub uses: SharedVec<crate::front2::poly_canon::AdtParamUse>,
-    pub has_drop_impl: bool,
+pub(crate) struct SharedAdtParamUse {
+    pub(crate) uses: SharedVec<crate::front2::poly_canon::AdtParamUse>,
+    pub(crate) has_drop_impl: bool,
     /// Transitive ADT `ItemKey`s in BFS order from this ADT (including `self`) whose field
     /// definitions contributed to `uses`, so callers record `ReadKind::Adt` for each (Rule 21).
-    pub adt_deps: SharedVec<ItemKey>,
+    pub(crate) adt_deps: SharedVec<ItemKey>,
 }
 
 /// Command-scoped shared immutable/sharded front-end cache shared across all parallel export
@@ -1168,7 +1164,7 @@ impl SharedLazyFront {
 
     /// Shared allocator used by this front-end cache.
     #[inline]
-    pub fn alloc(&self) -> SharedAlloc<'static> {
+    pub(crate) fn alloc(&self) -> SharedAlloc<'static> {
         self.alloc
     }
 
@@ -1186,7 +1182,7 @@ impl SharedLazyFront {
     }
 
     /// Loads canonical bytes for verification and publication into the shared entry table.
-    pub fn load_backing_poly_code(&self, key: crate::code_records::CodeKey) -> Option<LoadedPolyCode> {
+    pub(crate) fn load_backing_poly_code(&self, key: crate::code_records::CodeKey) -> Option<LoadedPolyCode> {
         self.backing_poly_code.as_ref()?.load_poly_code(key, self.alloc)
     }
 
@@ -1195,12 +1191,12 @@ impl SharedLazyFront {
     }
 
     /// Returns an immutable shared entry, releasing the shard lock before verification.
-    pub fn get_poly_code_entry(&self, key: &SharedPolyCodeKey) -> Option<Arc<SharedPolyCodeEntry, SharedAlloc<'static>>> {
+    pub(crate) fn get_poly_code_entry(&self, key: &SharedPolyCodeKey) -> Option<Arc<SharedPolyCodeEntry, SharedAlloc<'static>>> {
         self.poly_code_entries.get_cloned(shard_of_poly_code(key), key)
     }
 
     /// Publishes an immutable entry if its key is absent and the shard is below its cap.
-    pub fn put_poly_code_entry(&self, key: SharedPolyCodeKey, entry: SharedPolyCodeEntry) -> bool {
+    pub(crate) fn put_poly_code_entry(&self, key: SharedPolyCodeKey, entry: SharedPolyCodeEntry) -> bool {
         self.put_poly_code_handle(key, Arc::new_in(entry, self.alloc))
     }
 
@@ -1213,7 +1209,7 @@ impl SharedLazyFront {
     }
 
     /// Records a verified reuse; `saved_item` distinguishes a new instance from a repeat.
-    pub fn record_poly_dedup_hit(&self, saved_item: bool) {
+    pub(crate) fn record_poly_dedup_hit(&self, saved_item: bool) {
         let [low, ..] = current_thread_id().to_le_bytes();
         let row = self.counters.row(usize::from(low));
         row.poly_dedup_hits.fetch_add(1, Ordering::Relaxed);
@@ -1240,7 +1236,7 @@ impl SharedLazyFront {
         self.witness_specializations_digest
     }
 
-    pub fn witness_specializations(&self) -> &[crate::run::make_one::CallContextKey] {
+    pub(crate) fn witness_specializations(&self) -> &[crate::run::make_one::CallContextKey] {
         self.witness_specializations.as_slice()
     }
 
@@ -1249,7 +1245,7 @@ impl SharedLazyFront {
         self
     }
 
-    pub fn profiles_witness_calls(&self) -> bool {
+    pub(crate) fn profiles_witness_calls(&self) -> bool {
         self.profile_witness_calls
     }
 
@@ -1259,17 +1255,17 @@ impl SharedLazyFront {
     }
 
     /// Number of distinct frozen head cells currently stored.
-    pub fn heads_len(&self) -> usize {
+    pub(crate) fn heads_len(&self) -> usize {
         self.heads.len()
     }
 
     /// Number of distinct `const_bits` entries currently stored.
-    pub fn const_bits_len(&self) -> usize {
+    pub(crate) fn const_bits_len(&self) -> usize {
         self.const_bits.len()
     }
 
     /// Number of distinct pure constant [`DataRecord`]s currently stored.
-    pub fn pure_consts_len(&self) -> usize {
+    pub(crate) fn pure_consts_len(&self) -> usize {
         self.pure_consts.len()
     }
 
@@ -1282,14 +1278,14 @@ impl SharedLazyFront {
 
     /// Looks up a previously frozen `BZFZ` head cell by `want_bytes(cell)`, waiting if a sibling
     /// worker holds an active singleflight claim, without leaving a stuck claim on miss/error.
-    pub fn get_head(&self, key: &[u8; WANT_BYTES]) -> Option<SharedBytes> {
+    pub(crate) fn get_head(&self, key: &[u8; WANT_BYTES]) -> Option<SharedBytes> {
         self.probe_head(key, None)
     }
 
     /// Looks up a previously frozen `BZFZ` head cell by [`crate::front2::heads::Want`], checking
     /// the in-memory sharded table first and consulting [`Self::backing_heads`] on miss (caching
     /// any backing hit in memory so subsequent lookups never re-probe CAS).
-    pub fn get_head_want(&self, cell: crate::front2::heads::Want) -> Option<SharedBytes> {
+    pub(crate) fn get_head_want(&self, cell: crate::front2::heads::Want) -> Option<SharedBytes> {
         self.probe_head(&crate::front2::tables::head::want_bytes(cell), Some(cell))
     }
 
@@ -1383,7 +1379,7 @@ impl SharedLazyFront {
     }
 
     /// Explicit key-sharded bounded singleflight probe for frozen head `key` (Rule 18).
-    pub fn claim_or_wait_head(&self, key: &[u8; WANT_BYTES], max_wait: Duration) -> SingleflightClaim {
+    pub(crate) fn claim_or_wait_head(&self, key: &[u8; WANT_BYTES], max_wait: Duration) -> SingleflightClaim {
         let shard = shard_of_want(key);
         let row = self.counters.row(shard);
         self.heads_flight.claim_or_wait(shard, *key, max_wait, || {
@@ -1392,17 +1388,17 @@ impl SharedLazyFront {
     }
 
     /// Releases an in-flight head singleflight claim without publishing (e.g. on error).
-    pub fn abandon_head_claim(&self, key: &[u8; WANT_BYTES]) {
+    pub(crate) fn abandon_head_claim(&self, key: &[u8; WANT_BYTES]) {
         self.heads_flight.abandon_owned(shard_of_want(key), key);
     }
 
     /// Fast read-only probe used before encoding a freshly lowered cell.
-    pub fn contains_head(&self, key: &[u8; WANT_BYTES]) -> bool {
+    pub(crate) fn contains_head(&self, key: &[u8; WANT_BYTES]) -> bool {
         self.heads.contains(shard_of_want(key), key)
     }
 
     /// Publishes canonical `BZFZ` frozen head bytes for `key`. Returns `true` if newly inserted.
-    pub fn put_head(&self, key: [u8; WANT_BYTES], bytes: &[u8]) -> bool {
+    pub(crate) fn put_head(&self, key: [u8; WANT_BYTES], bytes: &[u8]) -> bool {
         let alloc = self.alloc;
         let shard = shard_of_want(&key);
         let inserted = self.heads.insert_if_absent(shard, key, || {
@@ -1418,20 +1414,20 @@ impl SharedLazyFront {
 
     // ---- Evaluated const-generic / array-length bit patterns ----
 
-    pub fn get_const_bit(&self, key: LibKey) -> Option<(u128, Option<blaze_typeck::PNode>)> {
+    pub(crate) fn get_const_bit(&self, key: LibKey) -> Option<(u128, Option<blaze_typeck::PNode>)> {
         let shard = shard_of_lib_key(key);
         let found = self.const_bits.get_cloned(shard, &key);
         let row = self.counters.row(shard);
         counted(found, &row.const_bit_hits, &row.const_bit_misses)
     }
 
-    pub fn put_const_bit(&self, key: LibKey, bits: u128, ty: Option<blaze_typeck::PNode>) -> bool {
+    pub(crate) fn put_const_bit(&self, key: LibKey, bits: u128, ty: Option<blaze_typeck::PNode>) -> bool {
         self.const_bits.insert_if_absent(shard_of_lib_key(key), key, || (bits, ty))
     }
 
     // ---- Pure evaluated constant `DataRecord`s ----
 
-    pub fn get_pure_const(&self, key: ItemKey) -> Option<DataRecord<Global>> {
+    pub(crate) fn get_pure_const(&self, key: ItemKey) -> Option<DataRecord<Global>> {
         if is_body_local(key) {
             return None;
         }
@@ -1441,7 +1437,7 @@ impl SharedLazyFront {
         counted(found, &row.pure_const_hits, &row.pure_const_misses).map(|rec| rec.to_global_record())
     }
 
-    pub fn put_pure_const(&self, key: ItemKey, record: &DataRecord<Global>) -> bool {
+    pub(crate) fn put_pure_const(&self, key: ItemKey, record: &DataRecord<Global>) -> bool {
         if is_body_local(key) || !is_self_contained_data_record(record) {
             return false;
         }
@@ -1453,7 +1449,7 @@ impl SharedLazyFront {
 
     // ---- Pure evaluated static `DataRecord`s ----
 
-    pub fn get_pure_static(&self, key: ItemKey) -> Option<(DataRecord<Global>, StaticItem)> {
+    pub(crate) fn get_pure_static(&self, key: ItemKey) -> Option<(DataRecord<Global>, StaticItem)> {
         if is_body_local(key) {
             return None;
         }
@@ -1463,7 +1459,7 @@ impl SharedLazyFront {
         counted(found, &row.pure_static_hits, &row.pure_static_misses).map(|(rec, kind)| (rec.to_global_record(), kind))
     }
 
-    pub fn put_pure_static(&self, key: ItemKey, record: &DataRecord<Global>, kind: StaticItem) -> bool {
+    pub(crate) fn put_pure_static(&self, key: ItemKey, record: &DataRecord<Global>, kind: StaticItem) -> bool {
         if is_body_local(key) || !is_self_contained_data_record(record) {
             return false;
         }
@@ -1665,7 +1661,7 @@ impl SharedLazyFront {
     /// `Origin::Member` keys (trait/impl methods) have a BLAKE3 hash in byte 8 whose high bit is
     /// set ~50% of the time; body-local entries are strictly rejected on insert in
     /// [`Self::put_poly_usage`] via `root_origin.is_body_local()`.
-    pub fn get_poly_usage(&self, key: ItemKey) -> Option<Arc<SharedPolyUsage, SharedAlloc<'static>>> {
+    pub(crate) fn get_poly_usage(&self, key: ItemKey) -> Option<Arc<SharedPolyUsage, SharedAlloc<'static>>> {
         let shard = shard_of_item_key(key);
         let found = self.poly_usage.get_cloned(shard, &key);
         let row = self.counters.row(shard);
@@ -1678,7 +1674,7 @@ impl SharedLazyFront {
     /// - `root_origin` is body-local or does not derive `key`;
     /// - any `dep` has a body-local origin or mismatched key;
     /// - any `adt_dep` is body-local, is not a `SharedKeyOrigin::Item`, or has a mismatched key.
-    pub fn put_poly_usage(
+    pub(crate) fn put_poly_usage(
         &self,
         key: ItemKey,
         root_origin: &SharedKeyOrigin,
@@ -1718,7 +1714,7 @@ impl SharedLazyFront {
     /// Kept strictly separate from [`Self::poly_usage`] (checked depth-0 instance-side summaries)
     /// so caller-side witness-free rewriting is 100% independent of whether any worker has
     /// compiled or checked `key` yet (Rule 25).
-    pub fn get_poly_witness_free(
+    pub(crate) fn get_poly_witness_free(
         &self,
         key: ItemKey,
     ) -> Option<Arc<SharedWitnessFreeUsage, SharedAlloc<'static>>> {
@@ -1732,7 +1728,7 @@ impl SharedLazyFront {
     /// `Unused`, `OpaquePtr`, `LayoutOnly`, `Concrete`) for non-local generic function `key`.
     ///
     /// Rejects caching (returns `false`) if `root_origin` is body-local or does not derive `key`.
-    pub fn put_poly_witness_free(
+    pub(crate) fn put_poly_witness_free(
         &self,
         key: ItemKey,
         root_origin: &SharedKeyOrigin,
@@ -1755,7 +1751,7 @@ impl SharedLazyFront {
 
     /// Looks up the cached per-ADT [`crate::front2::poly_canon::AdtParamUse`] summary for
     /// non-local generic ADT `key`.
-    pub fn get_adt_param_use(
+    pub(crate) fn get_adt_param_use(
         &self,
         key: ItemKey,
     ) -> Option<Arc<SharedAdtParamUse, SharedAlloc<'static>>> {
@@ -1769,7 +1765,7 @@ impl SharedLazyFront {
     /// generic ADT `key` (derived from `analyze_adt_graph` over immutable ADT heads).
     ///
     /// Rejects caching (returns `false`) if `root_origin` is body-local or does not derive `key`.
-    pub fn put_adt_param_use(
+    pub(crate) fn put_adt_param_use(
         &self,
         key: ItemKey,
         root_origin: &SharedKeyOrigin,
@@ -1792,7 +1788,7 @@ impl SharedLazyFront {
 
     /// Records one generic call-site canonicalization attempt across parallel workers.
     #[inline]
-    pub fn record_poly_call(&self, canonicalized: bool) {
+    pub(crate) fn record_poly_call(&self, canonicalized: bool) {
         let row = self.counters.row(0);
         row.poly_generic_calls.fetch_add(1, Ordering::Relaxed);
         if canonicalized {
@@ -1805,7 +1801,7 @@ impl SharedLazyFront {
     /// Looks up a previously verified pure read-list answer digest by raw question bytes (zero
     /// allocation, zero decoding).
     #[inline]
-    pub fn get_verify_answer(&self, question: &[u8]) -> Option<ContentId> {
+    pub(crate) fn get_verify_answer(&self, question: &[u8]) -> Option<ContentId> {
         let shard = shard_of_bytes(question);
         self.verify_answers.get_cloned(shard, question)
     }
@@ -1826,19 +1822,19 @@ impl SharedLazyFront {
     /// Borrow of the 64-shard bounded [`SharedVerifiedTexts`] cache implementing
     /// [`VerifiedTextCache`].
     #[inline]
-    pub fn verified_texts(&self) -> &SharedVerifiedTexts {
+    pub(crate) fn verified_texts(&self) -> &SharedVerifiedTexts {
         &self.verified_texts
     }
 
     /// Number of verified fn-text proofs currently retained.
-    pub fn verified_texts_len(&self) -> usize {
+    pub(crate) fn verified_texts_len(&self) -> usize {
         self.verified_texts.len()
     }
 
     // ---- Shared immutable `FnRow` head facts ----
 
     /// Number of immutable `FnRow` head-fact entries currently retained.
-    pub fn fn_row_facts_len(&self) -> usize {
+    pub(crate) fn fn_row_facts_len(&self) -> usize {
         self.fn_row_facts.len()
     }
 
@@ -1900,14 +1896,14 @@ impl SharedLazyFront {
     // ---- Shared canonical front-end query caches (`resolve`, `drop_impl`, `track_caller`) ----
 
     /// Number of canonical `resolve` entries currently retained.
-    pub fn resolve_cache_len(&self) -> usize {
+    pub(crate) fn resolve_cache_len(&self) -> usize {
         self.resolve_cache.len()
     }
 
     /// Looks up a canonical encoded resolved instance by canonical `encode_instance(item, args)`
     /// key bytes (zero allocation on lookup).
     #[inline]
-    pub fn get_resolve(&self, key_bytes: &[u8]) -> Option<SharedBytes> {
+    pub(crate) fn get_resolve(&self, key_bytes: &[u8]) -> Option<SharedBytes> {
         let shard = shard_of_resolve_key(key_bytes);
         let found = self.resolve_cache.get_cloned(shard, key_bytes);
         let row = self.counters.row(shard);
@@ -1917,7 +1913,7 @@ impl SharedLazyFront {
     /// Publishes canonical encoded resolved instance bytes (`encode_instance(resolved_item,
     /// resolved_args)`) keyed by `encode_instance(called_item, called_args)`. Returns `true` iff
     /// newly inserted.
-    pub fn put_resolve(&self, key_bytes: &[u8], val_bytes: &[u8]) -> bool {
+    pub(crate) fn put_resolve(&self, key_bytes: &[u8], val_bytes: &[u8]) -> bool {
         let shard = shard_of_resolve_key(key_bytes);
         if self.resolve_cache.contains(shard, key_bytes) {
             return false;
@@ -1931,14 +1927,14 @@ impl SharedLazyFront {
     }
 
     /// Number of `adt_drop_impl` entries currently retained.
-    pub fn drop_impl_cache_len(&self) -> usize {
+    pub(crate) fn drop_impl_cache_len(&self) -> usize {
         self.drop_impl_cache.len()
     }
 
     /// Looks up the cached `Drop` impl key (or `Some(None)` if cached as having no `Drop` impl)
     /// for non-body-local ADT `adt`.
     #[inline]
-    pub fn get_drop_impl(&self, adt: ItemKey) -> Option<Option<ItemKey>> {
+    pub(crate) fn get_drop_impl(&self, adt: ItemKey) -> Option<Option<ItemKey>> {
         if is_body_local(adt) {
             return None;
         }
@@ -1950,7 +1946,7 @@ impl SharedLazyFront {
 
     /// Publishes the `Drop` impl resolution for non-body-local ADT `adt`. Rejects body-local ADTs
     /// and body-local impl keys. Returns `true` iff newly inserted.
-    pub fn put_drop_impl(&self, adt: ItemKey, impl_key: Option<ItemKey>) -> bool {
+    pub(crate) fn put_drop_impl(&self, adt: ItemKey, impl_key: Option<ItemKey>) -> bool {
         if is_body_local(adt) || impl_key.is_some_and(is_body_local) {
             return false;
         }
@@ -1960,13 +1956,13 @@ impl SharedLazyFront {
     }
 
     /// Number of `track_caller` entries currently retained.
-    pub fn track_caller_cache_len(&self) -> usize {
+    pub(crate) fn track_caller_cache_len(&self) -> usize {
         self.track_caller_cache.len()
     }
 
     /// Looks up the cached `#[track_caller]` answer for function item `key`.
     #[inline]
-    pub fn get_track_caller(&self, key: ItemKey) -> Option<bool> {
+    pub(crate) fn get_track_caller(&self, key: ItemKey) -> Option<bool> {
         let shard = shard_of_item_key(key);
         let found = self.track_caller_cache.get_cloned(shard, &key);
         let row = self.counters.row(shard);
@@ -1975,7 +1971,7 @@ impl SharedLazyFront {
 
     /// Publishes the `#[track_caller]` answer for function item `key`. Returns `true` iff newly
     /// inserted.
-    pub fn put_track_caller(&self, key: ItemKey, track_caller: bool) -> bool {
+    pub(crate) fn put_track_caller(&self, key: ItemKey, track_caller: bool) -> bool {
         let shard = shard_of_item_key(key);
         let inserted = self.track_caller_cache.insert_if_absent(shard, key, || track_caller);
         count_put(inserted, &self.counters.row(shard).track_caller_puts)

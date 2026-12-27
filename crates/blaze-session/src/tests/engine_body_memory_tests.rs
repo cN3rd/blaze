@@ -13,7 +13,7 @@ use core::fmt::Write as _;
 
 
 use super::engine_check_tests::{TestWorld, engine_from, engine_opts, opts, profile, said, stdout_world as stdout, write_world as write};
-use super::{CliError, MANIFEST, engine_check, work};
+use super::{MANIFEST, engine_check, work};
 
 /// Bodies in the fixture, and every how-many-th one holding one type error.
 const BODIES: usize = 300;

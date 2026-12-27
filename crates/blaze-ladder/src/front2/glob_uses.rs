@@ -51,36 +51,35 @@ use blaze_typeck::ItemKey;
 
 use super::locals::{BodyLocals, LocalGap, LocalKind, LocalNs, Locals, Row};
 use super::source::NamesSource;
-use crate::guarded::Covariant;
 use crate::resolve::{Kind, Ns, Paths, ResolveError, Target};
 
 /// The name a glob import's row is kept under ([`Row::name`]): no identifier, so no lookup by
 /// name finds it.
-pub const GLOB: &str = "*";
+pub(crate) const GLOB: &str = "*";
 
 /// Two globs of one block give the used name two different items (rustc's E0659).
 pub const AMBIGUOUS: &str = "a name that two glob uses of one block import as two different items (ambiguous, E0659)";
 /// The glob's own path does not resolve where it is written.
-pub const TARGET: &str = "a glob use in a block whose path does not resolve";
+pub(crate) const TARGET: &str = "a glob use in a block whose path does not resolve";
 /// The glob's path names something with no importable entities.
-pub const NOT_A_MODULE: &str = "a glob use in a block of what is neither a module nor an enum";
+pub(crate) const NOT_A_MODULE: &str = "a glob use in a block of what is neither a module nor an enum";
 /// The path starts with an item of a block that the names library has no module for.
-pub const THROUGH_LOCAL: &str = "a use in a block whose path starts with a block's item that has no module";
+pub(crate) const THROUGH_LOCAL: &str = "a use in a block whose path starts with a block's item that has no module";
 /// A named import of a block, asked by a pattern, whose path does not resolve.
-pub const NAMED_TARGET: &str = "a use in a block whose path does not resolve (asked by a pattern)";
+pub(crate) const NAMED_TARGET: &str = "a use in a block whose path does not resolve (asked by a pattern)";
 /// The `use` item's tree does not read.
-pub const UNREAD: &str = "a use tree in a block that does not read";
+pub(crate) const UNREAD: &str = "a use tree in a block that does not read";
 /// The marks of a block `use`'s words do not read from the body's record, or its path's first
 /// segment is not in its text: a `$crate` a macro wrote could not be placed.
-pub const MARKS_UNREAD: &str = "a use in a block whose words' marks do not read";
+pub(crate) const MARKS_UNREAD: &str = "a use in a block whose words' marks do not read";
 /// The blocks around a name nest deeper than [`MAX_STEPS`].
-pub const TOO_DEEP: &str = "a use in a block under more blocks than the lookup walks";
+pub(crate) const TOO_DEEP: &str = "a use in a block under more blocks than the lookup walks";
 /// A written type in a body some block of which holds a glob import, whose path does not
 /// resolve at the body's module: it may be the glob's to give.
-pub const TYPE_THROUGH_GLOB: &str = "a written type in a body with a glob use in a block, not found at the body's module";
+pub(crate) const TYPE_THROUGH_GLOB: &str = "a written type in a body with a glob use in a block, not found at the body's module";
 
 /// The most blocks (and bodies) a lookup walks outward.
-pub const MAX_STEPS: u32 = 4096;
+pub(crate) const MAX_STEPS: u32 = 4096;
 
 /// Whether `segment` is a path head the names library reads itself.
 fn is_head(segment: &str) -> bool {
@@ -88,16 +87,16 @@ fn is_head(segment: &str) -> bool {
 }
 
 /// A copy of `segments` in `alloc`.
-fn copy<'a>(segments: &[&'a str], alloc: Alloc<'a>) -> Vec<&'a str> {
-    { <[_]>::to_vec(segments) }
+fn copy<'a>(segments: &[&'a str], _alloc: Alloc<'a>) -> Vec<&'a str> {
+    <[_]>::to_vec(segments)
 }
 
 /// Where a `use`'s path is read: the module, whether from the global root, the path, and the
 /// crate a first segment `$crate` (or an opaque `crate`) names.
-pub struct Start<'a> {
-    pub abs: bool,
-    pub at: LibKey,
-    pub path: Vec<&'a str>,
+pub(crate) struct Start<'a> {
+    pub(crate) abs: bool,
+    pub(crate) at: LibKey,
+    pub(crate) path: Vec<&'a str>,
     /// The crate of the macro that wrote the path's first segment when that segment is a
     /// `$crate` (or an opaque `crate`): its token's mark's, by the one resolver-by-mark
     /// (blaze-scope `crate_roots::root_by_mark`, [`Row::first_mark`]). `None`: the body's
@@ -106,7 +105,7 @@ pub struct Start<'a> {
     /// $crate::builder::impl_prelude::*;` in the block it expands to; read as the calling
     /// crate's `crate::builder`, every clap derive's method body was refused [`TARGET`]
     /// (port27/mini/clap-root, MX 2026-11-17).
-    pub dollar: Option<CrateItemKey>,
+    pub(crate) dollar: Option<CrateItemKey>,
 }
 
 impl<'a> Start<'a> {
@@ -122,7 +121,7 @@ impl<'a> Start<'a> {
 
 /// The crate a path whose first segment is `first`, of mark `mark`, names by `$crate` (or an
 /// opaque `crate`) when it is another crate's ([`Start::dollar`]).
-pub fn dollar_of(first: Option<&str>, mark: Option<blaze_expand::origin_column::TextMark>) -> Option<CrateItemKey> {
+pub(crate) fn dollar_of(first: Option<&str>, mark: Option<blaze_expand::origin_column::TextMark>) -> Option<CrateItemKey> {
     match blaze_scope::crate_roots::root_by_mark(first?, mark) {
         blaze_scope::crate_roots::Root::Crate(k) => Some(k),
         blaze_scope::crate_roots::Root::Here | blaze_scope::crate_roots::Root::NotARoot => None,
@@ -130,31 +129,31 @@ pub fn dollar_of(first: Option<&str>, mark: Option<blaze_expand::origin_column::
 }
 
 /// One import of a block around a name.
-pub struct UseAt<'a> {
+pub(crate) struct UseAt<'a> {
     /// How many blocks out from the name's block it is declared.
-    pub depth: u32,
+    pub(crate) depth: u32,
     /// `None`: a glob; else the name a named import binds.
-    pub bound: Option<&'a str>,
+    pub(crate) bound: Option<&'a str>,
     /// Where its path is read; `None`: a plain first segment no block's item takes, read
     /// through the globs around it, else at the body's module.
-    pub start: Option<Start<'a>>,
+    pub(crate) start: Option<Start<'a>>,
     /// The path as written (without the `*` of a glob).
-    pub written: Vec<&'a str>,
+    pub(crate) written: Vec<&'a str>,
     /// What a refusal names: the body's item and the `use`'s place in it.
-    pub item: LibKey,
-    pub range: Range,
+    pub(crate) item: LibKey,
+    pub(crate) range: Range,
 }
 
 /// What a name is through a block's import: the path that stands for it (read at `at`), and
 /// the item.
-pub struct Hit<'a> {
-    pub abs: bool,
-    pub at: LibKey,
+pub(crate) struct Hit<'a> {
+    pub(crate) abs: bool,
+    pub(crate) at: LibKey,
     /// The import's path with the name as its last segment (a named import's: its path).
-    pub path: Vec<&'a str>,
-    pub target: Target,
+    pub(crate) path: Vec<&'a str>,
+    pub(crate) target: Target,
     /// The crate [`Self::path`]'s first segment `$crate` names ([`Start::dollar`]).
-    pub dollar: Option<CrateItemKey>,
+    pub(crate) dollar: Option<CrateItemKey>,
 }
 
 /// Whether `t`, the answer to a path asked in `ns` (which [`Paths::path`] also looks up in the
@@ -169,7 +168,7 @@ fn of_namespace<'n, S: NamesSource<'n>>(paths: &Paths<S>, t: &Target, ns: Ns) ->
 
 /// What `name` is through the globs `globs` of ONE block (each with its start): the one item
 /// they import under it in `ns`, `None` when none does, [`AMBIGUOUS`] when two differ.
-fn through<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, globs: &[(&UseAt<'a>, Start<'a>)], name: &'a str, ns: Ns, alloc: Alloc<'a>) -> Result<Option<Hit<'a>>, LocalGap> {
+fn through<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, globs: &[(&UseAt<'a>, Start<'a>)], name: &'a str, ns: Ns, _alloc: Alloc<'a>) -> Result<Option<Hit<'a>>, LocalGap> {
     let mut hit: Option<(Hit<'a>, bool)> = None;
     for (glob, start) in globs {
         let gap = |form: &'static str| LocalGap { item: glob.item, form, range: glob.range };
@@ -244,7 +243,7 @@ fn start_of<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: 
 /// What `name` is in `ns` through `uses` (sorted by depth, nearest block first), read in a
 /// body of `module`: each block's named imports of it, then its globs, then the next block
 /// out. `None`: none of them binds it.
-pub fn lookup<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: &[UseAt<'a>], name: &'a str, ns: Ns, alloc: Alloc<'a>) -> Result<Option<Hit<'a>>, LocalGap> {
+pub(crate) fn lookup<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: &[UseAt<'a>], name: &'a str, ns: Ns, alloc: Alloc<'a>) -> Result<Option<Hit<'a>>, LocalGap> {
     if is_head(name) {
         return Ok(None);
     }
@@ -280,12 +279,12 @@ pub fn lookup<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses
 }
 
 /// Whether `row` is a glob import's row.
-pub fn is_glob(row: &Row<'_>) -> bool {
+pub(crate) fn is_glob(row: &Row<'_>) -> bool {
     row.kind == LocalKind::Use && row.name == GLOB
 }
 
 /// Whether the body `owner`, or a body around it, declares a glob import in any block.
-pub fn any_glob(locals: &Locals<'_>, owner: ItemKey) -> bool {
+pub(crate) fn any_glob(locals: &Locals<'_>, owner: ItemKey) -> bool {
     let mut body = owner;
     for _ in 0..MAX_STEPS {
         if locals.body(body).is_some_and(|b| b.rows.iter().any(is_glob)) {
@@ -351,7 +350,7 @@ where
 /// found in the original syntax. At each block a direct binding from an attribute replacement
 /// wins over that block's globs. Inner blocks are searched first. With no hit, the caller
 /// continues with `explicit` or the body's module.
-pub fn before<'n, 'l, 'a, S: NamesSource<'n>>(
+pub(crate) fn before<'n, 'l, 'a, S: NamesSource<'n>>(
     locals: &Locals<'l>,
     paths: &Paths<S>,
     module: LibKey,
@@ -439,7 +438,7 @@ where
 /// while the body is lowered, before its local items are kept): the scan of the body's text
 /// and each written block's module ([`blaze_scope::blocks::block_modules`]). No modules when
 /// the body is no item or member of the library (a local item's own body).
-pub struct PatternBlocks {
+pub(crate) struct PatternBlocks {
     nested: Nested,
     modules: Option<super::scope_table::OwnedHandBlocks>,
 }
@@ -447,7 +446,7 @@ pub struct PatternBlocks {
 impl<'a> PatternBlocks {
     /// Of the body `owner` whose text is `text`, the item `item` (a member's: its container)
     /// of crate `krate`.
-    pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str, alloc: Alloc<'a>) -> PatternBlocks {
+    pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str, alloc: Alloc<'a>) -> PatternBlocks {
         let nested = { blaze_zir::nested::scan(text, alloc) };
         // The library's block modules, the one answer `Locals::keep` and `body::lower_at` take too.
         let modules = names.crate_key(krate).and_then(|crate_key| locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested, alloc).0);
@@ -462,7 +461,7 @@ impl<'a> PatternBlocks {
 /// [`blaze_zir::body::ValueNames::value_name_by_uses`]'s answer before its shape. `None`: no `use`
 /// binds it as a value. `planted`: the scope table's planted bug (`Planted::None` but in its
 /// test).
-pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn by_uses<'n, 'a, S: NamesSource<'n>>(
     paths: &Paths<S>,
     module: LibKey,
     item: LibKey,

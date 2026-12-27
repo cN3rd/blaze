@@ -37,7 +37,7 @@ use crate::front2::test_entry::{HeadShape, TERMINATION_LANG, TestEntryRefusal, h
 /// Why a test fn has no roots of its own run: each by the test's printed path (rule 19) and the
 /// rule that refuses it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TestRefusal {
+pub(crate) enum TestRefusal {
     /// Its head did not lower (front2 heads.rs `Store::ensure`), in words.
     Head { test: Box<str>, why: Box<str> },
     /// The entry rule refused it (test_entry.rs `head_shape`).

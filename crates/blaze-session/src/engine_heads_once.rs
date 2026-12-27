@@ -482,7 +482,7 @@ impl<'a> TrackedOwners<'a> {
         inner: BothOwners<'a, 'static>,
         once: &'a HeadsOnce,
         clock: &'a std::time::Instant,
-        alloc: Alloc<'static>,
+        _alloc: Alloc<'static>,
         interface_reads: bool,
     ) -> TrackedOwners<'a> {
         TrackedOwners {
@@ -2201,7 +2201,7 @@ impl<'n> ConstValues<'n> for OnceConsts<'_, 'n> {
             (res, None)
         };
 
-        if let (Some(clock), Some(began)) = (self.clock, began) {
+        if let (Some(_clock), Some(began)) = (self.clock, began) {
             let elapsed = crate::engine_times::ns(began.elapsed());
             self.once.add_const_eval_ns(elapsed);
         }

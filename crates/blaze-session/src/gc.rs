@@ -16,13 +16,12 @@
 use core::fmt;
 
 use blaze_cas::plain::{
-    DEFAULT_MAX_STORE_BYTES, ExclusiveLock, Liveness, MIN_MAX_STORE_BYTES, OsPidCheck, PidCheck,
+    ExclusiveLock, Liveness, MIN_MAX_STORE_BYTES, OsPidCheck, PidCheck,
     Settings, Sliced,
 };
 use blaze_core::FileName;
 use blaze_keyed::store::StoreError;
 use std::io::Write as _;
-use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::CliError;
@@ -259,13 +258,14 @@ const GC_CONFLICT_RETRIES_MOST: u32 = 8;
 #[cfg(unix)]
 const BG_GC_ARGS: [&str; 2] = ["gc", "--background"];
 
+#[cfg(test)]
 /// Usage text for `blaze gc`.
 const USAGE: &str =
     "`blaze gc` takes [--max-gb <N>] [--max-bytes <N>] [--dry-run] [--all-formats] [--background]";
 
 /// Why `blaze gc` or budget configuration refused (rule 19).
 #[derive(Debug)]
-pub enum GcError {
+pub(crate) enum GcError {
     /// Invalid budget in an environment variable or CLI flag.
     InvalidBudget { source: &'static str, why: &'static str },
     /// Failed to acquire the exclusive GC lock file.
@@ -371,6 +371,7 @@ pub(crate) fn budget_from_env() -> Result<Option<u64>, CliError> {
     parse_budget_values(max_bytes.as_deref(), max_gb.as_deref()).map_err(CliError::Gc)
 }
 
+#[cfg(test)]
 /// Parses CLI arguments after `blaze gc`.
 pub(crate) fn parse_args<'a>(mut words: impl Iterator<Item = &'a str>) -> Result<GcOpts, CliError> {
     let mut opts = GcOpts::default();
@@ -401,6 +402,7 @@ pub(crate) fn parse_args<'a>(mut words: impl Iterator<Item = &'a str>) -> Result
     Ok(opts)
 }
 
+#[cfg(test)]
 fn parse_max_gb_flag(raw: &str) -> Result<u64, CliError> {
     let gb = raw.trim().parse::<u64>().map_err(|_| {
         CliError::Gc(GcError::InvalidBudget {
@@ -411,6 +413,7 @@ fn parse_max_gb_flag(raw: &str) -> Result<u64, CliError> {
     Ok(if gb == 0 { 0 } else { gb.saturating_mul(1 << 30).max(MIN_MAX_STORE_BYTES) })
 }
 
+#[cfg(test)]
 fn parse_max_bytes_flag(raw: &str) -> Result<u64, CliError> {
     raw.trim().parse::<u64>().map_err(|_| {
         CliError::Gc(GcError::InvalidBudget {
@@ -539,18 +542,6 @@ pub(crate) fn try_acquire_gc_lock(
     let file = FileName::new("store/gc.lock")
         .ok_or_else(|| CliError::Text { what: "gc lock path is not a valid relative file name" })?;
     ExclusiveLock::try_acquire(driver, file).map_err(|error| CliError::Gc(GcError::Lock(error)))
-}
-
-/// Top-level entry for `blaze gc`.
-#[cfg(test)]
-pub(crate) fn run(
-    args: &[String],
-    out: &mut dyn std::io::Write,
-    err: &mut dyn std::io::Write,
-    heap: &'static blaze_own::Heap,
-) -> Result<u8, CliError> {
-    let opts = parse_args(args.iter().skip(2).map(String::as_str))?;
-    run_options(out, err, heap, opts)
 }
 
 pub(crate) fn run_options(
@@ -1339,15 +1330,6 @@ pub(crate) fn viewer_lock_is_held(blaze_dir: &std::path::Path) -> bool {
         }
         Ok(None) | Err(_) => true,
     }
-}
-
-#[inline]
-fn take_op(ops_budget: &mut usize) -> bool {
-    if *ops_budget == 0 {
-        return false;
-    }
-    *ops_budget -= 1;
-    true
 }
 
 #[path = "gc_aux.rs"]

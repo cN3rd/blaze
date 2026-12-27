@@ -74,7 +74,7 @@ pub enum KeyKind<'k> {
 /// (`Store::opaques`; an opaque's key is a function of its fn's key and index,
 /// [`super::keys::opaque_key`], and is never filed in [`Keys`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorldKind<'k> {
+pub(crate) enum WorldKind<'k> {
     Key(KeyKind<'k>),
     Opaque { fn_: ItemKey, index: u32 },
 }
@@ -127,7 +127,7 @@ impl core::fmt::Display for KeyClass {
 }
 
 impl ItemKind {
-    pub fn class(self) -> KeyClass {
+    pub(crate) fn class(self) -> KeyClass {
         match self {
             ItemKind::Adt(_) => KeyClass::Adt,
             ItemKind::Trait(_) => KeyClass::Trait,
@@ -145,7 +145,7 @@ impl ItemKind {
 }
 
 impl KeyKind<'_> {
-    pub fn class(self) -> KeyClass {
+    pub(crate) fn class(self) -> KeyClass {
         match self {
             KeyKind::Item(i) => i.class(),
             KeyKind::MemberFn { .. } => KeyClass::MemberFn,
@@ -158,12 +158,6 @@ impl KeyKind<'_> {
 }
 
 impl WorldKind<'_> {
-    pub fn class(self) -> KeyClass {
-        match self {
-            WorldKind::Key(k) => k.class(),
-            WorldKind::Opaque { .. } => KeyClass::Opaque,
-        }
-    }
 }
 
 /// What library item `lib` is, by its KIND, never by its detail's data (world-by-origin-2: a
@@ -243,7 +237,7 @@ pub fn kind_of_key<'k, 'n, S: NamesSource<'n>>(names: S, keys: &'k Keys, key: It
 /// `const` or a `static` has a head like a module's, made by `Want::Fn` from its local row
 /// (heads.rs `fn_head` through `Locals::head_of`). Any other local item has no head made from
 /// its key (a type is read at its block's module): [`FillError::LocalWithoutHead`] names it.
-pub fn kind_of_local(lib: LibKey, kind: super::locals::LocalKind) -> Result<ItemKind, FillError> {
+pub(crate) fn kind_of_local(lib: LibKey, kind: super::locals::LocalKind) -> Result<ItemKind, FillError> {
     use super::locals::LocalKind;
     match kind {
         LocalKind::Fn => Ok(ItemKind::Fn(lib)),
@@ -255,7 +249,7 @@ pub fn kind_of_local(lib: LibKey, kind: super::locals::LocalKind) -> Result<Item
 
 /// [`kind_of_key`] for a body's world: an opaque type its store filed is told first (its key
 /// is in no row of the map, and no library key begins like it).
-pub fn world_kind<'k, 'n, S: NamesSource<'n>>(
+pub(crate) fn world_kind<'k, 'n, S: NamesSource<'n>>(
     names: S,
     keys: &'k Keys,
     store: &Store<'n>,
@@ -296,7 +290,7 @@ pub fn item_want<'n, S: NamesSource<'n>>(names: S, kind: ItemKind) -> Result<Wan
 /// members, an impl's header, a ctor's ADT). A member whose container is itself a member is
 /// [`FillError::MemberOfMember`]; one whose container is no trait, impl or ADT is
 /// [`FillError::NotAContainer`]; an anonymous constant is [`FillError::AnonConst`].
-pub fn key_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey, kind: KeyKind<'_>) -> Result<Want, FillError> {
+pub(crate) fn key_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey, kind: KeyKind<'_>) -> Result<Want, FillError> {
     let (container, is_fn) = match kind {
         KeyKind::Item(item) => return item_want(names, item),
         KeyKind::Anon { .. } => return Err(FillError::AnonConst(key)),
@@ -321,7 +315,7 @@ pub fn key_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey, kin
 /// outline kinds are [`ItemKind::Other`] is [`kind_of_lib`]'s match, total over the
 /// surface's kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FactHolder {
+pub(crate) enum FactHolder {
     /// A kind with a head: a head task's cell holds its facts (a signature, predicates, a
     /// definition, a header), the cell of the want [`key_want`] makes (tables/head.rs
     /// `cell_of`): a variant's and a constructor's is its ADT's, a member's its container's.
@@ -345,7 +339,7 @@ pub enum FactHolder {
 }
 
 /// The [`FactHolder`] of a key of kind `kind`.
-pub fn fact_holder(kind: KeyKind<'_>) -> FactHolder {
+pub(crate) fn fact_holder(kind: KeyKind<'_>) -> FactHolder {
     match kind {
         KeyKind::Item(item) => match item {
             ItemKind::Adt(_)
@@ -366,7 +360,7 @@ pub fn fact_holder(kind: KeyKind<'_>) -> FactHolder {
 }
 
 /// [`key_want`] for a body's world: an opaque type's record is made with its fn's head.
-pub fn world_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey, kind: WorldKind<'_>) -> Result<Want, FillError> {
+pub(crate) fn world_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey, kind: WorldKind<'_>) -> Result<Want, FillError> {
     match kind {
         WorldKind::Key(k) => key_want(names, keys, key, k),
         WorldKind::Opaque { fn_, .. } => key_want(names, keys, fn_, kind_of_key(names, keys, fn_)?),
@@ -397,7 +391,7 @@ impl Store<'_> {
 
 /// An item's path for a refusal's text (`check::key_shown_in`: a library item's module path and
 /// name, an anonymous constant's text, a member's container's path and its name).
-pub type Shown = Box<str>;
+pub(crate) type Shown = Box<str>;
 
 /// Why a World answer is refused, by kind, each naming the item by its path (rule 19) and its
 /// key (tools grep it).
@@ -466,7 +460,7 @@ fn path<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, key: I
 }
 
 /// The want that makes `key`'s record, by its kind; a made want is [`KindGap::MadeWithoutRow`].
-pub fn want_unmade<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &'s Store<'n>, key: ItemKey) -> Unmade<'s> {
+pub(crate) fn want_unmade<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &'s Store<'n>, key: ItemKey) -> Unmade<'s> {
     let want = world_kind(names, keys, store,key).and_then(|kind| world_want(names, keys, key, kind));
     match want {
         Ok(w) if store.made(w) => Unmade::Refused(Refusal::Kind(KindGap::MadeWithoutRow { key, want: w, path: path(names, keys, store, key) })),

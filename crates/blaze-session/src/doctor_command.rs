@@ -329,7 +329,7 @@ fn evaluate_doctor(snapshot: &DoctorSnapshot) -> DoctorReport {
 }
 
 fn verify_segment(bytes: &[u8], id: u64, counts: &mut Verification) {
-    let len = (bytes.len() as u64);
+    let len = bytes.len() as u64;
     let described = plain::check_segment(bytes);
     let footer = bytes.len().checked_sub(FOOTER).and_then(|at| bytes.get(at..));
     let structurally_readable = bytes.get(..HEADER).zip(footer)
@@ -879,7 +879,7 @@ mod tests {
         let record = RecordRef { key: ContentId([5; 32]), tag: plain::Tag(1) };
         let mut segment = std::vec::Vec::new_in(&frame);
         let description = plain::seal_segment(plain::Namespace(2), &[(record, b"record")], &mut segment).expect("seal fixture");
-        let id = plain::Segment::of(&description, (segment.len() as u64)).id;
+        let id = plain::Segment::of(&description, segment.len() as u64).id;
         let mut before = Verification::default();
         verify_segment(&segment, id, &mut before);
         assert_eq!(before.good_segments, 1);

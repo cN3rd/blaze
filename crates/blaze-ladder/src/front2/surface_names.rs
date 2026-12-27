@@ -28,13 +28,13 @@ use super::source::{MacroAt, NamesSource};
 /// The finished names as the surface pass reads them. A macro's source is kept from the
 /// question that named it ([`NamesSource::macro_at`] answers both at once), so
 /// [`EffectNames::source`] reads no record of its own.
-pub struct SurfaceNames<'n, 's, S> {
+pub(crate) struct SurfaceNames<'n, 's, S> {
     names: S,
     sources: RefCell<Covariant<'s, Map<ItemKey, MacroSrc<'n>, foldhash::fast::FixedState>>>,
 }
 
 impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, 's, S> {
-    pub fn new(names: S, alloc: Alloc<'s>) -> SurfaceNames<'n, 's, S> {
+    pub(crate) fn new(names: S, alloc: Alloc<'s>) -> SurfaceNames<'n, 's, S> {
         SurfaceNames { names, sources: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)) }
     }
 
@@ -42,7 +42,7 @@ impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, 's, S> {
     fn keep(&self, at: MacroAt<'n>) -> ItemKey {
         if let Some(src) = at.src {
             let mut sources = self.sources.borrow_mut();
-            { let alloc = sources.get().1;
+            { let _alloc = sources.get().1;
                 sources.insert(at.def.key, src);
             }
         }
@@ -161,7 +161,7 @@ mod tests {
     use blaze_scope::names::{self, Written};
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
     use blaze_scope::surface::{BodyAt, Plant, SurfaceWhy};
-    use blaze_scope::task::Serial;
+
     use blaze_surface::{Namespace, PathKind, Range};
 
     use super::surface_of;

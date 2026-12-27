@@ -6,7 +6,6 @@
 //! list. A call is walked to the body it runs ([`callee_target`]): a trait's method on a concrete
 //! receiver to the selected impl's method; on a parameter or `dyn`, nothing at the site.
 
-use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 use std::alloc::Global;
 use std::boxed::Box;
@@ -52,15 +51,15 @@ use self::instances::Instances;
 /// Since 2026-11-17 this bounds ROUNDS only (an ADT row's, a lazy fill's): the walk's own cap
 /// is sized by the program's names at its start ([`cap_of`]), as a 1,084-crate program
 /// (tempo) holds far more fns than the toolchain's library.
-pub const MOST_FNS: usize = 65_536;
+pub(crate) const MOST_FNS: usize = 65_536;
 
 /// The walk's cap per item its names hold ([`items_held`]): the walk tables each fn item, ctor
 /// and variant once, and beside them the fns declared in bodies (keys.rs `Keys::local`), which
 /// the names' tables do not list; twice the items is above both together.
-pub const NEED_FACTOR: usize = 2;
+pub(crate) const NEED_FACTOR: usize = 2;
 
 /// The absolute ceiling of a walk's table, whatever the names hold (rule 18).
-pub const MOST_FNS_CEILING: usize = 1 << 23;
+pub(crate) const MOST_FNS_CEILING: usize = 1 << 23;
 
 /// How many fns a [`Census`] lists by path when the cap stopped it ([`capped_report`]).
 const MOST_WAITING: usize = 20;
@@ -70,7 +69,7 @@ const MOST_REPEATS: usize = 10;
 
 /// The class of a fn outside [`Within::crates`]: tabled from its head only, never lowered,
 /// checked or walked.
-pub const OUTSIDE: &str = "outside: not walked (its crate is not one the walk is limited to)";
+pub(crate) const OUTSIDE: &str = "outside: not walked (its crate is not one the walk is limited to)";
 
 /// What a walk is limited to: the crates whose fns it lowers and checks (`None`: all), and a
 /// cap the caller sets in place of the one sized by need (`None`: [`cap_of`]).
@@ -115,7 +114,7 @@ pub(crate) fn key_crate(r: &Records<'_, '_>, k: ItemKey) -> Option<usize> {
 
 /// The fns of `fns` by crate (`usize::MAX`: no crate known), most first, then by crate.
 pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(usize, usize), Global> {
-    let alloc = Alloc::global();
+    let _alloc = Alloc::global();
     let mut crates = {
         let mut crates = CapVec::with_capacity(fns.len());
         crates.extend(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)));
@@ -151,7 +150,7 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
     for &(c, n) in crates.iter().take(MOST_CRATES) {
         let _ = writeln!(out, "  {n} {}", crate_shown(r, c));
     }
-    let alloc = Alloc::global();
+    let _alloc = Alloc::global();
     let mut keys = {
         let mut keys = CapVec::with_capacity(census.fns.len());
         keys.extend(census.fns.iter().map(|(k, _)| *k));
@@ -211,25 +210,25 @@ pub struct Census<'n> {
     pub fns: Vec<(ItemKey, Reached), Global>,
     /// Each [`Reached::Checked`] fn's lowering and checked body, in the order checked: what a
     /// program's table is made of, so no body is lowered or checked twice (rule 77).
-    pub bodies: Vec<(Body<'n>, Checked<'static>), Global>,
+    pub(crate) bodies: Vec<(Body<'n>, Checked<'static>), Global>,
     /// The state recipe of every async block of each checked body (coroutine_recipes.rs), made
     /// with its check from the same lowering and record (rule 77).
-    pub recipes: Vec<super::coroutine_recipes::RecipeRow, Global>,
+    pub(crate) recipes: Vec<super::coroutine_recipes::RecipeRow, Global>,
     /// Whether the cap ([`Census::cap`]) stopped the walk.
-    pub capped: bool,
+    pub(crate) capped: bool,
     /// The fns still waiting in the work list when the cap stopped it (0 when it ended).
-    pub queued: usize,
+    pub(crate) queued: usize,
     /// The walk's cap: [`cap_of`] the names' [`Census::items`], or the caller's
     /// ([`Within::most_fns`], then [`Census::forced`]).
-    pub cap: usize,
+    pub(crate) cap: usize,
     /// The items, members and variants the names held at the walk's start ([`items_held`]).
-    pub items: usize,
-    pub forced: bool,
+    pub(crate) items: usize,
+    pub(crate) forced: bool,
     /// When capped: the next [`MOST_WAITING`] fns the walk would have read, the next first.
-    pub waiting: Vec<ItemKey, Global>,
+    pub(crate) waiting: Vec<ItemKey, Global>,
     /// The calls of bodies that did not check which only their types could name (a method
     /// call, a path through a type, a trait's fn, a qualified path): not followed.
-    pub not_followed: usize,
+    pub(crate) not_followed: usize,
     /// Each step the walk took, as (the fn whose reading queued it, the fn queued), in the
     /// order queued; a fn the builder calls on its own account (FnLang::ALL, drop glue's
     /// `Drop::drop`, an overloaded index, a held future's `poll`) is queued from [`AMBIENT`],
@@ -245,13 +244,13 @@ pub struct Census<'n> {
 /// The source of every edge the walk takes for the builder's own account (no body names the
 /// fn it queues): in every entry's reach. No item has the checker key 0 (a library key's first
 /// 8 bytes are its crate's prefix, a content hash).
-pub const AMBIENT: ItemKey = ItemKey(0);
+pub(crate) const AMBIENT: ItemKey = ItemKey(0);
 
 /// One entry a walk starts from: `first`, checked as `owner` at `scope`.
-pub struct Start<'a, 'c, 'n, 's> {
-    pub owner: ItemKey,
-    pub first: First<'a, 'c, 'n>,
-    pub scope: &'a BodyScope<'s>,
+pub(crate) struct Start<'a, 'c, 'n, 's> {
+    pub(crate) owner: ItemKey,
+    pub(crate) first: First<'a, 'c, 'n>,
+    pub(crate) scope: &'a BodyScope<'s>,
 }
 
 /// Files each fn queued, and each outcome filed, since `from` was read as an edge from it.
@@ -289,7 +288,7 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
     // made between rounds, so no view of `r.store.tys` is held across them). A type read
     // through this view would be refused as past an empty table, never answered wrong.
     let view = body.typeck.view(tc::PTys::EMPTY);
-    let alloc = Alloc::global();
+    let _alloc = Alloc::global();
     let mut found = CapVec::new();
     let mut names = CapVec::new();
     let found = &mut found;
@@ -369,7 +368,7 @@ fn body_failed(e: &BodyError) -> Reached {
 /// syntax kind and why, a diagnostic's kind; the refusal's variant and the type builder's). The
 /// census counts by it; `blaze check`'s "not checked because lowering refused (..)" line names
 /// it, with the macro's path for a macro call ([`lower_refusal`]).
-pub fn lower_class(e: &BodyError) -> String {
+pub(crate) fn lower_class(e: &BodyError) -> String {
     let d = format!("{e:?}");
     // `Lowered` and `Convert` are many causes under one variant: the class names the first
     // finding's cause (a macro's host ask, a construct's syntax kind, a diagnostic's kind; the
@@ -407,7 +406,7 @@ pub fn lower_class(e: &BodyError) -> String {
 /// [`lower_class`], with the path of the macro whose call the lowering could not take when
 /// that is the first finding: what a reader of `blaze check`'s note acts on (`Lowered: Macro
 /// Failed(Expand(Host ProcMacro` alone names no macro).
-pub fn lower_refusal(e: &BodyError) -> String {
+pub(crate) fn lower_refusal(e: &BodyError) -> String {
     let class = lower_class(e);
     match e {
         BodyError::Lowered { findings, .. } => match findings.first() {
@@ -586,7 +585,7 @@ pub fn reach<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, owner: ItemKe
 /// reached what. `also` are roots with no body read here (a test's `Termination::report` fn,
 /// test_entry.rs), walked like any queued fn. `within` limits the crates walked (a fn of
 /// another is filed as [`OUTSIDE`], from its head only) and may set the cap.
-pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: Vec<Start<'_, '_, '_, '_>, Global>, also: &[ItemKey], within: Within<'_>) -> Census<'n> {
+pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: Vec<Start<'_, '_, '_, '_>, Global>, also: &[ItemKey], within: Within<'_>) -> Census<'n> {
     let items = items_held(r.names);
     let cap = within.most_fns.unwrap_or_else(|| cap_of(items));
     let alloc = Alloc::global();

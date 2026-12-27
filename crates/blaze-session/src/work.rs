@@ -25,17 +25,17 @@ use std::path::Path;
 use crate::CliError;
 
 /// The finding number of a syntax error: the outline's, rule-free (a lint has its rule's number).
-pub const SYNTAX: u16 = 1;
+pub(crate) const SYNTAX: u16 = 1;
 /// The finding number of a module found at both its places, `x.rs` and `x/mod.rs` (rustc's
 /// E0761). Its arguments are the two paths.
-pub const MODULE_AT_BOTH: u16 = 4;
+pub(crate) const MODULE_AT_BOTH: u16 = 4;
 
 const OUT_DOMAIN: &str = "blaze-cli parts out 2";
 pub(crate) const FILE_SURFACE_PHYSICAL_DOMAIN: &str = "blaze-cli file surface with physical path 1";
 
 /// The finding number of a task's typed failure, filed as its answer: its one argument is the
 /// failure's words.
-pub const TASK_FAILED: u16 = 16;
+pub(crate) const TASK_FAILED: u16 = 16;
 
 /// The out of every filed failure: a reader handed an input with this out was handed
 /// a failure, never a payload, and fails `Waited` on it.
@@ -47,18 +47,18 @@ pub(crate) fn failed_out() -> ContentId {
 /// input's own record holding the finding that says why (body_types.rs `Prepared::NotRun`).
 /// Its one argument is the cause's words. It is no error of its own: the command prints the
 /// root finding once and one count of the tasks it stopped (not_checked/tasks.rs).
-pub const NOT_RUN: u16 = 23;
+pub(crate) const NOT_RUN: u16 = 23;
 
 /// The finding number of a task that failed only because a task it needs failed (`Why::Waited`,
 /// filed like any failure). Its words are the needed task's name and the waiting
 /// crate (not_checked/waited.rs `words`). It is no error of its own: the command prints the
 /// root failure once with a count of what hangs from it (not_checked/waited.rs `groups`).
-pub const WAITED: u16 = 24;
+pub(crate) const WAITED: u16 = 24;
 
 /// The finding number of a file whose text this build refuses (not UTF-8, past 4 GiB): the
 /// user's error at that file, never the command's (rules 19 and 20). Its one argument is why
 /// (blaze-report frame/words.rs, "file-not-text"); its file is its subject.
-pub const FILE_NOT_TEXT: u16 = 25;
+pub(crate) const FILE_NOT_TEXT: u16 = 25;
 
 /// A file blaze cannot take as text: its outline's record, with the [`FILE_NOT_TEXT`] finding
 /// and no parts, its out a failure's so each reader waits on it and the rest goes on. Its words
@@ -528,36 +528,36 @@ pub(crate) fn seal_graph<A: Allocator + Copy>(
 
 /// What a request's tasks share: the stamps, the rows this request read (its opens and the
 /// layout's), where each slot was found, and the layout once read.
-pub struct Facts<'f, S> {
-    pub stamps: S,
-    pub rows: crate::sweep::Rows<'f>,
-    pub found: crate::sweep::Found<'f>,
-    pub laid: Option<crate::units::Laid<'f>>,
-    pub plant: Plant,
+pub(crate) struct Facts<'f, S> {
+    pub(crate) stamps: S,
+    pub(crate) rows: crate::sweep::Rows<'f>,
+    pub(crate) found: crate::sweep::Found<'f>,
+    pub(crate) laid: Option<crate::units::Laid<'f>>,
+    pub(crate) plant: Plant,
     /// At most this many of a batch's tasks at once (`--workers`, else one per core).
-    pub workers: u32,
+    pub(crate) workers: u32,
     /// What the `Fetch` tasks need of the command (fetch.rs).
-    pub fetch_env: crate::fetch::FetchEnv<'f>,
+    pub(crate) fetch_env: crate::fetch::FetchEnv<'f>,
     /// The graph's macro crates with their identities, listed by the first `MacroModule` task
     /// of the command (macros.rs).
-    pub macros: Option<crate::macros::MacroCrates>,
+    pub(crate) macros: Option<crate::macros::MacroCrates>,
     /// The names world and what the `CrateScope` tasks made this command (names.rs): made by
     /// the `UnitGraph` task, or by the first `CrateScope` task when the graph was answered.
-    pub names: Option<crate::names::Names<'f>>,
+    pub(crate) names: Option<crate::names::Names<'f>>,
     /// The `CrateScope` records the `BodyCheck` tasks read this command (body_types.rs).
-    pub bodies: crate::body_types::Kept,
+    pub(crate) bodies: crate::body_types::Kept,
     /// The command's build scripts (scripts.rs): its setting and the graph, made by the first
     /// `Script` task of the command; `Err` holds why they could not be set up, said by every
     /// `Script` task after the first without trying again (each try held the graph record in
     /// the request's frame, which a failing setup filled on tempo, g054142).
-    pub scripts: Option<Result<crate::scripts::Scripts<'f>, &'f str>>,
+    pub(crate) scripts: Option<Result<crate::scripts::Scripts<'f>, &'f str>>,
     /// The native linker's producer id (D105), which a `Native` task's image key holds
     /// (native_image.rs).
-    pub producer: blaze_ids::producer::ProducerId<blaze_ids::producer::Native>,
+    pub(crate) producer: blaze_ids::producer::ProducerId<blaze_ids::producer::Native>,
     /// The rules the command lints with (lints.rs `lints_of`: the step's and `lints-add`'s): the
     /// root manifest's for `check`, none (no `Lint` part) for every other command. Its id is in
     /// the `FileItems` and `Lint` kinds' tools (home.rs `tools`).
-    pub lints: blaze_lint::RuleSet,
+    pub(crate) lints: blaze_lint::RuleSet,
 }
 
 pub(crate) enum Did<'f> {
@@ -655,7 +655,7 @@ pub(crate) fn crate_payload(
 
 /// Why an input's record could not be read ([`CliError::Input`]).
 #[derive(Debug)]
-pub enum InputWhy {
+pub(crate) enum InputWhy {
     /// The store holds nothing at its key.
     Absent,
     /// Its bytes are not a record of this tool's form.
@@ -695,31 +695,31 @@ impl core::fmt::Display for InputWhy {
 /// file's text, an outline or a record body: its footprint does not grow with the workspace.
 /// The most a task's scratch and a batch's frame hold, and a bug to plant (the tests' controls).
 #[derive(Clone, Copy, Debug)]
-pub struct Sizes {
-    pub scratch: usize,
-    pub batch: usize,
-    pub plant: Plant,
+pub(crate) struct Sizes {
+    pub(crate) scratch: usize,
+    pub(crate) batch: usize,
+    pub(crate) plant: Plant,
 }
 
 /// A bug a test plants in a task: [`Plant::None`] outside the tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Plant {
+pub(crate) enum Plant {
     None,
 }
 
 impl Sizes {
     /// What a command runs with: a task's frame for each.
-    pub const USUAL: Sizes = Sizes { scratch: 16 << 20, batch: 16 << 20, plant: Plant::None };
+    pub(crate) const USUAL: Sizes = Sizes { scratch: 16 << 20, batch: 16 << 20, plant: Plant::None };
 }
 
 /// A task that failed, with the file it is about or in (`None` for a manifest's or a crate's),
 /// as the closing note reads it from [`Failures`].
 #[derive(Clone, Copy, Debug)]
-pub struct Failed<'f> {
-    pub path: Option<&'f str>,
-    pub failure: TaskFailure,
+pub(crate) struct Failed<'f> {
+    pub(crate) path: Option<&'f str>,
+    pub(crate) failure: TaskFailure,
     /// The task's own words, when it has them (`Did::FailedSaying`).
-    pub detail: Option<&'f str>,
+    pub(crate) detail: Option<&'f str>,
 }
 
 /// One failed task in [`Failures`]: its path and words as ranges of the table's text.
@@ -736,7 +736,7 @@ struct FailedRow {
 /// command's frame, which never frees: there a path and words a failure grew it with the
 /// failures (R4's list, wave 2311). A task that did not fail adds
 /// nothing. A refused growth is a typed error ([`Failures::keep`]), never a panic.
-pub struct Failures<'h> {
+pub(crate) struct Failures<'h> {
     rows: crate::guarded::Scratch<FailedRow>,
     text: crate::guarded::Scratch<u8>,
     heap: blaze_own::Alloc<'h>,
@@ -748,7 +748,7 @@ pub(crate) const FAILURES_REFUSED: &str =
 
 impl<'h> Failures<'h> {
     /// An empty table on `heap`: nothing is taken until the first failure.
-    pub fn new_in(heap: blaze_own::Alloc<'h>) -> Failures<'h> {
+    pub(crate) fn new_in(heap: blaze_own::Alloc<'h>) -> Failures<'h> {
         {
             let alloc = heap;
             Failures {
@@ -814,7 +814,7 @@ impl<'h> Failures<'h> {
     }
 
     /// The `at`th failure kept, in the order kept.
-    pub fn get(&self, at: usize) -> Option<Failed<'_>> {
+    pub(crate) fn get(&self, at: usize) -> Option<Failed<'_>> {
         let row = self.rows.get(at)?;
         let text = |range: Option<(u32, u32)>| {
             let Some((at, to)) = range else { return Some(None) };
@@ -831,18 +831,20 @@ impl<'h> Failures<'h> {
     }
 
     /// Every failure kept, in the order kept.
-    pub fn iter(&self) -> impl Iterator<Item = Failed<'_>> + '_ {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Failed<'_>> + '_ {
         (0..self.rows.len()).filter_map(|at| self.get(at))
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.rows.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    #[cfg(not(test))]
+    pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 
+    #[cfg(not(test))]
     /// The heap bytes the table holds: its rows' and its text's capacity.
     pub(crate) fn bytes(&self) -> usize {
         self.rows.capacity() * core::mem::size_of::<FailedRow>() + self.text.capacity()
@@ -851,31 +853,33 @@ impl<'h> Failures<'h> {
 
 /// The most of each frame used at once, over the request: the profile's `frames` line.
 #[derive(Clone, Copy, Default, Debug)]
-pub struct HighWater {
+pub(crate) struct HighWater {
     /// One task's work.
-    pub scratch: usize,
+    pub(crate) scratch: usize,
     /// One batch's records, until the machine took them.
-    pub batch: usize,
+    pub(crate) batch: usize,
     /// The pooled jobs' paths and body lists of one round of batches.
-    pub jobs: usize,
+    pub(crate) jobs: usize,
     /// The request's own frame at the answer.
-    pub request: usize,
+    pub(crate) request: usize,
     /// One crate scope's resolution on the pool, in its own frame (`names::SCOPE_FRAME`), not
     /// a task's scratch: a crate's names are as large as the crate.
-    pub scope: usize,
+    pub(crate) scope: usize,
     /// One file's body job on the pool, in its own frame.
-    pub bodies: usize,
+    pub(crate) bodies: usize,
     /// Every task frame's used bytes at its end, by the task's kind: the profile's
     /// `task frame bytes` rows.
-    pub tasks: crate::phases::byte_rows::TaskFrames,
+    pub(crate) tasks: crate::phases::byte_rows::TaskFrames,
     /// The largest pooled crate scope frame's bytes by the stretch of the solve that took
     /// them (names/metered.rs): the profile's `scope frame by stretch` row.
-    pub scope_bytes: crate::names::metered::ScopeBytes,
+    pub(crate) scope_bytes: crate::names::metered::ScopeBytes,
 }
 
+#[cfg(test)]
 /// Failures of one kind shown one by one before the rest of the run is counted.
 pub(crate) const SAME_SHOWN: usize = 4;
 
+#[cfg(test)]
 /// The closing note's lines for the command's failed tasks, each handed to `each`: a failed task
 /// is the tool's, not the code's, named with its file and its own words. Failures of one kind
 /// past the first [`SAME_SHOWN`] are counted, never listed one by one (a lock whose 227 units
@@ -1003,7 +1007,7 @@ pub(crate) fn unwinding_msg<T>(
 
 /// Whether this worker builds tasks of `kind`: the one place that says so, read by
 /// [`CHECK_STAGES`].
-pub const fn builds(kind: Kind) -> bool {
+pub(crate) const fn builds(kind: Kind) -> bool {
     match kind {
         Kind::Units
         | Kind::UnitGraph
@@ -2086,7 +2090,7 @@ mod tests {
     use blaze_mem::Tag;
 
     use super::{
-        ContentId, Edition, Failures, Frame, Global, Handed, ItemDetail, Job, Kind, Name, Path,
+        ContentId, Edition, Failures, Frame, Global, Handed, ItemDetail, Job, Kind, Name,
         Record, SAME_SHOWN, Segment, TaskFailure, Unread, Why, failed_notes, module_file,
         outline_file,
     };

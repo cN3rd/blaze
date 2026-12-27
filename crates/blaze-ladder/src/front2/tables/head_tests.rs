@@ -15,7 +15,6 @@
 
 use blaze_own::BoxCompat;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
@@ -34,7 +33,7 @@ use crate::front2::keys::{Keys, MemberKind, checker_of, member_key_of};
 use crate::front2::lifetimes::LifeOf;
 use crate::front2::project::head_digest::{import_with_opaque_origins, opaque_origin, want_digest_in};
 use crate::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
-use crate::guarded::{Covariant, dedup_sorted, guard};
+use crate::guarded::dedup_sorted;
 
 pub(crate) const CORE: &str = "#![no_core]
 #![feature(no_core, lang_items)]
@@ -177,7 +176,7 @@ fn signature_columns_have_one_canonical_shape() {
     use blaze_typeck::{FieldView, FloatTy, FnPtrHeader, IntTy, ItemKey, Mutbl, Name, PNode, UintTy, UsingParam};
     use crate::front2::head_record::{HeadRecordError, HeadRef};
     use crate::front2::heads::FnHead;
-    use crate::guarded::OwnedVec;
+
 
     let tys = crate::must_ok(crate::front2::rows::stable_tys(a()), "stable signature table");
     let b = crate::must_ok(tys.intern_shared(PNode::Bool), "bool");

@@ -17,21 +17,20 @@
 //! named: what the builder calls on its own (reach.rs `AMBIENT`: the FnLang fns, drop glue's
 //! `Drop::drop` impls, overloaded index and `poll` impls) is in every test's reach.
 
-use blaze_own::cap::VecCompat;
 use super::{
     Alloc, Box, ContentId, EntryShape, Front2Program, Front2Refusal, Global, ItemKey, Names, SourceFile,
     Starts, Tabled, TestEntryRefusal, Vec, checker_of,
 };
 
 use blaze_own::cap::Vec as CapVec;
-use crate::guarded::{Covariant, dedup_sorted};
+use crate::guarded::dedup_sorted;
 use blaze_scope::tests_record::{ShouldPanic, TestsRecord, TestsRecordError};
 use blaze_typeck::PTy;
 
 use crate::front2::reach::AMBIENT;
 
 /// The domain of a test's reach digest ([`Reach::digest`]).
-pub const REACH_DOMAIN: &str = "blaze-ladder front2 test reach 1";
+pub(crate) const REACH_DOMAIN: &str = "blaze-ladder front2 test reach 1";
 /// The domain of one fn's code identity inside a reach digest.
 const CODE_DOMAIN: &str = "blaze-ladder front2 fn code identity 1";
 
@@ -136,7 +135,7 @@ impl<'n> Front2Program<'n> {
     /// record. Each row's entry is made or refused for that row alone. With `left_out` a survey
     /// (a fn that does not check is filed and left out); without, a run (refused whole, as a
     /// crate that does not compile is).
-    pub fn suite<'r, 'a>(
+    pub fn suite<'r>(
         names: &'n Names<'n>,
         frame: &'n blaze_mem::Frame,
         user: &[SourceFile<'_>],
@@ -202,7 +201,7 @@ impl<'n> Front2Program<'n> {
     }
 }
 
-impl<'n, 'r, 'a> Suite<'n, 'r> {
+impl<'n, 'r> Suite<'n, 'r> {
     /// The roots of row `row`'s entry: the test fn, and the `report` fn for a report shim.
     fn roots_of(&self, row: usize) -> Option<(ItemKey, Option<ItemKey>)> {
         let r = self.rows.as_slice().get(row)?;
@@ -214,7 +213,7 @@ impl<'n, 'r, 'a> Suite<'n, 'r> {
 
     /// Row `row`'s static reach (module docs): `None` past the last row. A work list over the
     /// walk's sorted steps, a bit per key; no recursion; the same suite gives the same bytes.
-    pub fn reach_of<'b>(&self, row: usize, alloc: Alloc<'b>) -> Option<Reach> {
+    pub fn reach_of<'b>(&self, row: usize, _alloc: Alloc<'b>) -> Option<Reach> {
         let (test, report) = self.roots_of(row)?;
         let edges = &self.program.edges;
         let index = |k: ItemKey| self.nodes.binary_search(&k).ok();

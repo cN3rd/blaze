@@ -42,11 +42,10 @@ use super::heads::CrateCfg;
 use super::keys::checker_of;
 use super::source::NamesSource;
 use crate::code_records::{Callee, CodeRecordError, Declared};
-use crate::guarded::{Covariant, guard};
 use crate::symbols::{SymbolError, encode_instance_into, fn_symbol_of_name};
 
 /// The crate whose exports the routines are.
-pub const CRATE: &str = "compiler_builtins";
+pub(crate) const CRATE: &str = "compiler_builtins";
 
 /// Whether `krate` is the program's `compiler_builtins` crate (root module path `"compiler_builtins"`).
 pub(crate) fn is_compiler_builtins_crate<'n, S: NamesSource<'n>>(names: S, krate: usize) -> bool {
@@ -62,7 +61,7 @@ const fn routine_index(r: SoftFloat) -> usize {
 
 /// What [`find`] found for one routine.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Found {
+pub(crate) enum Found {
     /// The exported fn, by its checker key.
     Key(ItemKey),
     /// compiler_builtins has no fn of this name with `no_mangle` (its cfg left it out, or the
@@ -100,15 +99,13 @@ pub struct Builtins {
 }
 
 impl Builtins {
-    /// The answer of a front end that does not look routines up.
-    pub const NOT_LOOKED_UP: Builtins = Builtins { found: [Found::NotLookedUp; COUNT], libs: [None; COUNT] };
 
-    pub fn found(&self, r: SoftFloat) -> Found {
+    pub(crate) fn found(&self, r: SoftFloat) -> Found {
         self.found.get(routine_index(r)).copied().unwrap_or(Found::Unanswered)
     }
 
     /// Routine `r`'s exported fn by its library key, when [`Self::found`] is a key.
-    pub fn lib(&self, r: SoftFloat) -> Option<blaze_id::ItemKey> {
+    pub(crate) fn lib(&self, r: SoftFloat) -> Option<blaze_id::ItemKey> {
         let Found::Key(_) = self.found(r) else { return None };
         self.libs.get(routine_index(r)).copied().flatten()
     }
@@ -122,9 +119,9 @@ impl Builtins {
 
 /// A routine an `f128` operation needs that the program's compiler_builtins does not give.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct BuiltinsRefused {
-    pub routine: SoftFloat,
-    pub why: Found,
+pub(crate) struct BuiltinsRefused {
+    pub(crate) routine: SoftFloat,
+    pub(crate) why: Found,
 }
 
 impl fmt::Display for BuiltinsRefused {
@@ -301,7 +298,7 @@ impl Bound {
     /// Appends one callee per found routine to an instance's function references `funcs` (in
     /// [`SoftFloat::ALL`]'s order, after the instance's own) and gives the emitter's table of
     /// their places.
-    pub fn bind<'b>(&'b self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'b>, CodeRecordError> {
+    pub(crate) fn bind<'b>(&'b self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'b>, CodeRecordError> {
         self.as_ref().bind(funcs)
     }
 
@@ -323,7 +320,7 @@ pub struct BoundRef<'a> {
 
 impl<'a> BoundRef<'a> {
     /// Appends one callee per found routine to `funcs` and returns the emitter's routine table.
-    pub fn bind(self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'a>, CodeRecordError> {
+    pub(crate) fn bind(self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'a>, CodeRecordError> {
         let mut places = RoutinePlaces::NONE;
         for r in SoftFloat::ALL {
             let Some(symbol) = self.symbols.get(routine_index(r)).copied().flatten() else { continue };
@@ -410,34 +407,6 @@ impl<'r> Routines<'r> {
                 CodeRecordError::Routine(BuiltinsRefused { routine: r, why: bound.found.found(r) })
             }
             (error, _) => CodeRecordError::Emit(error),
-        }
-    }
-
-    /// Feeds every bound soft-float routine's place, `ItemKey`, and name into `hasher` so
-    /// content-addressed LTO emit caches invalidate whenever routine bindings change (Rule 21).
-    pub fn hash_into(&self, hasher: &mut blaze_ids::Hasher) {
-        for r in SoftFloat::ALL {
-            match self.places.place(r) {
-                Some(place) => {
-                    hasher.update(&[1]);
-                    hasher.update(&place.to_le_bytes());
-                }
-                None => {
-                    hasher.update(&[0]);
-                }
-            }
-            match self.bound.and_then(|b| b.declared(r)) {
-                Some(decl) => {
-                    hasher.update(&[1]);
-                    hasher.update(&decl.tabled.0.to_le_bytes());
-                    let len = u32::try_from(decl.name.len()).unwrap_or(u32::MAX);
-                    hasher.update(&len.to_le_bytes());
-                    hasher.update(decl.name);
-                }
-                None => {
-                    hasher.update(&[0]);
-                }
-            }
         }
     }
 }

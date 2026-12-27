@@ -49,30 +49,29 @@ use super::glob_uses::GLOB;
 use super::keys::checker_of;
 use super::locals::{BodyLocals, LocalGap, LocalKind, LocalNs, Locals, Row};
 use super::source::NamesSource;
-use crate::guarded::{Covariant, dedup_sorted, guard};
+use crate::guarded::dedup_sorted;
 use crate::resolve::{Kind, Paths};
 
 /// The name a `use path as _;` row of a block is kept under: no identifier is it (it holds a
 /// space), so [`Locals::find`] never answers it for a written name.
-pub const UNDERSCORE: &str = "as _";
+pub(crate) const UNDERSCORE: &str = "as _";
 
 /// The most items a body is nested in (a fn in a block of a fn in a block ..) whose blocks'
 /// imports are read for it (rule 18).
-pub const MOST_NESTING: u32 = 64;
+pub(crate) const MOST_NESTING: u32 = 64;
 
 /// The most block imports one `use` path is taken through before its module reads it.
-pub const MOST_CHAIN: u32 = 64;
+pub(crate) const MOST_CHAIN: u32 = 64;
 
 pub const UNRESOLVED: &str = "a use declaration in a block whose path the names library does not resolve (the traits it brings into scope are not known)";
-pub const PARTIAL: &str = "a use declaration in a block whose path the names library resolves only in part";
-pub const TRAIT_ALIAS: &str = "a trait alias imported in a block (its traits' methods would be in scope there)";
-pub const LOCAL_TRAIT: &str = "a trait declared in a block whose block's module does not read its name as a trait";
-pub const LOCAL_TRAIT_ALIAS: &str = "a trait alias declared in a block (its traits' methods would be in scope there)";
-pub const GLOB_NOT_MODULE: &str = "a glob use in a block of an item that is no module or enum";
-pub const GLOB_LATER_EDITION: &str = "a glob use in a block of a module whose crate's edition has a larger prelude than the body's";
-pub const THROUGH_LOCAL: &str = "a use declaration in a block whose path starts at a block's item that is no type or import";
-pub const CHAIN: &str = "a use declaration in a block whose path goes through more block imports than the bound";
-pub const NESTING: &str = "a body nested in more items than the bound, whose outer blocks' imports are not read";
+pub(crate) const PARTIAL: &str = "a use declaration in a block whose path the names library resolves only in part";
+pub(crate) const TRAIT_ALIAS: &str = "a trait alias imported in a block (its traits' methods would be in scope there)";
+pub(crate) const LOCAL_TRAIT: &str = "a trait declared in a block whose block's module does not read its name as a trait";
+pub(crate) const LOCAL_TRAIT_ALIAS: &str = "a trait alias declared in a block (its traits' methods would be in scope there)";
+pub(crate) const GLOB_NOT_MODULE: &str = "a glob use in a block of an item that is no module or enum";
+pub(crate) const THROUGH_LOCAL: &str = "a use declaration in a block whose path starts at a block's item that is no type or import";
+pub(crate) const CHAIN: &str = "a use declaration in a block whose path goes through more block imports than the bound";
+pub(crate) const NESTING: &str = "a body nested in more items than the bound, whose outer blocks' imports are not read";
 
 /// One block's answer, as kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,7 +83,7 @@ enum At {
 
 /// What [`BlockTraits::at`] answers for a block.
 #[derive(Clone, Copy, Debug)]
-pub enum InScope<'a> {
+pub(crate) enum InScope<'a> {
     /// The module's traits: the body's `traits`.
     Module,
     /// The block's own list (the module's and its imports'), sorted.
@@ -94,7 +93,7 @@ pub enum InScope<'a> {
 }
 
 /// The traits in scope at each block of one body that differ from its module's.
-pub struct BlockTraits {
+pub(crate) struct BlockTraits {
     /// A block with no entry of its own; `None`: the module's.
     default: Option<At>,
     /// Sorted by block (`ScopeId`).
@@ -104,7 +103,7 @@ pub struct BlockTraits {
 
 impl BlockTraits {
     /// Every block answers the module's traits.
-    pub fn module(alloc: Alloc<'static>) -> BlockTraits {
+    pub(crate) fn module(_alloc: Alloc<'static>) -> BlockTraits {
         BlockTraits {
             default: None,
             scopes: Vec::new(),
@@ -113,7 +112,7 @@ impl BlockTraits {
     }
 
     /// The traits in scope at block `scope` of the body.
-    pub fn at(&self, scope: u32) -> InScope<'_> {
+    pub(crate) fn at(&self, scope: u32) -> InScope<'_> {
         let at = match self.scopes.binary_search_by_key(&scope, |e| e.0) {
             Ok(i) => self.scopes.as_slice().get(i).map(|row| row.1),
             Err(_) => self.default,
@@ -127,7 +126,7 @@ impl BlockTraits {
 
     /// `own` is in scope in every block too (a member's own trait, [`super::own_trait`]): each
     /// kept list gets it, still sorted; lists shared by blocks stay shared.
-    pub fn add(&mut self, own: ItemKey, alloc: Alloc<'static>) {
+    pub(crate) fn add(&mut self, own: ItemKey, _alloc: Alloc<'static>) {
         {
             let mut keys = Vec::new();
             let mut scopes = Vec::with_capacity(self.scopes.len());
@@ -385,7 +384,7 @@ fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &
 /// The traits in scope at each block of the body `owner` (whose module is `module`, of crate
 /// `krate`) whose list is not `module_traits` (sorted checker keys, the body's `traits`).
 /// Every kept list is in `alloc`; the scratch too.
-pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, _krate: usize, module_traits: &[ItemKey], alloc: Alloc<'static>) -> BlockTraits {
+pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, _krate: usize, module_traits: &[ItemKey], alloc: Alloc<'static>) -> BlockTraits {
     collect(names, locals, owner, module, module_traits, alloc)
 }
 

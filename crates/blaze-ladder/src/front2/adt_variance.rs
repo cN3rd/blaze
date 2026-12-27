@@ -26,13 +26,12 @@
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;
-use crate::guarded::guard;
 use blaze_typeck as tc;
 use tc::regions::{Arity, NotKnown, Region, region_arity};
 
 /// The variance lattice of the fixed point: `Bi` its top (no constraint yet), `In` its bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Solving {
+pub(crate) enum Solving {
     Bi,
     Co,
     Contra,
@@ -41,7 +40,7 @@ pub enum Solving {
 
 impl Solving {
     /// The greatest lower bound: what both uses allow.
-    pub const fn meet(self, o: Solving) -> Solving {
+    pub(crate) const fn meet(self, o: Solving) -> Solving {
         match (self, o) {
             (Solving::Bi, x) | (x, Solving::Bi) => x,
             (Solving::In, _) | (_, Solving::In) => Solving::In,
@@ -53,7 +52,7 @@ impl Solving {
 
     /// A position of declared variance `d` met in a context of variance `self` (the
     /// transform: covariant keeps, contravariant flips, invariant and bivariant absorb).
-    pub const fn then(self, d: Solving) -> Solving {
+    pub(crate) const fn then(self, d: Solving) -> Solving {
         match (self, d) {
             (Solving::Co, x) => x,
             (Solving::Contra, Solving::Co) => Solving::Contra,
@@ -67,7 +66,7 @@ impl Solving {
 
     /// The borrow check's answer: bivariant is answered invariant (the lowering has no `Bi`;
     /// invariance relates both ways, which bivariance allows).
-    pub const fn answer(self) -> blaze_typeck::borrow_air::Variance {
+    pub(crate) const fn answer(self) -> blaze_typeck::borrow_air::Variance {
         match self {
             Solving::Co => blaze_typeck::borrow_air::Variance::Co,
             Solving::Contra => blaze_typeck::borrow_air::Variance::Contra,
@@ -76,7 +75,7 @@ impl Solving {
     }
 
     /// A tag byte for a digest.
-    pub const fn tag(self) -> u8 {
+    pub(crate) const fn tag(self) -> u8 {
         match self {
             Solving::Bi => 0,
             Solving::Co => 1,
@@ -90,7 +89,7 @@ impl Solving {
 pub const NO_PARENT: u32 = u32::MAX;
 
 /// The most nodes one field type is laid out over (rule 18).
-pub const MOST_LAID_NODES: u32 = 1 << 16;
+pub(crate) const MOST_LAID_NODES: u32 = 1 << 16;
 
 /// One node of a type laid out over its region column, in the column's pre-order: its own
 /// slots are `col[start..start + own]`, its whole subtree's `col[start..end]`, its subtree's
@@ -110,7 +109,7 @@ pub struct LaidNode {
 }
 
 /// The index of child `nth` of node `at` of `laid`, if it has one.
-pub fn child_of(laid: &[LaidNode], at: usize, nth: u32) -> Option<usize> {
+pub(crate) fn child_of(laid: &[LaidNode], at: usize, nth: u32) -> Option<usize> {
     let n = laid.get(at)?;
     let mut c = at + 1;
     while c < u32_idx(n.after) {
@@ -125,7 +124,7 @@ pub fn child_of(laid: &[LaidNode], at: usize, nth: u32) -> Option<usize> {
 
 /// Why a type could not be laid out over its column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LaidError {
+pub(crate) enum LaidError {
     /// The portable table could not be read.
     Table(tc::CheckError),
     /// A node's own region count is not known.
@@ -145,14 +144,14 @@ enum Step {
 }
 
 /// Whether a region is bound by a binder inside the type (a fn pointer's `for<'x>`).
-pub const fn is_late(r: Region) -> bool {
+pub(crate) const fn is_late(r: Region) -> bool {
     matches!(r, Region::Late { .. })
 }
 
 /// The type children of `node`, in the order the one region counter lays their slots
 /// (blaze-typeck regions.rs `kids`): a list, then one more (a reference's pointee, an array's
 /// element, a projection bound's term).
-pub fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Result<(&'t [tc::PTy], Option<tc::PTy>), LaidError> {
+pub(crate) fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Result<(&'t [tc::PTy], Option<tc::PTy>), LaidError> {
     use tc::PNode as N;
     let list = |l| tys.list(l).map_err(LaidError::Table);
     Ok(match node {
@@ -179,7 +178,7 @@ pub fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Result<(&
 /// Lays `ty` out over a column of `col_len` slots, appending its nodes to `out` in pre-order
 /// (indices and parents relative to the first appended). The slot cursor must end at
 /// `col_len`, or the column is not this type's.
-pub fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>, alloc: Alloc<'_>) -> Result<(), LaidError> {
+pub(crate) fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>, _alloc: Alloc<'_>) -> Result<(), LaidError> {
     let base = out.len();
     let mut stack = Vec::<Step>::new();
     stack.push(Step::Enter { ty, parent: NO_PARENT, nth: 0 });
@@ -226,7 +225,7 @@ pub fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col
 
 /// Why a field's constraints could not be taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VarianceRefusal {
+pub(crate) enum VarianceRefusal {
     /// A region or type parameter `index` of an ADT with `count` of that kind.
     ParamPast { index: u32, count: u32 },
     /// A field names the ADT `adt`, whose variance of parameter `index` is not known (its
@@ -242,14 +241,14 @@ pub enum VarianceRefusal {
 
 /// The variance an ADT declares for its parameter `index` (lifetimes first, then its other
 /// generics in order), as the fixed point stands.
-pub trait VarianceOf {
+pub(crate) trait VarianceOf {
     fn variance(&self, adt: u128, index: u32) -> Result<Solving, VarianceRefusal>;
 }
 
 /// Meets into `out` (the ADT's parameters: `lifetimes` lifetimes, then `generics` others)
 /// the constraints of one field laid out as `laid` over `col`, the field in covariant
 /// position. `ctx` is scratch.
-pub fn constrain_field(
+pub(crate) fn constrain_field(
     laid: &[LaidNode],
     col: &[Region],
     lifetimes: u32,
@@ -383,7 +382,7 @@ fn child_variance(p: LaidNode, pv: Solving, nth: u32, of: &dyn VarianceOf) -> Re
 
 /// The fixed variances of a lang ADT: `PhantomData<T>` covariant in `T`, `UnsafeCell<T>`
 /// invariant (the two rustc fixes by lang item, `variance::terms::lang_items`).
-pub fn lang_variances(lang: AdtLang, lifetimes: u32, generics: u32) -> Result<Option<Solving>, VarianceRefusal> {
+pub(crate) fn lang_variances(lang: AdtLang, lifetimes: u32, generics: u32) -> Result<Option<Solving>, VarianceRefusal> {
     let fixed = match lang {
         AdtLang::Plain => return Ok(None),
         AdtLang::PhantomData => Solving::Co,
@@ -397,7 +396,7 @@ pub fn lang_variances(lang: AdtLang, lifetimes: u32, generics: u32) -> Result<Op
 
 /// Which lang item an ADT is, as far as variance and outlives are concerned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum AdtLang {
+pub(crate) enum AdtLang {
     Plain,
     PhantomData,
     UnsafeCell,
@@ -423,7 +422,7 @@ fn concrete_arguments_do_not_require_variance_but_owner_parameters_do() {
         LaidNode { ty: tc::PTy(2), node: tc::PNode::Ref(tc::Mutbl::Not, tc::PTy(3)), parent: 1, start: 1, ..base },
         LaidNode { ty: tc::PTy(3), node: tc::PNode::Bool, parent: 2, start: 2, own: 0, kids: 0, ..base },
     ];
-    let alloc = blaze_own::testing::heap().alloc();
+    let _alloc = blaze_own::testing::heap().alloc();
     let mut ctx = Vec::new();
     let mut out = [Solving::Bi];
     {

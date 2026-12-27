@@ -43,20 +43,20 @@ use crate::work::{Did, Made};
 
 /// The finding number of a `Cargo.lock` the lock reader or the fetch plan refuses. Its one
 /// argument is the refusal.
-pub const LOCK_UNREAD: u16 = 11;
+pub(crate) const LOCK_UNREAD: u16 = 11;
 /// The finding number of a unit whose bytes are not what the lock pins: the same key meets the
 /// same bytes again, so it is kept as a record. Its one argument is the unit and why.
-pub const SOURCE_REFUSED: u16 = 12;
+pub(crate) const SOURCE_REFUSED: u16 = 12;
 /// The finding number of a unit the store lacks in a build without `fetch`. Its one argument
 /// names the unit.
-pub const CANNOT_FETCH: u16 = 13;
+pub(crate) const CANNOT_FETCH: u16 = 13;
 
 /// Where the units' records are: the machine's sources store, under the user's home (fetch.md,
 /// "Where bytes come from", place 1; piece 3), beneath blaze's folder there (store.rs
 /// `HOME_FOLDER`). One record a unit, keyed from the lock's text alone, so every project and
 /// every worktree on the machine reads the same bytes in place and none fetches or adopts a
 /// unit another already holds. Never under a checkout.
-pub const SOURCES: &str = blaze_paths::home::SOURCES;
+pub(crate) const SOURCES: &str = blaze_paths::home::SOURCES;
 
 /// The sources store ([`SOURCES`] beneath the home main.rs read, rule 75), through the effect
 /// layer's second tree (`Fs::home`). No home is a typed stop, never a folder chosen instead.
@@ -122,11 +122,11 @@ pub(crate) fn sources_native<'f>(env: &FetchEnv<'_>, frame: &'f Frame) -> Option
 const REFUSED_DOMAIN: &str = "blaze-cli fetch refused 1";
 
 /// The lock's units, planned once a command.
-pub struct Lockfile<'f> {
+pub(crate) struct Lockfile<'f> {
     /// The lock's text, as read: the `UnitGraph` task's source reads it (graph.rs).
-    pub text: &'f [u8],
+    pub(crate) text: &'f [u8],
     /// The lock, read once a command; the `UnitGraph` task resolves over it.
-    pub lock: &'f Lock<'static>,
+    pub(crate) lock: &'f Lock<'static>,
     units: &'f [Unit<'f, 'static>],
     index: Index<'static>,
     /// Cargo's archive cache, looked at once a command, at the first unit the sources store
@@ -175,7 +175,7 @@ impl<'f> Lockfile<'f> {
     /// The lock and the plan are kept in the command's frame for the command: the machine
     /// borrows the units, and both live as long as the request does. Their owners are on the
     /// process's `heap` (the machine's allocator must be the units'), so they go with the process.
-    pub fn read(text: &'f [u8], heap: &'static blaze_own::Heap, frame: &'f Frame) -> Result<Lockfile<'f>, blaze_own::String<&'f Frame>> {
+    pub(crate) fn read(text: &'f [u8], heap: &'static blaze_own::Heap, frame: &'f Frame) -> Result<Lockfile<'f>, blaze_own::String<&'f Frame>> {
         let lock = match Lock::read(text, heap.alloc()) {
             Ok(lock) => lock,
             Err(refused) => return Err(blaze_own::text::format(frame, core::format_args!("{refused}"))),
@@ -244,38 +244,38 @@ impl<'f> Lockfile<'f> {
 
 /// What the fetch needs of the command beyond the plan: its clock, for the machine's
 /// deadlines, and where the checkout is, for the records' driver.
-pub struct FetchEnv<'f> {
+pub(crate) struct FetchEnv<'f> {
     /// The checkout, relative to where blaze was started ("" for there).
-    pub checkout: &'f str,
+    pub(crate) checkout: &'f str,
     /// The checkout's absolute root, resolved once at the command's edge
     /// (engine_script_reads.rs `Served::at_edge`): what a script's served tree is rooted at.
-    pub served: crate::engine_script_reads::Served<'f>,
+    pub(crate) served: crate::engine_script_reads::Served<'f>,
     /// `CARGO_ENCODED_RUSTFLAGS`, `RUSTFLAGS` and the two config variables of cargo's rustflags
     /// rule, read at the edge (rule 75): the units' `--cfg`s (graph.rs `target`).
-    pub rustflags: blaze_manifest::rustflags::RustflagsEnv<'f>,
+    pub(crate) rustflags: blaze_manifest::rustflags::RustflagsEnv<'f>,
     /// The user's home, read at the edge (rule 75): the shared store is under it (the module
     /// store, macros.rs). `None` when `HOME` is not set.
-    pub home: Option<&'f str>,
+    pub(crate) home: Option<&'f str>,
     /// Explicit `$BLAZE_HOME` override read at the edge (rule 75): when non-empty, used directly
     /// as blaze's `.blaze` root instead of `<HOME>/.blaze`.
-    pub blaze_home: Option<&'f str>,
+    pub(crate) blaze_home: Option<&'f str>,
     /// Cargo's home, read at the edge (rule 75; D78): `CARGO_HOME`, else `<HOME>/.cargo`; `None`
     /// when neither is set. Its `registry/cache` is the second place a crate's archive comes
     /// from (fetch.md, "Where bytes come from"), adopted only by the lock's pin.
-    pub cargo_home: Option<&'f str>,
+    pub(crate) cargo_home: Option<&'f str>,
     /// The checkout's root as the edge resolved it (`Served::at_edge`, one realpath; never
     /// `PWD`, rule 75). `None` in a simulated world. No stage reads it today: the shelf is opened
     /// from `home` alone (toolchain.rs `HomeShelf::open`).
-    pub start: Option<&'f str>,
+    pub(crate) start: Option<&'f str>,
     /// The toolchain this command opens, given by `main` (`blaze_toolchain::PINNED`) and never
     /// read deeper (rule 75): the target's cfg, the units' output and the names world take it.
-    pub toolchain: blaze_toolchain::ToolchainId,
+    pub(crate) toolchain: blaze_toolchain::ToolchainId,
     /// The command's files: the toolchain's shelf and the names step read through them.
     /// The macOS SDK, resolved once at the edge (rule 75; sdk.rs, blaze-apple-sdk): `SDKROOT`,
     /// else what xcrun prints. The native build-script runner (D112) takes its folder and the
     /// scripts' keys its identity (scripts.rs); a refusal fails only a script placed native,
     /// with its words.
-    pub sdk: Result<blaze_apple_sdk::Sdk<'f>, blaze_apple_sdk::SdkRefused<'f>>,
+    pub(crate) sdk: Result<blaze_apple_sdk::Sdk<'f>, blaze_apple_sdk::SdkRefused<'f>>,
     /// The Linux host C library sysroot and its 32-byte content digest, resolved once at the edge
     /// on demand when build scripts run on a `Sysroot::LinuxHost` target (rule 75; sdk.rs).
     /// `Ok(None)` on macOS, pure-Rust commands, or when no Linux sysroot is present; `Err` when
@@ -288,13 +288,13 @@ pub struct FetchEnv<'f> {
     /// The folder of the running blaze, read once at the edge (rule 75; main's ruling for N7):
     /// the fact shim (`blaze-fact-shim`) is looked for beside it (scripts.rs). A native script
     /// is refused naming why when it is not known.
-    pub exe_dir: Result<&'f str, ExeDirWhy>,
+    pub(crate) exe_dir: Result<&'f str, ExeDirWhy>,
     /// Optional LAN UDP peer-to-peer `.crate` fetch configuration, read at the edge (rule 75:
     /// `BLAZE_NO_LAN_PEER=1` disables it; disabled in offline unit tests).
-    pub lan_peer: LanPeerConfig,
+    pub(crate) lan_peer: LanPeerConfig,
     /// Whether dependency and pinned clang shelf fetches may access the network (`--offline` / simulated
     /// worlds set `Offline`, rule 75).
-    pub shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
+    pub(crate) shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
     /// Runtime compilation target (`--target <TRIPLE>`), defaulting to the host target triple.
     pub(crate) target: crate::graph::TargetTriple,
     /// Whether `--target <TRIPLE>` was passed explicitly on the CLI (affecting cargo's rustflags
@@ -306,7 +306,7 @@ pub struct FetchEnv<'f> {
     /// The process's heap, handed from `main` (D102, D120; never reached for deeper): what the
     /// command keeps beyond a task's frame (the lock, its plan, the fetch machine) and what a
     /// task hands to the store is made on it.
-    pub heap: &'static blaze_own::Heap,
+    pub(crate) heap: &'static blaze_own::Heap,
 }
 
 impl<'f> FetchEnv<'f> {
@@ -352,32 +352,33 @@ impl blaze_cli_source::toolchain::ToolchainEnsureEnv for FetchEnv<'_> {
 
 /// Configuration for optional parallel LAN UDP peer-to-peer `.crate` racing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct LanPeerConfig {
+pub(crate) struct LanPeerConfig {
     /// Whether LAN UDP peer discovery is enabled.
-    pub enabled: bool,
+    pub(crate) enabled: bool,
     /// UDP discovery port (default `blaze_fetch::peer::DEFAULT_UDP_PORT` = 41729).
-    pub udp_port: u16,
+    pub(crate) udp_port: u16,
     /// Optional direct unicast probe target (for deterministic loopback integration tests).
-    pub unicast_target: Option<core::net::SocketAddr>,
+    pub(crate) unicast_target: Option<core::net::SocketAddr>,
 }
 
 impl LanPeerConfig {
     /// Default enabled configuration on port 41729.
-    pub const DEFAULT: LanPeerConfig = LanPeerConfig {
+    pub(crate) const DEFAULT: LanPeerConfig = LanPeerConfig {
         enabled: true,
         udp_port: blaze_fetch::peer::DEFAULT_UDP_PORT,
         unicast_target: None,
     };
 
+    #[cfg(test)]
     /// Disabled configuration (no UDP socket opened).
-    pub const DISABLED: LanPeerConfig = LanPeerConfig {
+    pub(crate) const DISABLED: LanPeerConfig = LanPeerConfig {
         enabled: false,
         udp_port: blaze_fetch::peer::DEFAULT_UDP_PORT,
         unicast_target: None,
     };
 
     /// Parses `BLAZE_NO_LAN_PEER`: `"1"`, `"true"`, or `"yes"` disables LAN peer probing.
-    pub fn from_env(no_lan_peer: Option<&str>) -> LanPeerConfig {
+    pub(crate) fn from_env(no_lan_peer: Option<&str>) -> LanPeerConfig {
         let disabled = matches!(no_lan_peer, Some("1" | "true" | "TRUE" | "yes" | "YES"));
         LanPeerConfig { enabled: !disabled, ..LanPeerConfig::DEFAULT }
     }
@@ -385,7 +386,7 @@ impl LanPeerConfig {
 
 /// Why the running blaze's own folder is not known (FetchEnv::exe_dir).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExeDirWhy {
+pub(crate) enum ExeDirWhy {
     /// The OS does not name the running program's own file (`current_exe`).
     Unknown(io::ErrorKind),
     /// Its path has no parent folder, or that folder's path is not UTF-8.
@@ -535,19 +536,6 @@ pub(crate) fn key_hex(key: &ContentId) -> [u8; 64] {
 fn record_path(key: &ContentId) -> PathBuf {
     let hex = key_hex(key);
     PathBuf::from(core::str::from_utf8(&hex).expect("hex digits are ASCII"))
-}
-
-/// Whether the sources store `root` ([`sources_dir`]) has a record at `key`: one stat, no read.
-/// For a stored `Fetch` row that stands (engine_units.rs `fetch_stands`): every record is
-/// published whole under its key ([`write_record`]'s rename) and its bytes were checked once
-/// when it was fetched or adopted ([`held_record`]), so a file there is the record the row names
-/// (rule 74: checked once, never on each read).
-pub(crate) fn holds(root: &Path, key: &ContentId) -> Result<bool, CliError> {
-    match std::fs::symlink_metadata(root.join(record_path(key))) {
-        Ok(meta) => Ok(meta.is_file()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(CliError::Fs(error)),
-    }
 }
 
 /// Whether the sources store `root` ([`sources_dir`]) holds `unit`'s record whole: read and

@@ -84,7 +84,7 @@ pub struct Spent {
     /// not measured on this path).
     pub solve: blaze_typeck::Solve,
     pub rounds: u64,
-    pub too_deep: u64,
+    pub(crate) too_deep: u64,
     /// Head steps taken; those that stopped at a need (their work done again after it), and
     /// the time in those (inclusive).
     pub steps: u64,
@@ -99,13 +99,13 @@ pub struct Spent {
     /// included (blaze-typeck `Tally::late_holes` counts rounds past the first only), the
     /// gate's gaps, entries into the check and those again, the solver goals solved again
     /// after a fill, and head steps whose work is redone after a need.
-    pub census: blaze_ask::Census,
+    pub(crate) census: blaze_ask::Census,
 }
 
 /// The fact a checker question asks, in blaze-ask's words (by `QUESTION_KINDS` index):
 /// every item fact a head, but scope (`TraitsInScope`, an outline's), lang items, impl and
 /// inherent lookups, and the two body facts (an opaque's hidden type, a constant's value).
-pub fn fact_of_kind(kind: usize) -> blaze_ask::Fact {
+pub(crate) fn fact_of_kind(kind: usize) -> blaze_ask::Fact {
     use blaze_ask::Fact;
     match QUESTION_KINDS.get(kind).copied() {
         Some("ImplsOf") => Fact::ImplsOf,
@@ -178,10 +178,10 @@ pub struct Cost<'g> {
 }
 
 /// How many of the costliest wants a meter keeps (by inclusive time) until taken.
-pub const SLOWEST: usize = 4;
+pub(crate) const SLOWEST: usize = 4;
 
 /// A part entered: leaves it when dropped.
-pub struct Entered<'c, 'g> {
+pub(crate) struct Entered<'c, 'g> {
     cost: &'c Cost<'g>,
     counted: bool,
     /// The head asked and when (ns), for [`Cost::take_slowest`].
@@ -222,19 +222,19 @@ impl<'g> Cost<'g> {
     }
 
     /// [`Part::Heads`] entered for `want`: its inclusive time is kept among the slowest.
-    pub fn enter_want<'c>(cost: Option<&'c Cost<'g>>, want: Want) -> Option<Entered<'c, 'g>> {
+    pub(crate) fn enter_want<'c>(cost: Option<&'c Cost<'g>>, want: Want) -> Option<Entered<'c, 'g>> {
         let mut entered = Cost::enter(cost, Part::Heads)?;
         entered.want = Some((want, entered.boundary_ns()));
         Some(entered)
     }
 
     /// When a head's step starts (0 with no meter).
-    pub fn step_start(cost: Option<&Cost<'g>>) -> u64 {
+    pub(crate) fn step_start(cost: Option<&Cost<'g>>) -> u64 {
         cost.map_or(0, |c| c.gauge.now_ns())
     }
 
     /// A head's step ended; `stopped`: it stopped at a need, so its work is done again.
-    pub fn step_end(cost: Option<&Cost<'g>>, start: u64, stopped: bool) {
+    pub(crate) fn step_end(cost: Option<&Cost<'g>>, start: u64, stopped: bool) {
         let Some(cost) = cost else { return };
         let mut spent = cost.spent.get();
         spent.steps += 1;
@@ -252,7 +252,7 @@ impl<'g> Cost<'g> {
     }
 
     /// `part` entered on `cost`, when there is one.
-    pub fn enter<'c>(cost: Option<&'c Cost<'g>>, part: Part) -> Option<Entered<'c, 'g>> {
+    pub(crate) fn enter<'c>(cost: Option<&'c Cost<'g>>, part: Part) -> Option<Entered<'c, 'g>> {
         let cost = cost?;
         let depth = cost.depth.get();
         let mut spent = cost.spent.get();
@@ -273,7 +273,7 @@ impl<'g> Cost<'g> {
     }
 
     /// One check round's solver counters added.
-    pub fn round(&self, solve: &blaze_typeck::Solve) {
+    pub(crate) fn round(&self, solve: &blaze_typeck::Solve) {
         let mut spent = self.spent.get();
         spent.solve.add(solve);
         spent.rounds += 1;
@@ -284,7 +284,7 @@ impl<'g> Cost<'g> {
 
     /// A check round ended in `needs`: one round more, for its first hole. Each hole is classed
     /// by the body's `gate` (front2 asks.rs `Gate`, its set from the syntactic prefetch).
-    pub fn again(&self, needs: &blaze_typeck::Needs<'_>, gate: &super::super::asks::Gate) {
+    pub(crate) fn again(&self, needs: &blaze_typeck::Needs<'_>, gate: &super::super::asks::Gate) {
         let mut spent = self.spent.get();
         if let Some(first) = needs.first {
             if let Some(count) = spent.again_for.get_mut(blaze_typeck::question_kind(first)) {

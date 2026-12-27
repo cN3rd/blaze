@@ -8,7 +8,7 @@
 //! by name. `down` does; `up` does not. The dependency `dep` (excluded from the members, reached
 //! by path) holds the same `down`: linted, it would be a second finding.
 
-use super::{Checked, View, check, check_opts, engine_check_tests, fix, write};
+use super::{Checked, View, check, engine_check_tests, write};
 use super::engine_check_tests::TestWorld;
 
 /// The workspace root: one member, `app`; `dep` outside the members; the `suggest` step.

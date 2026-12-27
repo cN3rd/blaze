@@ -33,20 +33,6 @@ pub enum RefusalRule {
 }
 
 impl RefusalRule {
-    /// The rule's name in a report.
-    pub fn name(self) -> &'static str {
-        match self {
-            RefusalRule::Unsupported => "ladder:unsupported",
-            RefusalRule::Syntax => "ladder:syntax",
-            RefusalRule::Program => "ladder:program",
-            RefusalRule::UnknownBlazeAttribute => "ladder:unknown-blaze-attribute",
-        }
-    }
-
-    /// Whether a finding of this rule is advice (the program still runs) rather than a refusal.
-    pub fn is_advice(self) -> bool {
-        self == RefusalRule::UnknownBlazeAttribute
-    }
 }
 
 /// One refusal as a finding, the shape blaze-drive's `Print` takes: its file, the enclosing
@@ -57,20 +43,20 @@ impl RefusalRule {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     /// Index into the program's files; `None` for a refusal of no file (no root).
-    pub file: Option<u32>,
-    pub rule: RefusalRule,
+    pub(crate) file: Option<u32>,
+    pub(crate) rule: RefusalRule,
     /// The enclosing item's first byte in its file; 0 where none encloses it.
-    pub place: u32,
-    pub start: u32,
+    pub(crate) place: u32,
+    pub(crate) start: u32,
     /// Where the construct ends; equal to `start` where only its first byte is known.
-    pub end: u32,
-    pub secondary: Option<(u32, u32)>,
-    pub construct: Option<&'static str>,
-    pub message: Box<str, Global>,
+    pub(crate) end: u32,
+    pub(crate) secondary: Option<(u32, u32)>,
+    pub(crate) construct: Option<&'static str>,
+    pub(crate) message: Box<str, Global>,
 }
 
 /// The sentence a refused construct gets.
-pub const NOT_YET: &str = "is not supported by this build of blaze yet";
+pub(crate) const NOT_YET: &str = "is not supported by this build of blaze yet";
 
 /// The words a Rust programmer uses for a syntax node of `kind`: what a refusal names. `None`
 /// for a token kind; every node kind has an entry (`every_node_kind_has_a_plain_name`).

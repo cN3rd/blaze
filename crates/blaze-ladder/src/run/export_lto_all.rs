@@ -64,7 +64,7 @@ use blaze_lir::{
 };
 use blaze_own::blaze_int::{Int, idx as u32_idx};
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, LinearGuard, SharedAlloc, Vec};
+use blaze_own::{Alloc, SharedAlloc, Vec};
 use blaze_tier::record::{MAGIC as BZCODE10_MAGIC, RelocKind, read as read_bzcode10};
 use blaze_tier::{Arch, CallClobbers, Machine, Reg, RegSet};
 use blaze_typeck::ItemKey;
@@ -85,7 +85,7 @@ use super::super::session::codec::{self, put_len, put_u32, put_u64};
 use crate::body_ids::Walk;
 use crate::code_records::{Callee, CodeRecordError, DirectIselAttempt, InstanceNames};
 use crate::front2::builtins_shim::BoundRef;
-use crate::guarded::{Covariant, Guarded, OwnedVec, SharedVec, dedup_sorted, guard};
+use crate::guarded::{Covariant, Guarded, SharedVec, dedup_sorted, guard};
 use crate::run::make_one::quotient_arguments;
 use crate::run::make_one::session::{self, CompileSession, MachineDeclarations};
 use crate::symbols::{static_symbol, tls_symbol};
@@ -337,16 +337,16 @@ pub enum LtoRowResult {
 /// Output of [`optimize_export_all_par_cached`].
 pub struct ExportAllLtoOut {
     /// Generic misses considered by the pre-emit shape pass, including refusals.
-    pub nominal_instances: u64,
-    pub canonical_shapes: u64,
-    pub dedup_saved: u64,
+    pub(crate) nominal_instances: u64,
+    pub(crate) canonical_shapes: u64,
+    pub(crate) dedup_saved: u64,
     /// Generic rows folded by exact post-lowering equality. Pre-lowering
     /// sharing happens upstream in the walk, before these rows exist.
-    pub quotient_hits: u64,
+    pub(crate) quotient_hits: u64,
     /// Eligible generic representatives retained by this LTO run.
-    pub quotient_misses: u64,
+    pub(crate) quotient_misses: u64,
     /// Missed generic rows without sufficient evidence for sharing.
-    pub quotient_ineligible: u64,
+    pub(crate) quotient_ineligible: u64,
     /// Optimized rows replacing their baseline `HomeCodeStore` entries in the exported binary.
     pub rows: Vec<LtoRowResult, SharedAlloc<'static>>,
     /// Any `Space::Func` targets referenced by post-LTO records or vtables not yet in `Walk`.
@@ -360,19 +360,19 @@ pub struct ExportAllLtoOut {
     /// Deterministic BLAKE3 digest for `blaze_export::Profile::digest`.
     pub profile_digest: [u8; 32],
     /// Total eligible functions inspected across all crates.
-    pub total_eligible: usize,
+    pub(crate) total_eligible: usize,
     /// Total non-skipped functions emitted through LTO.
     pub optimized_bodies: usize,
     /// Total non-root, non-address-taken helpers dead-stripped before machine-code emission after
     /// all their call sites were inlined away.
-    pub skipped_dead_emit: usize,
+    pub(crate) skipped_dead_emit: usize,
     /// Total callee bodies spliced across all optimized functions.
     pub total_inlined: usize,
     /// Tarjan SCCs whose canonical `BLZOLT01` digest hit the store in `O(|SCC|)` with zero LIR
     /// decoding, zero PGO/CHA/inlining, and zero Zero-ABI / opt emission.
-    pub cached_sccs: usize,
+    pub(crate) cached_sccs: usize,
     /// Tarjan SCCs that missed `BLZOLT01` and entered LIR lowering, ThinLTO, and opt emission.
-    pub rebuilt_sccs: usize,
+    pub(crate) rebuilt_sccs: usize,
     /// Fine-grained sub-phase timings and cache hit/miss counts.
     pub times: ExportLtoTimes,
 }
@@ -391,19 +391,19 @@ pub enum CachedLtoStatus {
 
 /// Zero-copy borrowed view over a `BLZOLT01` record's header and payload slices (Rule 51).
 pub struct CachedLtoView<'b> {
-    pub status: CachedLtoStatus,
-    pub clobbers: CallClobbers,
-    pub inlined_bodies: u32,
-    pub eligible: bool,
-    pub can_receive_caller_bonus: bool,
-    pub is_hot_leaf: bool,
-    pub has_own_heat: bool,
-    pub has_inline_body: bool,
-    pub own_score: u64,
-    pub pgo_body_weight: u64,
+    pub(crate) status: CachedLtoStatus,
+    pub(crate) clobbers: CallClobbers,
+    pub(crate) inlined_bodies: u32,
+    pub(crate) eligible: bool,
+    pub(crate) can_receive_caller_bonus: bool,
+    pub(crate) is_hot_leaf: bool,
+    pub(crate) has_own_heat: bool,
+    pub(crate) has_inline_body: bool,
+    pub(crate) own_score: u64,
+    pub(crate) pgo_body_weight: u64,
     /// Bottom-up interprocedural parameter escape bitmask (`0` = all params non-escaping,
     /// `u64::MAX` = conservative/unknown).
-    pub escape_mask: u64,
+    pub(crate) escape_mask: u64,
     pub record: &'b [u8],
     vtable_section: &'b [u8],
     extra_declared_section: &'b [u8],
@@ -425,35 +425,35 @@ impl<'b> CachedLtoView<'b> {
     }
 
     /// Iterates every soft-float `extra_declared` `(ItemKey, name_bytes)` pair without allocating.
-    pub fn each_extra_declared(&self, mut f: impl FnMut(ItemKey, &'b [u8])) {
+    pub(crate) fn each_extra_declared(&self, mut f: impl FnMut(ItemKey, &'b [u8])) {
         for (item, name) in keyed_blobs(self.extra_declared_section, ByteReader::u128) {
             f(ItemKey(item), name);
         }
     }
 
     /// Iterates every `Space::Func` declaration `(ItemKey, name_bytes)` needed by `record`/`vtable_data`.
-    pub fn each_target_func_decl(&self, mut f: impl FnMut(ItemKey, &'b [u8])) {
+    pub(crate) fn each_target_func_decl(&self, mut f: impl FnMut(ItemKey, &'b [u8])) {
         for (item, name) in keyed_blobs(self.target_func_decls_section, ByteReader::u128) {
             f(ItemKey(item), name);
         }
     }
 
     /// Iterates every `Space::Static` `ItemKey` referenced by `record`/`vtable_data`.
-    pub fn each_target_static(&self, mut f: impl FnMut(ItemKey)) {
+    pub(crate) fn each_target_static(&self, mut f: impl FnMut(ItemKey)) {
         for &item in self.target_statics {
             f(ItemKey(u128::from_le_bytes(item)));
         }
     }
 
     /// Iterates every `Space::Tls` `ItemKey` referenced by `record`.
-    pub fn each_target_tls(&self, mut f: impl FnMut(ItemKey)) {
+    pub(crate) fn each_target_tls(&self, mut f: impl FnMut(ItemKey)) {
         for &item in self.target_tls {
             f(ItemKey(u128::from_le_bytes(item)));
         }
     }
 
     /// Iterates every post-LTO direct non-cold callee symbol recorded for 1-hop hot-caller ranking.
-    pub fn each_hot_callee(&self, mut f: impl FnMut(Symbol)) {
+    pub(crate) fn each_hot_callee(&self, mut f: impl FnMut(Symbol)) {
         for &sym in self.hot_callees {
             f(Symbol(sym));
         }
@@ -580,16 +580,16 @@ struct IndexedForeignStatics {
 
 impl IndexedForeignStatics {
     fn new(rows: Vec<BuiltForeignStatic, SharedAlloc<'static>>) -> Self {
-        fn release( (map, shared): ForeignIndex) {
+        fn release( (map, _shared): ForeignIndex) {
             drop(map);
         }
         let shared = *rows.allocator();
-        let release_index: fn(ForeignIndex) = release;
+        let _release_index: fn(ForeignIndex) = release;
         let local = shared.local();
-        let mut index = { let alloc = local;
+        let mut index = { let _alloc = local;
             CapMap::with_capacity_and_hasher(rows.len(), foldhash::fast::FixedState::default())
         };
-        { let alloc = local;
+        { let _alloc = local;
             for (at, row) in rows.iter().enumerate() {
                 index.entry(row.item).or_insert(at);
             }
@@ -1187,7 +1187,7 @@ struct PgoLog {
 }
 
 impl<'a> PgoLog {
-    fn with_capacity_in(cap: usize, alloc: Alloc<'a>) -> Self {
+    fn with_capacity_in(cap: usize, _alloc: Alloc<'a>) -> Self {
         Self {
             body_heats: CapVec::with_capacity(cap),
             pgo_weight_rows: CapVec::with_capacity(cap),
@@ -1304,7 +1304,7 @@ fn compute_scc_lto_keys<'a>(
     bound_routines: Option<BoundRef<'_>>,
     persisted_pgo: Option<&PgoSiteTable<SharedAlloc<'static>>>,
     effective_hot_threshold: u64,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> CapVec<Option<[u8; 32]>> {
     let num_nodes = nodes.slab.len();
     let node_symbols = nodes.symbols();
@@ -1475,7 +1475,7 @@ fn classify_batch_emit_profiles<'a, R: LtoRunner>(
     persisted_pgo: Option<&PgoSiteTable<SharedAlloc<'static>>>,
     effective_hot_threshold: u64,
     shared: SharedAlloc<'static>,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
     runner: &R,
 ) -> Result<(CapVec<EmitProfile>, CapVec<Option<LoopHeat>>), ExportLtoError> {
     let bn = mod_bodies.len().min(batch_origins.len());
@@ -2026,7 +2026,7 @@ fn cache_get_slice_or_copy<C: ExportLtoCache>(
 fn put_owned_batch<C: ExportLtoCache, B: AsRef<[u8]>>(
     cache: &C,
     entries: &[(bool, [u8; 32], B)],
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) {
     if entries.is_empty() {
         return;
@@ -2121,7 +2121,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
         if !missing_specs.is_empty() {
             let mut register = |sym: Symbol, ib: InlineBody| {
                 *frontier_bytes = frontier_bytes.saturating_add(ib.approx_bytes);
-                { let alloc = Alloc::from(shared);
+                { let _alloc = Alloc::from(shared);
                     frontier.insert(sym.0, ib);
                 }
                 present_syms.push(sym);
@@ -3427,7 +3427,7 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
 fn rank_hot_symbols_from_heats<'a, 's>(
     body_heats: &[BodyHeat],
     call_edges: &[(Symbol, Symbol)],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
     scratch: Alloc<'s>,
 ) -> CapVec<Symbol> {
     let ranked = { let alloc = scratch;
@@ -3593,7 +3593,7 @@ fn compute_scc_lpt_critical_path_priorities<'a>(
     scc_callers_offsets: &[usize],
     scc_callers: &[u32],
     node_body_bytes_est: &[u64],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> CapVec<u64> {
     let num_sccs = sccs.len();
     let mut weights = {
@@ -3635,7 +3635,7 @@ fn compute_scc_lpt_critical_path_priorities<'a>(
 fn lpt_emit_order<'a, T: HasLirView>(
     lto_bodies: &[T],
     origins: &[BatchOrigin],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> CapVec<usize> {
     let bn = lto_bodies.len().min(origins.len());
     let mut order = {
@@ -4108,7 +4108,7 @@ fn add_declarations<'d, B: AsRef<[u8]>>(
     rows: &'d [(ItemKey, B)],
     scratch: Alloc<'_>,
 ) {
-    { let alloc = scratch;
+    { let _alloc = scratch;
         for (item, name) in rows {
             let bytes = name.as_ref();
             map.entry(crate::symbols::fn_symbol_of_name(bytes)).or_insert((*item, bytes));
@@ -5327,7 +5327,7 @@ fn propagate_live_deps(
     dedup_rep_of: &[Option<usize>],
     seen: &mut CapSet<usize, foldhash::fast::FixedState>,
     worklist: &mut CapVec<usize>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) {
     let flags = nodes.flags_mut();
     for &dep in deps {
@@ -5502,7 +5502,7 @@ where
                 propagate_live_deps(
                     deps.as_slice(), nodes, dedup_rep_of, &mut seen_live_prop.0, &mut live_worklist, alloc,
                 );
-                { let alloc = Alloc::from(shared);
+                { let _alloc = Alloc::from(shared);
                     loaded_ibs.0.insert(u, ib);
                 }
             }
@@ -5633,7 +5633,7 @@ fn probe_all_sccs_cache_hits<'w, 'wa, 'a, R, C>(
     runner: &R,
     cache: &C,
     shared: SharedAlloc<'static>,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Result<CapVec<bool>, ExportLtoError>
 where
     R: LtoRunner,
@@ -5933,7 +5933,7 @@ fn compute_scc_depths<'a>(
     num_sccs: usize,
     scc_callers_offsets: &[usize],
     scc_callers: &[u32],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> CapVec<u32> {
     let mut depths = {
         CapVec::<u32>::from_iter(core::iter::repeat_n(0, num_sccs))
@@ -6205,7 +6205,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
                     // General ICF deliberately drops self edges from its adjacency hash.
                     return None;
                 }
-                let mut adj_syms = { let alloc = scratch;
+                let mut adj_syms = { let _alloc = scratch;
                     CapVec::with_capacity(edges.len())
                 };
                 for &callee_u32 in edges {
@@ -6883,7 +6883,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
         }
     };
     let lto_bodies: SharedVec<BatchLtoBody> = if hot_count == 0 {
-        let mut cold_indices = { let alloc = scratch;
+        let mut cold_indices = { let _alloc = scratch;
             CapVec::<usize>::with_capacity(bn)
         };
         for b_idx in 0..bn {
@@ -6963,7 +6963,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             Ok::<_, DagSccErr>(lto)
         };
         if hot_count == bn {
-            let mut hot_rows = { let alloc = scratch;
+            let mut hot_rows = { let _alloc = scratch;
                 CapVec::<usize>::with_capacity(bn)
             };
             for orig in scc_origins.iter() {
@@ -6982,12 +6982,12 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             out
         } else {
             let mut hot_mod_bodies = Vec::with_capacity(hot_count);
-            let mut hot_rows = { let alloc = scratch;
+            let mut hot_rows = { let _alloc = scratch;
                 CapVec::<usize>::with_capacity(hot_count)
             };
             let mut cold_batch_funcs: SharedVec<Option<blaze_lir::Func<SharedAlloc<'static>>>> =
                 SharedVec::with_capacity_in(bn, shared);
-            let mut cold_indices = { let alloc = scratch;
+            let mut cold_indices = { let _alloc = scratch;
                 CapVec::<usize>::with_capacity(bn.saturating_sub(hot_count))
             };
             for (b_idx, ((mb, &profile), origin)) in mod_bodies.into_iter()
@@ -7039,7 +7039,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
     };
 
     let scc_abi_decisions = if is_thin {
-        { let alloc = scratch;
+        { let _alloc = scratch;
             CapVec::from_iter(core::iter::repeat_n(BatchFnAbiDecision {
                         scratch_order: None,
                         preserve_all_cold: false,
@@ -7251,7 +7251,7 @@ fn absorb_emitted<'w, 'wa, 'a>(
 
     let out_row_idx = out_rows.len();
     if rep_needs_record.get(u).copied().unwrap_or(false) {
-        { let alloc = Alloc::from(shared);
+        { let _alloc = Alloc::from(shared);
             rep_emit_records.insert(
                 u,
                 RepEmitRecord {
@@ -7380,13 +7380,13 @@ fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
                             <= MAX_FRONTIER_INLINE_BYTES
                         {
                             *frontier_bytes = frontier_bytes.saturating_add(ib.approx_bytes);
-                            { let alloc = Alloc::from(shared);
+                            { let _alloc = Alloc::from(shared);
                                 frontier.insert(plan.symbol.0, ib);
                             }
                         }
                         None
                     };
-                    { let alloc = Alloc::from(shared);
+                    { let _alloc = Alloc::from(shared);
                         deferred_meta.insert(
                             u,
                             DeferredMeta {
@@ -7489,7 +7489,7 @@ fn thin_summary_key(base_digest: [u8; 32], sym: Symbol, lir_key: [u8; 32]) -> [u
     h.finish().0
 }
 
-fn build_singleton_sccs(num_nodes: usize, alloc: Alloc<'_>) -> SccOrder {
+fn build_singleton_sccs(num_nodes: usize, _alloc: Alloc<'_>) -> SccOrder {
     let mut order = SccOrder { nodes: CapVec::new(), offsets: CapVec::new() };
     order.nodes.reserve(num_nodes);
     order.offsets.reserve(num_nodes.saturating_add(1));
@@ -7517,7 +7517,7 @@ fn compute_thin_lto_keys<'a>(
     bound_routines: Option<BoundRef<'_>>,
     persisted_pgo: Option<&PgoSiteTable<SharedAlloc<'static>>>,
     effective_hot_threshold: u64,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> CapVec<Option<[u8; 32]>> {
     let num_nodes = nodes.slab.len();
     let node_symbols = nodes.symbols();
@@ -7737,7 +7737,7 @@ struct SccCallers {
 }
 
 impl<'a> SccCallers {
-    fn from_edges(degrees: &[u32], edges: &[(u32, u32)], alloc: Alloc<'a>) -> Self {
+    fn from_edges(degrees: &[u32], edges: &[(u32, u32)], _alloc: Alloc<'a>) -> Self {
         let num_sccs = degrees.len();
         let mut scc_callers_offsets = {
             CapVec::<usize>::with_capacity(num_sccs.saturating_add(1))
@@ -7778,7 +7778,7 @@ fn mark_address_uses<'a>(
     nodes: &mut NodeTable,
     adj_offsets: &[u32],
     adj: &[u32],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) {
     // Track whether each node is referenced by any row outside its own SCC
     // (`EXTERNAL_REF` for SCC-closed `InternalFast`), or address-taken (`ADDR_TAKEN`: walk root,
@@ -8257,7 +8257,7 @@ where
     let mut walk_func_decls: SharedVec<(ItemKey, &[u8])> =
         SharedVec::with_capacity_in(walk.len(), shared);
     for r in 0..walk.len() {
-        { let alloc = Alloc::from(shared);
+        { let _alloc = Alloc::from(shared);
             walk_sym_index.0.insert(walk.symbol(r).0, r);
         }
         walk_func_decls.push_in((walk.tabled(r), walk.name(r)));
@@ -8438,7 +8438,7 @@ where
                         })
                         .map_err(ExportLtoError::Optimize)?;
                     for item in built_ibs.into_iter().flatten() {
-                        { let alloc = Alloc::from(shared);
+                        { let _alloc = Alloc::from(shared);
                             thin_frontier_map.0.insert(item.0, item.1);
                         }
                     }
@@ -9087,7 +9087,7 @@ where
         is_workspace,
         is_toolchain,
         |_| false,
-        |row, node_by_sym, out, scratch| { 
+        |row, node_by_sym, out, _scratch| {
             if let Some(rec_bytes) = code_record_of(row) {
                 extract_direct_calls(rec_bytes, arch, node_by_sym, out);
             }
@@ -9109,8 +9109,7 @@ use super::{
         BodyId, BodyWeight, BoundRef, BuiltCallee, BuiltForeignStatic, BuiltLir, CachedLtoStatus,
         CallClobbers, CapVec, CodeRecordError, CodeTarget, DagOutputs, DatumId, DeclaredRow,
         EmitProfile, ExportLirBuilder, ExportLtoCache, ExportLtoError, ExportLtoMode,
-        ExportLtoOpts, ExportLtoSyncReader, FixedState, Flags, FnAttrs, ForeignStaticData,
-        Guarded, InMemoryLirSlab, IndexedForeignStatics, Inline, InlineBody, InlinePolicy,
+        ExportLtoOpts, ExportLtoSyncReader, FixedState, Flags, FnAttrs, ForeignStaticData, InMemoryLirSlab, IndexedForeignStatics, Inline, InlineBody, InlinePolicy,
         InstanceNames, Int, ItemKey, LoopHeat, LtoProducerId, LtoRowResult, LtoRunner, Machine,
         Map, ModuleBody, NoPgoBehavior, NodeFlags, NodeRow, NodeTable, Op,
         OptRecordAbiOpts, ParLtoErr, PgoSiteTable, QuotientBindings, RefId, RefKind, RefRec,
@@ -9120,7 +9119,7 @@ use super::{
         classify_body_emit_profile, compute_scc_lpt_critical_path_priorities,
         compute_scc_lto_keys, decode_inline_body, decode_lto_scc_header, decode_thin_summary,
         try_encode_built_lir, encode_lto_scc_inline_only, encode_lto_scc_optimized,
-        encode_lto_scc_skipped, encode_thin_summary, extract_direct_calls, guard,
+        encode_lto_scc_skipped, encode_thin_summary, extract_direct_calls,
         has_wide_abi_args, hash_blzlir02_bytes_for_dedup, hash_built_lir_for_dedup,
         lpt_emit_order, lpt_sort_missed_sccs, optimize_export_all_par_cached,
         optimize_export_all_par_with_calls, patch_lto_scc_clobbers, pgo_cumulative_hot_cutoff,
@@ -10107,7 +10106,7 @@ use super::{
         opts.machine = arm64_machine();
         let mut builder = TwoBuilder { build_ws: &build_ws_lir, build_cold: &build_cold_lir };
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: Alloc<'_>| {
             if row == r_ws {
                 if let Some(&idx) = node_by_sym.get(&sym_cold.0) {
                     if let Ok(u) = u32::try_from(idx) {
@@ -10883,7 +10882,7 @@ use super::{
             }
         }
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: Alloc<'_>| {
             let target = if row == r_cold_tiny {
                 Some(sym_small)
             } else if row == r_hot || row == r_cold_med || row == r_loop {
@@ -11713,7 +11712,7 @@ use super::{
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, calls, scratch| { 
+            |row, node_by_sym, calls, _scratch| {
                 calls.clear();
                 // Only `extra_caller -> leaf_v2` is a direct `adj` call; `caller` uses FuncAddr.
                 if row == r_extra2 {
@@ -11956,7 +11955,7 @@ use super::{
         opts.machine = arm64_machine();
         opts.tier_policy = AotTierPolicy::OptAll;
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: Alloc<'_>| {
             out.clear();
             if row == r_main {
                 for sym in [sym_helper, sym_live] {
@@ -12292,7 +12291,7 @@ use super::{
         opts.machine = arm64_machine();
         opts.tier_policy = AotTierPolicy::OptAll;
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: Alloc<'_>| {
             out.clear();
             let target = if row == r_good {
                 Some(sym_mid)
@@ -12601,7 +12600,7 @@ use super::{
                 }
             }
             let mut rem: Vec<AtomicU32, SharedAlloc<'static>> = Vec::with_capacity_in(node_count, out_alloc);
-            let local = out_alloc.local();
+            let _local = out_alloc.local();
             let mut ready_heap = DagReadyHeap::with_capacity(node_count);
             for (u, &deg) in deps_count.iter().enumerate() {
                 rem.push(AtomicU32::new(deg));
@@ -12776,7 +12775,7 @@ use super::{
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, calls, scratch| { 
+            |row, node_by_sym, calls, _scratch| {
                 calls.clear();
                 if row == r_caller_a {
                     if let Some(&u) = node_by_sym.get(&sym_leaf_a.0) {
@@ -13000,7 +12999,7 @@ use super::{
             v
         };
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, calls: &mut CapVec<u32>, scratch: Alloc<'_>| { 
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, calls: &mut CapVec<u32>, _scratch: Alloc<'_>| {
             calls.clear();
             let targets: &[Symbol] = if row == r_root {
                 &[sym_mid, sym_helper]
@@ -13326,7 +13325,7 @@ use super::{
             (row, item)
         });
         let leaf_sym = walk.symbol(hinted_leaf);
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: Alloc<'_>| {
             if row == cold_caller {
                 if let Some(&node) = node_by_sym.get(&leaf_sym.0) {
                     out.push(crate::must_ok(u32::try_from(node), "fixture value fits u32"));
@@ -13646,7 +13645,7 @@ use super::{
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, out, scratch| { 
+            |row, node_by_sym, out, _scratch| {
                 out.clear();
                 let target = if row == r_ca {
                     Some(sym_la)
@@ -13711,7 +13710,7 @@ use super::{
         let targets = edges.map(|(caller, leaf)| (caller, walk.symbol(leaf)));
         let keyed = crate::must_ok(optimize_export_all_par_with_calls(
             &walk, &rows[..4], |_| true, |_| false, |_| true,
-            |row, node_by_sym, out, scratch| { 
+            |row, node_by_sym, out, _scratch| {
                 for (caller, leaf) in targets {
                     if row == caller {
                         out.push(crate::must_some(node_by_sym.get(&leaf.0).copied(), "leaf node").saturate::<u32>());
@@ -13762,7 +13761,7 @@ use super::{
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, out, scratch| { 
+            |row, node_by_sym, out, _scratch| {
                 out.clear();
                 let target = if row == d_call1 {
                     Some(sym_base)
@@ -14126,7 +14125,7 @@ use super::{
             }
         }
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, _scratch: Alloc<'_>| {
             out.clear();
             let target = match row {
                 0 => Some(sym_outer),

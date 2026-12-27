@@ -36,7 +36,7 @@ mod walk;
 pub(crate) mod walk_cache;
 
 pub(crate) use bundle_hot::BundleScope;
-pub use error::ExportCliError;
+pub(crate) use error::ExportCliError;
 pub(crate) use error::owned_fmt as owned_fmt_err;
 pub(crate) use walk_cache::build_program_shape;
 
@@ -44,7 +44,7 @@ use core::fmt;
 use std::io::{IsTerminal as _, Write as _};
 
 use blaze_export::{
-    ExportError, ExportLinkTimes, Exported, Panic, Profile, RecordsProgramIn, RunnerError,
+    ExportLinkTimes, Exported, Panic, Profile, RecordsProgramIn, RunnerError,
     RunnerErrorKind,
 };
 use blaze_ladder::body_ids::Scratch;
@@ -55,7 +55,7 @@ use blaze_ladder::run::make_one::export_lto::ExportLtoTimes;
 use blaze_ladder::run::special::run_roots;
 use blaze_mem::Frame;
 use blaze_own::{Erased, SharedAlloc, String, Vec};
-use blaze_text::{PutDisplay as _, Writes as _, show_with};
+use blaze_text::{Writes as _, show_with};
 
 use crate::body_types::{SyncPackDirs, TreesSeen};
 use crate::code_pool::{CodePool, DepBodyIrPool, DepBodyIrRecord, MAX_WORKERS};
@@ -72,10 +72,10 @@ use crate::{CliError, run_names, run_package};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
 
 use assemble::{assemble_export_rows, emit_tls_specials_if_row_present};
-use error::{Ignore, box_err, owned_fmt};
+use error::{box_err, owned_fmt};
 use jit::{build_jit_program, print_jit_summary};
 use link::{
-    DeltaLinkReport, OutputIoWorkerError, link_export_program, select_incremental_layout,
+    DeltaLinkReport, link_export_program, select_incremental_layout,
     write_export_outputs, write_export_outputs_slices_send,
 };
 use lto::{ResolvedBpg1, run_export_lto_phase};

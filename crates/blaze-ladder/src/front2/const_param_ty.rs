@@ -60,7 +60,6 @@
 
 use blaze_own::{Alloc, cap::Vec};
 
-use crate::guarded::guard;
 use blaze_typeck::{Mutbl, PNode, PTy, PortableTys};
 
 /// The most nodes [`admits`] visits for one parameter's type (rule 18: a bounded work list).
@@ -152,7 +151,7 @@ pub(super) fn admits(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<
     admits_in(tys, t, alloc)
 }
 
-fn admits_in(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<(), NotConstParamTy> {
+fn admits_in(tys: &PortableTys<'_>, t: PTy, _alloc: Alloc<'_>) -> Result<(), NotConstParamTy> {
     let view = tys.view();
     // Each entry: a type, and whether it stands right behind a `&` (where `str` and `[T]`
     // are admitted).

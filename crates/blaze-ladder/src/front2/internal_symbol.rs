@@ -118,25 +118,25 @@ use super::source::NamesSource;
 use blaze_id::ItemKey as LibKey;
 
 /// The attribute this file binds by.
-pub const ATTR: &str = "rustc_std_internal_symbol";
+pub(crate) const ATTR: &str = "rustc_std_internal_symbol";
 /// The crate-root attribute a panic runtime carries.
-pub const PANIC_RUNTIME: &str = "panic_runtime";
+pub(crate) const PANIC_RUNTIME: &str = "panic_runtime";
 /// The panic runtime's entry that raises a panic.
 pub const START_PANIC: &str = "__rust_start_panic";
 /// The panic runtime's entry that takes a caught panic's payload.
-pub const PANIC_CLEANUP: &str = "__rust_panic_cleanup";
+pub(crate) const PANIC_CLEANUP: &str = "__rust_panic_cleanup";
 /// The library's unwinding panic runtime, by its crate name.
-pub const PANIC_UNWIND_CRATE: &str = "panic_unwind";
+pub(crate) const PANIC_UNWIND_CRATE: &str = "panic_unwind";
 /// The library's aborting panic runtime, by its crate name.
-pub const PANIC_ABORT_CRATE: &str = "panic_abort";
+pub(crate) const PANIC_ABORT_CRATE: &str = "panic_abort";
 
 /// Whether `name` is one of the two a panic runtime defines.
-pub fn is_runtime_name(name: &str) -> bool {
+pub(crate) fn is_runtime_name(name: &str) -> bool {
     name == START_PANIC || name == PANIC_CLEANUP
 }
 
 /// The panic runtime's crate name for `panic`.
-pub fn runtime_crate(panic: Panic) -> &'static str {
+pub(crate) fn runtime_crate(panic: Panic) -> &'static str {
     match panic {
         Panic::Unwind => PANIC_UNWIND_CRATE,
         Panic::Abort => PANIC_ABORT_CRATE,
@@ -145,9 +145,9 @@ pub fn runtime_crate(panic: Panic) -> &'static str {
 
 /// A declaration this file binds: the fn `lib`, declared `extern "Rust"` with [`ATTR`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Declared<'n> {
-    pub lib: LibKey,
-    pub name: &'n str,
+pub(crate) struct Declared<'n> {
+    pub(crate) lib: LibKey,
+    pub(crate) name: &'n str,
 }
 
 /// Why a std-internal declaration is not bound.
@@ -271,7 +271,7 @@ fn renamed<'n, S: NamesSource<'n>>(names: S, krate: usize, lib: LibKey, text: &s
 
 /// Whether crate `krate`'s root file says `#![panic_runtime]` among its own inner attributes,
 /// as written (`#![panic_runtime]`, spaces allowed inside the brackets).
-pub fn is_panic_runtime(names: &Names<'_>, krate: usize) -> bool {
+pub(crate) fn is_panic_runtime(names: &Names<'_>, krate: usize) -> bool {
     // The root file is the first a crate's resolution reads (blaze-scope resolve.rs: the
     // root's file is added to the empty set first, index 0).
     let Some(root) = names.try_krate(krate).and_then(|c| c.files.first()) else { return false };
@@ -423,7 +423,7 @@ fn may_declare(head: &super::heads::FnHead<'_>) -> bool {
 /// `#[link_name]` naming another symbol. `Ok(None)` for every other item;
 /// [`InternalRefused::NotInRustBlock`] when the block's ABI is not `"Rust"`. `alloc` holds the
 /// signature's lowering, dropped on return.
-pub fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key: ItemKey, alloc: Alloc<'_>) -> Result<Option<Declared<'n>>, InternalRefused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key: ItemKey, alloc: Alloc<'_>) -> Result<Option<Declared<'n>>, InternalRefused> {
     let Some(h) = store.fns.get(&key) else { return Ok(None) };
     if !may_declare(h) {
         return Ok(None);
@@ -461,7 +461,7 @@ pub fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key: ItemKe
 
 /// The definition a call of this declaration runs. Filing the library key checks the same
 /// collision in the reach walk and when the records supply a definition for the first time.
-pub fn bound<'n, S: NamesSource<'n>>(names: S, keys: &Keys, d: Declared<'_>, panic: Panic, alloc: Alloc<'_>) -> Result<ItemKey, InternalRefused> {
+pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, keys: &Keys, d: Declared<'_>, panic: Panic, alloc: Alloc<'_>) -> Result<ItemKey, InternalRefused> {
     let lib = definition(names, d.name, panic, alloc)?;
     keys.item(lib).map_err(|_| InternalRefused::KeyClash { name: d.name.into() })
 }
@@ -474,7 +474,7 @@ fn failed(why: &InternalRefused) -> Reached {
 /// declaration: [`Reached::NoBody`] and its definition to queue (its key filed), or the
 /// refusal naming why there is none. `None` for every other fn: the next binding's
 /// ([`super::panic_entry::reached`]) to say.
-pub fn reached(r: &mut Records<'_, '_>, k: ItemKey, panic: Panic, alloc: Alloc<'_>) -> Option<(Reached, Option<ItemKey>)> {
+pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, panic: Panic, alloc: Alloc<'_>) -> Option<(Reached, Option<ItemKey>)> {
     let d = match declares(r.names, r.store, k, alloc) {
         Ok(None) => return None,
         Err(why) => return Some((failed(&why), None)),

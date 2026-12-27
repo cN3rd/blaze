@@ -9,7 +9,7 @@ use super::{ItemKey, LibKey, Name, Shape, Want};
 /// The two distinct impl keys are retained for an ambiguity diagnostic.
 #[must_use]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WitnessResolution {
+pub(crate) enum WitnessResolution {
     Missing,
     Resolved(LibKey),
     Ambiguous(LibKey, LibKey),
@@ -27,7 +27,7 @@ impl Clone for Scope {
 /// A named binding participates in both implicit and explicit lookup. Each
 /// scope records its own result so leaving it restores both lookups together.
 #[derive(Clone)]
-pub struct ScopedWitnessTable {
+pub(crate) struct ScopedWitnessTable {
     root: Scope,
     scopes: Vec<Scope>,
 }
@@ -39,30 +39,33 @@ impl Default for ScopedWitnessTable {
 }
 
 impl ScopedWitnessTable {
-    pub fn new_in(alloc: Alloc<'static>) -> Self {
+    pub(crate) fn new_in(alloc: Alloc<'static>) -> Self {
         Self {
             root: Scope(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             scopes: Vec::new(),
         }
     }
 
-    pub fn push_scope(&mut self) {
+    #[cfg(test)]
+    pub(crate) fn push_scope(&mut self) {
         let owner = self.root.0.get().1;
         { 
             self.scopes.push(Scope(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), owner)));
         }
     }
 
+    #[cfg(test)]
     /// Returns false if there is no scope to leave.
-    pub fn pop_scope(&mut self) -> bool {
+    pub(crate) fn pop_scope(&mut self) -> bool {
         self.scopes.pop().is_some()
     }
 
+    #[cfg(test)]
     /// Registering the same impl again, including under another name, does
     /// not introduce a second candidate for implicit lookup.
-    pub fn register(&mut self, trait_: ItemKey, shape: Shape, name: Option<Name>, key: LibKey) {
+    pub(crate) fn register(&mut self, trait_: ItemKey, shape: Shape, name: Option<Name>, key: LibKey) {
         let scope = self.scopes.last_mut().unwrap_or(&mut self.root);
-        { let alloc = scope.0.get().1;
+        { let _alloc = scope.0.get().1;
             for selector in core::iter::once(None).chain(name.map(Some)) {
                 let entry = scope.0.entry((trait_, shape, selector)).or_insert(WitnessResolution::Resolved(key));
                 if let WitnessResolution::Resolved(first) = *entry {
@@ -74,17 +77,19 @@ impl ScopedWitnessTable {
         }
     }
 
+    #[cfg(test)]
     /// Enter a child scope with one binding. Popping it restores the parent.
-    pub fn with_override(&mut self, trait_: ItemKey, shape: Shape, name: Option<Name>, key: LibKey) {
+    pub(crate) fn with_override(&mut self, trait_: ItemKey, shape: Shape, name: Option<Name>, key: LibKey) {
         self.push_scope();
         self.register(trait_, shape, name, key);
     }
 
-    pub fn resolve(&self, trait_: ItemKey, shape: Shape) -> WitnessResolution {
+    pub(crate) fn resolve(&self, trait_: ItemKey, shape: Shape) -> WitnessResolution {
         self.lookup(trait_, shape, None)
     }
 
-    pub fn resolve_named(&self, trait_: ItemKey, shape: Shape, name: Name) -> WitnessResolution {
+    #[cfg(test)]
+    pub(crate) fn resolve_named(&self, trait_: ItemKey, shape: Shape, name: Name) -> WitnessResolution {
         self.lookup(trait_, shape, Some(name))
     }
 
@@ -159,7 +164,7 @@ mod witness_tests {
 
 /// Only explicit trait declaration attributes change Rust coherence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TraitDiscipline {
+pub(crate) enum TraitDiscipline {
     GlobalRust,
     CanonicalTypeOwned,
     ScopedWitness,
@@ -167,14 +172,14 @@ pub enum TraitDiscipline {
 
 #[must_use]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DisciplinePlan {
+pub(crate) enum DisciplinePlan {
     GlobalRust([Option<Want>; 2]),
     CanonicalTypeOwned(usize),
     ScopedWitness,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ConflictingAttributes;
+pub(crate) struct ConflictingAttributes;
 
 impl ConflictingAttributes {
     pub(super) fn message(self, name: Option<&str>) -> &'static str {
@@ -188,13 +193,13 @@ impl ConflictingAttributes {
 
 /// Names are diagnostic hints only. A user-defined Ord can be scoped and
 /// an unmarked core::cmp::Ord keeps Rust's existing implementations.
-pub fn is_builtin_canonical(name: &str) -> bool {
+pub(crate) fn is_builtin_canonical(name: &str) -> bool {
     matches!(name, "Eq" | "Ord" | "Hash" | "Copy" | "Send" | "Sync" | "Drop" | "DropWith")
 }
 
 impl TraitDiscipline {
     /// Fold one cfg-expanded ZIR attribute path, never arbitrary item text.
-    pub fn attribute(self, path: &str) -> Result<Self, ConflictingAttributes> {
+    pub(crate) fn attribute(self, path: &str) -> Result<Self, ConflictingAttributes> {
         let lexed = parser::LexedStr::new(parser::Edition::Edition2024, path);
         let mut tokens = (0..lexed.len()).filter(|&i| !lexed.kind(i).is_trivia()).map(|i| lexed.text(i));
         let (Some("blaze"), Some(":"), Some(":"), Some(mark), None) =
@@ -220,14 +225,14 @@ impl TraitDiscipline {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OwnershipError {
+pub(crate) enum OwnershipError {
     UnknownImplCrate,
     Remote { owner: usize, defining: usize },
 }
 
 /// Reflection expands at the type declaration. The expansion's crate is
 /// authoritative, so a foreign impl cannot claim an exemption by annotation.
-pub fn check_canonical_impl_ownership(owner: usize, defining: Option<usize>) -> Result<(), OwnershipError> {
+pub(crate) fn check_canonical_impl_ownership(owner: usize, defining: Option<usize>) -> Result<(), OwnershipError> {
     let defining = defining.ok_or(OwnershipError::UnknownImplCrate)?;
     if owner == defining {
         Ok(())

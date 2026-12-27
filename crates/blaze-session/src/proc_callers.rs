@@ -28,43 +28,44 @@ use blaze_world::{Packages, Place, WorldError};
 
 /// The places answered while the names world was made: each `(package, place)`, sorted by
 /// package (a package placed twice answers the same place: `StoreSources` keeps each view).
-pub struct Placed {
+pub(crate) struct Placed {
     by_package: GuardedVec<(LockId, Place<'static>)>,
 }
 
 impl Placed {
-    pub fn into_places(self) -> GuardedVec<(LockId, Place<'static>)> {
+    pub(crate) fn into_places(self) -> GuardedVec<(LockId, Place<'static>)> {
         self.by_package
     }
 }
 
 /// Looks up `package` in the sorted package places.
-pub fn placed_of(placed: &[(LockId, Place<'static>)], package: LockId) -> Option<Place<'static>> {
+pub(crate) fn placed_of(placed: &[(LockId, Place<'static>)], package: LockId) -> Option<Place<'static>> {
     let at = placed.partition_point(|(id, _)| *id < package);
     placed.get(at).filter(|(id, _)| *id == package).map(|(_, place)| *place)
 }
 
-impl<'a> Placed {
+impl Placed {
+    #[cfg(test)]
     /// Where the package `package` is, as the world was told; `None`: the world never placed
     /// it (no unit of it was listed), which the runner refuses by the crate's name.
-    pub fn of(&self, package: LockId) -> Option<Place<'static>> {
+    pub(crate) fn of(&self, package: LockId) -> Option<Place<'static>> {
         placed_of(&self.by_package, package)
     }
 }
 
 /// The world's `Packages` while it is made: every answer of `inner` passed on and kept.
-pub struct Placing<'p, P> {
+pub(crate) struct Placing<'p, P> {
     inner: &'p mut P,
     seen: GuardedVec<(LockId, Place<'static>)>,
 }
 
 impl<'p, 'a, P: Packages<'static>> Placing<'p, P> {
-    pub fn new(inner: &'p mut P, alloc: Alloc<'a>) -> Placing<'p, P> {
+    pub(crate) fn new(inner: &'p mut P, alloc: Alloc<'a>) -> Placing<'p, P> {
         Placing { inner, seen: GuardedVec::new_in(alloc) }
     }
 
     /// The places kept, sorted by package (stable: the first answer of a package first).
-    pub fn finish(self) -> Placed {
+    pub(crate) fn finish(self) -> Placed {
         let mut by_package = self.seen;
         by_package.sort_by_key(|(id, _)| *id);
         Placed { by_package }
@@ -88,7 +89,7 @@ impl<'f, P: Packages<'static>> Packages<'f> for Placing<'_, P> {
 /// `tree_of`), a fetched package's record at `/package` (blaze-world procs/files.rs). The
 /// files' `seen()` is the one value both the mount and `CARGO_MANIFEST_DIR` are read from.
 /// `Err`: a member dir no sandbox can mount, named (D96).
-pub fn shown(
+pub(crate) fn shown(
     place: Place<'static>,
     checkout: &str,
     alloc: blaze_own::SharedAlloc<'static>,
@@ -114,7 +115,7 @@ pub fn shown(
 /// Why a package's files could not be shown to a macro ([`shown`]), each typed and naming the
 /// package's folder or file.
 #[derive(Debug)]
-pub enum ShownError {
+pub(crate) enum ShownError {
     /// A member's dir no sandbox can mount (D96).
     MemberDir(blaze_expand::seen::MemberDirError<'static>),
     /// A file of a fetched package's record could not be listed from it (blaze-world

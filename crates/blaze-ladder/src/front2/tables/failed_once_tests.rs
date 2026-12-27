@@ -21,7 +21,6 @@
 use core::fmt::Write as _;
 
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::Covariant;
 use blaze_sim::{Broke, Config, Tape, check as sim_check, control};
 
 use super::head::{CellFailure, FailPlant, WANT_BYTES, head_task, want_bytes};
@@ -165,7 +164,7 @@ fn asked_in(names: Src, sized: Option<blaze_id::ItemKey>, frame: &'static blaze_
 fn case(tape: &Tape, plant: FailPlant) -> Result<(), Broke> {
     let (names, sized, frame) = world_of(WORLD);
     let reference = cells(names);
-    let mut order = { let alloc = a();
+    let mut order = { let _alloc = a();
         <[_]>::to_vec(&reference)
     };
     tape.shuffle(&mut order[..], "the order the cells are asked in");

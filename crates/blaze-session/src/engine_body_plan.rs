@@ -42,8 +42,6 @@
 //! row's NAME): a `mod` that moves a reach moves the reached file's plan.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
-use blaze_int::idx;
 use core::fmt;
 
 use blaze_drive::cells::Cell;
@@ -876,7 +874,7 @@ impl Reach {
             let cuts = PlanCuts::of(outlined, g);
             for group in crate::adjacent_runs(&by_root, |a, b| (a.0, a.1) == (b.0, b.1)) {
                 let Some(&(root, _, rank)) = group.first() else { break };
-                let unit = |rank: u32| ranked.get((rank as usize)).map(|row| row.1).ok_or(Unoutlined { file: root, root });
+                let unit = |rank: u32| ranked.get(rank as usize).map(|row| row.1).ok_or(Unoutlined { file: root, root });
                 let leader = unit(rank)?;
                 let test = leader.test_atom;
                 // One walk for the group while its units' found files are the same; else one each.
@@ -998,7 +996,7 @@ impl Reach {
     /// into `views` (cleared first): what [`ViewPlan::view_of`] is asked over.
     pub(crate) fn views_into(&self, file: Name, cut: Cut, views: &mut blaze_own::cap::Vec<ViewKey>) {
         views.clear();
-        views.extend(self.body_ranks(file, cut).filter_map(|rank| self.units.get((rank as usize))).map(|one| one.view));
+        views.extend(self.body_ranks(file, cut).filter_map(|rank| self.units.get(rank as usize)).map(|one| one.view));
     }
 
     /// Whether the unit at `rank` keeps its row of a body whose cut is `cut` only because plan
@@ -1019,7 +1017,7 @@ impl Reach {
                 first_difference(mine.map(|one| one.0), walked)
             }
             ReachFiles::Lazy(lazy) => {
-                let Some(kept) = lazy.member_at.get((rank as usize)).and_then(|&at| lazy.members.member(at)) else {
+                let Some(kept) = lazy.member_at.get(rank as usize).and_then(|&at| lazy.members.member(at)) else {
                     return Some(walked.first().copied().unwrap_or(unit));
                 };
                 { let alloc = lazy.alloc;
@@ -1177,7 +1175,7 @@ impl Outside {
         let not_held = self.not_held(frame);
         let mut files: GuardedVec<u32> = GuardedVec::new_in(frame.arena().alloc());
         for file in crate::adjacent_runs(&by_file(outlined, frame), |a, b| a.0 == b.0) {
-            let outside = file.iter().all(|one| outlined.get((one.1 as usize)).is_some_and(|row| not_held.binary_search(&row.name).is_ok()));
+            let outside = file.iter().all(|one| outlined.get(one.1 as usize).is_some_and(|row| not_held.binary_search(&row.name).is_ok()));
             if let Some(first) = file.first().filter(|_| outside) {
                 files.push(first.1);
             }
@@ -1220,7 +1218,7 @@ impl Outside {
             let mut all_outside = true;
             let mut held = false;
             for &(_, at) in file {
-                let name = outlined[(at as usize)].name;
+                let name = outlined[at as usize].name;
                 let entered = entered_files.binary_search(&name).is_ok();
                 let outside = not_held.binary_search(&name).is_ok();
                 any |= entered;
@@ -1234,7 +1232,7 @@ impl Outside {
         decided.sort_unstable_by_key(|one| one.0);
         let parents = core::cell::OnceCell::new();
         for (at, emit) in decided.iter().copied() {
-            let name = note_name(&outlined[(at as usize)].path);
+            let name = note_name(&outlined[at as usize].path);
             if emit {
                 let parents = parents.get_or_init(|| parent_paths(outlined, frame));
                 lines.note(name, crate::engine_lines::Class::Outside, std::format!("{}", FileWords { outlined, file: at, parents }).as_bytes());
@@ -1263,9 +1261,9 @@ impl Outside {
         use core::fmt::Write as _;
         let absent = self.bodies.iter().filter(|one| one.2 == OutsideIs::EntryAbsent).count();
         let mut files = self.files(outlined, frame);
-        files.sort_unstable_by_key(|at| outlined[((*at) as usize)].name);
+        files.sort_unstable_by_key(|at| outlined[(*at) as usize].name);
         // A file's bodies once: by its first outline (a file named twice has two).
-        let in_files = self.bodies.iter().filter(|one| one.2 == OutsideIs::FileNotHeld && files.binary_search_by_key(&one.1, |at| outlined[((*at) as usize)].name).is_ok()).count();
+        let in_files = self.bodies.iter().filter(|one| one.2 == OutsideIs::FileNotHeld && files.binary_search_by_key(&one.1, |at| outlined[(*at) as usize].name).is_ok()).count();
         writeln!(
             into,
             "bodies: {entered} rows entered; {absent} entries of outlines not in their unit's records (cfg or macro); {} file(s) no unit holds (cfg or macro) ({in_files} bodies); base rows {} checked, {} not; view rows {} checked, {} not; undecided at plan time: {}",
@@ -1277,7 +1275,7 @@ impl Outside {
             self.undecided,
         )?;
         for file in files.iter().take(8) {
-            let one = &outlined[((*file) as usize)];
+            let one = &outlined[(*file) as usize];
             let path = reported_path(core::slice::from_ref(one), one.name);
             writeln!(into, "bodies: no unit holds: {path}")?;
         }
@@ -1345,7 +1343,7 @@ struct FileWords<'o, 'h> {
 
 impl fmt::Display for FileWords<'_, '_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Some(one) = self.outlined.get((self.file as usize)) else { return f.write_str("missing file outline") };
+        let Some(one) = self.outlined.get(self.file as usize) else { return f.write_str("missing file outline") };
         let path = one.path.as_slice();
         let count = bodies_of(self.outlined, self.file);
         let text = reported_path(core::slice::from_ref(one), one.name);
@@ -1705,7 +1703,7 @@ mod tests {
         let u0 = Name::new(Kind::CrateScope, ContentId([1; 32]));
         let u1 = Name::new(Kind::CrateScope, ContentId([2; 32]));
         { let alloc = g;
-            use blaze_ladder::Covariant;
+
             use blaze_own::cap::Vec as CapVec;
             let mut h0 = CapVec::new();
             let mut h1 = CapVec::new();

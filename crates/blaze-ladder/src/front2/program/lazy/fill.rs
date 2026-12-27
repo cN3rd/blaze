@@ -464,7 +464,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// suite without rebuilding the program or any cached heads, bodies, or tables. Refuses
     /// (`false`) if the program was started by rule (`Entry2::Rust`, `Hosted`, `CMain`) or has
     /// no start decided yet.
-    pub fn set_direct_entry(&mut self, entry: Option<ItemKey>, direct: blaze_id::ItemKey) -> bool {
+    pub(crate) fn set_direct_entry(&mut self, entry: Option<ItemKey>, direct: blaze_id::ItemKey) -> bool {
         if !matches!(self.start, Some(crate::front2::start::Entry2::Direct(_))) {
             return false;
         }
@@ -1164,7 +1164,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// `k` for a person (front2 item_shown.rs `ItemShown`, the one printer): its path (a
     /// body-local item's through the item whose body declares it, `ItemShown::of_in`), or
     /// for a path-less item where it is written, and its key.
-    pub fn item_shown(&self, k: ItemKey) -> crate::front2::item_shown::ItemShown {
+    pub(crate) fn item_shown(&self, k: ItemKey) -> crate::front2::item_shown::ItemShown {
         crate::front2::item_shown::ItemShown::of_in(self.front.names, &self.front.keys, &self.store, k)
     }
 
@@ -1172,7 +1172,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// rule 71) for a person: its file as the program observes it (`file!()`), and its line and
     /// column today (seam_rules.rs, THE POSITION RULE). `None`: the item's text is in no file
     /// (a macro's expansion) or the names do not place it.
-    pub fn site_shown(&self, item: ItemKey, site: u32) -> Option<(&'n str, u32, u32)> {
+    pub(crate) fn site_shown(&self, item: ItemKey, site: u32) -> Option<(&'n str, u32, u32)> {
         let mut cache = self.site_cache.borrow_mut();
         let file = super::seam_rules::item_file(self.front.names, &self.front.keys, &self.store, item, Some(&mut cache))?;
         let (line, column) = super::seam_rules::source_position(self.front.names, &self.front.keys, &self.store, item, site, Some(&mut cache)).ok()?;
@@ -1484,7 +1484,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// program.rs `made_statics` names it): a module-level static's path; one declared in a
     /// body (a static a macro writes in a block: tracing's `callsite2!`) by its written head and
     /// the item whose body declares it, never "an item the names source holds no path for".
-    pub fn static_shown(&self, item: ItemKey) -> Box<str> {
+    pub(crate) fn static_shown(&self, item: ItemKey) -> Box<str> {
         crate::front2::static_shown::static_shown_in(self.front.names, &self.front.keys, &self.store, item).into_boxed_str()
     }
 
@@ -1545,7 +1545,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// Ensures static `item`'s foreign C symbol and kind are filed in `self.statics` when an
     /// `extern` block declares it, without evaluating a Rust static's initializer (used by
     /// `make_one.rs::static_over` for `DataTarget::Static` relocations on fresh workers).
-    pub fn ensure_foreign_static(&mut self, item: ItemKey) -> Result<(), LazyRefusal> {
+    pub(crate) fn ensure_foreign_static(&mut self, item: ItemKey) -> Result<(), LazyRefusal> {
         if self.statics.kind(item).is_some() {
             return Ok(());
         }
@@ -1682,7 +1682,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         made.map_err(|refusal| LazyRefusal::Row { function: Box::from(function), refusal: Box::new(refusal) })
     }
 
-    pub fn lowering_counts(&self) -> LoweringCounts {
+    pub(crate) fn lowering_counts(&self) -> LoweringCounts {
         self.lowerings
     }
 

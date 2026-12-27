@@ -7,48 +7,16 @@ use blaze_own::cap::String as CapString;
 use blaze_own::{Alloc, Box, SharedAlloc, String};
 use blaze_text::{Show, Writes as _};
 
-use crate::guarded::{Guarded, format_scratch, guard};
+use crate::guarded::format_scratch;
 use blaze_mem::Frame;
 use blaze_typeck::ItemKey;
 
 use crate::run_ids::NotRunnable;
 use crate::{CliError, run_names};
 
-/// Why engine_export.rs drops an error on purpose: one variant per reason.
-#[derive(Clone, Copy)]
-pub(super) enum Ignore {
-    /// A worker's message could not be sent because the dispatcher closed the done channel: it
-    /// ended first (the export already returned its result or its error), so no one waits for it.
-    DispatcherEnded,
-    /// A worker's send was stopped by the command's cancellation: the dispatcher's own
-    /// `cx.check()` ends its wait on the same stop, so it does not wait for this message.
-    CommandStopped,
-    /// A worker's failure found while ending a run that already returned an error: the first
-    /// error is the one the export stops with.
-    AfterFailure,
-    StageCleanup,
-    /// Keeping the program's root failed, and the export stops with that error; the toolchain
-    /// root's own failure in the same checkpoint is the second one.
-    AfterRootFailure,
-    /// A worker's result could not be handed in time; the worker sends
-    /// `ExportFromWorker::HandStopped` instead, which fails the export naming the row.
-    HandStoppedTold,
-    /// A proc-macro runner answer that was not taken: the caller fails the export with the stop
-    /// (or, for a closed channel, the invariant panics).
-    ProcsAnswerNotTaken,
-    /// The error borrows the export's frame or crate list (`NativeError<'r>`), which the
-    /// command's error outlives: its words are the refusal returned.
-    KeptAsWords,
-    /// A read-only LTO cache lookup failed.
-    SnapshotProbe,
-    /// A non-`Send` error inside an overlapped prefetch worker whose exact typed error is
-    /// recomputed on the coordinator thread upon join.
-    RecomputeOnCoordinator,
-}
-
 /// Why `blaze export` stopped before writing a valid executable, naming the thing (rule 19).
 #[derive(Debug)]
-pub enum ExportCliError {
+pub(crate) enum ExportCliError {
     /// The requested target triple's object format is not yet wired in `blaze-export`.
     UnsupportedTarget {
         triple: &'static str,
@@ -477,7 +445,7 @@ impl fmt::Display for ExportCliError {
 
 impl core::error::Error for ExportCliError {}
 
-pub struct ErrorText(CapString);
+pub(crate) struct ErrorText(CapString);
 
 impl ErrorText {
     pub(super) fn show(what: impl Show, frame: &Frame, alloc: Alloc<'static>) -> Self {
@@ -538,7 +506,7 @@ pub(super) fn export_err_string(
 
 /// Why an `-o` / `--output` path was rejected before writing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum OutputPathIssue {
+pub(crate) enum OutputPathIssue {
     Empty,
     IsDirectory,
     NoSeparator,

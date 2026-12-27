@@ -127,7 +127,7 @@ pub const OWN_ALLOCATOR_ROW: &str = "global_allocator";
 
 /// One of the allocator's `extern "Rust"` declarations, by its symbol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Shim {
+pub(crate) enum Shim {
     Alloc,
     Dealloc,
     Realloc,
@@ -138,10 +138,10 @@ pub enum Shim {
 }
 
 impl Shim {
-    pub const ALL: [Shim; 6] = [Shim::Alloc, Shim::Dealloc, Shim::Realloc, Shim::AllocZeroed, Shim::ErrorHandler, Shim::Marker];
+    pub(crate) const ALL: [Shim; 6] = [Shim::Alloc, Shim::Dealloc, Shim::Realloc, Shim::AllocZeroed, Shim::ErrorHandler, Shim::Marker];
 
     /// The symbol alloc declares it by.
-    pub fn declared(self) -> &'static str {
+    pub(crate) fn declared(self) -> &'static str {
         match self {
             Shim::Alloc => "__rust_alloc",
             Shim::Dealloc => "__rust_dealloc",
@@ -155,7 +155,7 @@ impl Shim {
     /// The fn a call of it runs when the graph has no `#[global_allocator]`: std's
     /// `__default_lib_allocator` fns, alloc's `__rdl_alloc_error_handler`. `None` for the
     /// marker, which runs nothing.
-    pub fn default_fn(self) -> Option<&'static str> {
+    pub(crate) fn default_fn(self) -> Option<&'static str> {
         match self {
             Shim::Alloc => Some("__rdl_alloc"),
             Shim::Dealloc => Some("__rdl_dealloc"),
@@ -169,7 +169,7 @@ impl Shim {
     /// Whether a `#[global_allocator]`'s expansion writes this declaration's fn (rustc's
     /// ALLOCATOR methods: `alloc`, `dealloc`, `realloc`, `alloc_zeroed`): the four calls that go
     /// to the program's allocator. The error handler and the marker are not its.
-    pub fn of_allocator(self) -> bool {
+    pub(crate) fn of_allocator(self) -> bool {
         match self {
             Shim::Alloc | Shim::Dealloc | Shim::Realloc | Shim::AllocZeroed => true,
             Shim::ErrorHandler | Shim::Marker => false,
@@ -183,7 +183,7 @@ impl Shim {
 
 /// Why an allocator declaration is not bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Refused {
+pub(crate) enum Refused {
     /// Its text's attributes did not read.
     Attrs { shim: Shim },
     /// No fn with a body in the graph is named its default.
@@ -205,7 +205,7 @@ pub enum Refused {
 
 impl Refused {
     /// The refusal's class: the rule that refused, for a survey's grouping.
-    pub fn class(&self) -> &'static str {
+    pub(crate) fn class(&self) -> &'static str {
         match self {
             Refused::Attrs { .. } => "an allocator declaration (`extern \"Rust\"` `__rust_*`) whose attributes do not read",
             Refused::NoDefault { .. } => {
@@ -224,7 +224,7 @@ impl Refused {
     }
 
     /// The whole refusal: the class, the declaration and what it names.
-    pub fn detail(&self) -> Box<str> {
+    pub(crate) fn detail(&self) -> Box<str> {
         let (shim, extra) = match self {
             Refused::Attrs { shim } | Refused::KeyClash { shim } | Refused::Unanswered { shim } => (*shim, Box::<str>::from("")),
             Refused::NoDefault { shim } | Refused::DefaultTwice { shim } => (*shim, format!(" (`{}`)", shim.default_fn().unwrap_or("")).into_boxed_str()),
@@ -245,7 +245,7 @@ impl core::fmt::Display for Refused {
 /// named one of [`Shim::ALL`]'s symbols with no `#[link_name]` naming another. `Ok(None)` for
 /// every other item (a fn of an `extern "C"` block named so is a C symbol like any other).
 /// `alloc` holds the signature's lowering, dropped on return.
-pub fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey, alloc: Alloc<'_>) -> Result<Option<Shim>, Refused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey, alloc: Alloc<'_>) -> Result<Option<Shim>, Refused> {
     let Some(h) = store.fns.get(&key) else { return Ok(None) };
     if h.has_body || h.container.is_some() {
         return Ok(None);
@@ -439,7 +439,7 @@ fn target<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, shim: Shim, alloc
 /// `#[global_allocator]` expansion's fn (not generic: no arguments). `None` for every other
 /// item, the marker, and a declaration [`reached`] refused (it is then in no table, and its
 /// caller is refused with that cause).
-pub fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey, alloc: Alloc<'_>) -> Option<ItemKey> {
+pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey, alloc: Alloc<'_>) -> Option<ItemKey> {
     let shim = match declares(names, store, item, alloc) {
         Ok(Some(shim)) => shim,
         Ok(None) | Err(_) => return None,
@@ -473,7 +473,7 @@ fn failed(why: &Refused) -> Reached {
 /// `#[global_allocator]` expansion's fn; its key filed; none for the marker), or the refusal
 /// naming why there is none. `None` for every other fn: the next binding's
 /// ([`super::panic_entry::reached`]) to say.
-pub fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: Alloc<'_>) -> Option<(Reached, Option<ItemKey>)> {
+pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: Alloc<'_>) -> Option<(Reached, Option<ItemKey>)> {
     let shim = match declares(r.names, r.store, k, alloc) {
         Ok(None) => return None,
         Err(why) => return Some((failed(&why), None)),

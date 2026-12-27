@@ -142,15 +142,15 @@ pub(crate) fn part_source_with_dep_probes(
 /// it, and the script unit's package, version, features, and digests (from the graph, held to the
 /// end of the command with the names world). Made in names.rs `world`.
 pub(crate) struct ScriptModule<'w> {
-    pub subject: ContentId,
-    pub crate_at: usize,
-    pub script_unit: blaze_unit_graph::UnitId,
-    pub ran_as: RanAs,
-    pub package: &'w str,
-    pub version: &'w str,
-    pub features: &'w [&'w str],
-    pub files: Option<&'w str>,
-    pub deps: Option<&'w str>,
+    pub(crate) subject: ContentId,
+    pub(crate) crate_at: usize,
+    pub(crate) script_unit: blaze_unit_graph::UnitId,
+    pub(crate) ran_as: RanAs,
+    pub(crate) package: &'w str,
+    pub(crate) version: &'w str,
+    pub(crate) features: &'w [&'w str],
+    pub(crate) files: Option<&'w str>,
+    pub(crate) deps: Option<&'w str>,
 }
 
 /// What one lookup is for: the run's placement and the script unit's exact graph id, package,
@@ -158,17 +158,17 @@ pub(crate) struct ScriptModule<'w> {
 /// digest.
 #[derive(Clone, Copy)]
 pub(crate) struct Wanted<'w> {
-    pub script_unit: blaze_unit_graph::UnitId,
-    pub ran_as: RanAs,
-    pub package: &'w str,
-    pub version: &'w str,
-    pub features: &'w [&'w str],
-    pub files: Option<&'w str>,
-    pub deps: Option<&'w str>,
+    pub(crate) script_unit: blaze_unit_graph::UnitId,
+    pub(crate) ran_as: RanAs,
+    pub(crate) package: &'w str,
+    pub(crate) version: &'w str,
+    pub(crate) features: &'w [&'w str],
+    pub(crate) files: Option<&'w str>,
+    pub(crate) deps: Option<&'w str>,
     /// Planned dependency-probe identity frozen during planning (when this build script's
     /// host-unit closure executes dependency build scripts), verified again before publishing
     /// on a cache miss (Rule 21).
-    pub expected_probes: Option<crate::native_module_compile::Hex64>,
+    pub(crate) expected_probes: Option<crate::native_module_compile::Hex64>,
 }
 
 impl ScriptModule<'_> {

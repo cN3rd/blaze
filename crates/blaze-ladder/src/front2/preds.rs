@@ -10,7 +10,6 @@
 //! keeps what it was written as ([`Src`]: its `Self`, its bound's path, its `for<..>`
 //! binders), which heads_regions.rs lays the clause's region column from.
 
-use blaze_own::cap::VecCompat;
 use crate::guarded::OwnedVec;
 use std::format;
 use std::vec::Vec;
@@ -30,7 +29,7 @@ type Mem = Alloc<'static>;
 
 /// What one bound says of its type's sizedness ([`Builder::bound`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sizing {
+pub(crate) enum Sizing {
     /// `?Sized`: the implied clause is `MetaSized`, not `Sized` (`Builder::implied_size`).
     Relaxed,
     /// A trait bound, its trait.
@@ -46,44 +45,44 @@ pub enum Sizing {
 pub struct Preds {
     pub clauses: OwnedVec<'static, PClause>,
     pub conds: OwnedVec<'static, lf::ConstIdx>,
-    pub sources: OwnedVec<'static, Src>,
-    pub scope: Scope,
+    pub(crate) sources: OwnedVec<'static, Src>,
+    pub(crate) scope: Scope,
     /// Why the sources could not all be read as written (a bound's arguments the regions'
     /// reader refuses, bindings that do not line up with them): the clauses are whole and the
     /// head is made, and its regions are refused with this, by name (heads_regions.rs
     /// `fill_clauses`). The first such refusal is kept.
-    pub regions_gap: Option<heads_regions::RegionsRefusal>,
+    pub(crate) regions_gap: Option<heads_regions::RegionsRefusal>,
     /// A fn head's bounds whose trait path the names library decided names nothing (E0405):
     /// each such bound's library refusal and its path's range, the bound dropped, for the head
     /// to keep as its own finding (heads.rs `fn_head`, type_miss.rs `TypeMiss::of_trait`).
     /// `None` (every item but a fn, which has no body to say it) keeps such a bound the
     /// head's error, as before.
-    pub trait_misses: Option<OwnedVec<'static, (PathError, Range)>>,
+    pub(crate) trait_misses: Option<OwnedVec<'static, (PathError, Range)>>,
 }
 
 impl Preds {
     /// No clause yet, the item's lifetimes named by `scope` (heads_regions.rs
     /// [`Scope::item`]).
-    pub fn new_in(scope: Scope) -> Preds {
-        let alloc = scope.alloc();
+    pub(crate) fn new_in(scope: Scope) -> Preds {
+        let _alloc = scope.alloc();
         Preds { clauses: Vec::new(), conds: Vec::new(), sources: Vec::new(), scope, regions_gap: None, trait_misses: None }
     }
 
     /// A fn head's: a bound whose trait names nothing is kept in [`Preds::trait_misses`] and
     /// dropped, not the head's error.
-    pub fn keep_trait_misses(&mut self) {
-        let alloc = self.alloc();
+    pub(crate) fn keep_trait_misses(&mut self) {
+        let _alloc = self.alloc();
         self.trait_misses.get_or_insert_with(|| Vec::new());
     }
 
     /// The regions of these clauses cannot be laid, for `why` ([`Preds::regions_gap`]).
-    pub fn refuse_regions(&mut self, why: heads_regions::RegionsRefusal) {
+    pub(crate) fn refuse_regions(&mut self, why: heads_regions::RegionsRefusal) {
         self.regions_gap.get_or_insert(why);
     }
 
     /// The clauses of a filed head (head_record.rs): their region columns were filed beside
     /// them, so each one's source is [`Src::Derived`] and its scope names nothing.
-    pub fn decoded(clauses: OwnedVec<'static, PClause>, conds: OwnedVec<'static, lf::ConstIdx>, alloc: Mem) -> Preds {
+    pub(crate) fn decoded(clauses: OwnedVec<'static, PClause>, conds: OwnedVec<'static, lf::ConstIdx>, alloc: Mem) -> Preds {
         let mut sources = Vec::with_capacity(clauses.len());
         for _ in 0..clauses.len() {
             sources.push(Src::Derived);
@@ -92,19 +91,19 @@ impl Preds {
     }
 
     /// The allocator the sources are kept in.
-    pub fn alloc(&self) -> Mem {
+    pub(crate) fn alloc(&self) -> Mem {
         self.scope.alloc()
     }
 
     /// `c`, written as `src`.
-    pub fn push(&mut self, c: PClause, src: Src) {
+    pub(crate) fn push(&mut self, c: PClause, src: Src) {
         self.clauses.push(c);
         self.sources.push(src);
     }
 
     /// The container's clauses a member inherits (an impl's, a trait's), each the
     /// container's clause of the same index ([`Src::Inherited`]).
-    pub fn inherit(&mut self, inherited: &[PClause]) {
+    pub(crate) fn inherit(&mut self, inherited: &[PClause]) {
         for (i, &c) in inherited.iter().enumerate() {
             let nth = u32::try_from(i).unwrap_or(u32::MAX);
             self.push(c, Src::Inherited { nth });
@@ -114,7 +113,7 @@ impl Preds {
     /// Removes clause `at`, and moves every link past it ([`Src::Binding::of`],
     /// [`On::Nested::of`]) down by one. A link to the removed clause itself cannot be: only an
     /// implied sizedness clause ([`Src::Derived`]) is removed, and no clause links to one.
-    pub fn remove_clause(&mut self, at: usize) {
+    pub(crate) fn remove_clause(&mut self, at: usize) {
         self.clauses.remove(at);
         self.sources.remove(at);
         let at = u32::try_from(at).unwrap_or(u32::MAX);
@@ -135,7 +134,7 @@ impl Preds {
     }
 
     /// `other`'s clauses, conditions and sources after these, its links moved past them.
-    pub fn append(&mut self, other: Preds) {
+    pub(crate) fn append(&mut self, other: Preds) {
         let by = u32::try_from(self.clauses.len()).unwrap_or(u32::MAX);
         self.clauses.extend_from_slice(&other.clauses);
         self.conds.extend_from_slice(&other.conds);
@@ -277,7 +276,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     /// `self_ty: 'a` for a lifetime bound; what it says of sizedness (`sized` is the `sized`
     /// lang trait).
     #[expect(clippy::too_many_arguments, reason = "the bound, where it is written, and the out list")]
-    pub fn bound(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, b: lf::Bound, (self_ty, on, binders): (PTy, On, Binders), sized: Option<LibKey>, out: &mut Preds) -> Result<Sizing, Why> {
+    pub(crate) fn bound(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, b: lf::Bound, (self_ty, on, binders): (PTy, On, Binders), sized: Option<LibKey>, out: &mut Preds) -> Result<Sizing, Why> {
         // The bound, then each associated type bound written in it, in writing order (a work
         // list: `Tr<A: B<C: D>>` nests). The Reference, "Trait and lifetime bounds" (associated
         // item constraints, RFC 2289): `T: Tr<Assoc: Bounds>` is `T: Tr` and
@@ -467,7 +466,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     /// `key` is a supertrait of the `sized` lang trait, through its supertraits (by the heads'
     /// `trait_supers`, a work list). Asked only for a parameter's bounds, never while a trait's
     /// own supertraits are made, so lowering `Sized`'s head never waits on itself.
-    fn sized_super(&self, key: LibKey, sized: Option<LibKey>, alloc: Mem) -> Result<bool, Why> {
+    fn sized_super(&self, key: LibKey, sized: Option<LibKey>, _alloc: Mem) -> Result<bool, Why> {
         const MOST: usize = 16;
         let Some(s) = sized else { return Ok(false) };
         let mut todo = Vec::new();
@@ -508,23 +507,14 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         }
     }
 
-    /// The trait bounds on type parameters written in `v` (on its own parameters, from index
-    /// `base`, and in its `where` clauses on any parameter in scope), appended to `out`, which
-    /// holds the container's: what `T::X` is looked up through. Each is lowered with the ones
-    /// before it in scope. Only the trait and its arguments are read here; the bound's other
-    /// parts (`Name = Type`, `?Sized`, `!Trait`) are [`Builder::predicates`]'s to take or refuse.
-    pub fn param_bounds(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, base: u32, out: &mut Vec<ParamBound, Alloc<'_>>) -> Result<(), Why> {
-        self.param_bounds_out(tys, env, v, base, out, None)
-    }
-
     /// [`Builder::param_bounds`] into an arena-backed [`OwnedVec`].
-    pub fn param_bounds_in(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, base: u32, out: &mut OwnedVec<'static, ParamBound>) -> Result<(), Why> {
+    pub(crate) fn param_bounds_in(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, base: u32, out: &mut OwnedVec<'static, ParamBound>) -> Result<(), Why> {
         self.param_bounds_out(tys, env, v, base, out, None)
     }
 
     /// [`Builder::param_bounds`] for a fn head: a bound whose trait the library decided names
     /// nothing is pushed on `misses` (as [`Preds::trait_misses`]) and declares nothing.
-    pub fn param_bounds_kept(
+    pub(crate) fn param_bounds_kept(
         &self,
         tys: &mut PortableTys<'_>,
         env: &Env<'_>,
@@ -637,7 +627,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     /// written on it with that type as `Self`, and its implied `Sized` unless `?Sized` is
     /// written, as for a declared type parameter. One home for both positions: an opaque's
     /// list is its own predicates (what the checker reads as `Predicates(k)`).
-    pub fn impl_bounds(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, list: &[(lf::TypeId, PTy)], sized: Option<LibKey>, out: &mut Preds) -> Result<(), Why> {
+    pub(crate) fn impl_bounds(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, list: &[(lf::TypeId, PTy)], sized: Option<LibKey>, out: &mut Preds) -> Result<(), Why> {
         for &(t, me) in list {
             let lf::TypeRef::Impl(bounds) = v.ty(t)? else {
                 return Err(Why::Program("an `impl Trait` entry names no `impl Trait` type".into(), place(v, v.type_range(t))?));
@@ -671,7 +661,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     /// scope (heads.rs `Store::trait_members`). Its OWN clauses (a bound on such a parameter,
     /// `type Out<T: Clone>;`, its where clauses, each own parameter's implied `Sized`) follow
     /// the item bounds in the same list ([`Self::assoc_own_clauses`], decision D89 (b)).
-    pub fn assoc_ty_bounds(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, me: PTy, sized: Option<LibKey>, out: &mut Preds) -> Result<(), Why> {
+    pub(crate) fn assoc_ty_bounds(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, me: PTy, sized: Option<LibKey>, out: &mut Preds) -> Result<(), Why> {
         // `type X: ?Sized;` keeps `<Self as Tr>::X: MetaSized` ([`Self::implied_size`]).
         let (mut stated, mut relaxed) = (false, false);
         for &b in v.rows(v.list(head::BOUNDS))? {
@@ -706,7 +696,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     /// whose self chain reaches it; an own clause's never is. So an own clause on the alias
     /// itself (`where Self::Out<T>: Bound`) is refused by name, never filed as an item bound.
     /// A `where const` condition on an associated type is refused by name (no caller keys it).
-    pub fn assoc_own_clauses(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, me: PTy, sized: Option<LibKey>, out: &mut Preds) -> Result<(), Why> {
+    pub(crate) fn assoc_own_clauses(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, me: PTy, sized: Option<LibKey>, out: &mut Preds) -> Result<(), Why> {
         let mut own = 0u32;
         for &n in v.rows(v.list(head::GENERICS))? {
             if !matches!(lf::GenericParam::decode(n)?, lf::GenericParam::Lifetime { .. }) {
@@ -756,7 +746,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     }
 
     #[expect(clippy::too_many_arguments, reason = "the item's text, where it is written, and the out lists")]
-    pub fn predicates(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, base: u32, self_bounds: Option<PTy>, sized: Option<LibKey>, out: &mut Preds) -> Result<(), Why> {
+    pub(crate) fn predicates(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'n>, base: u32, self_bounds: Option<PTy>, sized: Option<LibKey>, out: &mut Preds) -> Result<(), Why> {
         self.predicates_implying(tys, env, v, base, self_bounds, sized, out, &mut |_| {})
     }
 
@@ -772,7 +762,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     /// parameter's implied `Sized` (a trait's `Self` has none here, and those are the only ones
     /// the end of this function changes or drops), so each is handed over final.
     #[expect(clippy::too_many_arguments, reason = "the item's text, where it is written, and the out lists")]
-    pub fn predicates_implying(
+    pub(crate) fn predicates_implying(
         &self,
         tys: &mut PortableTys<'_>,
         env: &Env<'_>,

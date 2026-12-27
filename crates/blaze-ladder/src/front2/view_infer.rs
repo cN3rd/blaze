@@ -11,7 +11,7 @@ use super::super::body_reads::check_body_keyed;
 use super::super::check::Records;
 use super::super::source::NamesSource;
 use super::super::spell::Spelling;
-use crate::guarded::{Covariant, dedup_sorted_by, guard};
+use crate::guarded::dedup_sorted_by;
 
 /// Hard bound on the number of transitive inherent methods analyzed per body (rule 18).
 const MAX_INFER_METHODS: usize = 32;

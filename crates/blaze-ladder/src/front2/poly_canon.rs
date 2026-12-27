@@ -45,7 +45,6 @@
 //!   - Observed drop glue for `T: Drop` (`needs_drop == true`) keeps the argument concrete.
 //! - [`CanonLevel::Concrete`] -> [`CanonTy::Concrete`]`(arg.ty)`: default whenever uncertain.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use core::fmt;
 
@@ -78,13 +77,13 @@ const POLY_SHAPE_DOMAIN: &str = "blaze-ladder poly-shape key 1";
 pub const WITNESS_FN_DOMAIN: &str = "blaze-ladder poly-witness fn instance symbol 1";
 
 /// Maximum distinct type nodes visited in one iterative type walk (Rule 18).
-pub const MAX_TYPE_WALK_NODES: usize = 1 << 16;
+pub(crate) const MAX_TYPE_WALK_NODES: usize = 1 << 16;
 
 /// Maximum fixed-point iterations for call-graph or ADT-graph propagation (Rule 18).
-pub const MAX_FIXED_POINT_ITERS: u32 = 1024;
+pub(crate) const MAX_FIXED_POINT_ITERS: u32 = 1024;
 
 /// Maximum generic parameters analyzed on a single item (Rule 18).
-pub const MAX_GENERIC_PARAMS: u32 = 4096;
+pub(crate) const MAX_GENERIC_PARAMS: u32 = 4096;
 
 /// Typed errors from polymorphization analysis, propagation, or canonical encoding (Rule 3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -147,7 +146,7 @@ impl std::error::Error for PolyError {}
 /// Ordered from most canonicalizable (`Unused`) to least (`Concrete`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(u8)]
-pub enum CanonLevel {
+pub(crate) enum CanonLevel {
     /// Parameter is never used (or only inside `PhantomData`). Canonicalizes to `()`.
     Unused = 0,
     /// Parameter only appears behind thin pointers/refs/`NonNull`/`PhantomData` (never
@@ -178,58 +177,58 @@ pub enum CanonLevel {
 /// Forms a finite join-semilattice under bitwise OR (`|`), guaranteeing rapid monotone
 /// convergence in call-graph fixed-point propagation.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct ParamUse(u16);
+pub(crate) struct ParamUse(u16);
 
 impl ParamUse {
     /// Parameter has not been observed anywhere (`CanonLevel::Unused`).
-    pub const NONE: ParamUse = ParamUse(0);
+    pub(crate) const NONE: ParamUse = ParamUse(0);
     /// Parameter appeared inside `PhantomData<T>` (`CanonLevel::Unused`).
-    pub const PHANTOM: ParamUse = ParamUse(1 << 0);
+    pub(crate) const PHANTOM: ParamUse = ParamUse(1 << 0);
     /// Parameter appeared behind a thin pointer, reference, `NonNull`, slice len, or pointer-only
     /// ADT (`CanonLevel::OpaquePtr`).
-    pub const OPAQUE_PTR: ParamUse = ParamUse(1 << 1);
+    pub(crate) const OPAQUE_PTR: ParamUse = ParamUse(1 << 1);
     /// Parameter's `size_of`, `align_of`, or pointer/slice stride was read (`CanonLevel::LayoutOnly`).
-    pub const SIZE_ALIGN: ParamUse = ParamUse(1 << 2);
+    pub(crate) const SIZE_ALIGN: ParamUse = ParamUse(1 << 2);
     /// Parameter was moved, copied, stored, passed/returned by value, or embedded in a field/enum
     /// layout (`CanonLevel::LayoutOnly`).
-    pub const BY_VALUE: ParamUse = ParamUse(1 << 3);
+    pub(crate) const BY_VALUE: ParamUse = ParamUse(1 << 3);
     /// Parameter may require drop glue or `needs_drop` check (`CanonLevel::LayoutOnly` when
     /// `!arg.needs_drop`, forced concrete when `arg.needs_drop`).
-    pub const DROP_GLUE: ParamUse = ParamUse(1 << 4);
+    pub(crate) const DROP_GLUE: ParamUse = ParamUse(1 << 4);
     /// Parameter participated in trait dispatch, associated type projection, or opaque type
     /// (`CanonLevel::Concrete`).
-    pub const TRAIT_DISPATCH: ParamUse = ParamUse(1 << 5);
+    pub(crate) const TRAIT_DISPATCH: ParamUse = ParamUse(1 << 5);
     /// Parameter passed to `TypeId::of`, `type_name`, `type_info`, `variant_count`, or `blaze_*`
     /// reflection intrinsics (`CanonLevel::Concrete`).
-    pub const REFLECTION: ParamUse = ParamUse(1 << 6);
+    pub(crate) const REFLECTION: ParamUse = ParamUse(1 << 6);
     /// Parameter used in a type-specific primitive/atomic/SIMD/validity/discriminant op
     /// (`CanonLevel::Concrete`).
-    pub const VALUE_OP: ParamUse = ParamUse(1 << 7);
+    pub(crate) const VALUE_OP: ParamUse = ParamUse(1 << 7);
     /// Parameter is a used const generic parameter (`CanonLevel::Concrete`).
-    pub const CONST_PARAM: ParamUse = ParamUse(1 << 8);
+    pub(crate) const CONST_PARAM: ParamUse = ParamUse(1 << 8);
     /// Parameter passed to an unanalyzed callee, fn pointer, inline `const`, inline `asm!`,
     /// closure, coroutine, or unknown ADT (`CanonLevel::Concrete`).
-    pub const UNANALYZED_CALLEE: ParamUse = ParamUse(1 << 9);
+    pub(crate) const UNANALYZED_CALLEE: ParamUse = ParamUse(1 << 9);
     /// Parameter appeared in a non-Rust ABI signature (e.g. `extern "C"`, where AAPCS64 HFA rules
     /// inspect struct fields; `CanonLevel::Concrete`).
-    pub const NON_RUST_ABI: ParamUse = ParamUse(1 << 10);
+    pub(crate) const NON_RUST_ABI: ParamUse = ParamUse(1 << 10);
     /// Parameter participated in unsized coercion (`&T as &dyn Tr` vtable creation) or pointer
     /// metadata extraction (`CanonLevel::Concrete`).
-    pub const UNSIZED_META: ParamUse = ParamUse(1 << 11);
+    pub(crate) const UNSIZED_META: ParamUse = ParamUse(1 << 11);
     /// Parameter dispatched at least one direct object-safe trait method behind a fixed 8-byte
     /// pointer (`CanonLevel::WitnessRef` when no `CONCRETE_MASK` or `LAYOUT_MASK` bits are set, or
     /// `CanonLevel::WitnessByVal` when its layout is observed and no `COMPOUND_EMBED` is set).
-    pub const WITNESS_REF: ParamUse = ParamUse(1 << 12);
+    pub(crate) const WITNESS_REF: ParamUse = ParamUse(1 << 12);
     /// Parameter appeared embedded inside a compound type (`Option<T>`, `(T, U)`, `[T; N]`,
     /// `&[T]`, non-pointer ADT): allowed for Phase 1 `LayoutOnly`, forbidden for Phase 3
     /// `WitnessByVal` (where static field offsets/niches are unavailable).
-    pub const COMPOUND_EMBED: ParamUse = ParamUse(1 << 13);
+    pub(crate) const COMPOUND_EMBED: ParamUse = ParamUse(1 << 13);
 
     /// Bitmask of all flags that require [`CanonLevel::LayoutOnly`].
-    pub const LAYOUT_MASK: ParamUse = ParamUse(Self::SIZE_ALIGN.0 | Self::BY_VALUE.0 | Self::DROP_GLUE.0);
+    pub(crate) const LAYOUT_MASK: ParamUse = ParamUse(Self::SIZE_ALIGN.0 | Self::BY_VALUE.0 | Self::DROP_GLUE.0);
 
     /// Bitmask of all flags that force [`CanonLevel::Concrete`].
-    pub const CONCRETE_MASK: ParamUse = ParamUse(
+    pub(crate) const CONCRETE_MASK: ParamUse = ParamUse(
         Self::TRAIT_DISPATCH.0
             | Self::REFLECTION.0
             | Self::VALUE_OP.0
@@ -240,38 +239,38 @@ impl ParamUse {
     );
 
     #[inline]
-    pub const fn bits(self) -> u16 {
+    pub(crate) const fn bits(self) -> u16 {
         self.0
     }
 
     #[inline]
-    pub const fn from_bits(bits: u16) -> ParamUse {
+    pub(crate) const fn from_bits(bits: u16) -> ParamUse {
         ParamUse(bits)
     }
 
     #[inline]
-    pub const fn union(self, other: ParamUse) -> ParamUse {
+    pub(crate) const fn union(self, other: ParamUse) -> ParamUse {
         ParamUse(self.0 | other.0)
     }
 
     #[inline]
-    pub const fn contains(self, other: ParamUse) -> bool {
+    pub(crate) const fn contains(self, other: ParamUse) -> bool {
         (self.0 & other.0) == other.0
     }
 
     #[inline]
-    pub const fn intersects(self, other: ParamUse) -> bool {
+    pub(crate) const fn intersects(self, other: ParamUse) -> bool {
         (self.0 & other.0) != 0
     }
 
     #[inline]
-    pub const fn is_empty(self) -> bool {
+    pub(crate) const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
     /// Joins `other` into `self` and returns `true` iff any new bit was set.
     #[inline]
-    pub fn join_assign(&mut self, other: ParamUse) -> bool {
+    pub(crate) fn join_assign(&mut self, other: ParamUse) -> bool {
         let next = self.0 | other.0;
         let changed = next != self.0;
         self.0 = next;
@@ -280,7 +279,7 @@ impl ParamUse {
 
     /// Classifies these bitflags into the 6-level [`CanonLevel`] lattice.
     #[inline]
-    pub const fn level(self) -> CanonLevel {
+    pub(crate) const fn level(self) -> CanonLevel {
         if self.intersects(Self::CONCRETE_MASK) {
             CanonLevel::Concrete
         } else if self.contains(Self::WITNESS_REF) {
@@ -302,38 +301,38 @@ impl ParamUse {
 
     /// Returns `true` iff the parameter is eligible for Phase 2 reference/Box witness passing.
     #[inline]
-    pub const fn is_witness_ref(self) -> bool {
+    pub(crate) const fn is_witness_ref(self) -> bool {
         matches!(self.level(), CanonLevel::WitnessRef)
     }
 
     /// Returns `true` iff the parameter is eligible for Phase 3 by-value witness passing.
     #[inline]
-    pub const fn is_witness_byval(self) -> bool {
+    pub(crate) const fn is_witness_byval(self) -> bool {
         matches!(self.level(), CanonLevel::WitnessByVal)
     }
 
     /// Returns `true` iff the parameter is effectively unused (never referenced, or only inside
     /// `PhantomData`).
     #[inline]
-    pub const fn is_unused(self) -> bool {
+    pub(crate) const fn is_unused(self) -> bool {
         matches!(self.level(), CanonLevel::Unused)
     }
 
     /// Returns `true` iff the parameter can be canonicalized at least as `OPAQUE_PTR`.
     #[inline]
-    pub const fn is_opaque_ptr(self) -> bool {
+    pub(crate) const fn is_opaque_ptr(self) -> bool {
         matches!(self.level(), CanonLevel::OpaquePtr)
     }
 
     /// Returns `true` iff the parameter is layout-only canonicalizable.
     #[inline]
-    pub const fn is_layout_only(self) -> bool {
+    pub(crate) const fn is_layout_only(self) -> bool {
         matches!(self.level(), CanonLevel::LayoutOnly)
     }
 
     /// Returns `true` iff the parameter must remain concrete.
     #[inline]
-    pub const fn is_concrete(self) -> bool {
+    pub(crate) const fn is_concrete(self) -> bool {
         matches!(self.level(), CanonLevel::Concrete)
     }
 }
@@ -401,7 +400,7 @@ impl fmt::Debug for ParamUse {
 /// scalar).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(u8)]
-pub enum AbiClass {
+pub(crate) enum AbiClass {
     /// Zero-sized (`Pass::Ignore`).
     Zst = 0,
     /// 8-bit integer, zero-extended (`u8`, `bool`).
@@ -464,7 +463,7 @@ impl AbiClass {
     /// Maps a Rust-ABI [`Pass`] from `blaze_build::layout::Layout::rust_pass` to its
     /// canonical [`AbiClass`]. Returns `None` for non-Rust C-ABI passes or unsupported vector
     /// registers (conservatively keeping such types concrete).
-    pub const fn from_pass(pass: Pass) -> Option<AbiClass> {
+    pub(crate) const fn from_pass(pass: Pass) -> Option<AbiClass> {
         match pass {
             Pass::Ignore => Some(AbiClass::Zst),
             Pass::Scalar { ty, ext, agg: _ } => {
@@ -509,20 +508,20 @@ impl AbiClass {
 /// Included in [`LayoutShape`] so that enum niche optimization (`Option<&Foo>` vs `Option<u64>`,
 /// `Option<bool>` vs `Option<NonZero<u8>>`) never collides across incompatible validity ranges.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct NicheShape {
+pub(crate) struct NicheShape {
     /// Byte offset of the niche scalar inside the type.
-    pub offset: u64,
+    pub(crate) offset: u64,
     /// Size in bytes of the niche scalar (`1`, `2`, `4`, `8`, or `16`).
-    pub scalar_bytes: u8,
+    pub(crate) scalar_bytes: u8,
     /// Inclusive wrapping valid-value range start (`WrappingRange::start`).
-    pub valid_start: u128,
+    pub(crate) valid_start: u128,
     /// Inclusive wrapping valid-value range end (`WrappingRange::end`).
-    pub valid_end: u128,
+    pub(crate) valid_end: u128,
 }
 
 impl NicheShape {
     /// Extracts a canonical [`NicheShape`] from a [`blaze_build::layout::Niche`].
-    pub const fn from_niche(n: Niche) -> NicheShape {
+    pub(crate) const fn from_niche(n: Niche) -> NicheShape {
         NicheShape {
             offset: n.offset,
             // Prim::Int stores a u8 width. All other primitives are at most 16 bytes.
@@ -534,29 +533,29 @@ impl NicheShape {
 
     /// Standard non-null 8-byte pointer niche (`offset = 0`, `1..=u64::MAX`), shared by `&T`,
     /// `&mut T`, `NonNull<T>`, `Box<T>`, `fn()`, and `NonZero<u64>` / `NonZero<usize>`.
-    pub const NON_NULL_PTR: NicheShape =
+    pub(crate) const NON_NULL_PTR: NicheShape =
         NicheShape { offset: 0, scalar_bytes: 8, valid_start: 1, valid_end: blaze_own::blaze_int::Cast::<u64, u128>::widen(u64::MAX) };
 
     /// Standard `bool` niche (`offset = 0`, `0..=1`, `None` encoded as `2`).
-    pub const BOOL: NicheShape = NicheShape { offset: 0, scalar_bytes: 1, valid_start: 0, valid_end: 1 };
+    pub(crate) const BOOL: NicheShape = NicheShape { offset: 0, scalar_bytes: 1, valid_start: 0, valid_end: 1 };
 
     /// Standard `char` niche (`offset = 0`, `0..=0x10FFFF`).
-    pub const CHAR: NicheShape = NicheShape { offset: 0, scalar_bytes: 4, valid_start: 0, valid_end: 0x10_FFFF };
+    pub(crate) const CHAR: NicheShape = NicheShape { offset: 0, scalar_bytes: 4, valid_start: 0, valid_end: 0x10_FFFF };
 }
 
 /// Complete, deterministic layout + ABI fingerprint of a sized ground type.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct LayoutShape {
+pub(crate) struct LayoutShape {
     /// Byte size (`Layout::size`).
-    pub size: u64,
+    pub(crate) size: u64,
     /// Alignment in bytes (`Layout::align_bytes`, always a power of two).
-    pub align: u64,
+    pub(crate) align: u64,
     /// Rust calling-convention class (`AbiClass`).
-    pub abi: AbiClass,
+    pub(crate) abi: AbiClass,
     /// Primary niche, if any (controls `Option<T>` / enum discriminant placement).
-    pub niche: Option<NicheShape>,
+    pub(crate) niche: Option<NicheShape>,
     /// Whether the type is uninhabited (e.g. `!`, `Infallible`).
-    pub uninhabited: bool,
+    pub(crate) uninhabited: bool,
 }
 
 impl LayoutShape {
@@ -564,7 +563,7 @@ impl LayoutShape {
     ///
     /// Returns `None` if the type is unsized (`layout.tail != Tail::Sized`) or has an unsupported
     /// calling-convention pass.
-    pub fn from_layout(layout: &Layout, ground: PTys<'_>) -> Option<LayoutShape> {
+    pub(crate) fn from_layout(layout: &Layout, ground: PTys<'_>) -> Option<LayoutShape> {
         if layout.tail != Tail::Sized {
             return None;
         }
@@ -581,76 +580,76 @@ impl LayoutShape {
 
     /// Convenience constructor for plain inhabited types without niches (e.g. integers, raw
     /// pointers, floats, plain byte-bag aggregates).
-    pub const fn plain(size: u64, align: u64, abi: AbiClass) -> LayoutShape {
+    pub(crate) const fn plain(size: u64, align: u64, abi: AbiClass) -> LayoutShape {
         LayoutShape { size, align, abi, niche: None, uninhabited: false }
     }
 
     /// Convenience constructor for inhabited types with a known primary niche (e.g. `&T`, `bool`,
     /// `NonZero<T>`, `NonNull<T>`).
-    pub const fn with_niche(size: u64, align: u64, abi: AbiClass, niche: NicheShape) -> LayoutShape {
+    pub(crate) const fn with_niche(size: u64, align: u64, abi: AbiClass, niche: NicheShape) -> LayoutShape {
         LayoutShape { size, align, abi, niche: Some(niche), uninhabited: false }
     }
 
     /// Whether the shape has the thin-pointer ABI class.
-    pub const fn is_thin_pointer(self) -> bool {
+    pub(crate) const fn is_thin_pointer(self) -> bool {
         matches!(self.abi, AbiClass::Ptr64)
     }
 
     /// Unit `()` layout shape: size 0, align 1, ZST, inhabited, no niche.
-    pub const UNIT: LayoutShape = LayoutShape::plain(0, 1, AbiClass::Zst);
+    pub(crate) const UNIT: LayoutShape = LayoutShape::plain(0, 1, AbiClass::Zst);
 
     /// Never `!` / `Infallible` layout shape: size 0, align 1, ZST, uninhabited.
-    pub const NEVER: LayoutShape =
+    pub(crate) const NEVER: LayoutShape =
         LayoutShape { size: 0, align: 1, abi: AbiClass::Zst, niche: None, uninhabited: true };
 
     /// 64-bit integer GPR scalar without niche (`u64`, `i64`, `usize`, `isize`).
-    pub const INT64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Int64);
+    pub(crate) const INT64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Int64);
 
     /// 64-bit nullable thin pointer scalar without niche (`*const T`, `*mut T`, `Option<&T>`).
-    pub const PTR64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Ptr64);
+    pub(crate) const PTR64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Ptr64);
 
     /// 64-bit non-null thin pointer/reference (`&T`, `&mut T`, `NonNull<T>`, `fn()`).
-    pub const NON_NULL_PTR: LayoutShape = LayoutShape::with_niche(8, 8, AbiClass::Ptr64, NicheShape::NON_NULL_PTR);
+    pub(crate) const NON_NULL_PTR: LayoutShape = LayoutShape::with_niche(8, 8, AbiClass::Ptr64, NicheShape::NON_NULL_PTR);
 
     /// 64-bit IEEE float (`f64`).
-    pub const FLOAT64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Float64);
+    pub(crate) const FLOAT64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Float64);
 }
 
 /// Whether a generic argument is a type argument or a const generic argument.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(u8)]
-pub enum ParamKind {
+pub(crate) enum ParamKind {
     Type = 0,
     Const = 1,
 }
 
 /// Concrete facts about one ground generic argument at an instantiation site.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ArgInfo {
+pub(crate) struct ArgInfo {
     /// Concrete ground type (or const value node) in the ground [`PortableTys`].
-    pub ty: PTy,
+    pub(crate) ty: PTy,
     /// Whether this argument fills a type parameter or a const parameter.
-    pub kind: ParamKind,
+    pub(crate) kind: ParamKind,
     /// `true` iff a pointer/reference to this type is thin (8 bytes, no metadata): i.e. `Tail::Sized`
     /// or `PNode::Foreign`. `false` for unsized DSTs (`str`, `[T]`, `dyn Tr`, DST structs) and
     /// const arguments.
-    pub thin_pointee: bool,
+    pub(crate) thin_pointee: bool,
     /// `true` iff `core::mem::needs_drop::<Self>()` is `true` (has custom `Drop` glue or drops a
     /// field/element that needs drop).
-    pub needs_drop: bool,
+    pub(crate) needs_drop: bool,
     /// Layout + ABI fingerprint if the type is sized and has a pure Rust ABI; `None` if unsized,
     /// const, or non-canonicalizable.
-    pub layout: Option<LayoutShape>,
+    pub(crate) layout: Option<LayoutShape>,
     /// `true` iff this type's Rust-ABI pass is `Pass::Scalar { ty: LirTy::PTR, .. }` (as opposed
     /// to `LirTy::I64`), used by [`canonicalize_instance_key`] to prove exact LIR `Ty` signature
     /// equality (`lir_signature_invariant`) for AOT/LTO builds without `PTR` vs `I64` mismatches.
-    pub lir_ptr_scalar: bool,
+    pub(crate) lir_ptr_scalar: bool,
 }
 
 impl ArgInfo {
     /// Builds [`ArgInfo`] directly from a [`blaze_build::layout::Layout`] in `ground` and its
     /// `needs_drop` result (`blaze_build::drop_facts::needs_drop`).
-    pub fn from_layout(ty: PTy, layout: &Layout, needs_drop: bool, ground: PTys<'_>) -> ArgInfo {
+    pub(crate) fn from_layout(ty: PTy, layout: &Layout, needs_drop: bool, ground: PTys<'_>) -> ArgInfo {
         let thin_pointee = layout.tail == Tail::Sized || matches!(ground.node(ty), Ok(PNode::Foreign(_)));
         let shape = LayoutShape::from_layout(layout, ground);
         let lir_ptr_scalar = matches!(shape, Some(s) if s.is_thin_pointer());
@@ -658,17 +657,17 @@ impl ArgInfo {
     }
 
     /// Builds [`ArgInfo`] for a `PNode::Foreign` extern type (thin pointer, no size, no drop).
-    pub const fn foreign(ty: PTy) -> ArgInfo {
+    pub(crate) const fn foreign(ty: PTy) -> ArgInfo {
         ArgInfo { ty, kind: ParamKind::Type, thin_pointee: true, needs_drop: false, layout: None, lir_ptr_scalar: false }
     }
 
     /// Builds [`ArgInfo`] for an unsized DST (`str`, `[T]`, `dyn Tr`, DST struct).
-    pub const fn unsized_ty(ty: PTy, needs_drop: bool) -> ArgInfo {
+    pub(crate) const fn unsized_ty(ty: PTy, needs_drop: bool) -> ArgInfo {
         ArgInfo { ty, kind: ParamKind::Type, thin_pointee: false, needs_drop, layout: None, lir_ptr_scalar: false }
     }
 
     /// Builds [`ArgInfo`] for a const generic argument (`PNode::ConstValue`).
-    pub const fn const_arg(ty: PTy) -> ArgInfo {
+    pub(crate) const fn const_arg(ty: PTy) -> ArgInfo {
         ArgInfo { ty, kind: ParamKind::Const, thin_pointee: false, needs_drop: false, layout: None, lir_ptr_scalar: false }
     }
 
@@ -678,7 +677,7 @@ impl ArgInfo {
     /// `false` otherwise (`u64`/`i64`/etc.). Use [`Self::with_lir_ptr_scalar`] when modeling
     /// nullable pointer scalars (`*const T`, `Option<&T>`) or non-pointer non-null scalars
     /// (`NonZero<u64>`).
-    pub const fn sized(ty: PTy, shape: LayoutShape, needs_drop: bool) -> ArgInfo {
+    pub(crate) const fn sized(ty: PTy, shape: LayoutShape, needs_drop: bool) -> ArgInfo {
         let lir_ptr_scalar = shape.is_thin_pointer()
             || (matches!(shape.abi, AbiClass::Int64)
                 && matches!(
@@ -692,7 +691,7 @@ impl ArgInfo {
     /// `LayoutShape::INT64` and `lir_ptr_scalar = true`, or `NonZero<u64>` with
     /// `LayoutShape::NON_NULL_PTR` and `lir_ptr_scalar = false`).
     #[inline]
-    pub const fn with_lir_ptr_scalar(mut self, lir_ptr_scalar: bool) -> ArgInfo {
+    pub(crate) const fn with_lir_ptr_scalar(mut self, lir_ptr_scalar: bool) -> ArgInfo {
         self.lir_ptr_scalar = lir_ptr_scalar;
         self
     }
@@ -700,7 +699,7 @@ impl ArgInfo {
     /// Lifts a [`CanonTy`] back into an [`ArgInfo`] (using `placeholder_ty` for non-concrete
     /// variants). Used to prove and exercise idempotency:
     /// `canonicalize_args(u, lift(canonicalize_args(u, args))) == canonicalize_args(u, args)`.
-    pub const fn from_canon(ct: CanonTy, placeholder_ty: PTy) -> ArgInfo {
+    pub(crate) const fn from_canon(ct: CanonTy, placeholder_ty: PTy) -> ArgInfo {
         match ct {
             CanonTy::Unused => Self::sized(placeholder_ty, LayoutShape::UNIT, false),
             CanonTy::OpaqueThin => Self::foreign(placeholder_ty),
@@ -713,7 +712,7 @@ impl ArgInfo {
 
 /// One canonicalized generic argument.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum CanonTy {
+pub(crate) enum CanonTy {
     /// Generic parameter was `UNUSED` (never referenced, or only inside `PhantomData`).
     /// Canonicalized to unit `()`.
     Unused,
@@ -730,13 +729,13 @@ pub enum CanonTy {
 impl CanonTy {
     /// Returns `true` iff this argument was collapsed (not [`CanonTy::Concrete`]).
     #[inline]
-    pub const fn is_canonicalized(self) -> bool {
+    pub(crate) const fn is_canonicalized(self) -> bool {
         !matches!(self, CanonTy::Concrete(_))
     }
 }
 
 /// Result of canonicalizing an instance's generic arguments.
-pub struct CanonicalArgs {
+pub(crate) struct CanonicalArgs {
     args: CapVec<CanonTy>,
     canonicalized_count: usize,
 }
@@ -761,35 +760,40 @@ impl Eq for CanonicalArgs {}
 impl<'a> CanonicalArgs {
     /// The canonicalized generic arguments, in parameter order.
     #[inline]
-    pub fn as_slice(&self) -> &[CanonTy] {
+    pub(crate) fn as_slice(&self) -> &[CanonTy] {
         self.args.as_slice()
     }
 
+    #[cfg(test)]
     /// Number of generic parameters that were canonicalized (collapsed away from concrete).
     #[inline]
-    pub fn canonicalized_count(&self) -> usize {
+    pub(crate) fn canonicalized_count(&self) -> usize {
         self.canonicalized_count
     }
 
+    #[cfg(test)]
     /// `true` iff at least one parameter was canonicalized.
     #[inline]
-    pub fn is_changed(&self) -> bool {
+    pub(crate) fn is_changed(&self) -> bool {
         self.canonicalized_count > 0
     }
 
+    #[cfg(test)]
     /// Total number of generic arguments.
     #[inline]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.args.len()
     }
 
+    #[cfg(test)]
     /// `true` iff there are zero generic arguments.
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.args.is_empty()
     }
 }
 
+#[cfg(test)]
 /// Canonicalizes concrete instantiation arguments `args` against a function's propagated
 /// `usage` ([`ParamUse`] per generic parameter).
 ///
@@ -801,7 +805,7 @@ impl<'a> CanonicalArgs {
 /// - `LayoutOnly` -> `CanonTy::Layout(shape)` iff this is a type with a known layout and
 ///   `!(u.contains(DROP_GLUE) && arg.needs_drop)`, else `CanonTy::Concrete(arg.ty)`.
 /// - `Concrete` -> always `CanonTy::Concrete(arg.ty)`.
-pub fn canonicalize_args<'a>(
+pub(crate) fn canonicalize_args<'a>(
     usage: &[ParamUse],
     args: &[ArgInfo],
     alloc: Alloc<'a>,
@@ -832,10 +836,11 @@ fn canonical_arg(u: ParamUse, arg: ArgInfo, plant: impl Planted<PolyGuardPlant>)
     }
 }
 
+#[cfg(test)]
 fn map_canonical_args<'a, T: Copy>(
     usage: &[ParamUse],
     args: &[T],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
     map: impl Fn(ParamUse, T) -> CanonTy,
 ) -> Result<CanonicalArgs, PolyError> {
     check_arg_count(usage, args.len())?;
@@ -858,11 +863,12 @@ fn check_arg_count(usage: &[ParamUse], got: usize) -> Result<(), PolyError> {
     Ok(())
 }
 
+#[cfg(test)]
 /// Re-canonicalizes an already canonicalized argument slice under `usage`.
 ///
 /// Satisfies strict idempotency: for any `usage` and `args`,
 /// `canonicalize_canon(usage, canonicalize_args(usage, args)?.as_slice()) == canonicalize_args(usage, args)?`.
-pub fn canonicalize_canon<'a>(
+pub(crate) fn canonicalize_canon<'a>(
     usage: &[ParamUse],
     canon: &[CanonTy],
     alloc: Alloc<'a>,
@@ -886,7 +892,7 @@ pub fn canonicalize_canon<'a>(
 /// How an ADT `S<P_0, ..., P_{n-1}>`'s memory layout uses its generic parameter `P_i`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(u8)]
-pub enum AdtParamUse {
+pub(crate) enum AdtParamUse {
     /// Parameter is not stored in any field (or only inside `PhantomData`).
     Unused = 0,
     /// Parameter only appears behind thin pointers/refs/`NonNull` (e.g. `NonNull<T>`,
@@ -901,7 +907,7 @@ pub enum AdtParamUse {
 
 impl AdtParamUse {
     #[inline]
-    pub const fn join(self, other: AdtParamUse) -> AdtParamUse {
+    pub(crate) const fn join(self, other: AdtParamUse) -> AdtParamUse {
         match (self, other) {
             (Self::Concrete, _) | (_, Self::Concrete) => Self::Concrete,
             (Self::ByValue, _) | (_, Self::ByValue) => Self::ByValue,
@@ -911,7 +917,7 @@ impl AdtParamUse {
     }
 
     #[inline]
-    pub fn join_assign(&mut self, other: AdtParamUse) -> bool {
+    pub(crate) fn join_assign(&mut self, other: AdtParamUse) -> bool {
         let next = self.join(other);
         let changed = next != *self;
         *self = next;
@@ -920,7 +926,7 @@ impl AdtParamUse {
 }
 
 /// Read-only facts supplied to the sans-IO polymorphization analyzer (Rule 14, Rule 75).
-pub trait AnalysisFacts {
+pub(crate) trait AnalysisFacts {
     /// True only when resolution proves this expression calls its canonical standard
     /// library item, including any nested calls or macro arguments. Even `core::mem`
     /// can be shadowed. Without resolution defer to the checked walk with ItemKeys.
@@ -1038,71 +1044,39 @@ pub trait AnalysisFacts {
 
 /// Empty facts implementation: 100% conservative default (every unknown ADT/intrinsic forces
 /// `Concrete`).
-pub struct NoFacts;
+pub(crate) struct NoFacts;
 
 impl AnalysisFacts for NoFacts {}
 
 /// Input describing one ADT's fields for [`analyze_adt_fields`] / [`analyze_adt_graph`].
 #[derive(Clone, Copy)]
-pub struct AdtDefInput<'a> {
-    pub key: ItemKey,
-    pub param_count: u32,
-    pub field_tys: &'a [PTy],
-    pub has_drop_impl: bool,
-    pub tys: PTys<'a>,
+pub(crate) struct AdtDefInput<'a> {
+    pub(crate) key: ItemKey,
+    pub(crate) param_count: u32,
+    pub(crate) field_tys: &'a [PTy],
+    pub(crate) has_drop_impl: bool,
+    pub(crate) tys: PTys<'a>,
 }
 
 /// Flat CSR result of [`analyze_adt_graph`].
-pub struct AdtGraphSummary {
+pub(crate) struct AdtGraphSummary {
     keys: CapVec<(ItemKey, u32, u32, bool)>,
     uses: CapVec<AdtParamUse>,
 }
 
 impl<'a> AdtGraphSummary {
     /// Looks up `(param_uses, may_have_drop)` for `adt` in `O(log N)`.
-    pub fn get(&self, adt: ItemKey) -> Option<(&[AdtParamUse], bool)> {
+    pub(crate) fn get(&self, adt: ItemKey) -> Option<(&[AdtParamUse], bool)> {
         AdtGraphView { keys: self.keys.as_slice(), uses: self.uses.as_slice() }.get(adt)
     }
 }
 
-/// Analyzes one ADT's field types to determine its [`AdtParamUse`] per generic parameter, using
-/// `facts` for nested ADTs.
-pub fn analyze_adt_fields<'a>(
-    input: AdtDefInput<'_>,
-    facts: &dyn AnalysisFacts,
-    alloc: Alloc<'a>,
-) -> Result<CapVec<AdtParamUse>, PolyError> {
-    if input.param_count > MAX_GENERIC_PARAMS {
-        return Err(PolyError::TooManyParams { count: input.param_count });
-    }
-    let mut out = { CapVec::with_capacity(u32_idx(input.param_count)) };
-    out.resize(u32_idx(input.param_count), AdtParamUse::Unused);
-    if facts.phantom_data() == Some(input.key) {
-        return Ok(out);
-    }
-    if facts.non_null() == Some(input.key) {
-        if let Some(slot) = out.first_mut() {
-            *slot = AdtParamUse::OpaquePtr;
-        }
-        return Ok(out);
-    }
-    {
-        let mut stack = CapVec::new();
-        let mut has_drop = false;
-        for &field_ty in input.field_tys {
-            let target = UsageTarget::Fields { out: &mut out, graph: None, has_drop: &mut has_drop };
-            walk_usage(field_ty, WalkCtx::ByValue, input.tys, facts, target, &mut stack)?;
-        }
-    }
-    Ok(out)
-}
-
 /// Computes the fixed-point [`AdtGraphSummary`] for a set of mutually referencing ADTs
 /// (e.g. `Vec<T>` -> `RawVec<T>` -> `Unique<T>` -> `NonNull<T>` + `PhantomData<T>`).
-pub fn analyze_adt_graph<'a>(
+pub(crate) fn analyze_adt_graph<'a>(
     adts: &[AdtDefInput<'_>],
     external_facts: &dyn AnalysisFacts,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Result<AdtGraphSummary, PolyError> {
     {
         let mut keys = CapVec::with_capacity(adts.len());
@@ -1441,7 +1415,7 @@ fn walk_usage(
 
 /// How a compiler intrinsic uses its generic type arguments.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum IntrinsicClass {
+pub(crate) enum IntrinsicClass {
     /// No type-parameter dependence (e.g. `likely`, `assume`, `abort_immediate`, `ub_checks`).
     NoTypeDependence,
     /// Only inspects raw thin pointer bits (`ptr_guaranteed_cmp`, `ptr_mask`).
@@ -1465,7 +1439,7 @@ impl IntrinsicClass {
     /// Exhaustively classifies every [`blaze_build::intrinsics::Which`] intrinsic.
     ///
     /// No wildcard arm: adding a new intrinsic forces explicit soundness classification (Rule 73).
-    pub const fn of(which: Which) -> IntrinsicClass {
+    pub(crate) const fn of(which: Which) -> IntrinsicClass {
         match which {
             Which::Likely
             | Which::Unlikely
@@ -1608,31 +1582,31 @@ impl IntrinsicClass {
 
 /// Direct call or drop edge from an analyzed function to a callee item with generic arguments.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct CallEdge {
-    pub callee: ItemKey,
-    pub args_start: u32,
-    pub args_len: u32,
+pub(crate) struct CallEdge {
+    pub(crate) callee: ItemKey,
+    pub(crate) args_start: u32,
+    pub(crate) args_len: u32,
     /// `true` when this edge comes from dropping an ADT with a custom `Drop` impl.
-    pub is_drop_edge: bool,
+    pub(crate) is_drop_edge: bool,
 }
 
 /// Local parameter-usage analysis of one function body before interprocedural propagation.
-pub struct FnAnalysis {
-    pub item: ItemKey,
-    pub param_count: u32,
+pub(crate) struct FnAnalysis {
+    pub(crate) item: ItemKey,
+    pub(crate) param_count: u32,
     /// Local [`ParamUse`] bitflags per generic parameter `0..param_count`.
-    pub local_use: CapVec<ParamUse>,
+    pub(crate) local_use: CapVec<ParamUse>,
     /// Direct function-item calls, reified fn items, and custom `Drop` impl calls.
-    pub call_edges: CapVec<CallEdge>,
+    pub(crate) call_edges: CapVec<CallEdge>,
     /// Flat arena of callee generic argument [`PTy`]s (indexed by [`CallEdge::args_start`] and
     /// [`CallEdge::args_len`]).
-    pub edge_args: CapVec<PTy>,
+    pub(crate) edge_args: CapVec<PTy>,
 }
 
 impl<'a> FnAnalysis {
     /// Generic arguments passed on `edge`, empty for an invalid range.
     #[inline]
-    pub fn edge_arg_slice(&self, edge: &CallEdge) -> &[PTy] {
+    pub(crate) fn edge_arg_slice(&self, edge: &CallEdge) -> &[PTy] {
         let start = u32_idx(edge.args_start);
         let end = start.saturating_add(u32_idx(edge.args_len));
         self.edge_args.as_slice().get(start..end).unwrap_or_default()
@@ -1692,7 +1666,7 @@ const fn combine_adt_ctx(outer: WalkCtx, adt_use: AdtParamUse) -> WalkCtx {
 // ---------------------------------------------------------------------------
 
 /// Flat CSR result of [`propagate_call_graph`]: final transitive [`ParamUse`] per function.
-pub struct PropagatedUsage {
+pub(crate) struct PropagatedUsage {
     /// Sorted by `ItemKey`: `(item, start, len)`.
     index: CapVec<(ItemKey, u32, u32)>,
     /// Per-input-function slice range `(start, len)` in `usage`, matching the `analyses` slice order.
@@ -1700,22 +1674,14 @@ pub struct PropagatedUsage {
     /// Flat array of converged [`ParamUse`] values.
     usage: CapVec<ParamUse>,
     /// Iterations taken to reach fixpoint.
-    pub iterations: u32,
+    pub(crate) iterations: u32,
 }
 
 impl<'a> PropagatedUsage {
-    /// Final [`ParamUse`] slice for function `fn_idx` (same index as the input analyses).
-    /// Returns an empty slice for an unknown function index.
-    #[inline]
-    pub fn get_index(&self, fn_idx: usize) -> &[ParamUse] {
-        self.by_order.as_slice().get(fn_idx).and_then(|&(start, len)| {
-            self.usage.as_slice().get(u32_idx(start)..u32_idx(start.checked_add(len)?))
-        }).unwrap_or_default()
-    }
 
     /// Final [`ParamUse`] slice for function `item` in `O(log N)`.
     #[inline]
-    pub fn get(&self, item: ItemKey) -> Option<&[ParamUse]> {
+    pub(crate) fn get(&self, item: ItemKey) -> Option<&[ParamUse]> {
         let pos = self.index.binary_search_by_key(&item, |row| row.0).ok()?;
         let (_, start, len) = *self.index.as_slice().get(pos)?;
         self.usage.as_slice().get(u32_idx(start)..u32_idx(start.checked_add(len)?))
@@ -1733,11 +1699,11 @@ impl<'a> PropagatedUsage {
 ///   where `S` has a custom `Drop` impl (`has_drop_impl == true`), `G<S<T>>` will not canonicalize
 ///   `S<T>` (since `needs_drop(S<T>) == true`), so `T` in `F` is promoted to `Concrete`!
 /// - Handles mutual recursion (`A -> B -> A`) cleanly and terminates within [`MAX_FIXED_POINT_ITERS`].
-pub fn propagate_call_graph<'a, 't>(
+pub(crate) fn propagate_call_graph<'a, 't>(
     analyses: &[FnAnalysis],
     tys_of: &dyn Fn(usize) -> PTys<'t>,
     facts: &dyn AnalysisFacts,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Result<PropagatedUsage, PolyError> {
     let mut total_params: u32 = 0;
     for a in analyses {
@@ -1831,6 +1797,7 @@ pub fn propagate_call_graph<'a, 't>(
 // Deterministic Canonical Encoding, Symbol Derivation & Ground Representatives
 // ---------------------------------------------------------------------------
 
+#[cfg(test)]
 /// Appends the canonical, machine-independent, table-index-independent byte representation of
 /// `(item, canon)` to `out` (Rule 21, Rule 25).
 ///
@@ -1838,7 +1805,7 @@ pub fn propagate_call_graph<'a, 't>(
 /// over `ground` (matching `symbols.rs` form 2: linear in distinct type nodes, zero dependence on
 /// `PTy(u32)` table indices).
 /// `WriteBuffer` grows `out` with its own allocator. Only the forest traversal uses `scratch`.
-pub fn encode_canonical_instance(
+pub(crate) fn encode_canonical_instance(
     item: ItemKey,
     canon: &[CanonTy],
     ground: PTys<'_>,
@@ -1913,10 +1880,10 @@ fn encode_canonical_args_in(
 /// Item-independent identity of canonical arguments. Concrete arguments use their full
 /// structural forest, never their local `PTy` indices; layouts include ABI and every niche bit.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct PolyShapeKey(pub ContentId);
+pub(crate) struct PolyShapeKey(pub(crate) ContentId);
 
 impl PolyShapeKey {
-    pub fn from_canon(canon: &[CanonTy], ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Self, PolyError> {
+    pub(crate) fn from_canon(canon: &[CanonTy], ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Self, PolyError> {
         { let alloc = scratch;
             let mut bytes = CapVec::new();
             encode_canonical_args_in(canon, ground, &mut bytes, alloc)?;
@@ -1929,8 +1896,9 @@ impl PolyShapeKey {
     }
 }
 
+#[cfg(test)]
 /// Computes the deterministic canonical [`Symbol`] for `(item, canon)` (Rule 21, Rule 25).
-pub fn canonical_fn_symbol(
+pub(crate) fn canonical_fn_symbol(
     item: ItemKey,
     canon: &[CanonTy],
     ground: PTys<'_>,
@@ -1945,7 +1913,7 @@ pub fn canonical_fn_symbol(
 
 /// Computes the [`Symbol`] directly from [`encode_canonical_instance`]'s bytes.
 #[inline]
-pub fn canonical_symbol_of_bytes(bytes: &[u8]) -> Symbol {
+pub(crate) fn canonical_symbol_of_bytes(bytes: &[u8]) -> Symbol {
     Symbol(ContentId::of(CANON_FN_DOMAIN, bytes).0)
 }
 
@@ -1987,21 +1955,6 @@ pub fn witness_fn_symbol(
     }
 }
 
-/// Computes a deterministic [`ContentId`] digest of a function's [`ParamUse`] summary.
-pub fn usage_digest(item: ItemKey, usage: &[ParamUse]) -> ContentId {
-    let mut h = Hasher::new("blaze-ladder poly-canon param-use 1");
-    h.update(&item.0.to_le_bytes());
-    // Preserve existing digests for representable counts, including u32::MAX.
-    match u32::try_from(usage.len()) {
-        Ok(count) => h.update(&count.to_le_bytes()),
-        Err(_) => h.update(&blaze_own::Int::widen_to::<u64>(usage.len()).to_le_bytes()),
-    };
-    for &u in usage {
-        h.update(&u.bits().to_le_bytes());
-    }
-    h.finish()
-}
-
 /// Interns a concrete representative ground [`PTy`] for a [`CanonTy`] in `ground`, when one
 /// exists purely from built-in `PNode`s (requiring no user ADTs):
 ///
@@ -2015,7 +1968,7 @@ pub fn usage_digest(item: ItemKey, usage: &[ParamUse]) -> ContentId {
 ///   - plain `Indirect` byte-bags with align in `{1, 2, 4, 8, 16}` -> `[u8/u16/u32/u64/u128; N]`
 ///   - exotic shapes (align > 16, interior niches at offset > 0, `WideDyn`) -> `Ok(None)`
 /// - `Concrete(ty)` -> `Ok(Some(ty))`
-pub fn canonical_representative_pty(
+pub(crate) fn canonical_representative_pty(
     ct: CanonTy,
     ground: &mut PortableTys<'_>,
 ) -> Result<Option<PTy>, PolyError> {
@@ -2081,6 +2034,7 @@ pub fn canonical_representative_pty(
     ground.intern(node).map(Some).map_err(full)
 }
 
+#[cfg(test)]
 /// Canonicalizes a concrete ground instantiation `(item, args)` against `usage` and materializes
 /// canonical ground representative [`PTy`]s in `ground` using [`canonical_representative_pty`].
 ///
@@ -2093,7 +2047,7 @@ pub fn canonical_representative_pty(
 ///
 /// Soundness: preserves every guard of [`canonicalize_args`] and [`canonical_representative_pty`]
 /// (Rule 4 `superset-of-rust`, Rule 21 `keys-cover-every-input`, Rule 25 `deterministic-output`).
-pub fn canonicalize_instance_to_ground<'a>(
+pub(crate) fn canonicalize_instance_to_ground<'a>(
     usage: &[ParamUse],
     args: &[ArgInfo],
     ground: &mut PortableTys<'_>,
@@ -2129,8 +2083,8 @@ fn ground_args<'a, 's>(
     usage: &[ParamUse],
     args: &[ArgInfo],
     ground: &mut PortableTys<'_>,
-    scratch: Alloc<'s>,
-    alloc: Alloc<'a>,
+    _scratch: Alloc<'s>,
+    _alloc: Alloc<'a>,
     plant: impl Planted<PolyGuardPlant>,
 ) -> Result<GroundArgs, PolyError> {
     check_arg_count(usage, args.len())?;
@@ -2173,28 +2127,29 @@ fn ground_args<'a, 's>(
 /// Complete canonical layout-erased identity for one generic instantiation `(item, args)`
 /// produced by [`canonicalize_instance_key`].
 #[derive(Debug)]
-pub struct CanonicalInstance {
+pub(crate) struct CanonicalInstance {
     /// Effective canonical arguments (exotic unrepresentable layouts and const params stay `Concrete`).
-    pub canon: CapVec<CanonTy>,
+    pub(crate) canon: CapVec<CanonTy>,
     /// Deterministic layout-erased canonical [`Symbol`] used as the sharing cache key (Rules 21, 25).
-    pub symbol: Symbol,
+    pub(crate) symbol: Symbol,
     /// Item-independent canonical argument identity, including retained concrete arguments.
-    pub shape_key: PolyShapeKey,
+    pub(crate) shape_key: PolyShapeKey,
     /// Ground representative argument list in `ground` (equals the original list if unchanged).
-    pub rep_list: List,
+    pub(crate) rep_list: List,
     /// `true` iff at least one parameter collapsed to `Unused`, `OpaqueThin`, or `Layout`.
-    pub is_canonicalized: bool,
+    pub(crate) is_canonicalized: bool,
     /// `true` iff every canonicalized parameter preserves exact LIR `Ty` signatures between the
     /// concrete instantiation and its canonical representative (no `LirTy::PTR` <-> `LirTy::I64`
     /// mismatch for AOT/LTO inlining and verification).
     ///
     /// Always `true` for `Unused` and `OpaqueThin`. For integer and pointer layouts,
     /// the original LIR pointer flag must agree with the representative's ABI class.
-    pub lir_signature_invariant: bool,
+    pub(crate) lir_signature_invariant: bool,
     /// `true` iff `rep_list` strictly differs from the original concrete `args`.
-    pub rep_changed: bool,
+    pub(crate) rep_changed: bool,
 }
 
+#[cfg(test)]
 /// Computes the canonical layout-erased sharing key ([`CanonicalInstance::symbol`]) and canonical
 /// ground representative ([`CanonicalInstance::rep_list`]) for `(item, args)` under `usage`.
 ///
@@ -2202,7 +2157,7 @@ pub struct CanonicalInstance {
 /// input arguments already equal their canonical ground representatives (e.g. `u64` or `&()` or
 /// `OpaqueThin`), so a subsequent layout-identical instantiation (e.g. `*const MyStruct` or `&Foo`)
 /// computes the EXACT SAME [`CanonicalInstance::symbol`] and hits the shared code entry cache.
-pub fn canonicalize_instance_key<'a>(
+pub(crate) fn canonicalize_instance_key<'a>(
     item: ItemKey,
     usage: &[ParamUse],
     args: &[ArgInfo],
@@ -2252,7 +2207,7 @@ fn canonicalize_instance_key_planted<'a>(
 /// Optimization policy for shape sharing, separate from the backend's tier vocabulary.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(u8)]
-pub enum OptTier {
+pub(crate) enum OptTier {
     Cold = 0,
     Baseline = 1,
     Hot = 2,
@@ -2267,12 +2222,12 @@ impl OptTier {
         }
     }
 
-    pub const fn allows_layout_dedup(self) -> bool {
+    pub(crate) const fn allows_layout_dedup(self) -> bool {
         matches!(self, Self::Cold | Self::Baseline)
     }
 
     /// Profile-hot code retains concrete specialization.
-    pub const fn for_build(tier: blaze_tier::TierName, pgo_hot: bool) -> Self {
+    pub(crate) const fn for_build(tier: blaze_tier::TierName, pgo_hot: bool) -> Self {
         if pgo_hot {
             Self::Hot
         } else if matches!(tier, blaze_tier::TierName::Optimizer) {
@@ -2285,7 +2240,7 @@ impl OptTier {
 
 /// Why an instance must retain its concrete identity in the witness-free sharing path.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PolyOptOutReason {
+pub(crate) enum PolyOptOutReason {
     NominalIdentity,
     DistinctDropGlue,
     MonomorphicTraitDispatch,
@@ -2298,7 +2253,7 @@ pub enum PolyOptOutReason {
 /// A checked sharing decision. Callers must consume the decision before choosing a code key.
 #[must_use]
 #[derive(Debug)]
-pub enum PolyDedupDecision {
+pub(crate) enum PolyDedupDecision {
     Deduplicate {
         item: ItemKey,
         shape_key: PolyShapeKey,
@@ -2310,7 +2265,7 @@ pub enum PolyDedupDecision {
 
 /// Safeguards removed by the causal controls; shipped calls use [`NoPlant`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub enum PolyGuardPlant {
+pub(crate) enum PolyGuardPlant {
     #[default]
     None,
     IgnoreNominalIdentity,
@@ -2345,7 +2300,7 @@ fn planted_arg(mut u: ParamUse, mut arg: ArgInfo, plant: impl Planted<PolyGuardP
 }
 
 /// Evaluate witness-free sharing with one explicit allocator for the decision's lifetime.
-pub fn evaluate_poly_dedup<'a>(
+pub(crate) fn evaluate_poly_dedup<'a>(
     item: ItemKey,
     args: &[ArgInfo],
     usage: &[ParamUse],
@@ -2357,7 +2312,7 @@ pub fn evaluate_poly_dedup<'a>(
 }
 
 /// The same production decision seam with a typed plant supplied by deterministic simulation.
-pub fn evaluate_poly_dedup_planted<'a>(
+pub(crate) fn evaluate_poly_dedup_planted<'a>(
     item: ItemKey,
     args: &[ArgInfo],
     usage: &[ParamUse],
@@ -2436,7 +2391,7 @@ const POLY_TEXT_DOMAIN: &str = "blaze-ladder poly-canon body text sig 7";
 /// `check_one` body checks on warm cache hits) and invalidates immediately if the callee's body,
 /// enclosing `impl` header, or signature changes. A signature type the table does not hold, or one
 /// past the walk's cap, is an error ([`PolyError`]), never a sentinel byte in the digest.
-pub fn poly_body_text_digest(
+pub(crate) fn poly_body_text_digest(
     text: &str,
     impl_header: Option<&str>,
     sig: &blaze_typeck::FnSig<'_>,
@@ -2484,7 +2439,7 @@ fn hash_tokens(h: &mut Hasher, text: &str) {
 }
 
 /// Maximum non-trivia tokens scanned by [`analyze_witness_free_text`] (Rule 18).
-pub const MAX_WITNESS_FREE_TOKENS: usize = 4_096;
+pub(crate) const MAX_WITNESS_FREE_TOKENS: usize = 4_096;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SigInputKind {
@@ -2606,6 +2561,7 @@ fn witness_tail<'s, 't>(
     Some(WitnessTail { param_pats: patterns.as_slice(), header_after_params, body })
 }
 
+#[cfg(test)]
 /// Pure, sans-IO, worker-order-independent witness-free polymorphization analysis (`Unused` and
 /// `OpaquePtr` only — NEVER `LayoutOnly`) derived strictly from a generic function's immutable
 /// resolved signature (`FnSig`), declared [`Abi`], and item source text (`text`).
@@ -2618,7 +2574,7 @@ fn witness_tail<'s, 't>(
 ///   closure, `const { .. }`, `inline for`, `asm!`, or reflection stays `CanonLevel::Concrete`.
 /// - Every canonicalizable parameter is guaranteed `lir_signature_invariant` (`Unused` -> `()`,
 ///   `OpaquePtr` -> `Foreign(OPAQUE_THIN_FOREIGN_KEY)` for thin pointees).
-pub fn analyze_witness_free_text<'a>(
+pub(crate) fn analyze_witness_free_text<'a>(
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
     is_impl_method: bool,
@@ -2946,7 +2902,7 @@ fn witness_text_usage<'a>(
 /// Every variant performs ZERO `check_one` / `try_ensure` calls and is 100% deterministic across
 /// parallel workers (Rules 4, 21, 25).
 #[derive(Clone, PartialEq, Eq)]
-pub enum WitnessFreePlan {
+pub(crate) enum WitnessFreePlan {
     /// Ordinary parameter usage vector (`Unused`, `OpaquePtr`, `LayoutOnly`, `Concrete`) covering
     /// both `impl<T>` parent params (`0..parent_count`) and own params (`parent_count..total`).
     Usage {
@@ -2976,7 +2932,7 @@ pub enum WitnessFreePlan {
 
 impl<'a> WitnessFreePlan {
     /// Copies this plan into allocator `alloc`.
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> WitnessFreePlan {
+    pub(crate) fn clone_in<'b>(&self, _alloc: Alloc<'b>) -> WitnessFreePlan {
         match self {
             WitnessFreePlan::Usage { usage, adt_deps, can_canon, shared_witness_eligible } => {
                 WitnessFreePlan::Usage {
@@ -3002,7 +2958,7 @@ impl<'a> WitnessFreePlan {
 /// method from its immutable `(sig, abi, is_impl_method, text, impl_header)` and ADT-field
 /// summaries `facts` alone (zero `check_one`, Rule 25).
 #[expect(clippy::too_many_arguments, reason = "pure sans-IO entry taking immutable head facts + scratch/output allocators")]
-pub fn analyze_witness_free_plan<'a>(
+pub(crate) fn analyze_witness_free_plan<'a>(
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
     is_impl_method: bool,
@@ -3451,7 +3407,7 @@ fn match_special_witness_free_plan<'a>(
     param_pats: &[WitnessParamPat<'_>],
     header_after_params: &[(&str, parser::SyntaxKind)],
     body: &[(&str, parser::SyntaxKind)],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Result<Option<WitnessFreePlan>, PolyError> {
     let parent_count = u32_idx(sig.parent_count);
     let own_count = u32_idx(sig.own_count);
@@ -3885,7 +3841,7 @@ fn analyze_witness_free_pure_layout<'a>(
     header_after_params: &[(&str, parser::SyntaxKind)],
     body: &[(&str, parser::SyntaxKind)],
     scratch: Alloc<'_>,
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> Result<Option<CapVec<ParamUse>>, PolyError> {
     let parent_count = u32_idx(sig.parent_count);
     let own_count = u32_idx(sig.own_count);
@@ -3905,7 +3861,7 @@ fn analyze_witness_free_pure_layout<'a>(
     let inner = strip_unsafe_and_semi(body);
     let mut names = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
     let mut next_use = CapVec::new();
-    { let alloc = scratch;
+    { let _alloc = scratch;
         for (i, &pat) in param_pats.iter().enumerate() {
             if let WitnessParamPat::Ident(name) = pat {
                 names.entry(name).or_insert(LayoutName { input: Some(i), first_use: None });
@@ -4345,7 +4301,7 @@ struct WitnessWalk<'f, 's> {
 }
 
 impl<'f, 's, 'a> WitnessWalk<'f, 's> {
-    fn new(facts: Option<&'f dyn AnalysisFacts>, phantom_data: Option<ItemKey>, scratch: Alloc<'s>, alloc: Alloc<'a>) -> Self {
+    fn new(facts: Option<&'f dyn AnalysisFacts>, phantom_data: Option<ItemKey>, scratch: Alloc<'s>, _alloc: Alloc<'a>) -> Self {
         Self {
             facts,
             phantom_data,
@@ -4355,7 +4311,7 @@ impl<'f, 's, 'a> WitnessWalk<'f, 's> {
         }
     }
 
-    fn visit(&mut self, root: PTy, tys: PTys<'_>, input: bool, usage: &mut [ParamUse], alloc: Alloc<'_>) -> Result<(), PolyError> {
+    fn visit(&mut self, root: PTy, tys: PTys<'_>, input: bool, usage: &mut [ParamUse], _alloc: Alloc<'_>) -> Result<(), PolyError> {
         let stack = &mut self.stack;
         let strict = self.facts.is_none();
         stack.push((root, WalkCtx::ByValue, input));
@@ -5638,7 +5594,7 @@ fn encode_sig_types_structural(
     output: PTy,
     tys: PTys<'_>,
     out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<(), PolyError> {
     if inputs.len() >= MAX_TYPE_WALK_NODES {
         return Err(PolyError::TypeWalkCap { cap: MAX_TYPE_WALK_NODES });
@@ -5720,7 +5676,7 @@ fn push_sig_list(l: List, tys: PTys<'_>, stack: &mut CapVec<PTy>, out: &mut CapV
 /// - Every local, parameter, return type, and expression type is walked for implicit drop glue
 ///   (`ParamUse::DROP_GLUE`), so `T: Drop` stays concrete while `!needs_drop` types canonicalize
 ///   cleanly and `&T`/`*const T`/`&[T]` stay `OpaquePtr`.
-pub fn analyze_checked_body<'a>(
+pub(crate) fn analyze_checked_body<'a>(
     item: ItemKey,
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
@@ -6342,38 +6298,38 @@ impl<'e> CheckedWalkCx<'_, '_, '_> {
 
 /// One witness bound discovered by [`analyze_witness_plan`] in `checked.types`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct WitnessBoundSpec {
+pub(crate) struct WitnessBoundSpec {
     /// Generic parameter index (`PNode::Param(param_index)`) erased to `OpaqueThin`.
-    pub param_index: u32,
+    pub(crate) param_index: u32,
     /// Principal trait whose vtable/witness table supplies the dispatched methods.
-    pub trait_: ItemKey,
+    pub(crate) trait_: ItemKey,
     /// Start offset into [`WitnessPlan::bound_arg_tys`] for this trait's ground arguments after `Self`.
-    pub args_start: u32,
+    pub(crate) args_start: u32,
     /// Number of trait arguments after `Self` (`0` for non-generic traits).
-    pub args_len: u32,
+    pub(crate) args_len: u32,
     /// Bitmask of `Shape::words` method slots actually invoked by this generic body (`slot < 64`).
     /// Witness vtable materialization uses this mask so dead trait methods & supertraits are never
     /// resolved, declared reachable, or compiled as unbuilt stubs.
-    pub slot_mask: u64,
+    pub(crate) slot_mask: u64,
 }
 
 /// Deterministic Phase 2 witness-passing plan for one generic function body.
-pub struct WitnessPlan {
+pub(crate) struct WitnessPlan {
     /// Per generic parameter `0..param_count`: `CanonLevel::WitnessRef` iff witness-erased.
-    pub levels: CapVec<CanonLevel>,
+    pub(crate) levels: CapVec<CanonLevel>,
     /// Deduplicated witness bounds in deterministic encounter order (`1..=MAX_WITNESS_BOUNDS`).
-    pub bounds: CapVec<WitnessBoundSpec>,
+    pub(crate) bounds: CapVec<WitnessBoundSpec>,
     /// Flat backing storage for trait arguments after `Self` (types of `checked.types`, strictly ground).
-    pub bound_arg_tys: CapVec<PTy>,
+    pub(crate) bound_arg_tys: CapVec<PTy>,
     /// All traits whose `ObjectTrait` shapes were consulted (for Rule 21 read logging).
-    pub traits: CapVec<ItemKey>,
+    pub(crate) traits: CapVec<ItemKey>,
 }
 
 impl WitnessPlan {
     /// Returns the ground trait arguments after `Self` (in `checked.types`) for `bound`.
     /// A spec outside this plan's argument storage yields an empty slice.
     #[inline]
-    pub fn bound_args(&self, bound: WitnessBoundSpec) -> &[PTy] {
+    pub(crate) fn bound_args(&self, bound: WitnessBoundSpec) -> &[PTy] {
         let start = u32_idx(bound.args_start);
         self.bound_arg_tys.as_slice().get(start..)
             .and_then(|args| args.get(..u32_idx(bound.args_len)))
@@ -6448,7 +6404,7 @@ fn is_strictly_ground_ty(tys: PTys<'_>, root: PTy, stack: &mut CapVec<PTy>) -> R
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum WitnessEnumPayload {
+pub(crate) enum WitnessEnumPayload {
     Empty,
     Parameter(u32),
     Concrete,
@@ -6655,7 +6611,7 @@ fn mark_compound_embedded_params(
 /// and `1..=MAX_WITNESS_BOUNDS` witness tables. The maker checks the erased target against AIR's
 /// witness ABI before publishing a trampoline.
 #[expect(clippy::too_many_arguments, reason = "pure checked-body witness-plan analysis over signature, HIR view, typeck record, and world facts")]
-pub fn analyze_witness_plan<'a>(
+pub(crate) fn analyze_witness_plan<'a>(
     item: ItemKey,
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
@@ -7026,20 +6982,20 @@ pub fn analyze_witness_plan<'a>(
 
 /// Summary statistics from deduplicating monomorphized instances via [`CanonTable`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct CanonStats {
+pub(crate) struct CanonStats {
     /// Total concrete instances submitted.
-    pub total_instances: usize,
+    pub(crate) total_instances: usize,
     /// Distinct canonical instances remaining after polymorphization.
-    pub unique_canonical: usize,
+    pub(crate) unique_canonical: usize,
     /// Instances that hit an existing canonical instance (compile work saved!).
-    pub deduplicated_instances: usize,
+    pub(crate) deduplicated_instances: usize,
     /// Total generic arguments canonicalized away from concrete.
-    pub collapsed_params: usize,
+    pub(crate) collapsed_params: usize,
 }
 
 impl CanonStats {
     /// Deduplication ratio scaled by 100 (e.g. `400` = `4.00x` reduction, `100` = `1.00x`).
-    pub const fn dedup_ratio_x100(&self) -> usize {
+    pub(crate) const fn dedup_ratio_x100(&self) -> usize {
         if self.unique_canonical == 0 {
             100
         } else {
@@ -7052,7 +7008,7 @@ impl CanonStats {
 
 /// Sans-IO canonical instance deduplication table (explicit `Alloc`, deterministic open
 /// addressing keyed by canonical [`Symbol`]).
-pub struct CanonTable<'a> {
+pub(crate) struct CanonTable<'a> {
     alloc: Alloc<'a>,
     symbols: CapVec<Symbol>,
     /// Open-addressing slots over `symbols`: `0` empty, else `row + 1`.
@@ -7061,14 +7017,16 @@ pub struct CanonTable<'a> {
 }
 
 impl<'a> CanonTable<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> CanonTable<'a> {
+    #[cfg(test)]
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> CanonTable<'a> {
         CanonTable { alloc, symbols: CapVec::new(), slots: CapVec::new(), stats: CanonStats::default() }
     }
 
+    #[cfg(test)]
     /// Canonicalizes `(item, args)` under `usage` and interns its canonical [`Symbol`].
     /// Returns `(symbol, is_new)` where `is_new == false` means this instance collapsed into a
     /// previously compiled canonical instance.
-    pub fn intern(
+    pub(crate) fn intern(
         &mut self,
         item: ItemKey,
         usage: &[ParamUse],
@@ -7089,16 +7047,19 @@ impl<'a> CanonTable<'a> {
         Ok((sym, is_new))
     }
 
+    #[cfg(test)]
     #[inline]
-    pub fn stats(&self) -> CanonStats {
+    pub(crate) fn stats(&self) -> CanonStats {
         self.stats
     }
 
+    #[cfg(test)]
     #[inline]
-    pub fn unique_count(&self) -> usize {
+    pub(crate) fn unique_count(&self) -> usize {
         self.symbols.len()
     }
 
+    #[cfg(test)]
     fn insert_symbol(&mut self, sym: Symbol) -> Result<bool, PolyError> {
         if self.symbols.len() >= self.slots.len() / 2 {
             let new_len = self.slots.len().checked_mul(2).ok_or(PolyError::TableFull)?.max(16);
@@ -7135,6 +7096,7 @@ impl<'a> CanonTable<'a> {
     }
 }
 
+#[cfg(test)]
 #[inline]
 fn sym_slot(s: Symbol, mask: usize) -> usize {
     let [a, b, c, d, e, f, g, h, ..] = s.0;
@@ -7349,7 +7311,7 @@ fn write_forest_node(
     node_bytes: &[u8],
     out: &mut CapVec<u8>,
     base: usize,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<u32, PolyError> {
     use blaze_format::WriteBuffer;
     // Hashes only index collision chains. Compare the complete encoded bytes for identity.
@@ -7387,7 +7349,7 @@ fn write_forest_node(
 mod tests {
     use super::{
         AbiClass, AdtDefInput, AdtGraphSummary, AdtParamUse, Alloc, AnalysisFacts, ArgInfo, CallEdge,
-        CanonLevel, CanonTable, CanonTy, CapVec, CheckedWalkCx, Covariant, FloatTy, FnAnalysis, IntTy, ItemKey,
+        CanonLevel, CanonTable, CanonTy, CapVec, CheckedWalkCx, FloatTy, FnAnalysis, IntTy, ItemKey,
         LayoutShape, List, Mutbl, NicheShape, NoFacts, OPAQUE_THIN_FOREIGN_KEY, PNode, PTy, PTys, ParamUse,
         PolyError, PortableTys, SyntaxKind, UintTy, WalkCtx, Which, WitnessFreePlan, analyze_adt_graph,
         analyze_witness_free_plan, analyze_witness_free_text, canonical_fn_symbol, canonical_representative_pty,
@@ -8053,7 +8015,7 @@ mod tests {
         item: ItemKey,
         usage: ParamUse,
         edge: Option<(ItemKey, PTy, bool)>,
-        alloc: Alloc<'a>,
+        _alloc: Alloc<'a>,
     ) -> FnAnalysis {
         let mut local_use = CapVec::new();
         local_use.push(usage);

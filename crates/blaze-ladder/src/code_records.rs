@@ -46,7 +46,6 @@
 //! packs; [`MemoryStore`] is the in-memory one the tests use. Two different values under one key
 //! is a typed refusal ([`StoreError::TwoValues`], rule 21), never a second write.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use std::boxed::Box;
 
@@ -79,7 +78,7 @@ use crate::front2::poly_canon::{OptTier, PolyShapeKey};
 use crate::front2::program::lazy::SharedBytes;
 use parser::{Edition, LexedStr};
 
-use crate::guarded::{Covariant, Guarded, dedup_sorted, guard, unique_prefix_by};
+use crate::guarded::{Guarded, dedup_sorted, guard, unique_prefix_by};
 use crate::symbols::{SymbolError, fn_symbol_of_name, static_symbol, tls_desc_symbol, tls_getter_symbol, tls_symbol, vtable_trees};
 
 #[path = "code_reads.rs"]
@@ -125,8 +124,8 @@ pub const ENTRY_FORM: u32 = 11;
 /// vtable files it once.
 #[derive(Clone, Copy, Debug)]
 pub struct VtableDatum<'d> {
-    pub symbol: Symbol,
-    pub datum: &'d [u8],
+    pub(crate) symbol: Symbol,
+    pub(crate) datum: &'d [u8],
 }
 
 /// The symbol is the entire identity, even if multiple call sites name one table.
@@ -186,7 +185,7 @@ impl Settings {
 /// `EmitProfile::Fast`). [`Builder::emits`] accepts both [`TierName::Fast`] and
 /// [`TierName::Reference`] (the baseline oracle tier) and refuses optimizing tiers whose records
 /// must never be stored under baseline code keys.
-pub const EMITTING: TierName = TierName::Fast;
+pub(crate) const EMITTING: TierName = TierName::Fast;
 
 /// What every record of one run is built for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -210,7 +209,7 @@ pub struct Builder {
 /// A builder naming a tier whose emitter [`make_entry`] does not call.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct NotEmitting {
-    pub named: TierName,
+    pub(crate) named: TierName,
 }
 
 impl fmt::Display for NotEmitting {
@@ -255,12 +254,12 @@ pub struct KeyParts {
 
 /// Canonical code identity before an instance-specific symbol is bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PolyKeyParts {
-    pub item: ItemKey,
-    pub shape_key: PolyShapeKey,
-    pub opt_tier: OptTier,
-    pub body: ContentId,
-    pub sink_variant: u8,
+pub(crate) struct PolyKeyParts {
+    pub(crate) item: ItemKey,
+    pub(crate) shape_key: PolyShapeKey,
+    pub(crate) opt_tier: OptTier,
+    pub(crate) body: ContentId,
+    pub(crate) sink_variant: u8,
 }
 
 /// A canonical poly entry to publish or retain when its instance finishes.
@@ -272,7 +271,7 @@ pub enum PolyCanonicalArtifact {
 
 /// Keys canonical code separately from instance code, covering the shape, body, sink and
 /// optimization tier as well as every code-changing builder input.
-pub fn poly_code_key(parts: &PolyKeyParts, builder: &Builder) -> CodeKey {
+pub(crate) fn poly_code_key(parts: &PolyKeyParts, builder: &Builder) -> CodeKey {
     let mut h = Hasher::new(POLY_KEY_DOMAIN);
     h.part(&parts.item.0.to_le_bytes());
     h.id(&parts.shape_key.0);
@@ -529,9 +528,9 @@ impl Names for InstanceNames<'_> {
 /// (D197 root 6, piece (a)). [`make_entry`] calls the Reference emitter directly today
 /// ([`EMITTING`]) and takes the table as `Routines`; it hands a `Routed` once the run places the
 /// seam's record form (piece (b)).
-pub struct Routed<'n> {
-    pub names: &'n InstanceNames<'n>,
-    pub routines: blaze_tier::RoutinePlaces,
+pub(crate) struct Routed<'n> {
+    pub(crate) names: &'n InstanceNames<'n>,
+    pub(crate) routines: blaze_tier::RoutinePlaces,
 }
 
 impl Names for Routed<'_> {
@@ -666,7 +665,7 @@ impl std::error::Error for CodeRecordError {}
 /// then the count of read-list rows (4) and
 /// each: its question's length (4) and bytes, and its answer's digest (32), sorted by question
 /// and each once ([`reads`]). An entry made here reads nothing beyond its key: no row.
-pub fn make_entry<'a, 'd>(
+pub(crate) fn make_entry<'a, 'd>(
     func: Verified<'_>,
     names: &InstanceNames<'_>,
     routines: crate::front2::builtins_shim::Routines<'d>,
@@ -678,7 +677,7 @@ pub fn make_entry<'a, 'd>(
 }
 
 /// [`make_entry`] with the build's read list `reads` ([`reads::ReadLog::seal`]).
-pub fn make_entry_reading<'a, 'd>(
+pub(crate) fn make_entry_reading<'a, 'd>(
     func: Verified<'_>,
     names: &InstanceNames<'_>,
     routines: crate::front2::builtins_shim::Routines<'d>,
@@ -827,7 +826,7 @@ fn entry_declarations_require_known_targets() {
 /// Outcome of selecting deforested direct-to-`MFunc` fast instruction selection via
 /// [`blaze_emit::opt::direct_isel::DirectFastIselSink`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DirectIselAttempt {
+pub(crate) enum DirectIselAttempt {
     /// Emitted directly via `DirectFastIselSink -> allocate_mfunc_fast -> mverify(PostRa) -> mencode_preverified`.
     Hit,
     /// Stage A AIR drove the selector without a materialized LIR function.
@@ -838,17 +837,17 @@ pub enum DirectIselAttempt {
 
 /// Session counters for live [`blaze_emit::opt::direct_isel::DirectFastIselSink`] cold AArch64 emission (Rule 23).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct DirectIselCounters {
-    pub hits: u64,
-    pub unsupported: u64,
-    pub air_direct_stream_hits: u64,
-    pub verified_func_materializations: u64,
-    pub func_sink_op_block_allocs: u64,
+pub(crate) struct DirectIselCounters {
+    pub(crate) hits: u64,
+    pub(crate) unsupported: u64,
+    pub(crate) air_direct_stream_hits: u64,
+    pub(crate) verified_func_materializations: u64,
+    pub(crate) func_sink_op_block_allocs: u64,
 }
 
 impl DirectIselCounters {
     #[inline]
-    pub fn record(&mut self, attempt: DirectIselAttempt) {
+    pub(crate) fn record(&mut self, attempt: DirectIselAttempt) {
         match attempt {
             DirectIselAttempt::Hit | DirectIselAttempt::AirStreamHit => {
                 self.hits = self.hits.saturating_add(1);
@@ -907,7 +906,7 @@ fn is_safe_for_cold_preserve_all_direct(view: blaze_lir::View<'_>) -> bool {
 fn collect_direct_call_clobbers<'a>(
     view: blaze_lir::View<'_>,
     callee_clobbers: &[(u32, CallClobbers)],
-    alloc: Alloc<'a>,
+    _alloc: Alloc<'a>,
 ) -> CapVec<(u32, CallClobbers)> {
     let mut inst_call_clobbers = CapVec::new();
     if !callee_clobbers.is_empty() {
@@ -1010,7 +1009,7 @@ fn finish_direct_record<'a>(
 }
 
 #[expect(clippy::too_many_arguments, reason = "the entry's parts, each its own input")]
-pub fn make_entry_with_vtables<'a, 'd>(
+pub(crate) fn make_entry_with_vtables<'a, 'd>(
     func: Verified<'_>,
     names: &InstanceNames<'_>,
     vtables: &mut [VtableDatum<'_>],
@@ -1029,7 +1028,7 @@ pub fn make_entry_with_vtables<'a, 'd>(
 /// [`make_entry_with_vtables`] returning whether [`blaze_emit::opt::direct_isel::DirectFastIselSink`] emitted the cold AArch64
 /// body directly (`DirectIselAttempt::Hit`) or delegated to the general backend by tier policy.
 #[expect(clippy::too_many_arguments, reason = "the entry's parts, each its own input")]
-pub fn make_entry_with_vtables_tracked<'a, 'd>(
+pub(crate) fn make_entry_with_vtables_tracked<'a, 'd>(
     func: Verified<'_>,
     names: &InstanceNames<'_>,
     vtables: &mut [VtableDatum<'_>],
@@ -1214,7 +1213,7 @@ pub fn emit_code_record_for_machine<'a, 'd>(
 /// Unlike [`make_entry_with_vtables`], this produces raw `CodeRecord` bytes (not an `ENTRY`
 /// wrapper for `CodeStore`) so host-specific LTO records stay ephemeral in the export buffer and
 /// never pollute portable cached store entries (Rule 25).
-pub fn emit_code_record_for_machine_with_profile_and_abi<'a, 'd>(
+pub(crate) fn emit_code_record_for_machine_with_profile_and_abi<'a, 'd>(
     func: Verified<'_>,
     names: &InstanceNames<'_>,
     routines: crate::front2::builtins_shim::Routines<'d>,
@@ -1233,7 +1232,7 @@ pub fn emit_code_record_for_machine_with_profile_and_abi<'a, 'd>(
 /// [`emit_code_record_for_machine_with_profile_and_abi`] returning `Some(DirectIselAttempt)` for
 /// cold AArch64 (`EmitProfile::Fast`) emissions so callers can record exact live `DirectFastIselSink`
 /// hit vs unsupported counters (Rule 23).
-pub fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
+pub(crate) fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     func: Verified<'_>,
     names: &InstanceNames<'_>,
     routines: crate::front2::builtins_shim::Routines<'d>,
@@ -1316,7 +1315,7 @@ pub fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
 /// Emits a sealed canonical `CodeRecord` for `func` with explicit Zero-ABI, bottom-up IPRA, and
 /// 2-tier hot/cold options ([`blaze_emit::OptRecordAbiOpts`]), delegating to
 /// [`emit_code_record_for_machine_with_profile_and_abi`] with `abi_opts.emit_profile()`.
-pub fn emit_code_record_for_machine_with_abi<'a, 'd>(
+pub(crate) fn emit_code_record_for_machine_with_abi<'a, 'd>(
     func: Verified<'_>,
     names: &InstanceNames<'_>,
     routines: crate::front2::builtins_shim::Routines<'d>,
@@ -1354,7 +1353,7 @@ pub(crate) fn local_statics<'a>(
 
 /// Emit the declared statics block, their count (4), then each item key (16), ascending
 /// and each once (a record may name one static at two places). `Err` names what is too large.
-pub(crate) fn put_statics(statics: &[ItemKey], mut write: impl FnMut(&[u8]), alloc: Alloc<'_>) -> Result<(), &'static str> {
+pub(crate) fn put_statics(statics: &[ItemKey], mut write: impl FnMut(&[u8]), _alloc: Alloc<'_>) -> Result<(), &'static str> {
     let mut sorted = { <[_]>::to_vec(statics) };
     sorted.sort_unstable();
     dedup_sorted(&mut sorted);
@@ -1369,7 +1368,7 @@ pub(crate) fn put_statics(statics: &[ItemKey], mut write: impl FnMut(&[u8]), all
 const GETTER_DOMAIN: &str = "blaze-ladder thread-local getter body 2";
 
 /// How a walk's [`Met`] names the thread-local getter.
-pub const GETTER_NAME: &str = "the thread-local getter";
+pub(crate) const GETTER_NAME: &str = "the thread-local getter";
 
 /// The thread-local getter's own key parts. One function a program, made by blaze-build's
 /// `tls::index::getter` from no text: its body digest is that generator's form (the domain,
@@ -1449,7 +1448,7 @@ impl std::error::Error for EntryError {}
 /// An entry read in place.
 #[derive(Clone, Copy)]
 pub struct EntryView<'b> {
-    pub insts: u32,
+    pub(crate) insts: u32,
     pub record: RecordView<'b>,
     /// The declared instances' bytes (checked whole by [`EntryView::read`]).
     declared: &'b [u8],
@@ -1673,11 +1672,6 @@ impl<'b> EntryView<'b> {
         ReadRows::new(self.reads, self.reads_count)
     }
 
-    /// The count of declared instances.
-    pub fn declared_count(&self) -> u32 {
-        self.count
-    }
-
     /// Each declared instance, in the entry's order, passed to `each`.
     pub fn each_declared<E>(&self, mut each: impl FnMut(Declared<'b>) -> Result<(), E>, malformed: impl Fn(EntryError) -> E) -> Result<(), E> {
         let mut c = Cursor { bytes: self.declared, at: 0 };
@@ -1788,7 +1782,7 @@ pub struct MemoryStore {
 }
 
 impl<'a> MemoryStore {
-    pub fn new_in(alloc: Alloc<'a>) -> MemoryStore {
+    pub fn new_in(_alloc: Alloc<'a>) -> MemoryStore {
         MemoryStore {
             rows: CapVec::new(),
             pointers: CapVec::new(),
@@ -1799,10 +1793,6 @@ impl<'a> MemoryStore {
     /// The count of entries.
     pub fn len(&self) -> usize {
         self.rows.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
     }
 }
 
@@ -1884,12 +1874,12 @@ pub struct Met {
 /// before the seal, D106). The declarations are the receiver's to keep.
 pub struct SeenInstance<'s> {
     /// As the program names it.
-    pub function: &'s str,
+    pub(crate) function: &'s str,
     pub symbol: Symbol,
     pub func: Verified<'s>,
-    pub names: &'s InstanceNames<'s>,
-    pub routines: blaze_tier::RoutinePlaces,
-    pub declares: crate::declared_names::DeclaredNames,
+    pub(crate) names: &'s InstanceNames<'s>,
+    pub(crate) routines: blaze_tier::RoutinePlaces,
+    pub(crate) declares: crate::declared_names::DeclaredNames,
 }
 
 /// Every target one instance's code can name, declared (D106, blaze-tier record/declared.rs):
@@ -1900,7 +1890,7 @@ pub struct SeenInstance<'s> {
 /// `routines` binds. A row whose target the record does not name is never written
 /// (`blaze_tier::record::declare` takes only its targets' rows), so declaring all of them is
 /// exact, not a guess at what the emitter calls.
-pub fn instance_declares(
+pub(crate) fn instance_declares(
     reached: &[Declared<'_>],
     names: &InstanceNames<'_>,
     vtables: &[blaze_build::vtable::VtableRef],
@@ -1950,14 +1940,14 @@ pub trait LirSeen {
 /// and what was met.
 pub struct RecordRun<'s> {
     pub store: &'s mut dyn CodeStore,
-    pub builder: Builder,
+    pub(crate) builder: Builder,
     /// Each instance met, in the walk's order.
     pub met: std::vec::Vec<Met>,
     /// A census walk's receiver ([`LirSeen`]): `None` on the run path, which makes every record.
-    pub seen: Option<&'s mut dyn LirSeen>,
+    pub(crate) seen: Option<&'s mut dyn LirSeen>,
     /// What the instance being built read beyond its key ([`reads::Recorded`]), cleared before
     /// each build and sealed into its entry.
-    pub reads: reads::ReadLog<'static>,
+    pub(crate) reads: reads::ReadLog<'static>,
     /// Entries found and then built again because a read-list row answered otherwise.
     pub stale: usize,
 }
@@ -1988,16 +1978,10 @@ impl<'s> RecordRun<'s> {
         Ok(RecordRun { store, builder: builder.emits()?, met: std::vec::Vec::new(), seen: Some(seen), reads: reads::ReadLog::new(reads::ReadPlant::None, alloc), stale: 0 })
     }
 
-    /// [`RecordRun::census_in`] for the callers outside blaze-ladder not yet handing an
-    /// allocator (tools/switches.txt: blaze-rung-tiers tests/rung_tiers.rs).
-    pub fn census(store: &'s mut dyn CodeStore, builder: Builder, seen: &'s mut dyn LirSeen) -> Result<RecordRun<'s>, NotEmitting> {
-        RecordRun::census_in(store, builder, seen, Alloc::global())
-    }
-
     /// The special record `which` (run/special.rs: the shim, the getter, the ender): found in
     /// the store, or made and put, by the one find-or-make (`special::make_special`); met under
     /// its name. `alloc` is the caller's scratch for the entry until it is put.
-    pub fn special(&mut self, which: crate::run::special::Special<'_>, alloc: Alloc<'_>) -> Result<(), CodeRecordError> {
+    pub(crate) fn special(&mut self, which: crate::run::special::Special<'_>, alloc: Alloc<'_>) -> Result<(), CodeRecordError> {
         let made = crate::run::special::make_special(which, &self.builder, &mut *self.store, alloc)?;
         self.met.push(Met { symbol: made.symbol, key: made.key, parts: made.parts, function: Box::from(which.name()), found: made.found });
         Ok(())

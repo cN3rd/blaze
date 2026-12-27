@@ -145,11 +145,11 @@ impl WalkHooks<'_> for NoHooks {}
 
 /// The builds survey's counts, as `BUILDS:` prints them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BuildCounts {
-    pub built: usize,
-    pub tried: usize,
-    pub no_instance: usize,
-    pub left_out: usize,
+pub(crate) struct BuildCounts {
+    pub(crate) built: usize,
+    pub(crate) tried: usize,
+    pub(crate) no_instance: usize,
+    pub(crate) left_out: usize,
 }
 
 /// What a walk counted.
@@ -158,9 +158,9 @@ pub struct WalkCounts {
     /// The distinct roots given.
     pub roots: usize,
     /// Roots refused before the walk: their lowering failed.
-    pub not_lowered: usize,
+    pub(crate) not_lowered: usize,
     /// Roots refused before the walk: their names did not spell.
-    pub not_spelled: usize,
+    pub(crate) not_spelled: usize,
     /// Roots the walk started from.
     pub walked: usize,
     /// Of those, the ones that checked clean of gaps and failures.
@@ -172,7 +172,7 @@ pub struct WalkCounts {
     /// `REACHABLE:`'s second number: the reachable functions counted.
     pub reachable: usize,
     /// `None` when the survey made no program or stopped (its line says why).
-    pub builds: Option<BuildCounts>,
+    pub(crate) builds: Option<BuildCounts>,
 }
 
 /// Why a walk did not run.
@@ -201,10 +201,10 @@ impl From<fmt::Error> for WalkError {
 
 /// `crate::name (key)` of a library key, as the walk lists name a fn: an impl, which has no
 /// name, by its header as written (`impl<A> AsRef<OsStr> for OsString<A>`).
-pub struct Shown<'s, 'n> {
-    pub names: &'s Names<'n>,
-    pub crates: &'s [&'s str],
-    pub key: LibKey,
+pub(crate) struct Shown<'s, 'n> {
+    pub(crate) names: &'s Names<'n>,
+    pub(crate) crates: &'s [&'s str],
+    pub(crate) key: LibKey,
 }
 
 impl fmt::Display for Shown<'_, '_> {
@@ -235,7 +235,7 @@ impl fmt::Display for Shown<'_, '_> {
 const MOST_SAID: usize = 300;
 
 /// `what` on one line (a newline written as a space), cut at [`MOST_SAID`] characters.
-fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display, alloc: Alloc<'_>) -> fmt::Result {
+fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display, _alloc: Alloc<'_>) -> fmt::Result {
     let mut text = String::new();
     write!(text, "{what}")?;
     for c in text.chars().take(MOST_SAID) {

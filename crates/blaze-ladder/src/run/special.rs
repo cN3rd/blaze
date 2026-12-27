@@ -57,7 +57,6 @@ use crate::front2::program::run_entry::{EntryRefusal, root_main};
 use crate::front2::program::{Front2Refusal, StartOf, start_of};
 use crate::front2::source::NamesSource;
 use crate::front2::start::{Entry2, rust_start};
-use crate::guarded::Covariant;
 use crate::symbols::{SymbolError, encode_instance_into, fn_symbol_of_name, tls_getter_symbol};
 use crate::tls_index::{ENDER_NAME, ender_parts, make_ender_entry, tls_ender_symbol};
 
@@ -72,7 +71,7 @@ const SHIM_SYMBOL_DOMAIN: &str = "blaze-ladder C entry shim symbol 1";
 const SHIM_DOMAIN: &str = "blaze-ladder C entry shim body 1";
 
 /// How a walk's `Met` names the C entry shim.
-pub const SHIM_NAME: &str = "the C entry shim";
+pub(crate) const SHIM_NAME: &str = "the C entry shim";
 
 /// The shim's reference places (blaze-build tests/c_main_shim.rs: `lang_start::<T>` at 0,
 /// `main` at 1).
@@ -101,7 +100,7 @@ pub enum EntryForm {
 
 impl EntryForm {
     /// The form's word in the launcher's line.
-    pub const fn word(self) -> &'static str {
+    pub(crate) const fn word(self) -> &'static str {
         match self {
             EntryForm::Unit => "unit",
             EntryForm::CMain => "c-main",
@@ -124,11 +123,6 @@ impl EntryLine {
     /// The line's length in bytes: the form's word, `:` and 64 digits.
     pub const fn len(&self) -> usize {
         self.form.word().len() + 1 + 64
-    }
-
-    /// Never empty: kept beside [`EntryLine::len`].
-    pub const fn is_empty(&self) -> bool {
-        false
     }
 }
 
@@ -261,7 +255,7 @@ pub struct Roots {
     personality: Option<Symbol>,
 }
 
-impl<'a> Roots {
+impl Roots {
     /// The launcher's line for the entry.
     pub fn line(&self) -> EntryLine {
         EntryLine { form: self.form, symbol: self.entry }
@@ -481,7 +475,7 @@ impl Special<'_> {
     }
 
     /// Its own parts of its key (the module doc).
-    pub fn parts(&self) -> KeyParts {
+    pub(crate) fn parts(&self) -> KeyParts {
         match self {
             Special::Shim(shim) => shim_parts(shim),
             Special::Getter => getter_parts(),
@@ -522,7 +516,7 @@ pub fn special_of<'r>(symbol: &Symbol, roots: &'r Roots) -> Option<Special<'r>> 
 pub struct SpecialMade {
     pub symbol: Symbol,
     pub key: CodeKey,
-    pub parts: KeyParts,
+    pub(crate) parts: KeyParts,
     pub found: bool,
 }
 

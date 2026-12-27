@@ -12,11 +12,14 @@
 
 use blaze_drive::not_run::{Cause, by_cause};
 use blaze_drive::{Kind, Name, TaskFailure};
+#[cfg(test)]
 use blaze_mem::Frame;
-use blaze_own::cap::VecCompat;
 
+#[cfg(test)]
 use crate::CliError;
+#[cfg(test)]
 use crate::names::Names;
+#[cfg(test)]
 use crate::work::Failures;
 
 /// The most crates (or items) named under one cause; the count past them stays exact. Few: a
@@ -27,9 +30,9 @@ pub(crate) const CRATES_SHOWN: usize = blaze_report::query::SHOWN;
 /// The items not checked because a task failed, as the lines under the failures counted them
 /// (waited.rs `line`), and how many of those lines counted an item.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Behind {
-    pub items: u32,
-    pub failures: u32,
+pub(crate) struct Behind {
+    pub(crate) items: u32,
+    pub(crate) failures: u32,
 }
 
 impl Behind {
@@ -42,6 +45,7 @@ impl Behind {
     }
 }
 
+#[cfg(test)]
 /// Each line of what was not checked, in cause order, handed to `each` (the caller prints it as
 /// a note). `failures` is the drive's whole list (`Request::failures`: the machine's own
 /// `Waited` too); `failed` the workers' entries, for a failed task's path; `names` the
@@ -113,6 +117,7 @@ pub(crate) fn lines(
     Ok(())
 }
 
+#[cfg(test)]
 /// The failed task `cause` named by its item: a crate's scope by its crate, a build script by
 /// its file and the crate that reads it, any other by its kind and file, else the drive's name.
 fn cause_words(

@@ -24,13 +24,13 @@ use blaze_mem::Frame;
 
 /// Size limits encountered when encoding the last-answer record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SealError {
+pub(crate) enum SealError {
     BodyTooLarge,
     SizeOverflow,
 }
 
 impl SealError {
-    pub const fn summary(self) -> &'static str {
+    pub(crate) const fn summary(self) -> &'static str {
         match self {
             Self::BodyTooLarge => "the checkout's pointer file past 4 GiB",
             Self::SizeOverflow => "pointer file size overflow",
@@ -47,15 +47,15 @@ impl fmt::Display for SealError {
 impl core::error::Error for SealError {}
 
 /// The pointer file's form.
-pub const SEAL_MAGIC: &[u8; 4] = b"BCS1";
+pub(crate) const SEAL_MAGIC: &[u8; 4] = b"BCS1";
 /// What a note or an error calls a pointer file.
-pub const PATH: &str = "the last answer's record in the store";
+pub(crate) const PATH: &str = "the last answer's record in the store";
 const HEADER: usize = 4 + 4 + 16;
 const CHECK_DOMAIN: &str = "blaze-cli seal check 1";
 
 /// A bug the seal's test plants, to show the test catches it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Plant {
+pub(crate) enum Plant {
     None,
     /// The reader takes the header's length without comparing the check.
     CheckIgnored,
@@ -63,10 +63,10 @@ pub enum Plant {
 
 /// Why a pointer file of this form is not whole: a write that a crash cut short.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Torn {
+pub(crate) struct Torn {
     /// The file's length, and the length its header claims (0 when no header).
-    pub len: u32,
-    pub claims: u32,
+    pub(crate) len: u32,
+    pub(crate) claims: u32,
 }
 
 impl fmt::Display for Torn {
@@ -93,7 +93,7 @@ fn check(len: u32, body: &[u8]) -> [u8; 16] {
 }
 
 /// The sealed bytes of `last` and `leaves`.
-pub fn seal<'f>(last: &[u8], leaves: &[u8], frame: &'f Frame) -> Result<GuardedVec<u8>, SealError> {
+pub(crate) fn seal<'f>(last: &[u8], leaves: &[u8], frame: &'f Frame) -> Result<GuardedVec<u8>, SealError> {
     let too_big = |_| SealError::BodyTooLarge;
     let last_len = u32::try_from(last.len()).map_err(too_big)?;
     let body_len = last.len().checked_add(leaves.len()).and_then(|n| n.checked_add(4)).ok_or(SealError::BodyTooLarge)?;
@@ -113,7 +113,7 @@ pub fn seal<'f>(last: &[u8], leaves: &[u8], frame: &'f Frame) -> Result<GuardedV
 
 /// The body of sealed `bytes` (of this form: the caller checked the magic), split into the last
 /// pointer and the leaf table; [`Torn`] when the header or the check says the write was cut.
-pub fn open(bytes: &[u8], plant: Plant) -> Result<(&[u8], &[u8]), Torn> {
+pub(crate) fn open(bytes: &[u8], plant: Plant) -> Result<(&[u8], &[u8]), Torn> {
     let file_len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
     let Some(header) = bytes.get(..HEADER) else { return Err(Torn { len: file_len, claims: 0 }) };
     let claims = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);

@@ -35,11 +35,10 @@ use blaze_typeck as tc;
 use super::heads::{Seeded, Store, Want};
 use super::keys::Keys;
 use super::tables::seeds::HeadSeed;
-use crate::guarded::Covariant;
 
 /// How a seeded store's world meets a head it lacks: THE seam of D161 step 3 (rule 78).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AsksMet {
+pub(crate) enum AsksMet {
     /// The restart path: `Store::imported` counts each import and `BodyWorld::again` asks the
     /// question again while it moves, at most `MOST_IMPORTS_A_QUESTION` times.
     Again,
@@ -68,7 +67,7 @@ pub enum AsksPlant {
 /// first pass and the round loop is the same. Seeds are set in one place, tables/task.rs
 /// `record_body_as`, which `record_body_observed` (the oracle's entry) is the only way into:
 /// every body whose check the choice can change is compared.
-pub enum Asks {
+pub(crate) enum Asks {
     Again,
     Once {
         board: Board<Alloc<'static>>,
@@ -80,11 +79,11 @@ pub enum Asks {
 }
 
 /// The one task id of a body's store: a store is one task's (its board is that task's alone).
-pub const ONE_TASK: TaskId = TaskId(0);
+pub(crate) const ONE_TASK: TaskId = TaskId(0);
 
 /// The needs one body's board holds: past this, an ask is refused by name (`ClaimError::Full`,
 /// rule 18). Every head a body imports is one; a body of tempo imports a few hundred.
-pub const BOARD_SLOTS: u32 = 4096;
+pub(crate) const BOARD_SLOTS: u32 = 4096;
 
 /// Maker steps per ask: a seed is one step, so an ask never yields.
 const FUEL: u32 = 8;
@@ -98,8 +97,8 @@ const QUESTION_DOMAIN: &str = "front2 question need v1";
 /// Why an ask was refused (rule 19: the need, and what refused it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AskRefused {
-    pub need: Need,
-    pub why: &'static str,
+    pub(crate) need: Need,
+    pub(crate) why: &'static str,
 }
 
 impl core::fmt::Display for AskRefused {
@@ -110,7 +109,7 @@ impl core::fmt::Display for AskRefused {
 
 /// What an import through the one ask came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Imported {
+pub(crate) enum Imported {
     /// Made now: the question is asked again at once.
     Made,
     /// Published before in this store (made or failed): nothing to make again.
@@ -121,20 +120,20 @@ pub enum Imported {
 
 impl Asks {
     /// The store's side of `met`, its board taken from `alloc` now (rule 75).
-    pub fn of(met: AsksMet, alloc: Alloc<'static>) -> Result<Asks, ClaimError> {
+    pub(crate) fn of(met: AsksMet, alloc: Alloc<'static>) -> Result<Asks, ClaimError> {
         Ok(match met {
             AsksMet::Again => Asks::Again,
             AsksMet::Once(plant) => Asks::Once { board: Board::new_in(BOARD_SLOTS, 1, alloc)?, plant, refused: RefCell::new(None) },
         })
     }
 
-    pub fn once(&self) -> bool {
+    pub(crate) fn once(&self) -> bool {
         matches!(self, Asks::Once { .. })
     }
 
     /// How many times `BodyWorld::again` asks one question at most: each pass past the first
     /// made at least one fact, and a store makes at most a board of them under `Once`.
-    pub fn most_asks_again(&self) -> usize {
+    pub(crate) fn most_asks_again(&self) -> usize {
         match self {
             Asks::Again => super::world_items::MOST_IMPORTS_A_QUESTION,
             Asks::Once { board, .. } => blaze_own::blaze_int::idx(board.table().capacity()),
@@ -142,7 +141,7 @@ impl Asks {
     }
 
     /// The refusal an ask of this store kept, taken.
-    pub fn take_refused(&self) -> Option<AskRefused> {
+    pub(crate) fn take_refused(&self) -> Option<AskRefused> {
         match self {
             Asks::Again => None,
             Asks::Once { refused, .. } => refused.borrow_mut().take(),
@@ -153,7 +152,7 @@ impl Asks {
 impl Store<'_> {
     /// The facts made on the spot so far: the one count `BodyWorld::again` and check.rs's round
     /// loop watch. Under `Again`, `imported`; under `Once`, what the one ask made.
-    pub fn imports(&self) -> u64 {
+    pub(crate) fn imports(&self) -> u64 {
         match &self.asks {
             Asks::Again => self.imported.get(),
             Asks::Once { .. } => self.asked.borrow().made.iter().sum(),
@@ -165,7 +164,7 @@ impl Store<'_> {
     /// made inline is, so a hole is real and nothing runs past it (no stand-in is read), and the
     /// round's fills are made whole (check.rs `make_all`, no refusal dropped as speculative).
     /// THE ONE TEST of the new mode: world_items.rs and check.rs read it here.
-    pub fn stops_at_holes(&self) -> bool {
+    pub(crate) fn stops_at_holes(&self) -> bool {
         self.seeds.is_some() && self.asks.once()
     }
 
@@ -180,7 +179,7 @@ impl Store<'_> {
 
 /// The need of a head want: `Members` for a trait's members, else `Head`, of the want's bytes
 /// (tables/head.rs `want_bytes`, the frozen form's own order: kind, item, member).
-pub fn need_of_want(want: Want) -> Need {
+pub(crate) fn need_of_want(want: Want) -> Need {
     let bytes = super::tables::head::want_bytes(want);
     let fact = if matches!(want, Want::Members(_)) { Fact::Members } else { Fact::Head };
     Need::whole(fact, Subject(ContentId::of(WANT_DOMAIN, &bytes)))
@@ -200,7 +199,7 @@ impl core::fmt::Write for Feed<'_> {
 /// hashed from the question's `Debug` text (keys, shapes, names and indices only: no address
 /// and no map order, rule 25). An impl question at one shape is a cell of the trait's bucket
 /// (its detail non-zero), so it is late by design and never a gate's gap.
-pub fn need_of_question(q: tc::Question) -> Need {
+pub(crate) fn need_of_question(q: tc::Question) -> Need {
     use tc::Question;
 
     let fact = super::tables::cost::fact_of_kind(tc::question_kind(q));
@@ -253,7 +252,7 @@ impl Maker for SeedMaker<'_, '_> {
 
 /// `want` imported through the one ask of `store` (its board, under `AsksMet::Once`): made
 /// once, read after. A refusal is kept on the store for the question that met it.
-pub fn ask_seed<'n>(store: &Store<'n>, keys: &Keys, seeds: &dyn HeadSeed<'n>, want: Want) -> Result<Imported, AskRefused> {
+pub(crate) fn ask_seed<'n>(store: &Store<'n>, keys: &Keys, seeds: &dyn HeadSeed<'n>, want: Want) -> Result<Imported, AskRefused> {
     let need = need_of_want(want);
     let Asks::Once { board, plant, refused } = &store.asks else {
         return Err(AskRefused { need, why: "the store meets its heads again (`AsksMet::Again`); the one ask is the `Once` path" });
@@ -298,7 +297,7 @@ fn refused_why(error: &AskError<Alloc<'static>>) -> &'static str {
 /// A body's gate: off outside a check (or when unmeasured), collecting the round-0 prefetch
 /// questions without hashing, deferred until a later `Outcome::Need` actually inspects it, then
 /// materialized as its [`GateSet`].
-pub enum Gate {
+pub(crate) enum Gate {
     Off,
     Collecting(Vec<tc::Question>),
     Deferred(Vec<tc::Question>),
@@ -307,14 +306,14 @@ pub enum Gate {
 
 impl Gate {
     /// A body's check starts: its gate collects the prefetch (round 0, before the walk).
-    pub fn start(&mut self, alloc: Alloc<'static>) {
+    pub(crate) fn start(&mut self, _alloc: Alloc<'static>) {
         *self = Gate::Collecting(Vec::new());
     }
 
     /// The prefetch's questions, while collecting (a later round's prefetch of its hints is
     /// the last round's reads, not the gate's). Questions are stored raw here and only formatted
     /// and hashed into [`Need`]s if a round actually ends in `Outcome::Need` ([`Self::materialize`]).
-    pub fn note(&mut self, questions: &[tc::Question]) {
+    pub(crate) fn note(&mut self, questions: &[tc::Question]) {
         if let Gate::Collecting(qs) = self {
             {  qs.extend_from_slice(questions); }
         }
@@ -322,7 +321,7 @@ impl Gate {
 
     /// Round 0's walk is over: stops collecting and defers building the [`GateSet`] until a
     /// round actually inspects the gate (a clean round-0 check hashes nothing).
-    pub fn freeze(&mut self, _alloc: Alloc<'static>) {
+    pub(crate) fn freeze(&mut self, _alloc: Alloc<'static>) {
         if matches!(self, Gate::Collecting(_)) {
             if let Gate::Collecting(qs) = core::mem::replace(self, Gate::Off) {
                 *self = Gate::Deferred(qs);
@@ -331,7 +330,7 @@ impl Gate {
     }
 
     /// Builds the [`GateSet`] from the deferred round-0 prefetch questions on demand.
-    pub fn materialize(&mut self, alloc: Alloc<'static>) {
+    pub(crate) fn materialize(&mut self, alloc: Alloc<'static>) {
         if matches!(self, Gate::Deferred(_)) {
             if let Gate::Deferred(qs) = core::mem::replace(self, Gate::Off) {
                 *self = Gate::Set(GateSet::of(qs.iter().copied().map(need_of_question), alloc));
@@ -342,7 +341,7 @@ impl Gate {
     /// How `need`, met after entry, is classed: by the set once frozen; before (a body with a
     /// record, whose prefetch is its hints, or a first round not yet over) every item fact
     /// is the gate's gap, as no set names it.
-    pub fn class(&self, need: &Need) -> After {
+    pub(crate) fn class(&self, need: &Need) -> After {
         match self {
             Gate::Set(set) => set.after_entry(need),
             Gate::Deferred(qs) => {
@@ -356,14 +355,6 @@ impl Gate {
             }
             Gate::Off | Gate::Collecting(_) if need.fact.gated(need.detail) => After::Gap,
             Gate::Off | Gate::Collecting(_) => After::Expected,
-        }
-    }
-
-    /// The set's needs (empty until materialized).
-    pub fn needs(&self) -> &[Need] {
-        match self {
-            Gate::Set(set) => set.needs(),
-            Gate::Off | Gate::Collecting(_) | Gate::Deferred(_) => &[],
         }
     }
 }

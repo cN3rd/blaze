@@ -23,7 +23,7 @@ use super::super::{
     Abi, Alloc, Body, Box, ExprId, FnKind, Front2Refusal, Intrinsic, ItemKey, LibKey, MemberKind, Store,
     checker_of, symbols_of,
 };
-use super::{CapVec, Covariant, Map};
+use super::{CapVec, Map};
 
 use crate::front2::keys::Keys;
 use crate::front2::program::head_abi::BuildAbi;
@@ -37,7 +37,7 @@ fn text_span(text: &str, start: u32, end: u32) -> Option<&str> {
 
 mod local_position;
 mod position_source;
-pub use position_source::PositionSource;
+pub(crate) use position_source::PositionSource;
 
 pub(in crate::front2::program) struct LlvmRow {
     pub(in crate::front2::program) kind: FnKind,
@@ -1351,7 +1351,7 @@ impl<'n> Start<'n> {
 /// "the first macro invocation leading up to the expansion of the `line!` macro"; rustc
 /// `expansion_cause`). Before (tempo a2015, 8590 lines): such a body had no place, and its
 /// `line!()` was refused (`HostError { ask: Place, why: Refused }`).
-pub fn body_place<'n, S: PositionSource<'n>>(
+pub(crate) fn body_place<'n, S: PositionSource<'n>>(
     names: S,
     lib: LibKey,
     alloc: Alloc<'_>,

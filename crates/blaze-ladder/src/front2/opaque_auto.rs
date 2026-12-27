@@ -40,7 +40,6 @@
 //! error type in a filed type, a body to check with no prepared macros (`Records::consts`
 //! `None`), a work list past [`MOST_DEFINES`].
 
-use blaze_own::cap::VecCompat;
 use std::boxed::Box;
 use std::format;
 
@@ -60,10 +59,10 @@ use super::exact_interior::{BlockInterior, Exacts, exact_interiors};
 use super::source::NamesSource;
 use super::spell::Spelling;
 use super::world_items::Gap;
-use crate::guarded::{Covariant, dedup_sorted, guard};
+use crate::guarded::{Covariant, dedup_sorted};
 
 /// The most defining bodies one work list checks (rule 18).
-pub const MOST_DEFINES: u32 = 256;
+pub(crate) const MOST_DEFINES: u32 = 256;
 
 /// One defining body's filed facts, their types in [`HiddenTable`]'s table.
 struct Row {
@@ -120,7 +119,7 @@ impl CoroutineAnswer<'_> {
 
 /// The hidden types of the opaques defined by the bodies checked clean in this command, and the
 /// running check's leak list. Held in the store (`Store::hidden`).
-pub struct HiddenTable<'a> {
+pub(crate) struct HiddenTable<'a> {
     alloc: Alloc<'a>,
     /// Every filed type, copied out of its defining record's table (only what the rows reach).
     tys: PortableTys<'a>,
@@ -145,7 +144,7 @@ pub struct HiddenTable<'a> {
 
 /// Which opaques a world sees through to their hidden types (rustc's typing modes).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Reveal {
+pub(crate) enum Reveal {
     /// Checking a body: an opaque is itself, except those in the running check's leak list
     /// (rustc's analysis mode; the auto-trait leak of the module doc).
     InBody,
@@ -157,7 +156,7 @@ pub enum Reveal {
 }
 
 /// What the world answers for an opaque.
-pub enum HiddenAnswer<'t> {
+pub(crate) enum HiddenAnswer<'t> {
     /// Its defining body's hidden type.
     Known(Hidden<'t>),
     /// Opaque to this check: not in its leak list (only under [`Reveal::InBody`]).
@@ -168,7 +167,7 @@ pub enum HiddenAnswer<'t> {
 }
 
 impl<'a> HiddenTable<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> HiddenTable<'a> {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> HiddenTable<'a> {
         HiddenTable {
             alloc,
             tys: PortableTys::new_in(alloc),
@@ -182,7 +181,7 @@ impl<'a> HiddenTable<'a> {
         }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let HiddenTable { alloc: _, tys, rows, opaque_owner, definers, leaking, defining, wanted, cycle } = self;
         tys.clear();
         rows.clear();
@@ -195,18 +194,18 @@ impl<'a> HiddenTable<'a> {
     }
 
     /// An empty leak list for one check, in the table's allocator.
-    pub fn new_leaks(&self) -> OwnedVec<'a, ItemKey> {
+    pub(crate) fn new_leaks(&self) -> OwnedVec<'a, ItemKey> {
         Vec::new()
     }
 
     /// The leak list last set, sorted: after a check, its last round's (front2 stalled_goals.rs
     /// `decide_stalled_goals` starts its own from it).
-    pub fn leaking(&self) -> &[ItemKey] {
+    pub(crate) fn leaking(&self) -> &[ItemKey] {
         &self.leaking
     }
 
     /// The running check's leak list (the check loop sets it before each round's world).
-    pub fn set_leaking(&mut self, leaks: &[ItemKey]) {
+    pub(crate) fn set_leaking(&mut self, leaks: &[ItemKey]) {
         self.leaking.clear();
         { 
             self.leaking.extend_from_slice(leaks);
@@ -223,7 +222,7 @@ impl<'a> HiddenTable<'a> {
     /// row filed for `filed`, which is `opaque` itself or, for the default of a provided trait
     /// fn's `impl Trait`, the fn's opaque its body defines (front2 rpitit.rs `filed_as`). The
     /// leak list holds what the check asked, `opaque`.
-    pub fn answer(&self, opaque: ItemKey, filed: ItemKey, owner: ItemKey, reveal: Reveal) -> HiddenAnswer<'_> {
+    pub(crate) fn answer(&self, opaque: ItemKey, filed: ItemKey, owner: ItemKey, reveal: Reveal) -> HiddenAnswer<'_> {
         let seen = match reveal {
             Reveal::InBody => self.leaking.binary_search(&opaque).is_ok(),
             Reveal::All => true,
@@ -241,7 +240,7 @@ impl<'a> HiddenTable<'a> {
     /// The facts of async block `ordinal` of `owner`, from its filed row: its exact interior,
     /// or the candidate tuple marked [`tc::InteriorIs::Superset`] where flow was refused.
     /// Structural auto-trait selection requires the exact row.
-    pub fn coroutine(&self, owner: ItemKey, ordinal: u32) -> CoroutineAnswer<'_> {
+    pub(crate) fn coroutine(&self, owner: ItemKey, ordinal: u32) -> CoroutineAnswer<'_> {
         let Some(row) = (*self.rows).get(&owner) else { return CoroutineAnswer::Unfiled };
         let Some(&(_, output, interior)) = row.coroutines.iter().find(|c| c.0 == ordinal) else { return CoroutineAnswer::NoOrdinal };
         let (interior, is) = match interior {
@@ -254,33 +253,6 @@ impl<'a> HiddenTable<'a> {
 
     fn filed(&self, owner: ItemKey) -> bool {
         self.rows.contains_key(&owner)
-    }
-
-    /// The facts this owner can give another body's check, with exactly the
-    /// digests that check records in its read list.
-    pub(super) fn published(
-        &self, owner: ItemKey, scratch: Alloc<'_>, mut put: impl FnMut(super::reads::Fact, u64),
-    ) -> Result<(), tc::CheckError> {
-        use super::reads::{Fact, FactKind};
-        let Some(row) = (*self.rows).get(&owner) else { return Ok(()) };
-        let types = self.tys.view();
-        for &(opaque, ty) in row.hidden.iter() {
-            let digest = Hidden { ty, types }.answer_digest(scratch)?;
-            put(Fact { kind: FactKind::Opaque, key: opaque.0, detail: 0 }, digest);
-        }
-        for &(ordinal, output, interior) in row.coroutines.iter() {
-            // The answer `coroutine` gives, digested as the reader's list digests it: a
-            // superset record is a read too, and its digest differs from the exact one's
-            // (blaze-typeck world.rs `InteriorIs`), so a repaired flow enters its readers again.
-            let (interior, is) = match interior {
-                FiledInterior::Exact(t) => (t, tc::InteriorIs::Exact),
-                FiledInterior::Superset(t) => (t, tc::InteriorIs::Superset),
-                FiledInterior::CapturesUnknown(_) => continue,
-            };
-            let digest = CoroutineFacts { output, interior, types, is }.answer_digest(scratch)?;
-            put(Fact { kind: FactKind::Coroutine, key: owner.0, detail: u64::from(ordinal) }, digest);
-        }
-        Ok(())
     }
 
     fn gives(&self, owner: ItemKey, opaque: ItemKey) -> bool {
@@ -401,7 +373,7 @@ impl<'a> HiddenTable<'a> {
 
     /// The exact interior is a set for structural auto traits. Two callers file that
     /// set in the same order even when their tables interned its elements differently.
-    fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy], alloc: Alloc<'_>) -> Result<PTy, HiddenFail> {
+    fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy], _alloc: Alloc<'_>) -> Result<PTy, HiddenFail> {
         let full = || HiddenFail::Copy { owner, why: "the hidden types' table is full" };
         let mut elems = CapVec::with_capacity(parts.len());
         let elems = &mut elems;
@@ -686,7 +658,7 @@ fn define_with<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemK
 }
 
 fn define_work<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(), MakeFail> {
-    let alloc = r.store.hidden.alloc;
+    let _alloc = r.store.hidden.alloc;
     let mut stack = CapVec::new();
     stack.push(opaque);
     run(r, &mut stack, allow_alias)

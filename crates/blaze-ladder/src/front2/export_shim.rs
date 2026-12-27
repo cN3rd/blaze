@@ -35,7 +35,6 @@ use blaze_own::cap::{String, Vec};
 use blaze_own::Alloc;
 use blaze_typeck::ItemKey;
 
-use crate::guarded::Covariant;
 
 use super::check::Records;
 use super::heads::{CrateCfg, Store};
@@ -43,7 +42,7 @@ use super::keys::Keys;
 use super::reach::Reached;
 use super::source::NamesSource;
 
-fn own_str<'a>(s: &str, alloc: Alloc<'a>) -> String {
+fn own_str<'a>(s: &str, _alloc: Alloc<'a>) -> String {
     String::from(s)
 }
 
@@ -58,11 +57,11 @@ pub(crate) fn format_refused<'a>(why: &ExportRefused, alloc: Alloc<'a>) -> Strin
 
 /// A foreign-block fn declaration eligible for same-program Rust export binding.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Declared {
-    pub lib: LibKey,
-    pub symbol: String,
-    pub params: usize,
-    pub c_variadic: bool,
+pub(crate) struct Declared {
+    pub(crate) lib: LibKey,
+    pub(crate) symbol: String,
+    pub(crate) params: usize,
+    pub(crate) c_variadic: bool,
 }
 
 /// Why a same-program export binding failed.
@@ -85,7 +84,7 @@ pub enum ExportRefused {
 
 impl ExportRefused {
     /// The refusal's class, for a survey's grouping.
-    pub fn class(&self) -> &'static str {
+    pub(crate) fn class(&self) -> &'static str {
         match self {
             ExportRefused::DefinedTwice { .. } => "an exported symbol defined twice in the program's linked crates",
             ExportRefused::Attrs { .. } => "a `#[no_mangle]`/`#[export_name]` or `#[link_name]` fn whose attributes do not read",
@@ -173,7 +172,7 @@ fn read_decl_attrs<'n, 'a, S: NamesSource<'n>>(
 ///
 /// Declarations handled by `llvm_intrinsic`, `panic_entry`, `alloc_shim`, `internal_symbol`, or
 /// `#[rustc_intrinsic]` return `Ok(None)`.
-pub fn declares<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn declares<'n, 'a, S: NamesSource<'n>>(
     names: S,
     store: &Store<'n>,
     key: ItemKey,
@@ -335,7 +334,7 @@ fn exports_symbol<'n, 'a, S: NamesSource<'n>>(
 }
 
 /// Computes the sorted, deduplicated non-proc-macro linked crate indices for `roots`.
-pub fn linked_crates<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn linked_crates<'n, 'a, S: NamesSource<'n>>(
     names: S,
     roots: &[usize],
     symbol: &str,
@@ -455,7 +454,7 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
 /// through to `FnKind::Foreign` / `dlsym`), `Ok(Some(key))` when uniquely defined, and
 /// `Err(ExportRefused::DefinedTwice { .. })` when two or more definitions match in the winning
 /// tier.
-pub fn definition_in<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn definition_in<'n, 'a, S: NamesSource<'n>>(
     names: S,
     crates: &[usize],
     override_crates: &[usize],
@@ -490,7 +489,7 @@ pub fn definition<'n, 'a, S: NamesSource<'n>>(
 }
 
 /// Resolves a declared foreign fn to its same-program Rust export's checker key, if any.
-pub fn bound<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn bound<'n, 'a, S: NamesSource<'n>>(
     names: S,
     keys: &Keys,
     roots: &[usize],
@@ -506,7 +505,7 @@ pub fn bound<'n, 'a, S: NamesSource<'n>>(
 
 /// Resolves a declared foreign fn using precomputed `crates` and optional `override_crates`,
 /// returning its checker key if any.
-pub fn bound_in<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn bound_in<'n, 'a, S: NamesSource<'n>>(
     names: S,
     keys: &Keys,
     crates: &[usize],
@@ -564,7 +563,7 @@ fn failed(why: &ExportRefused, alloc: Alloc<'_>) -> Reached {
 /// `extern` declaration bound to a same-program Rust export: `Some((Reached::NoBody, Some(def)))`
 /// (queueing `def` as its callee), `Some((Reached::Failed { .. }, None))` on refusal, or `None`
 /// when `k` is not bound to a same-program Rust export (staying an external C symbol).
-pub fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: Alloc<'_>) -> Option<(Reached, Option<ItemKey>)> {
+pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: Alloc<'_>) -> Option<(Reached, Option<ItemKey>)> {
     let d = match declares(r.names, r.store, k, alloc) {
         Ok(None) => return None,
         Err(why) => return Some((failed(&why, alloc), None)),

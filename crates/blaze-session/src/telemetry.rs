@@ -13,9 +13,9 @@ use parking_lot::Mutex;
 use std::time::Instant;
 
 /// Single-core stall duration threshold (1.0 second).
-pub const SINGLE_CORE_STALL_NS: u64 = 1_000_000_000;
+pub(crate) const SINGLE_CORE_STALL_NS: u64 = 1_000_000_000;
 /// Single-core stall share denominator: `stall_ns * 4 > elapsed_ns` (`> 25%` of total elapsed).
-pub const SINGLE_CORE_STALL_SHARE_DEN: u64 = 4;
+pub(crate) const SINGLE_CORE_STALL_SHARE_DEN: u64 = 4;
 
 /// Maximum UTF-8 bytes kept in a fixed stack [`SpanLabel`].
 const SPAN_LABEL_BYTES: usize = 64;
@@ -23,7 +23,7 @@ const SPAN_LABEL_BYTES: usize = 64;
 /// Zero-allocation stack string for active span / top-offender names in live heartbeats,
 /// `.blaze/profile.txt`, and `--stats`.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct SpanLabel {
+pub(crate) struct SpanLabel {
     bytes: [u8; SPAN_LABEL_BYTES],
     len: u8,
 }
@@ -32,9 +32,9 @@ pub struct SpanLabel {
 const _: () = assert!(core::mem::size_of::<SpanLabel>() == 65);
 
 impl SpanLabel {
-    pub const EMPTY: Self = Self { bytes: [0u8; SPAN_LABEL_BYTES], len: 0 };
+    pub(crate) const EMPTY: Self = Self { bytes: [0u8; SPAN_LABEL_BYTES], len: 0 };
 
-    pub fn of(text: &str) -> Self {
+    pub(crate) fn of(text: &str) -> Self {
         let mut out = Self::EMPTY;
         if out.write_str(text).is_err() {
             return Self::EMPTY;
@@ -43,7 +43,7 @@ impl SpanLabel {
     }
 
     #[inline]
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         match self.bytes.get(..usize::from(self.len)).map(core::str::from_utf8) {
             Some(Ok(label)) => label,
             Some(Err(_)) | None => "<invalid span>",
@@ -51,7 +51,7 @@ impl SpanLabel {
     }
 
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0
     }
 }
@@ -88,7 +88,7 @@ impl fmt::Write for SpanLabel {
 /// and `--stats`.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 #[repr(u8)]
-pub enum BuildPhase {
+pub(crate) enum BuildPhase {
     #[default]
     Idle = 0,
     Check = 1,
@@ -99,10 +99,9 @@ pub enum BuildPhase {
 }
 
 impl BuildPhase {
-    pub const COUNT: usize = 6;
 
     #[inline]
-    pub const fn from_u8(raw: u8) -> Self {
+    pub(crate) const fn from_u8(raw: u8) -> Self {
         match raw {
             1 => Self::Check,
             2 => Self::Opt,
@@ -126,12 +125,12 @@ impl BuildPhase {
     }
 
     #[inline]
-    pub const fn index(self) -> usize {
-        (self.byte() as usize)
+    pub(crate) const fn index(self) -> usize {
+        self.byte() as usize
     }
 
     #[inline]
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Idle => "idle",
             Self::Check => "check",
@@ -143,7 +142,7 @@ impl BuildPhase {
     }
 
     /// Classifies a build status stage/verb string into its canonical [`BuildPhase`].
-    pub fn from_stage_word(word: &str) -> Self {
+    pub(crate) fn from_stage_word(word: &str) -> Self {
         match word {
             "checking" | "check" | "crates" | "roots" | "body_ids" | "loading" => Self::Check,
             "optimizing" | "lto" | "opt" => Self::Opt,
@@ -158,32 +157,32 @@ impl BuildPhase {
 /// Immutable point-in-time snapshot of [`BuildTelemetry`] for formatting heartbeats,
 /// `.blaze/profile.txt`, and `--stats`.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct PhaseSnapshot {
-    pub done: u64,
-    pub total: u64,
-    pub check_ns: u64,
-    pub opt_ns: u64,
-    pub codegen_ns: u64,
+pub(crate) struct PhaseSnapshot {
+    pub(crate) done: u64,
+    pub(crate) total: u64,
+    pub(crate) check_ns: u64,
+    pub(crate) opt_ns: u64,
+    pub(crate) codegen_ns: u64,
     /// Process-wide Fast AArch64 attempts during this interval, including retries.
     /// AIR/direct ISel successes bypass TPDE entirely and count in neither bucket.
-    pub tpde_stream_hits: usize,
-    pub tpde_stream_misses: usize,
-    pub commit_ns: u64,
-    pub link_ns: u64,
-    pub check_workers: u32,
-    pub opt_workers: u32,
-    pub codegen_workers: u32,
-    pub commit_workers: u32,
-    pub link_workers: u32,
-    pub active_phase: BuildPhase,
-    pub active_workers: u32,
-    pub active_phase_elapsed_ns: u64,
-    pub active_span: SpanLabel,
-    pub stall_phase: BuildPhase,
-    pub stall_span: SpanLabel,
-    pub stall_ns: u64,
-    pub rss_bytes: u64,
-    pub elapsed_ns: u64,
+    pub(crate) tpde_stream_hits: usize,
+    pub(crate) tpde_stream_misses: usize,
+    pub(crate) commit_ns: u64,
+    pub(crate) link_ns: u64,
+    pub(crate) check_workers: u32,
+    pub(crate) opt_workers: u32,
+    pub(crate) codegen_workers: u32,
+    pub(crate) commit_workers: u32,
+    pub(crate) link_workers: u32,
+    pub(crate) active_phase: BuildPhase,
+    pub(crate) active_workers: u32,
+    pub(crate) active_phase_elapsed_ns: u64,
+    pub(crate) active_span: SpanLabel,
+    pub(crate) stall_phase: BuildPhase,
+    pub(crate) stall_span: SpanLabel,
+    pub(crate) stall_ns: u64,
+    pub(crate) rss_bytes: u64,
+    pub(crate) elapsed_ns: u64,
 }
 
 // 13 words, six u32 counters, two u8 phases and two 65-byte labels, rounded to eight.
@@ -205,7 +204,7 @@ impl PhaseSnapshot {
     /// - Either the currently active phase has `active_workers <= 1` and its continuous duration
     ///   exceeds `1.0s` OR `> 25%` of total elapsed time;
     /// - Or the longest completed single-core interval exceeded either threshold.
-    pub fn active_1c_stall(&self) -> Option<(BuildPhase, SpanLabel, u64)> {
+    pub(crate) fn active_1c_stall(&self) -> Option<(BuildPhase, SpanLabel, u64)> {
         if self.active_phase != BuildPhase::Idle && self.active_workers <= 1 {
             let live_ns = self.active_phase_elapsed_ns;
             let over_sec = live_ns > SINGLE_CORE_STALL_NS;
@@ -238,7 +237,7 @@ impl PhaseSnapshot {
     }
 
     /// Returns `true` iff any phase counter recorded non-zero time or progress.
-    pub fn has_activity(&self) -> bool {
+    pub(crate) fn has_activity(&self) -> bool {
         (self.check_ns | self.opt_ns | self.codegen_ns | self.commit_ns | self.link_ns | self.total)
             != 0
             || self.tpde_stream_hits != 0
@@ -326,14 +325,14 @@ impl PhaseState {
 
 /// Shared phase counters. Sample the live clock under the same lock as the
 /// transition so two concurrent writers cannot apply timestamps in reverse.
-pub struct BuildTelemetry {
+pub(crate) struct BuildTelemetry {
     began: Instant,
     tpde_start: TpdeStreamStats,
     state: Mutex<PhaseState>,
 }
 
 impl BuildTelemetry {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             began: Instant::now(),
             tpde_start: tpde_stream_stats(),
@@ -342,22 +341,23 @@ impl BuildTelemetry {
     }
 
     #[inline]
-    pub fn now_ns(&self) -> u64 {
+    pub(crate) fn now_ns(&self) -> u64 {
         let dur = self.began.elapsed();
         u64::try_from(dur.as_nanos()).unwrap_or(u64::MAX)
     }
 
-    pub fn set_progress(&self, done: u64, total: u64) {
+    pub(crate) fn set_progress(&self, done: u64, total: u64) {
         let mut state = self.state.lock();
         state.totals.done = done;
         state.totals.total = total;
     }
 
-    pub fn set_active(&self, phase: BuildPhase, workers: u32, span: &str) {
+    pub(crate) fn set_active(&self, phase: BuildPhase, workers: u32, span: &str) {
         self.state.lock().update(phase, workers, span, self.now_ns());
     }
 
-    pub fn set_active_at(&self, phase: BuildPhase, workers: u32, span: &str, now_ns: u64) {
+    #[cfg(test)]
+    pub(crate) fn set_active_at(&self, phase: BuildPhase, workers: u32, span: &str, now_ns: u64) {
         self.state.lock().update(phase, workers, span, now_ns);
     }
 
@@ -365,21 +365,22 @@ impl BuildTelemetry {
         state.snapshot(now_ns).with_tpde_interval(self.tpde_start, tpde_stream_stats())
     }
 
+    #[cfg(test)]
     /// Captures a consistent snapshot at a supplied time and resident size.
-    pub fn snapshot_at(&self, now_ns: u64, rss_bytes: u64) -> PhaseSnapshot {
+    pub(crate) fn snapshot_at(&self, now_ns: u64, rss_bytes: u64) -> PhaseSnapshot {
         let mut snapshot = self.capture(&self.state.lock(), now_ns);
         snapshot.rss_bytes = rss_bytes;
         snapshot
     }
 
-    pub fn snapshot_live(&self) -> PhaseSnapshot {
+    pub(crate) fn snapshot_live(&self) -> PhaseSnapshot {
         let mut snapshot = self.capture(&self.state.lock(), self.now_ns());
         snapshot.rss_bytes = live_rss_bytes();
         snapshot
     }
 
     /// Fold the final interval and copy the closing counters atomically.
-    pub fn finish_snapshot(&self) -> PhaseSnapshot {
+    pub(crate) fn finish_snapshot(&self) -> PhaseSnapshot {
         let mut snapshot = {
             let mut state = self.state.lock();
             let now = self.now_ns();
@@ -399,7 +400,7 @@ impl Default for BuildTelemetry {
 }
 
 /// Current process footprint, or committed resident regions when unavailable.
-pub fn live_rss_bytes() -> u64 {
+pub(crate) fn live_rss_bytes() -> u64 {
     match blaze_mem::tag::resident() {
         Some(0) | None => blaze_mem::tag::snapshot().resident_committed(),
         Some(bytes) => bytes,
@@ -417,12 +418,12 @@ static ACTIVE_BUILD_TELEMETRY: CachePadded<Mutex<Vec<Arc<Registration>>>> =
 
 /// Each installation has its own identity, even for repeated installs of the
 /// same build. Dropping an older guard never restores a stale registration.
-pub struct ActiveTelemetryGuard {
+pub(crate) struct ActiveTelemetryGuard {
     registration: Arc<Registration>,
 }
 
 impl ActiveTelemetryGuard {
-    pub fn install(telemetry: Arc<BuildTelemetry>) -> Self {
+    pub(crate) fn install(telemetry: Arc<BuildTelemetry>) -> Self {
         let registration = Arc::new(Registration { thread: thread::current().id(), telemetry });
         let mut active = ACTIVE_BUILD_TELEMETRY.lock();
         active.push(Arc::clone(&registration));
@@ -451,20 +452,20 @@ fn current_telemetry() -> Option<Arc<BuildTelemetry>> {
     Some(Arc::clone(&entry.telemetry))
 }
 
-pub fn active_telemetry_snapshot() -> Option<PhaseSnapshot> {
+pub(crate) fn active_telemetry_snapshot() -> Option<PhaseSnapshot> {
     current_telemetry().map(|t| t.snapshot_live())
 }
 
 /// Restores the newest surviving scope when the active scope exits.
-pub struct ActivePhaseGuard {
+pub(crate) struct ActivePhaseGuard {
     inner: Option<(Arc<BuildTelemetry>, Arc<()>)>,
 }
 
 impl ActivePhaseGuard {
-    pub const NONE: Self = Self { inner: None };
+    pub(crate) const NONE: Self = Self { inner: None };
 }
 
-pub fn enter_active_phase(phase: BuildPhase, workers: u32, span: &str) -> ActivePhaseGuard {
+pub(crate) fn enter_active_phase(phase: BuildPhase, workers: u32, span: &str) -> ActivePhaseGuard {
     let Some(telemetry) = current_telemetry() else {
         return ActivePhaseGuard::NONE;
     };
@@ -512,6 +513,7 @@ fn write_compact_secs(out: &mut impl fmt::Write, ns: u64) -> fmt::Result {
     write!(out, "{}.{}s", tenths / 10, tenths % 10)
 }
 
+#[cfg(test)]
 /// Formats bytes as compact GiB (`1.8G`) when `>= 1024 MiB`, else MiB (`512M`).
 fn write_compact_rss(out: &mut impl fmt::Write, bytes: u64) -> fmt::Result {
     const GIB: u64 = 1024 * 1024 * 1024;
@@ -525,6 +527,7 @@ fn write_compact_rss(out: &mut impl fmt::Write, bytes: u64) -> fmt::Result {
     }
 }
 
+#[cfg(test)]
 fn write_phase_bucket(out: &mut impl fmt::Write, name: &str, ns: u64, workers: u32) -> fmt::Result {
     write!(out, "{name} ")?;
     write_compact_secs(out, ns)?;
@@ -534,11 +537,12 @@ fn write_phase_bucket(out: &mut impl fmt::Write, name: &str, ns: u64, workers: u
     Ok(())
 }
 
+#[cfg(test)]
 /// Formats the crisp single-line 2-second live heartbeat:
 /// `blaze build: 1234/4000 | check 0.4s | opt 1.2s (16c) | codegen 2.8s (16c) | commit 0.02s (1c) | link 0.0s | 1.8G`
 /// plus ` 🚨 1c-stall: <phase>/<span_name> (<secs>s)` whenever a single-core phase runs `> 1.0s`
 /// or accounts for `> 25%` of total elapsed time.
-pub fn format_heartbeat_line(snap: &PhaseSnapshot, out: &mut impl fmt::Write) -> fmt::Result {
+pub(crate) fn format_heartbeat_line(snap: &PhaseSnapshot, out: &mut impl fmt::Write) -> fmt::Result {
     out.write_str("blaze build: ")?;
     if snap.total > 0 {
         write!(out, "{}/{}", snap.done, snap.total)?;
@@ -566,7 +570,7 @@ pub fn format_heartbeat_line(snap: &PhaseSnapshot, out: &mut impl fmt::Write) ->
 }
 
 /// Formats the structured phase counter summary line for `.blaze/profile.txt` and `--stats`.
-pub fn format_profile_phase_line(
+pub(crate) fn format_profile_phase_line(
     snap: &PhaseSnapshot,
     prefix: &str,
     out: &mut impl fmt::Write,

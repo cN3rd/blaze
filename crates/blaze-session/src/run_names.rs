@@ -47,6 +47,7 @@ use crate::body_types::{Kept, PackHome, SharedTrees, SyncLazyTrees, SyncPackDirs
 use crate::engine_records::{EngineRecords, ReadCounts, ReadError};
 use crate::front_load::{CrateRecords, StoreLoad};
 use crate::job_texts::{JobTexts, Packs};
+#[cfg(test)]
 use crate::proc_runner::ProcRunner;
 use crate::store::{SharedSnapshot, Store, StoreSnapshot};
 
@@ -86,6 +87,7 @@ pub(crate) enum NamesError {
 }
 
 
+#[cfg(test)]
 /// THE ONE WAY names records are made (rule 30): over `crates` in reader order (the owner at 0),
 /// each crate a proc-macro caller by its place and its items record's edition, the texts served
 /// from the checkout at `root`, the list's `packs` (opened before, or each at its first read:
@@ -166,6 +168,7 @@ impl<'n> ScopeCrates<'_, 'n> {
     }
 }
 
+#[cfg(test)]
 /// [`names_records_with_snapshot`] over either source of crates ([`ScopeCrates`]). On
 /// [`ScopeCrates::ByNeed`], only the owner is listed as a caller at setup. Every crate after it
 /// is a proc-macro caller too: its edition is read from its records, opened at its first call
@@ -941,6 +944,7 @@ pub(crate) struct MemberUnitIndex<'k, 'a> {
     by_sig: Guarded<'a, Map<MemberUnitSig<'k>, MemberRowSlot, foldhash::fast::FixedState>>,
 }
 
+#[cfg(test)]
 pub(crate) fn unit_member_sig<'a>(unit: &'a blaze_unit_graph::Unit<'_>) -> Option<MemberUnitSig<'a>> {
     if unit.for_host || matches!(unit.kind, blaze_unit_graph::UnitKind::BuildScript) {
         return None;
@@ -1011,11 +1015,8 @@ fn list_member_sig<'a>(list: &'a CrateList<'_>, r: usize) -> Option<MemberUnitSi
 }
 
 impl<'k, 'a> MemberUnitIndex<'k, 'a> {
-    pub(crate) fn build(units: &'k [blaze_unit_graph::Unit<'_>], list: &'k CrateList<'_>, alloc: Alloc<'a>) -> Self {
-        let rows = (0..CrateGraph::len(list)).filter_map(|r| list_member_sig(list, r).map(|sig| (r, sig)));
-        Self::build_from_rows(units, rows, CrateGraph::len(list), alloc)
-    }
 
+    #[cfg(test)]
     pub(crate) fn build_from_rows(
         units: &'k [blaze_unit_graph::Unit<'_>],
         rows: impl IntoIterator<Item = (usize, MemberUnitSig<'k>)>,
@@ -1045,6 +1046,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
         Self { unit_counts, by_sig }
     }
 
+    #[cfg(test)]
     pub(crate) fn resolve(&self, unit: &'k blaze_unit_graph::Unit<'_>) -> Option<usize> {
         let sig = unit_member_sig(unit)?;
         if self.unit_counts.0.get(&sig).copied() != Some(1) {
@@ -1213,26 +1215,6 @@ fn main_test(
         }
     }
     Err(RunNamesError::TestTarget { package, crate_name, why: "the harnessless target has no main function in its crate root" })
-}
-
-/// The test suites of `selected` over the engine's stored answer (engine_start.rs `run_tests`):
-/// every row is the answer's ([`FromEngine`]), so nothing is put at a certificate and nothing is
-/// asked again. The rows cover all the answer's crates, independent of the selection; the
-/// separate graph map binds each Cargo unit number to its row of this exact crate list.
-#[expect(clippy::too_many_arguments, reason = "the start's edge: each argument one thing it holds")]
-pub(crate) fn found_tests_answered<'s, 'f: 's, 'm: 's>(
-    root: &Path,
-    answered: &dyn Answered,
-    store: &mut dyn Store<'m>,
-    facts: &mut crate::work::Facts<'f, impl crate::sweep::Stamps>,
-    read: &mut EngineRecords<'m>,
-    selected: &[&str],
-    bin: Option<&str>,
-    heap: &'static blaze_own::Heap,
-    frame: &'f Frame,
-) -> Result<TestInventory<'s>, RunNamesError> {
-    let (inventory, _) = found_tests_answered_cached(root, answered, store, facts, read, selected, bin, &[], None, heap, frame)?;
-    Ok(inventory)
 }
 
 /// [`found_tests_answered`] using an optional 16-byte-aligned `BZTI` delta cache (`prev_cache`)
@@ -1606,27 +1588,6 @@ pub(crate) fn found_answered<'m>(
     Ok(Found::Walked(program, run_snapshot(store)?))
 }
 
-/// The names records of `found` (the lazy parent's `names` closure, called at most once): for a
-/// suite's rows the program's crates are found from them first ([`program_of`] over [`Stood`]).
-#[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
-pub(crate) fn names_of<'n, 'm: 'n>(
-    root: &'n Path,
-    found: &'n Found<'_>,
-    owner: Owner,
-    store: &mut dyn Store<'m>,
-    kept: &mut Kept,
-    read: &mut EngineRecords<'m>,
-    env: &'n crate::fetch::FetchEnv<'_>,
-    dirs: &'n SyncPackDirs,
-    procs: crate::job_texts::Procs<'n>,
-    seen: &'n TreesSeen,
-    frame: &'n Frame,
-    heap: &'static blaze_own::Heap,
-) -> Result<NamesRecords<'n>, RunNamesError> {
-    let crates = crates_of(found, owner, store, kept, read, env, dirs, frame, heap)?;
-    Ok(names_in(root, crates, procs, seen, None, frame)?)
-}
-
 /// [`names_of`], opening every dependency crate past the owner on demand through `by_need`
 /// (`front_load::ScopeRecords`, rule 77) instead of eagerly reading and mapping every crate in
 /// the check scope upfront.
@@ -1990,11 +1951,11 @@ mod delta_tests {
     use blaze_drive::Key;
     use blaze_id::CrateItemKey;
     use blaze_ids::ContentId;
-    use blaze_own::cap::Vec;
+
     use blaze_scope::tests_record::TestsRecord;
 
     use super::{TEST_INVENTORY_MAGIC, TEST_INVENTORY_VERSION, TestsDeltaCache};
-    use crate::guarded::{Scratch, guard};
+    use crate::guarded::Scratch;
 
     /// Builds a valid 67-byte `BZTS` record (64-byte header + 3-byte strings tail, intentionally
     /// non-16-byte-multiple so inter-entry 16-byte padding in `BZTI` is exercised).

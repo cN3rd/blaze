@@ -1,6 +1,6 @@
 use super::{AnswerDisposition, CertificateRenewals, CommandStore, ContentId, CxPar, Facts, Home, HomeRoot, Key, Settings, Store, commit_answer, default_local_durability, plain_place};
 use blaze_cas::plain::{CommitDurability, Par as _, Serial};
-use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
+use blaze_keyed::kind::{Namespace, ReservedTag};
 
 fn home() -> (tempfile::TempDir, Home) {
     let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("home");

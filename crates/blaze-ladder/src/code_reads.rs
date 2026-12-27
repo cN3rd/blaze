@@ -95,13 +95,13 @@ const KIND: Field = Field::new(1);
 const VALUE: Field = Field::new(2);
 
 /// Maximum canonical definitions in a term, also bounding its active DFS path.
-pub const TERM_NODES: usize = 1 << 16;
+pub(crate) const TERM_NODES: usize = 1 << 16;
 
 /// Maximum child slots across distinct reachable handles, counting repeated edges.
-pub const TERM_EDGES: usize = 1 << 20;
+pub(crate) const TERM_EDGES: usize = 1 << 20;
 
 /// The most questions one build may log.
-pub const READS_CAP: usize = 1 << 20;
+pub(crate) const READS_CAP: usize = 1 << 20;
 
 /// What a row asked (the module doc's list). The byte is the question's first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -214,7 +214,7 @@ impl ReadKind {
         Self::ALL.get(usize::from(byte.checked_sub(1)?)).copied()
     }
 
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             ReadKind::Adt => "an ADT's definition",
             ReadKind::Repr => "an ADT's repr",
@@ -354,7 +354,7 @@ impl<'a> ReadLog<'a> {
     }
 
     /// Forgets every question: the log is the next build's.
-    pub fn clear(&self) {
+    pub(crate) fn clear(&self) {
         let mut buf = self.buf.borrow_mut();
         buf.asked.clear();
         buf.args.clear();
@@ -362,11 +362,11 @@ impl<'a> ReadLog<'a> {
     }
 
     /// The count of questions logged.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.buf.borrow().asked.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
@@ -405,7 +405,7 @@ impl<'a> ReadLog<'a> {
     /// answer the build acts on, the language's `Clone` shims); each other refusal by its kind
     /// ([`Read::Refused`]), never digested as "no impl"; and a question the world has no answer
     /// to yet (`Missing`) is a need ([`ReadsError::Unmade`]), no digest at all.
-    pub fn ask_resolve(&self, called: Instance, resolved: Result<(ItemKey, List), ResolveError>, ground: PTys<'_>, scratch: Alloc<'_>) {
+    pub(crate) fn ask_resolve(&self, called: Instance, resolved: Result<(ItemKey, List), ResolveError>, ground: PTys<'_>, scratch: Alloc<'_>) {
         let kind = ReadKind::Resolve;
         let args = match ground.list(called.args) {
             Ok(it) => it,
@@ -430,7 +430,7 @@ impl<'a> ReadLog<'a> {
 
     /// Static `item`'s C symbol as the front end answered it (`None`: no `extern` block
     /// declares it, so it has a record of its own).
-    pub fn ask_foreign_static(&self, item: ItemKey, c_name: Option<&str>) {
+    pub(crate) fn ask_foreign_static(&self, item: ItemKey, c_name: Option<&str>) {
         self.ask(ReadKind::ForeignStatic, item, 0, &[], Ok(answer(ReadKind::ForeignStatic, &c_name)));
     }
 
@@ -441,13 +441,13 @@ impl<'a> ReadLog<'a> {
 
     /// Coroutine `ordinal` of `owner` at `args` laid out in full as `laid` digests it
     /// ([`laid_answer`]): the coroutine a part's entry was built into ([`ReadKind::Laid`]).
-    pub fn ask_laid(&self, owner: ItemKey, ordinal: u32, args: &[PTy], laid: ContentId) {
+    pub(crate) fn ask_laid(&self, owner: ItemKey, ordinal: u32, args: &[PTy], laid: ContentId) {
         self.ask(ReadKind::Laid, owner, u64::from(ordinal), args, Ok(laid));
     }
 
     /// Canonicalized generic callee `item`'s trivia-free body text & resolved signature digest
     /// (`front2::poly_canon::poly_body_text_digest`, [`ReadKind::PolyBodyText`]).
-    pub fn ask_poly_body_text(&self, item: ItemKey, digest: Option<ContentId>) {
+    pub(crate) fn ask_poly_body_text(&self, item: ItemKey, digest: Option<ContentId>) {
         self.ask(ReadKind::PolyBodyText, item, 0, &[], Ok(answer(ReadKind::PolyBodyText, &digest)));
     }
 
@@ -455,7 +455,7 @@ impl<'a> ReadLog<'a> {
     /// its stop if it stopped: a coroutine's build is logged apart (run/lay_states.rs
     /// `build_laid`, once for its three functions), and each part's make takes its rows into
     /// its own read list.
-    pub fn absorb(&self, other: &ReadLog<'_>) {
+    pub(crate) fn absorb(&self, other: &ReadLog<'_>) {
         // The sealed list already includes these rows. Borrowing the same
         // buffer for reading and appending would conflict.
         if core::ptr::eq(&self.stopped, &other.stopped) {
@@ -543,19 +543,15 @@ pub struct ReadList {
 impl<'a> ReadList {
     /// No row: an entry made from no text (the thread-local getter and ender, a builtins
     /// shim) reads nothing beyond its key.
-    pub fn empty(alloc: Alloc<'a>) -> ReadList {
+    pub(crate) fn empty(_alloc: Alloc<'a>) -> ReadList {
         ReadList {
             bytes: CapVec::new(),
             rows: CapVec::new(),
         }
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.rows.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
     }
 
     /// Each row, in order.
@@ -1081,7 +1077,7 @@ fn finished(filled: Result<&mut KeyWriter, Never>) -> ContentId {
 /// its flow's saved locals take, its tag's niche, and each saved local's identity, offset,
 /// size and drop flag (sorted by identity: run/lay_states.rs `lay_one`). What a part's code
 /// was built into, so two lays equal here build equal parts.
-pub fn laid_answer(laid: &LaidState, names: &[StateName]) -> ContentId {
+pub(crate) fn laid_answer(laid: &LaidState, names: &[StateName]) -> ContentId {
     let mut key = KeyWriter::new(&ANSWER);
     key.field(KIND, &ReadKind::Laid);
     let filled = key.field_with(VALUE, |w| {
@@ -1162,13 +1158,13 @@ fn static_answer(answer: Option<StaticItem>) -> ContentId {
 
 /// The world handed to the builder, recorded ([`ReadLog`]; the module doc says which methods
 /// are). `'a` is the log's allocator's ([`ReadLog`]).
-pub struct Recorded<'w, 'a> {
+pub(crate) struct Recorded<'w, 'a> {
     world: &'w dyn Adts,
     log: &'w ReadLog<'a>,
 }
 
 impl<'w, 'a> Recorded<'w, 'a> {
-    pub fn new(world: &'w dyn Adts, log: &'w ReadLog<'a>) -> Recorded<'w, 'a> {
+    pub(crate) fn new(world: &'w dyn Adts, log: &'w ReadLog<'a>) -> Recorded<'w, 'a> {
         Recorded { world, log }
     }
 
@@ -1572,7 +1568,7 @@ pub enum Verdict {
 /// The questions of a read list that are not `Adts` questions, answered by the walk's front
 /// end as the build asked them: a call's instance (`Resolve`) and the C symbols
 /// (`ForeignStatic`, `ForeignFn`).
-pub trait Beyond {
+pub(crate) trait Beyond {
     /// The instance a call of `item` at `args` runs, or the front end's refusal as it gave it
     /// (logged by [`ReadLog::ask_resolve`], which digests each refusal by its class).
     fn resolve(&mut self, item: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError>;
@@ -1617,32 +1613,24 @@ impl Eq for AnswerQuestion {}
 /// The answers one run found holding, keyed by their question bytes. A question many entries
 /// ask (one ADT every instance over it lays out) is asked of the front end once a run. Only
 /// an answer equal to a stored row's is kept: a run's facts do not move under it.
-pub struct Answers<'a> {
+pub(crate) struct Answers<'a> {
     rows: Covariant<'a, hashbrown::HashMap<AnswerQuestion, ContentId, foldhash::fast::FixedState>>,
 }
 
 impl<'a> Answers<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Answers<'a> {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> Answers<'a> {
         Answers {
             rows: Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         }
     }
 
-    pub fn len(&self) -> usize {
-        self.rows.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-
-    pub fn get(&self, question: &[u8]) -> Option<ContentId> {
+    pub(crate) fn get(&self, question: &[u8]) -> Option<ContentId> {
         self.rows.get().0.get(question).copied()
     }
 
-    pub fn keep(&mut self, question: &[u8], answer: ContentId) {
+    pub(crate) fn keep(&mut self, question: &[u8], answer: ContentId) {
         if !self.rows.contains_key(question) {
-            let alloc = self.rows.get().1;
+            let _alloc = self.rows.get().1;
             {
                 let key = AnswerQuestion(<[_]>::to_vec(question));
                 self.rows.insert(key, answer);
@@ -1653,13 +1641,13 @@ impl<'a> Answers<'a> {
 
 /// Checks a stored read-list row's kind byte and 8-byte scalar prefix without decoding its
 /// instance name, returning its [`ReadKind`].
-pub fn valid_question_head(bytes: &[u8]) -> Result<ReadKind, ReadsError> {
+pub(crate) fn valid_question_head(bytes: &[u8]) -> Result<ReadKind, ReadsError> {
     question_head(bytes).map(|(kind, _, _)| kind)
 }
 
 /// A stored row's question read back: its kind, its scalar (a variant, a name, an expression),
 /// and its item and arguments decoded into `ground`. The one reader of a row's bytes.
-pub fn question(bytes: &[u8], ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<(ReadKind, u64, ItemKey, List), ReadsError> {
+pub(crate) fn question(bytes: &[u8], ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<(ReadKind, u64, ItemKey, List), ReadsError> {
     let (kind, extra, name) = question_head(bytes)?;
     let (item, list) = decode_instance(name, ground, scratch).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
     Ok((kind, extra, item, list))
@@ -1676,12 +1664,12 @@ fn question_head(bytes: &[u8]) -> Result<(ReadKind, u64, &[u8]), ReadsError> {
 
 /// What one verification did ([`verify_today`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Verified {
-    pub verdict: Verdict,
+pub(crate) struct Verified {
+    pub(crate) verdict: Verdict,
     /// Rows asked of the front end.
-    pub asked: u32,
+    pub(crate) asked: u32,
     /// Rows answered by [`Answers`], asked of no one.
-    pub known: u32,
+    pub(crate) known: u32,
 }
 
 /// Asks each row of the read list again through `world` (the same world the build is
@@ -1698,7 +1686,7 @@ pub struct Verified {
 /// kinds whose answers are valid before the other rows' unmade facts are filled in.
 /// `newly_kept` receives only rows newly added to `known`.
 #[expect(clippy::too_many_arguments, reason = "verification takes a read cursor, today's facts, and explicit scratch")]
-pub fn verify_today<'r>(
+pub(crate) fn verify_today<'r>(
     rows: ReadRows<'r>,
     world: &dyn Adts,
     beyond: &mut dyn Beyond,
@@ -1922,7 +1910,7 @@ pub fn verify_today<'r>(
 /// `Resolve` row as that walk resolves a call; a C symbol's row does not hold
 /// ([`ReadsError::Unanswered`]: that walk records none). Stops at the first row answered
 /// otherwise; nothing is kept between entries.
-pub fn verify(
+pub(crate) fn verify(
     entry: &EntryView<'_>,
     world: &dyn Adts,
     resolve: &mut dyn FnMut(ItemKey, List, &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError>,

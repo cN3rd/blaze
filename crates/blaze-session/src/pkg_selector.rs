@@ -94,7 +94,7 @@ fn workspace_paths(
 }
 
 /// Resolves a manifest path relative to its directory and refuses paths outside the checkout.
-fn resolve_dir(base: &str, path: &str, alloc: Alloc<'static>) -> Option<Text> {
+fn resolve_dir(base: &str, path: &str, _alloc: Alloc<'static>) -> Option<Text> {
     if path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') || path.contains(['\\', '\0']) {
         return None;
     }
@@ -215,7 +215,7 @@ impl WorkspaceGraph {
         changed
     }
 
-    fn empty_set(&self, alloc: Alloc<'static>) -> PackageSet {
+    fn empty_set(&self, _alloc: Alloc<'static>) -> PackageSet {
         Vec::from_iter(core::iter::repeat_n(false, self.packages.len()))
     }
 
@@ -713,7 +713,7 @@ fn add_member_dir(
     indices: &mut Map<Text, usize, foldhash::fast::FixedState>,
     dir: Text,
     required: bool,
-    alloc: Alloc<'static>,
+    _alloc: Alloc<'static>,
 ) -> Result<(), CliError> {
     if dir.is_empty() {
         return Ok(());
@@ -770,7 +770,7 @@ impl MemberPattern {
         &self,
         root: &Path,
         tree: Option<&SourceTree>,
-        alloc: Alloc<'static>,
+        _alloc: Alloc<'static>,
     ) -> Result<Vec<Text>, CliError> {
         let mut dirs = Vec::new();
         dirs.push(String::new());

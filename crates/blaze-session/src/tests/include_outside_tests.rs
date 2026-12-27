@@ -9,7 +9,7 @@
 //! The crates are `#![no_core]` and declare `include_str!` as core does, so the names step
 //! expands the calls (statement calls in a body, where tempo's are).
 
-use super::{Checked, View, check_opts, fix};
+use super::{Checked, View};
 use super::engine_check_tests::{self, TestWorld, check_world as check, stdout, write};
 
 #[derive(Clone, Copy)]

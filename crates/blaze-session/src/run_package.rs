@@ -64,21 +64,21 @@ const MANIFEST: &str = "Cargo.toml";
 /// What the command line asks of the choice: `-p <name>` and `--bin <name>`, each optional,
 /// and the member's folder the command was given.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Select<'a> {
+pub(crate) struct Select<'a> {
     /// The last `-p`: the package `run` runs.
-    pub package: Option<&'a str>,
-    pub bin: Option<&'a str>,
+    pub(crate) package: Option<&'a str>,
+    pub(crate) bin: Option<&'a str>,
     /// Every `-p`, in the order given: `test` selects them all; `run` refuses more than one
     /// ([`PickError::SeveralPackages`]).
-    pub test_packages: &'a [&'a str],
+    pub(crate) test_packages: &'a [&'a str],
     /// The folder of the member the command was started in or given, relative to the root
     /// ([`Located::member`]); `""` at the root. With no `-p`, the selected package.
-    pub member: &'a str,
+    pub(crate) member: &'a str,
 }
 
 impl Select<'_> {
     /// Neither flag, at the root: the rule's defaults.
-    pub const NONE: Select<'static> = Select { package: None, bin: None, test_packages: &[], member: "" };
+    pub(crate) const NONE: Select<'static> = Select { package: None, bin: None, test_packages: &[], member: "" };
 }
 
 /// Where the command's workspace is ([`locate`]).
@@ -102,24 +102,25 @@ pub(crate) struct Located<'f> {
 /// root (each checkout-relative) and the package's edition as a manifest writes it (`2024`,
 /// `blaze-2026.11`), what the runner's front end is given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Program<'f> {
-    pub package: &'f str,
-    pub bin: &'f str,
-    pub manifest: &'f str,
-    pub root: &'f str,
-    pub edition: &'f str,
+pub(crate) struct Program<'f> {
+    pub(crate) package: &'f str,
+    pub(crate) bin: &'f str,
+    pub(crate) manifest: &'f str,
+    pub(crate) root: &'f str,
+    pub(crate) edition: &'f str,
 }
 
 impl<'f> Program<'f> {
+    #[cfg(test)]
     /// The units of the program's package: where `run`'s closure starts (units.rs names each
     /// member's units by its manifest's path).
-    pub fn units(&self) -> Name {
+    pub(crate) fn units(&self) -> Name {
         Name::manifest(self.manifest.as_bytes())
     }
 
     /// The folder of the binary's crate root, with its slash (`src/`, `bin/tempo/src/`): where
     /// the program's own files are (program.rs `sources`).
-    pub fn sources(&self) -> &'f str {
+    pub(crate) fn sources(&self) -> &'f str {
         match self.root.rfind('/') {
             Some(at) => &self.root[..=at],
             None => "",
@@ -132,7 +133,7 @@ type Owneds = std::vec::Vec<Owned, std::alloc::Global>;
 
 /// Why no program was chosen: each names what was asked and what the workspace has.
 #[derive(Debug, PartialEq, Eq)]
-pub enum PickError {
+pub(crate) enum PickError {
     /// `-p <asked>` names no member: the members' packages, in the layout's order.
     NoSuchPackage { asked: Owned, packages: Owneds },
     /// The package has no binary target (a library alone).

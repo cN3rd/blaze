@@ -357,7 +357,7 @@ fn clean_all_removes_only_the_tables_folders() {
 #[test]
 fn clean_unroots_checkouts_cached_answers_and_keeps_other_checkouts() {
         use blaze_cas::plain::{Namespace, ROOT_LIFE_NS, Settings};
-        use blaze_keyed::kind::{ReservedTag, Tag};
+        use blaze_keyed::kind::ReservedTag;
 
         let fixture = Fixture::new();
     fixture.tagged_store();

@@ -55,10 +55,10 @@ use crate::run_parent::{Needs, ParentError, Resolve, TICK, WRITE_BOUND, status_o
 /// forwarded SIGTERM has before it is killed.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Bounds {
-    pub tick: Duration,
-    pub write: Duration,
-    pub until: Deadline,
-    pub grace: Duration,
+    pub(crate) tick: Duration,
+    pub(crate) write: Duration,
+    pub(crate) until: Deadline,
+    pub(crate) grace: Duration,
 }
 
 impl Bounds {
@@ -72,31 +72,31 @@ impl Bounds {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Ran {
     /// `blaze run`'s status: the program's exit status, or 128 + the signal that ended it.
-    pub status: u8,
+    pub(crate) status: u8,
     /// Whole messages served.
-    pub served: u64,
+    pub(crate) served: u64,
     /// Where the child closed its channel inside a message: (bytes that came, bytes the
     /// message has).
-    pub torn: Option<(usize, usize)>,
+    pub(crate) torn: Option<(usize, usize)>,
     /// A SIGTERM sent to the parent was forwarded to the program (D103): its end, by the
     /// signal, its own handling, or the kill after the grace, is `status`.
-    pub terminated: bool,
+    pub(crate) terminated: bool,
 }
 
 /// What the launcher is started as: the launcher's path, the program's `argv[0]` (the binary
 /// target's name), its arguments, its environment ([`crate::run_parent::launch_env`]) and its
 /// directory.
 pub(crate) struct Launch<'a> {
-    pub launcher: &'a str,
-    pub arg0: &'a str,
-    pub args: &'a [&'a str],
-    pub env: &'a [(&'a str, &'a str)],
-    pub dir: &'a str,
+    pub(crate) launcher: &'a str,
+    pub(crate) arg0: &'a str,
+    pub(crate) args: &'a [&'a str],
+    pub(crate) env: &'a [(&'a str, &'a str)],
+    pub(crate) dir: &'a str,
 }
 
 /// Why the loop stopped without the program's status.
 #[derive(Debug)]
-pub enum LoopError {
+pub(crate) enum LoopError {
     /// The child could not be started (the launcher's spawn): own_process.rs names the launcher
     /// it tried and whether the file is there.
     Start(LinkError),
@@ -666,7 +666,7 @@ mod tests {
     #[test]
     fn large_ahead_across_real_channel_never_deadlocks() {
         let (mut parent, end) = channel::pair().expect("socket pair");
-        let mut peer = DeadlineFd::new(end.into_fd(), "peer").expect("peer fd");
+        let peer = DeadlineFd::new(end.into_fd(), "peer").expect("peer fd");
         let clock = Monotonic::new();
         let bytes = vec![42; 2 << 20];
         let mut expected = Vec::with_capacity(bytes.len() + 4);

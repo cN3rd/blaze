@@ -59,7 +59,6 @@
 //! need. So a failure's answer, reason and reads are a function of the cell, whatever order a job
 //! or two workers ask in (rule 25; failed_once_tests.rs, with the old rule as its control).
 
-use blaze_own::cap::VecCompat;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, ABSENT, Key, Kind, Name, Tool};
 use blaze_engine::CellId;
@@ -129,7 +128,7 @@ const RECORDED: usize = 1 + head_record::Unlaid::DETAIL;
 /// are laid (its record holds the section), or they are refused by kind. One byte; never
 /// "absent" for a kind that holds them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RecordedRegions {
+pub(crate) enum RecordedRegions {
     None,
     Laid,
     Refused(head_record::Unlaid),
@@ -139,7 +138,7 @@ impl RecordedRegions {
     /// What head `at` of `store`, borrowed as `head`, is recorded with: laid when its regions
     /// are filed; refused by the store's kind when it refused them softly; refused as
     /// [`head_record::Unlaid::NotMade`] when the freeze made the head and never its regions.
-    pub fn of(store: &Store<'_>, at: HeadAt, head: HeadRef<'_, '_>) -> RecordedRegions {
+    pub(crate) fn of(store: &Store<'_>, at: HeadAt, head: HeadRef<'_, '_>) -> RecordedRegions {
         if !head.holds_regions() {
             return RecordedRegions::None;
         }
@@ -337,7 +336,7 @@ impl core::fmt::Display for ConstRefused {
 }
 
 /// How many constants one freeze evaluates at most (rule 18).
-pub const MOST_FREEZE_CONSTS: usize = 1024;
+pub(crate) const MOST_FREEZE_CONSTS: usize = 1024;
 
 /// What evaluates a constant a frozen head's type holds (an array length naming a constant,
 /// an anonymous constant `[u8; 1 << 2]`): the body side's evaluator behind one seam.
@@ -465,7 +464,7 @@ impl<'n, S: NamesSource<'n>> ConstValues<'n> for StoreConsts<'_, 'n, S> {
 /// of `c`'s own `Signature` other than the whole head (part 0, [`cell_id`]), so an edit that
 /// moves the value moves the read and one that keeps it (a comment) does not. Its digest is
 /// [`const_value_digest`] of the bits.
-pub fn const_value_cell(c: LibKey) -> CellId {
+pub(crate) fn const_value_cell(c: LibKey) -> CellId {
     CellId { of: signature_name(checker_of(c).0.to_be_bytes()), cell: Cell(CONST_VALUE_PART) }
 }
 
@@ -732,22 +731,22 @@ fn export_with_scratch<'n, 'a, N: NamesSource<'n>>(
 
 /// One item frozen: its bytes and the cells its making read.
 pub struct Frozen<'a> {
-    pub bytes: RecordBytes<'a>,
+    pub(crate) bytes: RecordBytes<'a>,
     /// Every other cell the item's heads were made from (each [`cell_of`] a want the making
     /// needed, sorted by [`want_bytes`], the item's own left out): a superset of what they
     /// read, since a need's own needs are in it too. The digest seen for each is its cell's
     /// [`FrozenHead::meaning`] ([`reads_seen`]). What the names library answered (paths walked,
     /// a module's items) is not here: those reads are the names cells' (CELL's `CellSink`).
-    pub reads: CapVec<Want>,
+    pub(crate) reads: CapVec<Want>,
     /// The constants' values its store held when made, by key (each a `Why::NeedConst` key):
     /// a superset of the values its heads hold (one the evaluator met on the way is in it
     /// too). Read by value ([`const_value_cell`]): the record holds the value, not the
     /// constant's text, so an edit that keeps the value keeps the record.
-    pub consts: CapVec<(LibKey, u128)>,
+    pub(crate) consts: CapVec<(LibKey, u128)>,
     /// The wants its store made by lowering (heads.rs `Store::lowered`) outside a constant's
     /// evaluation: over a store seeded from frozen heads ([`freeze_seeded`]), only the item's
     /// own.
-    pub lowered: u32,
+    pub(crate) lowered: u32,
     /// The wants the CONSTANT EVALUATOR made by lowering in its store ([`ConstSource::eval_const`]):
     /// its `Records` make the heads an evaluation needs by an unseeded `Store::ensure`, so a
     /// constant ITEM an anonymous constant names (`[u8; N]`: the anon const's body reads `N`)
@@ -755,7 +754,7 @@ pub struct Frozen<'a> {
     /// `one_source_lowers_each_head_and_evaluates_each_constant_once`, lane H7: the 31st of 30).
     /// Counted apart, so the freeze's floor is stated exactly; seeding the evaluator's store is
     /// front2 check.rs `Records`' piece (the report's NOT DONE).
-    pub eval_lowered: u32,
+    pub(crate) eval_lowered: u32,
 }
 
 /// The item whose whole want is `want`, frozen: a pure function of the item and the names. It
@@ -797,7 +796,7 @@ pub fn freeze<'n, 'a, N: NamesSource<'n>>(
 /// A head whose type holds a constant (`Why::NeedConst`) has it evaluated by `source`
 /// ([`ConstSource::eval_const`], filed in the store) and is made again, as check.rs `make`
 /// does for a body's store; each constant once, at most [`MOST_FREEZE_CONSTS`].
-pub fn freeze_seeded<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
+pub(crate) fn freeze_seeded<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
     names: N,
     sized: Option<LibKey>,
     pointers: Pointers,
@@ -1114,7 +1113,7 @@ enum Need {
 }
 
 /// `target` made in `store` (cell `own`'s freeze), each need seeded from `source`.
-fn ensure_in<'n, 'a, N: NamesSource<'n>, H: HeadSource>(
+fn ensure_in<'n, N: NamesSource<'n>, H: HeadSource>(
     names: N,
     own: Want,
     target: Want,
@@ -1279,7 +1278,7 @@ impl<'a, T: Copy> CopyList<'a, T> {
 // never reads an element, so data the elements borrow may already be dead.
 unsafe impl<'a, #[may_dangle] T: Copy> Drop for CopyList<'a, T> {
     fn drop(&mut self) {
-        use blaze_own::DropWith as _;
+
         // SAFETY: `drop` runs once, so the vector is taken out once.
         let list = unsafe { core::mem::ManuallyDrop::take(&mut self.0) };
         drop(list);
@@ -1422,7 +1421,8 @@ impl<'n, 'a> FrozenImportCacheIn<'n, 'a> {
 pub struct FrozenImportCache<'n>(FrozenImportCacheIn<'n, 'static>);
 
 impl<'n> FrozenImportCache<'n> {
-    pub fn new(alloc: Alloc<'static>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn new(alloc: Alloc<'static>) -> Self {
         Self(FrozenImportCacheIn::new_in(alloc))
     }
 
@@ -2088,13 +2088,13 @@ pub struct FrozenHead<'b> {
 pub struct FrozenEntry<'b> {
     pub at: HeadAt,
     /// Its reader digest (head_record.rs `reader_digest`).
-    pub meaning: ContentId,
+    pub(crate) meaning: ContentId,
     /// Its regions digest (head_record.rs `regions_digest`): moved by a lifetime-only edit too.
-    pub regions: ContentId,
+    pub(crate) regions: ContentId,
     /// Its head record (`BZHD`), read by head_record.rs `decode`.
     pub record: &'b [u8],
     /// What it is recorded with of its regions (form 11).
-    pub recorded: RecordedRegions,
+    pub(crate) recorded: RecordedRegions,
 }
 
 impl<'b> FrozenHead<'b> {
@@ -2197,13 +2197,6 @@ impl<'b> FrozenHead<'b> {
         })
     }
 
-    /// What the item's heads say of their lifetimes: their regions digests by the same formula
-    /// as [`FrozenHead::meaning`]. A lifetime-only edit moves it and not `meaning`; the borrow
-    /// verdict of a reader keys on it.
-    pub fn regions(&self) -> ContentId {
-        digest_of_heads(self.count, (0..self.count).map_while(|i| self.entry_id(i, AT_BYTES + 32)))
-    }
-
     /// What the item's heads mean: their reader digests by the `Signature` out's formula
     /// (head_digest.rs `digest_of_heads`), so equal to `want_digest` of the same item made in
     /// any store. Its cell's digest: what a reader of the cell records.
@@ -2212,13 +2205,14 @@ impl<'b> FrozenHead<'b> {
     }
 }
 
+#[cfg(test)]
 /// The heads of `frozen` read into `tys`, a body's own type table: each record's terms
 /// interned there in one pass (head_record.rs `decode`, linear in the record), so equal
 /// structure is an equal `PTy` of `tys`. A fn head is checked against its item's text, which
 /// `text_of` hands (the body has it: it lowers bodies from it). Through a shared borrow of
 /// `tys` (head_record.rs `decode`): a table over stable columns, read by a live view while
 /// this imports into it.
-pub fn import<'n, 'a>(
+pub(crate) fn import<'n, 'a>(
     frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>,
     tys: &PortableTys<'_>,
@@ -2255,7 +2249,7 @@ pub trait HeadSource {
 }
 
 /// A [`HeadSource`] a [`freeze_seeded`] asks for the value of a constant a head's type holds.
-pub trait ConstSource<'n>: HeadSource {
+pub(crate) trait ConstSource<'n>: HeadSource {
     /// Only name-free primitive expressions. Cast targets need a binding
     /// lookup by each owner and are deliberately outside this memo.
     fn primitive(&mut self, ask: &crate::front2::anon::Ask) -> Option<u128> {
@@ -2267,7 +2261,7 @@ pub trait ConstSource<'n>: HeadSource {
 
 /// The digest seen for each cell of `reads` ([`Frozen::reads`]), from `source`: a head task's
 /// read list (blaze-engine `Done::reads`, each cell named there as a `CellId`).
-pub fn reads_seen<'a, H: HeadSource>(reads: &[Want], source: &mut H, alloc: Alloc<'a>) -> Result<CapVec<(Want, ContentId)>, FreezeError> {
+pub(crate) fn reads_seen<'a, H: HeadSource>(reads: &[Want], source: &mut H, alloc: Alloc<'a>) -> Result<CapVec<(Want, ContentId)>, FreezeError> {
     let mut out = { CapVec::with_capacity(reads.len()) };
     for w in reads.iter().copied() {
         let meaning = source.frozen(w)?.meaning();
@@ -2287,26 +2281,27 @@ const HEAD_NO_TEXT: &str = "blaze head task source: no text, by cell";
 #[derive(Debug)]
 pub struct HeadDone<'a> {
     /// The cell's [`signature_name`] ([`cell_id`]).
-    pub name: Name,
+    pub(crate) name: Name,
     /// The CLI's planned key, or the standalone task's key from the item's text.
-    pub key: Key,
+    pub(crate) key: Key,
     /// The frozen head's [`FrozenHead::meaning`]: what a reader of the cell records.
     pub out: ContentId,
     /// The frozen head's bytes (the `BZFZ` form), empty when failed.
     pub bytes: RecordBytes<'a>,
     /// The one cell it defines (part 0, [`cell_id`]) and its digest, `out`.
-    pub defines: CapVec<(Cell, ContentId)>,
+    pub(crate) defines: CapVec<(Cell, ContentId)>,
     /// Each other head cell its making read and the meaning seen there ([`reads_seen`]),
     /// sorted by cell id. The names library's answers are not here (module docs, `Frozen::reads`).
-    pub reads: CapVec<(CellId, ContentId)>,
+    pub(crate) reads: CapVec<(CellId, ContentId)>,
     pub failed: Option<FreezeError>,
 }
 
+#[cfg(test)]
 /// The head task of cell `want` (a [`cell_of`] want): its key from its item's text and the
 /// caller's per-kind `tool`, then its frozen head from `source` (made there on first ask, so a
 /// cell is lowered once whatever order the tasks run in, its needs read from the source's kept
 /// records). A pure function of the names, the cell and what `source` answers.
-pub fn head_task<'n, 'a, N: NamesSource<'n>, H: HeadCells>(names: N, source: &mut H, want: Want, tool: Tool, alloc: Alloc<'a>) -> HeadDone<'a> {
+pub(crate) fn head_task<'n, 'a, N: NamesSource<'n>, H: HeadCells>(names: N, source: &mut H, want: Want, tool: Tool, alloc: Alloc<'a>) -> HeadDone<'a> {
     let id = cell_id(want);
     let text = names.seeded_text_of(want.key()).map(|t| t.text);
     let from = match text {
@@ -2417,7 +2412,7 @@ impl<'a> Kept<'a> {
 }
 
 /// Heads from today's per-job [`Store`]: each cell ensured there and exported.
-pub struct StoreHeads<'s, 'n, 'a, N> {
+pub(crate) struct StoreHeads<'s, 'n, 'a, N> {
     names: N,
     keys: &'s mut Keys,
     store: &'s mut Store<'n>,
@@ -2426,15 +2421,16 @@ pub struct StoreHeads<'s, 'n, 'a, N> {
 }
 
 /// What a [`StoreHeads`] is made over.
-pub struct StoreHeadsOpts<'s, 'n, 'a, N> {
-    pub names: N,
-    pub keys: &'s mut Keys,
-    pub store: &'s mut Store<'n>,
-    pub alloc: Alloc<'a>,
+pub(crate) struct StoreHeadsOpts<'s, 'n, 'a, N> {
+    pub(crate) names: N,
+    pub(crate) keys: &'s mut Keys,
+    pub(crate) store: &'s mut Store<'n>,
+    pub(crate) alloc: Alloc<'a>,
 }
 
 impl<'s, 'n, 'a, N: NamesSource<'n>> StoreHeads<'s, 'n, 'a, N> {
-    pub fn new(o: StoreHeadsOpts<'s, 'n, 'a, N>) -> StoreHeads<'s, 'n, 'a, N> {
+    #[cfg(test)]
+    pub(crate) fn new(o: StoreHeadsOpts<'s, 'n, 'a, N>) -> StoreHeads<'s, 'n, 'a, N> {
         StoreHeads { names: o.names, keys: o.keys, store: o.store, kept: Kept { cells: CapVec::new() }, alloc: o.alloc }
     }
 }
@@ -2454,7 +2450,7 @@ impl<'n, N: NamesSource<'n>> HeadSource for StoreHeads<'_, 'n, '_, N> {
 }
 
 /// Heads each frozen alone ([`freeze`]), kept by cell.
-pub struct FrozenHeads<'n, 'a, N> {
+pub(crate) struct FrozenHeads<'n, 'a, N> {
     names: N,
     sized: Option<LibKey>,
     pointers: Pointers,
@@ -2465,18 +2461,19 @@ pub struct FrozenHeads<'n, 'a, N> {
 }
 
 /// What a [`FrozenHeads`] is made over ([`freeze`]'s inputs).
-pub struct FrozenHeadsOpts<'n, 'a, N> {
-    pub names: N,
-    pub sized: Option<LibKey>,
+pub(crate) struct FrozenHeadsOpts<'n, 'a, N> {
+    pub(crate) names: N,
+    pub(crate) sized: Option<LibKey>,
     /// The program's receiver pointer types ([`freeze`]).
-    pub pointers: Pointers,
-    pub frame: &'n blaze_mem::Frame,
-    pub scratch: Alloc<'static>,
-    pub alloc: Alloc<'a>,
+    pub(crate) pointers: Pointers,
+    pub(crate) frame: &'n blaze_mem::Frame,
+    pub(crate) scratch: Alloc<'static>,
+    pub(crate) alloc: Alloc<'a>,
 }
 
 impl<'n, 'a, N: NamesSource<'n>> FrozenHeads<'n, 'a, N> {
-    pub fn new(o: FrozenHeadsOpts<'n, 'a, N>) -> FrozenHeads<'n, 'a, N> {
+    #[cfg(test)]
+    pub(crate) fn new(o: FrozenHeadsOpts<'n, 'a, N>) -> FrozenHeads<'n, 'a, N> {
         FrozenHeads { names: o.names, sized: o.sized, pointers: o.pointers, frame: o.frame, scratch: o.scratch, kept: Kept { cells: CapVec::new() }, alloc: o.alloc }
     }
 }
@@ -2639,7 +2636,7 @@ impl OwnedCellFailure {
 
 /// The failure rule of a [`SeededHeads`], or a test's planted bug (failed_once_tests.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FailPlant {
+pub(crate) enum FailPlant {
     /// Each cell keeps its own failure, every ask answered by it ([`Unmade`]).
     Rule,
     /// PLANTED BUG, for tests only: the rule before lane HF1. The ask on which a freeze fails is
@@ -2822,13 +2819,14 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
     }
 
     /// The cells frozen so far, in the order they were finished.
-    pub fn cells(&self) -> impl Iterator<Item = Want> + '_ {
+    pub(crate) fn cells(&self) -> impl Iterator<Item = Want> + '_ {
         self.kept.column::<0>().iter().copied()
     }
 
+    #[cfg(test)]
     /// Each kept cell with the wants its freeze lowered (outside constant evaluation), in the
     /// order finished; 0 for a cell taken from the known heads.
-    pub fn lowered_each(&self) -> impl Iterator<Item = (Want, u32)> + '_ {
+    pub(crate) fn lowered_each(&self) -> impl Iterator<Item = (Want, u32)> + '_ {
         self.kept.column::<0>().iter().copied().zip(self.kept.column::<4>().iter().copied())
     }
 
@@ -2840,18 +2838,6 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
     /// How many cells' freezes failed until now (a mark for [`SeededHeads::failed_since`]).
     pub fn failed_len(&self) -> usize {
         self.failed.len()
-    }
-
-    /// The cell the last failure recorded from mark `from` on is about: one that failed by
-    /// itself (the top of its stack, `drive`, recorded last of its ask), else the need it names.
-    /// `None`: no freeze failed since `from`. Every failure since a mark, each with its own
-    /// reason, is [`SeededHeads::failures_from`].
-    pub fn failed_since(&self, from: usize) -> Option<Want> {
-        self.failed.as_slice().get(from..)?.last().map(|(w, unmade, _)| match unmade {
-            Unmade::Own(_) => *w,
-            Unmade::Needs(need) => *need,
-            Unmade::Refused { want, .. } => *want,
-        })
     }
 
     /// Cell `failed`'s kept failure as the source answers it.
@@ -3340,7 +3326,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
 pub const MOST_MAKING: usize = 1 << 12;
 /// The most freeze attempts one ask of a [`SeededHeads`] makes: each keeps a cell (at most
 /// seeds.rs `MOST_CELLS`) or pushes one onto the stack, so twice that bounds it.
-pub const MOST_ATTEMPTS: usize = 2 << 20;
+pub(crate) const MOST_ATTEMPTS: usize = 2 << 20;
 
 impl<'n, N: NamesSource<'n>> ConstSource<'n> for SeededHeads<'n, '_, N> {
     fn primitive(&mut self, ask: &crate::front2::anon::Ask) -> Option<u128> {

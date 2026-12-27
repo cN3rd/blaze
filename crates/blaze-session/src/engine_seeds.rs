@@ -49,7 +49,6 @@
 use blaze_own::BoxCompat;
 use blaze_own::BoxSliceCompat;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::alloc::Global;
@@ -68,7 +67,6 @@ use blaze_ladder::front2::program::lazy::LoadedPolyCode;
 use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_ladder::front2::tables::head::{FreezeError, FreezeFailure, FrozenHead, Known, KnownHeads, NotTheirs, VERSION, WANT_BYTES, cell_id as head_cell_id, want_bytes};
 use blaze_ladder::front2::tables::seeds::{BodyLocals, MOST_CELLS, RequestHeads, SeedError};
-pub(crate) use blaze_ladder::front2::tables::seeds::RequestSeed as BodySeed;
 use blaze_own::{Alloc, SharedAlloc};
 use blaze_world::crate_list::{CrateGraph, CrateList};
 use blaze_mem::Frame;
@@ -832,7 +830,7 @@ impl<'p> PagedHeads<'p> {
         files: &'p [(Name, &'p [Planned])],
         overlay: std::vec::Vec<(Name, HeadEntry), SharedAlloc<'static>>,
         plant: PagedPlant,
-        heap: &'static blaze_own::Heap,
+        _heap: &'static blaze_own::Heap,
     ) -> PagedHeads<'p> {
         PagedHeads {
             pages,
@@ -970,23 +968,6 @@ pub(crate) struct RequestTable<'p> {
 }
 
 impl<'p> RequestTable<'p> {
-    #[cfg(test)]
-    pub(crate) fn probe_stored_member<D: Driver, S: Sharing>(
-        store: &mut CommandStore<'_, '_, D, S>,
-        pages: &'p dyn blaze_engine::StoredPages,
-        entry: Option<HeadEntry>,
-        name: Name,
-        tool: Tool,
-    ) -> Result<SeedCounts, CliError> {
-        let heap = blaze_own::testing::heap();
-        let root = "gc-dst.head-cache";
-        let mut overlay = std::vec::Vec::new_in(heap.shared());
-        overlay.extend(entry.map(|one| (name, one)));
-        let heads = PagedHeads::with_overlay(pages, &[], overlay, PagedPlant::None, heap);
-        let table = Self::of(store, HeadEntries::Paged(heads), (std::vec::Vec::new_in(Global), CrateNames::Listed), root, tool, heap)?;
-        let _ = table.member(CellId { of: name, cell: crate::engine_tasks::WHOLE }, [0; 8]);
-        table.merge(store, root, &mut crate::engine_store::Ledger::new(), SeedTally::default())
-    }
 
     /// The ready path's table: its head entries found on their first ask on the stored
     /// answer's pages ([`PagedHeads`]), never a scan of the plan; the rest as [`RequestTable::build`].

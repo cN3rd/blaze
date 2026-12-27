@@ -19,7 +19,7 @@
 use std::alloc::Global;
 
 use blaze_drive::{Input, Kind, Name, Task, TaskFailure, Want, Why};
-use blaze_expand::{Delim, Edition, TokenKind};
+use blaze_expand::{Edition, TokenKind};
 use blaze_ids::ContentId;
 use blaze_keyed::proof::{Snapshot, scope};
 use blaze_keyed::tracked::{CoarseDigest, KeyProof, MacroGrain, Tracked};
@@ -93,21 +93,21 @@ pub(crate) const MODULE_LISTING: &str = "proc-macro/modules";
 /// One resolved proc-macro crate identity plus the frozen dependency-probe identity digest
 /// folded into it (when its host-unit closure runs dependency build scripts), so on-miss
 /// self-compilation can revalidate the live answerer before publishing.
-pub struct ListedMacro {
+pub(crate) struct ListedMacro {
     pub(crate) identity: MacroIdentity,
     pub(crate) dep_probes: Option<crate::native_module_compile::Hex64>,
 }
 
 /// Per-macro identity or probe-setup refusal kept on that crate alone so one dependent
 /// proc-macro's probe failure never aborts unrelated proc-macros in `macros::list` (Rule 20).
-pub enum MacroListFailure {
+pub(crate) enum MacroListFailure {
     Unidentified(Unidentified),
     Probes(crate::scripts::ProbeSetupError),
 }
 
 /// The macro crates of this command's graph, each with its module identity or why it has
 /// none: made once a command, at the first `MacroModule` task that runs.
-pub type MacroCrates = std::vec::Vec<(ContentId, Result<ListedMacro, MacroListFailure>), Global>;
+pub(crate) type MacroCrates = std::vec::Vec<(ContentId, Result<ListedMacro, MacroListFailure>), Global>;
 
 /// Where a command's macro crates are: the home (the module store is under it), the checkout
 /// relative to where blaze was started ("" for there: `FetchEnv::checkout`), each workspace
@@ -115,10 +115,10 @@ pub type MacroCrates = std::vec::Vec<(ContentId, Result<ListedMacro, MacroListFa
 /// the members were not matched to the lock this command), and the command's leaf rows, which
 /// hold each member macro crate's files digest (macro_files.rs).
 pub(crate) struct Place<'p, 'r> {
-    pub home_root: Option<crate::store::HomeRoot<'p>>,
-    pub checkout: &'p str,
-    pub members: Option<&'p [crate::graph::CheckoutDir]>,
-    pub rows: &'p crate::sweep::Rows<'r>,
+    pub(crate) home_root: Option<crate::store::HomeRoot<'p>>,
+    pub(crate) checkout: &'p str,
+    pub(crate) members: Option<&'p [crate::graph::CheckoutDir]>,
+    pub(crate) rows: &'p crate::sweep::Rows<'r>,
 }
 
 impl Place<'_, '_> {
@@ -501,7 +501,7 @@ pub(crate) fn part_source_with_dep_probes(source: ContentId, probes_hex: &str) -
 
 /// Why the macro crates of a command could not be listed.
 #[derive(Debug)]
-pub enum MacrosError {
+pub(crate) enum MacrosError {
     /// The graph record the task was handed does not decode.
     Graph(blaze_unit_graph::record::RecordRefused),
     /// No lock was read this command (a graph needs one, so the layout is the tool's fault).

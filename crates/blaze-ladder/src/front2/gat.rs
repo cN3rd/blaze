@@ -47,16 +47,12 @@ use blaze_typeck::{List, Name, PClause, PortableTys};
 use super::preds::seg_args_in;
 use super::types::{Builder, Env, Heads, Why, intern_list};
 
-/// The named gap of the outlives clauses kept by [`member_where`]: they are on record with
-/// the trait's head and no check reads them yet.
-pub const OUTLIVES_NOT_CHECKED: &str = "an outlives where clause on an associated type (`type Iter<'a> where Self: 'a`) is kept with the trait's head and not checked";
-
 /// The most outlives clauses kept for one associated type (rule 18); more is refused by name.
-pub const MOST_OUTLIVES: usize = 8;
+pub(crate) const MOST_OUTLIVES: usize = 8;
 
 /// What an outlives clause is written on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Outlived {
+pub(crate) enum Outlived {
     /// `Self: 'a`.
     #[default]
     SelfTy,
@@ -68,15 +64,15 @@ pub enum Outlived {
 
 /// One outlives clause of an associated type: `subject: 'lifetime`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Outlives {
-    pub subject: Outlived,
+pub(crate) struct Outlives {
+    pub(crate) subject: Outlived,
     /// The lifetime's name as the lowering interned it (`ZirBodyView::name`).
-    pub lifetime: Name,
+    pub(crate) lifetime: Name,
 }
 
 /// The where clauses kept for one associated type: its outlives clauses in writing order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct AssocWhere {
+pub(crate) struct AssocWhere {
     clauses: [Outlives; MOST_OUTLIVES],
     len: u8,
 }
@@ -89,18 +85,18 @@ impl Default for AssocWhere {
 
 impl AssocWhere {
     /// The clauses, in writing order.
-    pub fn outlives(&self) -> &[Outlives] {
+    pub(crate) fn outlives(&self) -> &[Outlives] {
         self.clauses.get(..usize::from(self.len)).unwrap_or_default()
     }
 
     /// Whether no clause is kept.
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len == 0
     }
 
     /// The clauses `kept` (at most [`MOST_OUTLIVES`], which the caller checked), as read back
     /// from a head record (head_record.rs, form 9).
-    pub fn of(kept: &[Outlives]) -> AssocWhere {
+    pub(crate) fn of(kept: &[Outlives]) -> AssocWhere {
         let mut w = AssocWhere::default();
         for (slot, &clause) in w.clauses.iter_mut().zip(kept) {
             *slot = clause;

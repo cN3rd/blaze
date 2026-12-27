@@ -1186,8 +1186,6 @@ impl SharedCommandProbes {
     #[cfg(test)]
     pub(crate) fn c_probes_initialized(&self) -> bool { self.c_probes.get().is_some() }
     #[cfg(test)]
-    pub(crate) fn spawn_setting_initialized(&self) -> bool { self.spawn_setting.get().is_some() }
-    #[cfg(test)]
     pub(crate) fn native_run_initialized(&self) -> bool { self.native_run.get().is_some() }
     #[cfg(test)]
     pub(crate) fn safe_native_run_initialized(&self) -> bool { self.safe_native_run.get().is_some() }
@@ -1853,12 +1851,6 @@ fn files_of<'f: 'j, 'j>(
         }
         Err(error) => Err(Prepared::Said { what: "a build script's package has no fetched sources", words: said(jobs, format_args!("the build script of {} {}: {error}", unit.name.as_str(), unit.version.as_str())), hole: true }),
     }
-}
-
-/// Both the run and the next command's replay use the checkout granted at the
-/// command edge. Its host path is never a subject in the read record.
-pub(crate) fn checkout_path(checkout: &str) -> &Path {
-    Path::new(if checkout.is_empty() { "." } else { checkout })
 }
 
 /// The tree `files` serves a script of `package`, and the root it sees it at. `Err`: the
@@ -2533,7 +2525,7 @@ fn run(job: &ScriptJob<'_>, scratch: &Frame, checkout: &mut crate::engine_script
 /// Rebases a package-relative sandbox read subject (`file:`, `stat:`, `dir:`, `git:`) under
 /// `prefix` (checkout-relative external package dir) so `collect_reads` tracks the real checkout
 /// leaf path.
-fn rebase_read_subject<'a>(prefix: &str, subject: &str, alloc: Alloc<'a>) -> Option<blaze_own::cap::String> {
+fn rebase_read_subject<'a>(prefix: &str, subject: &str, _alloc: Alloc<'a>) -> Option<blaze_own::cap::String> {
     let mut out = blaze_own::cap::String::new();
     if let Some((tag, rel)) = subject.split_once(':') {
         match tag {

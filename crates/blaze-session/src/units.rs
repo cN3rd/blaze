@@ -10,14 +10,13 @@
 //! and each dependency not built yet is a finding on its key. A manifest the layout refuses is a finding
 //! on the line it names, never a refusal of the whole workspace.
 
-use blaze_own::cap::VecCompat;
 use blaze_drive::{Locate, Name, Part, Task, WireError, WireWhy};
 use blaze_ids::ContentId;
 use blaze_manifest::layout::{self, Entry, Layout, LayoutError, Need, Pass, Source, Span};
 use blaze_own::Alloc;
 pub(crate) use blaze_driver::edition::syntax_of;
 pub(crate) use blaze_driver::package_selectors::{all_selectors_simple, package_selector_matches};
-use blaze_unit_graph::{StdIs, UnitKind, implicit};
+use blaze_unit_graph::{UnitKind, implicit};
 use blaze_mem::Frame;
 use std::path::Path;
 
@@ -29,12 +28,12 @@ use crate::work::{Did, Made, parts_out};
 
 /// The finding number of what the layout refuses in a manifest, on the line it names. Its one
 /// argument is the refusal.
-pub const UNREAD: u16 = 3;
+pub(crate) const UNREAD: u16 = 3;
 /// The finding number of a member's integration test, example or bench the layout refused
 /// (blaze-manifest `Member::refused_targets`): on its table's line, the target left out and the
 /// rest of the workspace checked. Its arguments: the kind's table name (`test`, `example`,
 /// `bench`), the target's name, the package's name and the rule that refused it.
-pub const TARGET_REFUSED: u16 = 15;
+pub(crate) const TARGET_REFUSED: u16 = 15;
 /// The workspace's manifest and lock, at its root.
 const MANIFEST: &str = "Cargo.toml";
 const LOCK: &str = "Cargo.lock";
@@ -394,24 +393,24 @@ impl<'a> WorkspaceUnits<'a> {
 
 /// The layout's answer, as the units records it makes: the root's, and each member's by its
 /// manifest's units name.
-pub struct Laid<'f> {
-    pub root: Made<'f>,
-    pub members: GuardedVec<'f, (Name, Made<'f>)>,
+pub(crate) struct Laid<'f> {
+    pub(crate) root: Made<'f>,
+    pub(crate) members: GuardedVec<'f, (Name, Made<'f>)>,
     /// Each non-member checkout path package's crate root path (checkout-relative) and source
     /// edition byte, from `[patch.*]` and excluded/transitive path dependencies: used to outline
     /// reached non-member checkout crates as sweep leaves without checking them as members.
-    pub path_roots: GuardedVec<'f, (&'f str, u8)>,
+    pub(crate) path_roots: GuardedVec<'f, (&'f str, u8)>,
     /// The workspace's `Cargo.lock` planned (fetch.rs): `None` when there is none, or when it
     /// is refused (then a [`crate::fetch::LOCK_UNREAD`] finding on the root's units).
-    pub lock: Option<crate::fetch::Lockfile<'f>>,
+    pub(crate) lock: Option<crate::fetch::Lockfile<'f>>,
     /// The members matched to the lock (graph.rs): `None` with no lock, or when the match is
     /// refused (then a [`crate::fetch::LOCK_UNREAD`] finding on the root's units).
-    pub parts: Option<crate::graph::Parts>,
+    pub(crate) parts: Option<crate::graph::Parts>,
     /// The `UnitGraph` job, made from `parts` once the units' source is known (main.rs).
-    pub graph: Option<crate::graph::Graph<'f>>,
+    pub(crate) graph: Option<crate::graph::Graph<'f>>,
     /// The `rustflags` of the checkout's cargo config (graph.rs `rustflags_config`), each file a
     /// row the layout read: what `graph::target_of` gives the units' cfg.
-    pub rustflags: blaze_manifest::rustflags::RustflagsConfig<'static>,
+    pub(crate) rustflags: blaze_manifest::rustflags::RustflagsConfig<'static>,
     /// Candidate declared dependencies of each workspace member, for unused-dependency detection
     /// (unused_deps.rs).
     pub(crate) member_deps: GuardedVec<'f, crate::unused_deps::MemberDeps<'f>>,
@@ -422,31 +421,11 @@ pub struct Laid<'f> {
 }
 
 impl Laid<'_> {
-    /// Whether the command has a unit graph: the lock matched (`parts`), whether or not `main`
-    /// made the graph's job from it yet. A layout read late (a task's, when nothing the layout
-    /// read moved) has its `parts` and no `graph`: the graph's record is then found by the last
-    /// answer's row, and its absence is no fact of the workspace (rule 26: the edited home and
-    /// a fresh one give one answer).
-    pub fn has_graph(&self) -> bool {
-        self.graph.is_some() || self.parts.is_some()
-    }
-
-    /// The layout half of the standing graph proof. It includes every units record's output and
-    /// name in layout order, so a removed member or a changed manifest cannot reuse an old plan
-    /// directory under the same graph source.
-    pub(crate) fn plan_source(&self) -> ContentId {
-        let mut hash = blaze_ids::Hasher::new("blaze-cli standing plan layout 1");
-        hash.update(&self.root.name.subject.0).update(&self.root.out.0);
-        for (name, member) in self.members.iter() {
-            hash.update(&name.subject.0).update(&member.out.0);
-        }
-        hash.finish()
-    }
 }
 
 /// Read the workspace's layout from the checkout's root: every manifest and listing it asks for
 /// is pushed onto `rows`.
-pub fn lay<'f, 'l>(
+pub(crate) fn lay<'f, 'l>(
     root: &Path,
     stamps: &impl Stamps,
     rows: &mut Rows<'_>,
@@ -465,7 +444,7 @@ pub fn lay<'f, 'l>(
 /// (e.g. `Some("apps/Cargo.toml")` anchors `Layout` at `.` with `start = "apps"` and reads
 /// `"apps/Cargo.lock"` so `../crates/*` path dependencies resolve inside the anchor).
 #[expect(clippy::too_many_arguments, reason = "layout sweep handles, toolchain, heap, frame, alloc and optional manifest_path")]
-pub fn lay_with_manifest<'f, 'l>(
+pub(crate) fn lay_with_manifest<'f, 'l>(
     root: &Path,
     stamps: &impl Stamps,
     rows: &mut Rows<'_>,
@@ -1584,7 +1563,7 @@ fn deps_first<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
 fn member_units<'f>(
     name: Name,
     member: &layout::Member<'_>,
-    text: &str,
+    _text: &str,
     toolchain: blaze_toolchain::ToolchainId,
     (members, listed): (&[layout::Member<'_>], &[Option<(Name, ContentId)>]),
     frame: &'f Frame,
@@ -1660,21 +1639,9 @@ fn member_units<'f>(
     Ok(made)
 }
 
-/// The lines `span` is on, from the first's start through the last's newline (or the text's
-/// end): what deleting the dependency removes.
-fn whole_line(text: &str, span: Span) -> Result<(u32, u32), CliError> {
-    let bytes = text.as_bytes();
-    let start = usize::try_from(span.start).unwrap_or(usize::MAX).min(bytes.len());
-    let end = usize::try_from(span.end).unwrap_or(usize::MAX).clamp(start, bytes.len());
-    let first = bytes[..start].iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
-    let last = bytes[end..].iter().position(|b| *b == b'\n').map_or(bytes.len(), |at| end + at + 1);
-    let overflow = |_| CliError::Text { what: "manifest line exceeds the u32 finding span limit" };
-    Ok((u32::try_from(first).map_err(overflow)?, u32::try_from(last).map_err(overflow)?))
-}
-
 /// The units task `task`: the root's or a member's, from the request's layout, copied into
 /// `frame` (the batch's); a frame that refuses the copy fails the task as a hole.
-pub fn run<'f>(laid: &Laid<'_>, task: &Task<'_>, frame: &'f Frame) -> Result<Did<'f>, CliError> {
+pub(crate) fn run<'f>(laid: &Laid<'_>, task: &Task<'_>, frame: &'f Frame) -> Result<Did<'f>, CliError> {
     let made = if task.name == laid.root.name {
         &laid.root
     } else {
@@ -1713,16 +1680,15 @@ impl<A: core::alloc::Allocator + Copy> crate::work::Record<A> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::BoxCompat;
+
     use crate::own_process::TestValue;
     use blaze_mem::{Frame, Tag};
     use std::path::Path;
     use tempfile::{TempDir, tempdir_in};
 
     use super::{
-        ActiveManifestGuard, ActivePackagesGuard, Alloc,
-        CliError, ContentId, GuardedVec, Laid, Locate, Made, Name, Part, Rows,
-        Scratch, UNREAD, UnitKind, WorkspaceUnits,
+        ActiveManifestGuard, ActivePackagesGuard,
+        CliError, ContentId, Laid, Locate, Made, Name, Part, Rows, UNREAD, UnitKind, WorkspaceUnits,
         active_manifest_path, build_dep_package_names, emit_proc_macro_lock_files, lay,
         lay_with_manifest, lock_path_for, manifest_start_dir, parts_out,
         script_closure_digests, sweep,
@@ -2659,20 +2625,6 @@ mod tests {
         assert!(laid.root.findings.is_empty());
         assert!(laid.members.iter().all(|(_, made)| made.findings.is_empty()));
         assert!(!rows.rows.iter().any(|row| rows.path(row) == "app/src/lib.rs"));
-    }
-
-    /// Keep paths alive after the simulated checkout and its frame have been dropped.
-    fn macro_file_dirs<'a>(
-        rows: &Rows<'_>,
-        alloc: Alloc<'a>,
-    ) -> Scratch<blaze_own::cap::String> {
-        {
-            let mut dirs = Scratch::new(alloc);
-            for leaf in rows.of(sweep::LeafKind::MacroFiles).filter(|leaf| !leaf.absent()) {
-                dirs.push(str::to_owned(rows.path(leaf)));
-            }
-            dirs
-        }
     }
 
     /// The `Units` parts of the member whose manifest is at `path`.

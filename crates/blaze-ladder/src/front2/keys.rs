@@ -47,7 +47,7 @@ pub(super) fn member_kind(kind: blaze_surface::ItemKind) -> Option<MemberKind> {
 /// The key of the anonymous constant `name` of `module` ([`super::anon::Ask::name`]): a
 /// function of the module's key and the name alone, so the type builder computes it with no
 /// [`Keys`] at hand; [`Keys::member`] with [`MemberKind::Anon`] files the same key.
-pub fn anon_const_key(module: ItemKey, name: &str) -> ItemKey {
+pub(crate) fn anon_const_key(module: ItemKey, name: &str) -> ItemKey {
     member_key(module, MemberKind::Anon, name)
 }
 
@@ -63,12 +63,12 @@ pub enum Origin {
 /// A checker key that could not be filed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct KeyClash {
-    pub key: ItemKey,
-    pub cause: KeyFailure,
+    pub(crate) key: ItemKey,
+    pub(crate) cause: KeyFailure,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum KeyFailure {
+pub(crate) enum KeyFailure {
     Conflict { first: Origin, second: Origin },
     Rows(super::rows::RowsError),
 }
@@ -82,7 +82,8 @@ impl KeyClash {
         }
     }
 
-    pub fn first(&self) -> Option<&Origin> {
+    #[cfg(test)]
+    pub(crate) fn first(&self) -> Option<&Origin> {
         match &self.cause {
             KeyFailure::Conflict { first, .. } => Some(first),
             KeyFailure::Rows(_) => None,
@@ -151,7 +152,7 @@ impl Keys {
         self.origins.clear();
         self.locals.clear();
         if self.locals.capacity() > 256 {
-            { let alloc = self.locals.get().1;
+            { let _alloc = self.locals.get().1;
                 self.locals.shrink_to(64);
             }
         }
@@ -213,7 +214,7 @@ impl Keys {
     /// `Coroutine::resume`), files both its container's `Origin::Item` and the member's
     /// `Origin::Member` so subsequent `resolve_instance` / `assoc_parent` queries never observe
     /// an unfiled member key and misresolve a trait method to itself.
-    pub fn file_asked_key<'n, S: super::source::NamesSource<'n>>(&self, names: S, lib: LibKey) -> Result<ItemKey, KeyClash> {
+    pub(crate) fn file_asked_key<'n, S: super::source::NamesSource<'n>>(&self, names: S, lib: LibKey) -> Result<ItemKey, KeyClash> {
         let Some((owner, name)) = names.member_owner(lib) else {
             return self.item(lib);
         };
@@ -238,9 +239,9 @@ impl Keys {
     /// [`Keys::local_kind`] (front2 by_origin.rs `kind_of_key`), since the names library holds
     /// no outline entry for it. The kind is a part of the key's derivation (its tag), so one
     /// key is never filed with two kinds.
-    pub fn local(&mut self, key: LibKey, kind: super::locals::LocalKind) -> Result<ItemKey, KeyClash> {
+    pub(crate) fn local(&mut self, key: LibKey, kind: super::locals::LocalKind) -> Result<ItemKey, KeyClash> {
         let k = self.item(key)?;
-        { let alloc = self.locals.get().1;
+        { let _alloc = self.locals.get().1;
             self.locals.insert(k, kind);
         }
         Ok(k)
@@ -248,7 +249,7 @@ impl Keys {
 
     /// The kind of the body-local item `key` if [`Keys::local`] filed it; `None` for every
     /// other key.
-    pub fn local_kind(&self, key: ItemKey) -> Option<super::locals::LocalKind> {
+    pub(crate) fn local_kind(&self, key: ItemKey) -> Option<super::locals::LocalKind> {
         (*self.locals).get(&key).copied()
     }
 }
@@ -324,7 +325,7 @@ pub fn opaque_key(fn_: ItemKey, index: u32) -> ItemKey {
 /// which an alias's row sets over the same numbering (tait.rs `alias_opaque_preds`). A code
 /// entry's read list names an opaque's question by its row (code_reads.rs
 /// `ReadKind::OpaqueHidden`).
-pub fn opaque_of_row(owner: ItemKey, index: u32) -> ItemKey {
+pub(crate) fn opaque_of_row(owner: ItemKey, index: u32) -> ItemKey {
     opaque_key(owner, index & !super::tait::ALIAS_OPAQUE)
 }
 
@@ -415,7 +416,7 @@ impl Keys {
         }
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.origins.len()
     }
 }

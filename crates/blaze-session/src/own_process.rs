@@ -50,7 +50,7 @@ use cache::{
     opt_machine, resolve_image_opt_override,
 };
 #[cfg(test)]
-use cache::{OPT_CODE_REC_DOMAIN, decode_opt_inlined_deps_in, load_opt_cas};
+use cache::{decode_opt_inlined_deps_in, load_opt_cas};
 
 use core::cell::{Cell, RefCell};
 use core::fmt;
@@ -66,7 +66,6 @@ use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as ByHash;
 use blaze_ids::{ContentId, Hasher, LtHash16, LtHashMap};
 use blaze_keyed::kind::ReservedTag;
-use blaze_ladder::Covariant;
 use blaze_ladder::front2::program::WorldImage;
 use blaze_ladder::body_ids::{BodyIds, Form};
 #[cfg(test)]
@@ -87,8 +86,6 @@ use blaze_own::pod;
 use blaze_own::{
     Alloc, BrandedAlloc, SharedAlloc, Vec,
 };
-#[cfg(test)]
-use blaze_own::{DropWith, LinearGuard};
 use blaze_run::jit_sched::{
     DemandFailWhy, JitConfig, JitEffect, JitEvent, JitScheduler, JitWorkerId, RunId, TierUpWorkerId, Waiter,
 };
@@ -184,7 +181,7 @@ const WORKING_DIR: &str = ".";
 /// Why `blaze run` could not run the program in a process of its own. Every one comes before
 /// the program's first instruction, or is the parent's own failure while serving it.
 #[derive(Debug)]
-pub enum OwnError {
+pub(crate) enum OwnError {
     /// The records, the records folder, or a first call.
     Parent(ParentError),
     /// Starting it, serving it, or the parent's signals (D103).
@@ -246,7 +243,7 @@ impl core::error::Error for OwnError {}
 /// Whether a file is at the launcher's path, looked at only after its start failed (one stat,
 /// on the error's path alone: a start that works costs nothing more).
 #[derive(Debug)]
-pub enum Beside {
+pub(crate) enum Beside {
     Absent,
     Present,
     /// The folder or the stat was refused: the refusal's words.
@@ -3431,7 +3428,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         }
     }
 
-    fn bind_opt(&mut self, alloc: &BrandedAlloc<'id, Alloc<'_>>, ptr: CasKey, rec: CasKey) {
+    fn bind_opt(&mut self, _alloc: &BrandedAlloc<'id, Alloc<'_>>, ptr: CasKey, rec: CasKey) {
         self.opt_bindings.insert(ptr.0, rec.0);
     }
 
@@ -3713,17 +3710,6 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
                 f(syms[i], calls[i]);
             }
         }
-    }
-
-    
-    fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        drop(self.index);
-        drop(self.cols);
-        drop(self.promoted);
-        drop(self.promoted_inlined);
-        drop(self.opt_bindings);
-        drop(self.changed_rows);
-        drop(self.heated_rows);
     }
 }
 
@@ -4796,7 +4782,7 @@ where
         };
         let pool_config = config_for(compile_want, tier_up_want);
 
-        let mut result = {
+        let result = {
             let eager_result = match initial_pctx {
                 Some(ref pctx) => {
                     let backing = backing_slot.get_or_init(|| {
@@ -5213,7 +5199,7 @@ where
 type PendingCompiles<'a> = ByHash<[u8; 32], run_parent::PooledJob, foldhash::fast::FixedState, Alloc<'a>>;
 
 fn compile_affinity(job: &run_parent::PooledJob) -> u64 {
-    (job.order.tabled.0 as u64)
+    job.order.tabled.0 as u64
 }
 
 // Walk retains the immutable content key, even if the instance pointer moves.
@@ -6536,7 +6522,7 @@ impl<T> TestValue<T> for Option<T> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::{VecCompat, VecInCompat};
+    use blaze_own::cap::VecInCompat;
 
     use blaze_cas::plain::{Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
@@ -6557,12 +6543,10 @@ mod tests {
     use super::{
         Alloc, Arena, Beside, BootImageBuild, BootImageOutcome, BootOverlay, BrandedAlloc, Builder, ByHash,
         CachedLirWork, CapVec, CasKey, CertMatch, CheckpointDelta, Chosen, CodeKey, CodePool, CodeStore,
-        CodeSymbol, CompileDone, CompileMade, CompileResult, ContentId, Covariant, DEMAND_BOUND, Delivery,
-        DemandHint, DemandTarget, Driver, DropWith, Duration, EntryError, EntryForm, ExportLtoMachine,
+        CodeSymbol, CompileDone, CompileMade, CompileResult, ContentId, DEMAND_BOUND, Delivery,
+        DemandHint, DemandTarget, Driver, Duration, EntryError, EntryForm, ExportLtoMachine,
         Form, Frame, Front, GuardedVec, Isa, ItemKey,
-        JitConfig, JitEffect, JitScheduler, JitWorkerId, LAUNCHER, LaunchHint, Lazy, Lent, LentError,
-        LinearGuard, Locality, LoopError, LtHashMap, LtoProducerId, Namespace, Nanos, Needed, Needs,
-        OPT_CODE_REC_DOMAIN, OptLookup, OptOverride, Os, OwnError, ParentError, PoolClock, PrevWarmImage,
+        JitConfig, JitEffect, JitScheduler, JitWorkerId, LAUNCHER, LaunchHint, Lazy, Lent, LentError, Locality, LoopError, LtHashMap, LtoProducerId, Namespace, Nanos, Needed, Needs, OptLookup, OptOverride, Os, OwnError, ParentError, PoolClock, PrevWarmImage,
         PromotedOpt, Ran, ReachableRoots, ReachableWave, RecordId, RecordsDir, ReservedTag, RunSymbol,
         SLOT_FLAG_OPT, SLOT_INDEX_RECORD_DOMAIN, SOTA_EPOCH_REC_DOMAIN, Scratch, SharedAlloc, Slot, SotaScanEpoch,
         StoreAlloc, SymbolTierTable, TIERED_RUN_ID, Telemetry, TestValue, ThreadId, TierName, TierUpDispatch, TierUpFront,
@@ -6574,7 +6558,7 @@ mod tests {
         image_matches_opt, launcher_beside, load_opt_cas, load_opt_cas_for_machine_with_deps,
         load_pgo_weights_in, load_sota_scan_epoch, load_warm_launch_meta, mapped_image, opt_deps_ptr_key,
         opt_digest_of, opt_ptr_key, opt_ptr_key_with_inlined, plan_checkpoint, plan_opt_probes,
-        portable_opt_machine, publish_sota_writes, read_preverified, read_record, renew_run_roots,
+        portable_opt_machine, publish_sota_writes, read_record, renew_run_roots,
         retain_datum_entries, retain_warm_delta, root_worker_put, run_err_string, run_parent, save_opt_cas,
         save_opt_cas_public, save_opt_cas_with_inlined, save_sota_scan_epoch, save_warm_launch_meta,
         slot_index, sota_epoch_ptr_key, sota_scan_root, start_env, start_list,

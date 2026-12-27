@@ -19,7 +19,7 @@ use crossterm::style::Stylize;
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 
 #[derive(Debug)]
-pub enum RunLineError {
+pub(crate) enum RunLineError {
     Out(std::io::ErrorKind),
     Terminal(std::io::ErrorKind),
 }
@@ -36,15 +36,15 @@ impl fmt::Display for RunLineError {
 impl std::error::Error for RunLineError {}
 
 #[derive(Clone, Copy, Debug)]
-pub struct LineOpts {
-    pub live: bool,
-    pub terminal: Terminal,
-    pub command: Command,
-    pub view: View,
+pub(crate) struct LineOpts {
+    pub(crate) live: bool,
+    pub(crate) terminal: Terminal,
+    pub(crate) command: Command,
+    pub(crate) view: View,
 }
 
 impl LineOpts {
-    pub fn from_env(
+    pub(crate) fn from_env(
         is_terminal: bool,
         color: Choice,
         command: Command,
@@ -71,7 +71,7 @@ impl LineOpts {
         }
     }
 
-    pub fn new(
+    pub(crate) fn new(
         var: &dyn Fn(&str) -> Option<String>,
         tty: bool,
         color: Choice,
@@ -109,17 +109,16 @@ impl LineOpts {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct StatusOpts {
+pub(crate) struct StatusOpts {
     _remote: bool,
-    pub enabled: bool,
-    pub terminal: Terminal,
+    pub(crate) enabled: bool,
+    pub(crate) terminal: Terminal,
 }
 
 impl StatusOpts {
-    pub const OFF: Self = Self { _remote: false, enabled: false, terminal: Terminal::PIPE };
-    pub const REMOTE: Self = Self { _remote: true, ..Self::OFF };
+    pub(crate) const OFF: Self = Self { _remote: false, enabled: false, terminal: Terminal::PIPE };
 
-    pub fn for_run(command: Command, view: View, quiet: bool, terminal: Terminal) -> Self {
+    pub(crate) fn for_run(command: Command, view: View, quiet: bool, terminal: Terminal) -> Self {
         Self {
             _remote: false,
             enabled: command == Command::Run && matches!(view, View::Person) && !quiet,
@@ -543,34 +542,20 @@ enum StatusTarget<'l> {
     Renderer(&'l StatusRenderer),
 }
 
-pub struct RunStatusOut<'l> {
+pub(crate) struct RunStatusOut<'l> {
     target: StatusTarget<'l>,
 }
 
 impl RunStatusOut<'_> {
-    pub const NONE: RunStatusOut<'static> = RunStatusOut { target: StatusTarget::Off };
+    pub(crate) const NONE: RunStatusOut<'static> = RunStatusOut { target: StatusTarget::Off };
 
-    pub fn remote_phase(&self, label: &str, active: bool) {
-        if let StatusTarget::Renderer(renderer) = self.target {
-            if let Some(indicator) = &renderer.indicator {
-                if active {
-                    let key = progress_label(&format!("remote: {}", progress_label(label)));
-                    indicator.prune("remote: ", &std::collections::BTreeSet::from([key.clone()]));
-                    indicator.bar(&key, 0, 0, "");
-                } else {
-                    indicator.prune("remote: ", &std::collections::BTreeSet::new());
-                }
-            }
-        }
-    }
-
-    pub fn checking(&self, target: &str) {
+    pub(crate) fn checking(&self, target: &str) {
         if let StatusTarget::Renderer(renderer) = self.target {
             renderer.checking(target);
         }
     }
 
-    pub fn set_launch(&self, package: &str, bin: &str, args: &[&str]) {
+    pub(crate) fn set_launch(&self, package: &str, bin: &str, args: &[&str]) {
         if let StatusTarget::Renderer(renderer) = self.target {
             if renderer.opts.enabled {
                 let mut state =
@@ -584,7 +569,7 @@ impl RunStatusOut<'_> {
     }
 }
 
-pub fn watched_build<R>(
+pub(crate) fn watched_build<R>(
     opts: LineOpts,
     every: Option<Duration>,
     quiet: bool,
@@ -620,14 +605,14 @@ pub fn watched_build<R>(
     renderer.finish().map(|()| (result, renderer.err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()))
 }
 
-pub fn watched<R>(
+pub(crate) fn watched<R>(
     opts: LineOpts,
     work: impl FnOnce(&dyn Watch, &(dyn Watch + Sync)) -> R,
 ) -> Result<(R, std::vec::Vec<u8>), RunLineError> {
     watched_run(opts, StatusOpts::OFF, |watch, bg, _| work(watch, bg))
 }
 
-pub fn watched_run<R>(
+pub(crate) fn watched_run<R>(
     opts: LineOpts,
     status: StatusOpts,
     work: impl FnOnce(&dyn Watch, &(dyn Watch + Sync), &RunStatusOut<'_>) -> R,

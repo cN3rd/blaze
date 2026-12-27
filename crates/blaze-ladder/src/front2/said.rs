@@ -33,7 +33,7 @@ pub fn refused_words<'n, S: NamesSource<'n> + Copy>(names: S, refused: &Refused)
 /// A refused body's cause: the line its refusal groups under. Rule 19: by WHAT was refused
 /// (the construct and why, the head and its item by path, the check's class), never by
 /// "lowering refused" or "check stopped" alone (port27/mini/clap-root, 2026-11-17).
-pub fn refused_cause<'n, S: NamesSource<'n> + Copy>(names: S, keys: &Keys, refused: &Refused) -> String {
+pub(crate) fn refused_cause<'n, S: NamesSource<'n> + Copy>(names: S, keys: &Keys, refused: &Refused) -> String {
     use super::body::BodyError;
     match refused {
         // A head the body needs: which head (its item by path) and why; one line per head and
@@ -60,10 +60,10 @@ pub fn refused_cause<'n, S: NamesSource<'n> + Copy>(names: S, keys: &Keys, refus
 }
 
 /// The cause a body with gaps groups under.
-pub const GAP_CAUSE: &str = "a question the front end cannot answer yet";
+pub(crate) const GAP_CAUSE: &str = "a question the front end cannot answer yet";
 
 /// A body's gaps' words after its name: how many, and the first.
-pub fn gap_words(gaps: &[super::world_items::Gap]) -> Option<String> {
+pub(crate) fn gap_words(gaps: &[super::world_items::Gap]) -> Option<String> {
     let first = gaps.first()?;
     Some(std::fmt::format(format_args!("{} questions the front end cannot answer yet, the first {first}", gaps.len())))
 }

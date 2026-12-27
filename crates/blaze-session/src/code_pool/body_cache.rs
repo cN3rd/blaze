@@ -116,9 +116,9 @@ impl LirScratch for L1TileArena {
 /// Newly encoded `BZAIR01` Stage A record for a `core`/`std`/dependency item, produced on
 /// a parallel worker off the coordinator thread for batched post-walk CAS persistence.
 pub(crate) struct DepBodyIrRecord {
-    pub key: blaze_cas::Key,
-    pub class: CodeClass,
-    pub bytes: Vec<u8, SharedAlloc<'static>>,
+    pub(crate) key: blaze_cas::Key,
+    pub(crate) class: CodeClass,
+    pub(crate) bytes: Vec<u8, SharedAlloc<'static>>,
 }
 
 /// Atomically reserves `delta` units from `counter` without exceeding `limit` (Rule 18).
@@ -139,7 +139,7 @@ pub(crate) struct DepBodyIrPool {
 }
 
 impl DepBodyIrPool {
-    pub(crate) fn new_in(shared: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(_shared: SharedAlloc<'static>) -> Self {
         Self {
             attempted: SharedSet::with_hasher(foldhash::fast::FixedState::default()),
             attempted_count: CachePadded::new(AtomicUsize::new(0)),
@@ -301,9 +301,9 @@ pub(crate) const TIER1_INLINE_POLICY: InlinePolicy = InlinePolicy {
 #[derive(Clone)]
 pub(crate) struct CachedBlzlirEntry {
     /// BLAKE3 digest of `bytes` (contributes to Rule 21 opt cache keys when spliced).
-    pub digest: [u8; 32],
+    pub(crate) digest: [u8; 32],
     /// Immutable shared `BLZLIR03` wire bytes (`Arc::clone` only; zero duplicate deep-clones).
-    pub bytes: Arc<Vec<u8, SharedAlloc<'static>>, SharedAlloc<'static>>,
+    pub(crate) bytes: Arc<Vec<u8, SharedAlloc<'static>>, SharedAlloc<'static>>,
 }
 
 /// Thread-safe, bounded, lock-free-read `BLZLIR03` body cache backed by [`SharedMap`]
@@ -447,11 +447,11 @@ pub(crate) fn scan_blzlir_direct_callees(
 /// Output of Tier-1 opt compilation with cross-function [`BlzlirBodyCache`] inlining.
 #[derive(Clone, Copy)]
 pub(crate) struct CompiledOpt<'t> {
-    pub record_id: [u8; 32],
-    pub code_bytes: &'t [u8],
+    pub(crate) record_id: [u8; 32],
+    pub(crate) code_bytes: &'t [u8],
     /// Deterministic sorted `(callee_symbol, blzlir_digest)` pairs for every callee spliced into
     /// this function by `inline_guided_with_cache` (Rule 21 cache-key inputs).
-    pub inlined_callees: &'t [([u8; 32], [u8; 32])],
+    pub(crate) inlined_callees: &'t [([u8; 32], [u8; 32])],
 }
 
 struct DecodedBlzlirCallee<'a> {

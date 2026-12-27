@@ -48,7 +48,7 @@ fn gc_dry_run_and_budget_eviction_reclaims_oldest_roots_and_old_formats() {
     use super::{Facts, run_dry};
     use crate::store::{Home, HomeRoot};
     use blaze_cas::plain::Settings;
-    use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
+    use blaze_keyed::kind::{Namespace, ReservedTag};
     let temp = tempfile::tempdir_in(".").expect("home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
     let heap = blaze_own::testing::heap();

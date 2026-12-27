@@ -28,7 +28,6 @@
 //! whose inputs are fixed by those trees, and its successful impl tables, read the graph
 //! cell. A checkout keeps its published cells. Other dependencies keep their own records.
 
-use blaze_own::cap::VecCompat;
 use blaze_drive::Name;
 use blaze_drive::cells::Cell;
 use blaze_engine::CellId;

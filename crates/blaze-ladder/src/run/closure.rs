@@ -20,7 +20,6 @@ use blaze_typeck::{Checked, ItemKey};
 use crate::front2::program::lazy::SharedLazyFrontHandle;
 use crate::front2::program::lazy::shared::{SharedLazyFront, SingleflightClaim, TYPED_SINGLEFLIGHT_WAIT};
 use crate::front2::program::lazy::typed::{BodySource, Given, KeptBodies, RunChecked, TypedGap, is_local};
-use crate::guarded::Covariant;
 use crate::run::make_one::{RecordsProgram, Typing, TypingCounts};
 use crate::run::RunError;
 use crate::seam::FrontEnd as _;
@@ -50,7 +49,7 @@ impl<'a, J> AffinityScheduler<J> {
     /// Creates a scheduler for `active_workers` (clamped to `>= 1`), with at most
     /// `per_worker_cap` (clamped to `>= 1`) jobs in flight per worker and stealing triggered
     /// whenever a worker has fewer than `steal_low_water` jobs in flight.
-    pub fn new_in(active_workers: usize, per_worker_cap: usize, steal_low_water: usize, alloc: Alloc<'a>) -> Self {
+    pub fn new_in(active_workers: usize, per_worker_cap: usize, steal_low_water: usize, _alloc: Alloc<'a>) -> Self {
         let active_workers = active_workers.max(1);
         let per_worker_cap = per_worker_cap.max(1);
         let steal_low_water = steal_low_water.clamp(1, per_worker_cap);
@@ -86,7 +85,7 @@ impl<'a, J> AffinityScheduler<J> {
     /// Deterministic home worker index for `tabled` (all monomorphizations of the same fn map to
     /// the same home worker so warm owner caches are reused).
     #[inline]
-    pub fn home_of(&self, tabled: ItemKey) -> usize {
+    pub(crate) fn home_of(&self, tabled: ItemKey) -> usize {
         let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = tabled.0.to_le_bytes();
         let lo = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
         let hi = u64::from_le_bytes([i, j, k, l, m, n, o, p]);
@@ -95,8 +94,9 @@ impl<'a, J> AffinityScheduler<J> {
         usize::try_from(mixed % workers).unwrap_or(0)
     }
 
+    #[cfg(test)]
     #[inline]
-    pub fn active_workers(&self) -> usize {
+    pub(crate) fn active_workers(&self) -> usize {
         self.active_workers
     }
 
@@ -110,8 +110,9 @@ impl<'a, J> AffinityScheduler<J> {
         self.queued
     }
 
+    #[cfg(test)]
     #[inline]
-    pub fn steals(&self) -> u64 {
+    pub(crate) fn steals(&self) -> u64 {
         self.steals
     }
 
@@ -353,18 +354,14 @@ impl<K> SharedTyping<K> {
         }
     }
 
+    #[cfg(test)]
     /// The typing counts accumulated by this worker epoch.
     #[inline]
-    pub fn counts(&self) -> TypingCounts {
+    pub(crate) fn counts(&self) -> TypingCounts {
         self.counts
     }
 
-    /// Borrow of the shared front-end cache handle attached by this adapter.
-    #[inline]
-    pub fn shared(&self) -> &SharedLazyFrontHandle {
-        &self.shared
-    }
-
+    #[cfg(test)]
     /// Executes the singleflight-deduplicated check/read state machine for `key`:
     /// - Fast path (`!is_local(key)`): hits [`SharedLazyFront::get_typed_bytes`] before touching
     ///   `self.kept` (skipping CAS read and decompression on sibling workers / epoch resets).

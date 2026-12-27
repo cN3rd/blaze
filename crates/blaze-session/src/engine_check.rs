@@ -25,11 +25,9 @@ use blaze_own::cap::SharedSliceIn;
 use blaze_own::BoxCompat;
 use blaze_own::BoxSliceCompat;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 pub(crate) mod global;
 pub(crate) mod global_names;
 mod groups;
-pub(crate) use groups::record_key as signature_group_key;
 mod publish;
 mod demand;
 use demand::{DemandPolicy, DemandPlan, ReachableSourceFile, compute_reachable_body_names};
@@ -39,7 +37,6 @@ pub(crate) use publish::frame_key as world_frame_key;
 mod shard_delta;
 pub(crate) mod world;
 
-use core::convert::Infallible;
 use core::fmt::{self, Write as _};
 use core::num::NonZeroU32;
 use std::io::Write as _;
@@ -53,9 +50,9 @@ use blaze_manifest::layout::{Entry, ExtraKind, Layout, Need, Pass};
 use blaze_report::query::{Counts, Outcome, outcome};
 use blaze_unit_graph::record::ScannedKind;
 use blaze_world::crate_list::CrateGraph;
-use blaze_int::{Int as _, idx};
+use blaze_int::Int as _;
 use blaze_own::cap::Vec as CapVec;
-use crate::guarded::{Guarded, Scratch, guard};
+use crate::guarded::Scratch;
 use blaze_mem::Frame;
 
 use crate::engine_names::{Handles, NamesStage, keep_first};
@@ -78,7 +75,7 @@ type RenderOut<'a> = std::sync::Mutex<&'a mut (dyn std::io::Write + Send)>;
 
 /// Why `engine-check` stopped, naming the thing (rule 19).
 #[derive(Debug)]
-pub enum EngineCheckError {
+pub(crate) enum EngineCheckError {
     /// The engine refused its own run (engine.rs `EngineError`).
     Engine(EngineError),
     /// The compiled-world scheduler rejected a node, edge or completion.
@@ -233,7 +230,7 @@ pub enum EngineCheckError {
 /// ([`EngineCheckError::MissingEntry`]). One variant a table; a stage that keeps another adds
 /// its own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Table {
+pub(crate) enum Table {
     /// The names world's crate index (names.rs `Names::crate_at`).
     WorldCrates,
     /// The names stage itself, or its world, gone while a names step needs it
@@ -447,7 +444,7 @@ impl fmt::Display for EngineCheckError {
 /// Which link from a pinned `Kind::MacroModule` row to its dependency-probe payload is broken
 /// ([`EngineCheckError::PinnedProbe`]): one variant per link, in the order they are followed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PinnedProbeWhy {
+pub(crate) enum PinnedProbeWhy {
     /// The stored answer pins the row but holds no header for it.
     HeaderMissing,
     /// The row's header names no record key.
@@ -464,7 +461,7 @@ pub enum PinnedProbeWhy {
 
 impl PinnedProbeWhy {
     /// The broken link, in words.
-    pub fn says(self) -> &'static str {
+    pub(crate) fn says(self) -> &'static str {
         match self {
             PinnedProbeWhy::HeaderMissing => "a pinned MacroModule header is missing from the stored answer",
             PinnedProbeWhy::NoRecordKey => "a pinned MacroModule row has no stored record key",
@@ -1564,7 +1561,7 @@ pub(crate) struct Standing<'r, 'm> {
     probes: &'r crate::scripts::SharedCommandProbes,
     /// Paged pre-built impl tables (`TableSet::paged`) over check's stored `CrateImpls` rows,
     /// handed directly into `LazyProgram` via `NamesRecords::impl_shelf`.
-    pub(crate) impl_shelf: &'r dyn blaze_ladder::front2::buckets::ShelfSource,
+    pub impl_shelf: &'r dyn blaze_ladder::front2::buckets::ShelfSource,
     /// Runtime compilation target (`--target <TRIPLE>`), defaulting to [`TargetTriple::host`].
     pub(crate) target: crate::graph::TargetTriple,
     /// Only export defers workspace dependency bodies to the walk. Runnable
@@ -3100,30 +3097,6 @@ pub(crate) fn check_for_start_with_home<R>(
             let standing = ci.standing.ok_or(EngineCheckError::StartNoGraph)?;
             start(standing, phases)
         },
-    )
-}
-
-/// Run the engine check for `blaze ci` (quiet, structured `Shown::listed` populated even on
-/// certificate hits, optional safe `--fix` pre-pass), then hand [`CiContext`] to `then` with
-/// `Standing` ready for `blaze test` and commit the store once afterward.
-#[expect(clippy::too_many_arguments, reason = "the CI command's edge: each argument one specific capability")]
-pub(crate) fn check_for_ci<R>(
-    out: &mut (dyn std::io::Write + Send),
-    err: &mut (dyn std::io::Write + Send),
-    phases: &mut Phases,
-    heap: &'static blaze_own::Heap,
-    flags: &crate::Flags<'_>,
-    apply_fixes: bool,
-    then: impl for<'r, 'm, 'f> FnOnce(CiContext<'r, 'm, 'f>, &mut Phases) -> Result<R, CliError>,
-) -> Result<R, CliError> {
-    check_and_open(
-        out, err, phases, heap, flags,
-        OpenMode::Ci { apply_fixes },
-        None,
-        None,
-        None,
-        |_| Ok(()),
-        then,
     )
 }
 
@@ -5057,7 +5030,7 @@ pub(crate) struct Opts<'f> {
     /// Where a body's need of an item declared in that body is made (front2 tables/seeds.rs
     /// `BodyLocals`): the command's is `Lowered`, in the body's own store; a test plants
     /// `AskTheRequest` (rule 23, engine_body_locals_tests.rs).
-    pub(crate) body_locals: blaze_ladder::front2::tables::seeds::BodyLocals,
+    pub body_locals: blaze_ladder::front2::tables::seeds::BodyLocals,
     /// What may ask the check for its status or stop it (engine_status.rs): the command's
     /// signals and `--status-every`; a test's plant; `Asking::NONE` in the other tests.
     pub(crate) status: crate::engine_status::Asking<'f>,
@@ -5128,7 +5101,7 @@ pub(crate) type EarlyCode = Result<EarlyProduct, blaze_own::ThinStr<SharedAlloc<
 /// bounded pre-join window. The instance name includes the defining item.
 pub(crate) struct EarlyProduct {
     pub(crate) name: SVec<'static, u8>,
-    pub(crate) body: blaze_ladder::front2::program::lazy::shared::SharedBytes,
+    pub body: blaze_ladder::front2::program::lazy::shared::SharedBytes,
     pub(crate) lower: Option<SVec<'static, u8>>,
     pub(crate) code: SVec<'static, u8>,
 }
@@ -12720,14 +12693,6 @@ impl fmt::Display for ReadyFacts {
     }
 }
 
-/// The span of the phase path's file walk ([`plan`]): a ready request never opens it.
-pub(crate) const FILE_WALK_SPAN: &str = "engine: the files found and outlined (the file walk)";
-/// The span of the phase path's scripts, names and heads plans: a ready request never opens it.
-pub(crate) const STAGES_PLAN_SPAN: &str = "engine: the scripts, the crates' names and heads planned";
-/// The span of the ready request's setup ([`ready_setup`]), in place of the layout, the units
-/// stage, the file walk and the stages' plans.
-pub(crate) const READY_SETUP_SPAN: &str = "engine: the ready setup (no layout, no units stage, no file walk)";
-
 /// What the ready setup hands the drive in place of the layout, the units stage and the file
 /// plan ([`ready_setup`]).
 struct ReadySetup<'f, 'h> {
@@ -14628,12 +14593,6 @@ pub(crate) mod stack_probe {
             None => {}
         });
     }
-
-    /// Every stage entered on this thread since the last take, with its lowest entry address.
-    pub(crate) fn take() -> std::vec::Vec<(&'static str, usize)> {
-        let taken = ENTERED.with_borrow_mut(|entered| core::mem::replace(entered, [("", 0); SLOTS]));
-        taken.into_iter().filter(|one| !one.0.is_empty()).collect()
-    }
 }
 
 #[cfg(test)]
@@ -14952,34 +14911,6 @@ fn with_skip_missing_head_units_wakeup<R>(run: impl FnOnce() -> R) -> R {
     run()
 }
 
-/// Plant the pre-fix bug where `checking` skips `Store::map_all` past the certificate fast paths
-/// (so a cold check with `last.is_none()` never maps segments before `layout`/`plan`).
-#[cfg(test)]
-pub(crate) fn with_skip_map_all_before_plan<R>(run: impl FnOnce() -> R) -> R {
-    struct Restore(bool);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            SKIP_MAP_ALL_BEFORE_PLAN.set(self.0);
-        }
-    }
-    let _restore = Restore(SKIP_MAP_ALL_BEFORE_PLAN.replace(true));
-    run()
-}
-
-/// Plant the Round-1 bug where `checking` defers `Store::map_all` until after the pre-certificate
-/// sweep (`follow_served_with_sdk`) instead of mapping before an I/O-bearing sweep.
-#[cfg(test)]
-pub(crate) fn with_skip_map_all_before_sweep<R>(run: impl FnOnce() -> R) -> R {
-    struct Restore(bool);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            SKIP_MAP_ALL_BEFORE_SWEEP.set(self.0);
-        }
-    }
-    let _restore = Restore(SKIP_MAP_ALL_BEFORE_SWEEP.replace(true));
-    run()
-}
-
 /// The most files one crate's names may find in one request (rule 18), each outlined on its
 /// names worker and filed after the names ([`serve_found`]): the bound is a crate's module and
 /// data files a macro names, so a crate's own file count, not a re-run count (the engine's
@@ -14999,21 +14930,6 @@ pub(crate) fn with_found_cap<R>(cap: usize, run: impl FnOnce() -> R) -> R {
         }
     }
     let _restore = Restore(FOUND_CAP_PLANT.replace(Some(cap)));
-    run()
-}
-
-/// Plant the names before they were served the files they find (D161): a crate's names that
-/// read a file no outline holds stop by [`EngineCheckError::UnseenFile`], as before this piece
-/// (the control that removes the cause, rule 23, engine_found_files_tests.rs).
-#[cfg(test)]
-pub(crate) fn without_found_serve<R>(run: impl FnOnce() -> R) -> R {
-    struct Restore(bool);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            WITHOUT_FOUND_SERVE.set(self.0);
-        }
-    }
-    let _restore = Restore(WITHOUT_FOUND_SERVE.replace(true));
     run()
 }
 
@@ -17064,77 +16980,6 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
     Some((made, splice.writes))
 }
 
-#[cfg(test)]
-fn check_blaze_resplit(path: &str, edition: work::FileEdition, lints: Option<blaze_lint::RuleSet>) {
-    let scratch = Frame::new(blaze_mem::Tag::Query).expect("outline test frame");
-    let erased = blaze_own::Erased::new(&scratch);
-    let alloc = SharedAlloc::global();
-    let name = Name::file(path.as_bytes());
-    let before = "fn read() -> u32 using cap: Cap { 1 }
-fn a() {} fn b() {} fn c() {} fn d() {} fn e() {} fn f() {} fn g() {}
-fn tail() {}";
-    let after = before.replace("{ 1 }", "{ 123 }");
-    let source = |text: &str| blaze_ids::ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes());
-    let parse = |text: &str| blaze_zir::file_items::outline_with_extensions(
-        text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, erased.handle(),
-    );
-    let whole = parse(before);
-    assert!(whole.errors().is_empty());
-    let ranges = { let alloc = erased.handle(); blaze_zir::split_top_level(before, alloc) };
-    let tree = outline_regions(edition.byte(), 0, before, &ranges, &whole, &scratch, alloc).expect("cold tree");
-    assert_eq!(tree.pages.len(), 3);
-    let record = |text: &str| {
-        let outline = parse(text);
-        let record = record_from_clean_outline(
-            name, path, edition, source(text), text, &outline, lints, &scratch, alloc,
-        ).expect("clean file").ok().expect("outline");
-        if let Some(rules) = &lints {
-            // Use the cold work::outline_file inputs independently of both regional paths.
-            let mut cold = Vec::new_in(&scratch);
-            crate::lints::parts_in(
-                &outline, text, path, crate::signature::SignatureFile::new(path.as_bytes()).subject(),
-                crate::lints::marks_for_file(text), rules, erased.handle(), &mut cold,
-            ).expect("cold lint keys");
-            cold.sort_unstable_by_key(|part| part.name);
-            assert!(cold.len() > 2);
-            assert!(record.parts.iter().filter(|part| part.name.kind == Kind::Lint).eq(cold.iter()));
-        }
-        record
-    };
-    let previous = record(before);
-    let reads = core::cell::Cell::new(0);
-    let (patched, next) = splice_outline(
-        name, path, edition.byte(), edition, 0, source(&after), &after, lints, &previous,
-        &tree.root, |key| {
-            reads.set(reads.get() + 1);
-            tree.pages.iter().find(|(id, _)| *id == key).map(|(_, data)| data.as_slice())
-        }, &scratch, alloc,
-    ).expect("incremental Blaze outline");
-    assert_eq!(reads.get(), 2);
-    assert_eq!(next.pages.len(), 2);
-    let expected = record(&after);
-    assert_eq!(patched.parts.as_slice(), expected.parts.as_slice());
-    assert_eq!(patched.out, expected.out);
-    assert_eq!(patched.payload.as_slice(), expected.payload.as_slice());
-
-    // The next edit changes the reused leaf. Its start moved with the first
-    // edit, and the previous leaf is available only through the new root.
-    let later = after.replace("tail() {}", "tail() { let _ = 4; }");
-    reads.set(0);
-    let (again, _) = splice_outline(
-        name, path, edition.byte(), edition, 0, source(&later), &later, lints, &patched,
-        &next.root, |key| {
-            reads.set(reads.get() + 1);
-            next.pages.iter().chain(tree.pages.iter())
-                .find(|(id, _)| *id == key).map(|(_, data)| data.as_slice())
-        }, &scratch, alloc,
-    ).expect("second edit spans two generations of pages");
-    assert_eq!(reads.get(), 2);
-    let expected = record(&later);
-    assert_eq!(again.parts.as_slice(), expected.parts.as_slice());
-    assert_eq!(again.payload.as_slice(), expected.payload.as_slice());
-}
-
 struct FileOutlinePool<'h> {
     workers: NonZeroU32,
     alloc: SharedAlloc<'h>,
@@ -17552,7 +17397,7 @@ mod r4_tests {
     pub(super) mod reachability;
 
     use blaze_mem::Frame;
-    use std::path::Path;
+
 
     use super::demand::{is_soundness_root_attr, parse_impl_header, scan_format_captures};
     use super::{

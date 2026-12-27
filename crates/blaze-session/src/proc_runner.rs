@@ -40,18 +40,18 @@ use blaze_own::Alloc;
 /// closure of a module identity is walked over) and the macro crates' place (the home holding the module
 /// store, the checkout, the members' folders and their `MacroFiles` rows).
 pub(crate) struct MacroSide<'s, 'p, 'r> {
-    pub reflect_patches: blaze_proc_macro::hook::ComptimePatch,
-    pub elided_macros: &'s [blaze_ids::ContentId],
-    pub lock: &'s crate::fetch::Lockfile<'s>,
-    pub place: crate::macros::Place<'p, 'r>,
+    pub(crate) reflect_patches: blaze_proc_macro::hook::ComptimePatch,
+    pub(crate) elided_macros: &'s [blaze_ids::ContentId],
+    pub(crate) lock: &'s crate::fetch::Lockfile<'s>,
+    pub(crate) place: crate::macros::Place<'p, 'r>,
     /// Shared lazy command-level probe/pin handle so proc-macro module lookup matches
     /// `macros::list` and `native_module_compile` when a proc-macro has dependency build scripts.
-    pub probes: crate::scripts::CommandProbes<'s>,
+    pub(crate) probes: crate::scripts::CommandProbes<'s>,
     /// Producer identity of the `Scripts` compiler pipeline (folded into proc-macro module keys
     /// so upgraded `blaze` builds never reuse an older `blaze`'s shared libraries, Issue #3075).
-    pub scripts_producer: blaze_ids::producer::ProducerId<blaze_ids::producer::Scripts>,
+    pub(crate) scripts_producer: blaze_ids::producer::ProducerId<blaze_ids::producer::Scripts>,
     /// The process's heap, handed from `main` (`FetchEnv::heap`): the runtime's.
-    pub heap: &'static blaze_own::Heap,
+    pub(crate) heap: &'static blaze_own::Heap,
 }
 
 /// Why the runner could not be made: names what and where (rule 19).
@@ -102,7 +102,7 @@ pub(crate) const EXPANSIONS: &str = "proc-macro/expansions";
 /// fails with it, never quietly leaving the next command to run the calls again (rule 3).
 #[derive(Debug)]
 pub(crate) struct KeepError {
-    pub error: blaze_proc_macro::record::RecordError,
+    pub(crate) error: blaze_proc_macro::record::RecordError,
 }
 
 impl core::fmt::Display for KeepError {
@@ -145,7 +145,7 @@ use super::{
         fn release<T>( (value, _heap): (T, &'static Heap)) {
             drop(value);
         }
-        let cleanup: fn((T, &'static Heap)) = release::<T>;
+        let _cleanup: fn((T, &'static Heap)) = release::<T>;
         (value, heap)
     }
 

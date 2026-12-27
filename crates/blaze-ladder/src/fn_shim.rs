@@ -13,7 +13,6 @@
 //! other type is no shim: it stays the typed refusal it is.
 
 use blaze_own::cap::Vec;
-use crate::guarded::guard;
 
 use blaze_build::{Adts, BuildError, FnTrait, Instance};
 use blaze_typeck::{ItemKey, List, PNode, PTy, PortableTys};
@@ -23,14 +22,14 @@ use crate::seam::FrontEnd;
 /// An `Fn*` method instance whose self is a fn item or a fn pointer.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FnShim {
-    pub which: FnTrait,
+    pub(crate) which: FnTrait,
     /// The fn item or fn pointer type.
-    pub callee: PTy,
+    pub(crate) callee: PTy,
     /// The argument tuple.
-    pub tuple: PTy,
+    pub(crate) tuple: PTy,
     /// For a fn item: the item and its generic arguments (`FnDef(item, args)`); `None` for a
     /// fn pointer.
-    pub item: Option<(ItemKey, List)>,
+    pub(crate) item: Option<(ItemKey, List)>,
 }
 
 const METHODS: [FnTrait; 3] = [FnTrait::Fn, FnTrait::FnMut, FnTrait::FnOnce];
@@ -207,7 +206,7 @@ pub(crate) fn fn_shim_key_args(instance: Instance, ground: &mut PortableTys<'_>)
     let malformed = |_| BuildError::Malformed { what: "a fn shim instance's arguments past the ground table" };
     let full = |_| BuildError::Malformed { what: "the ground table is full" };
     // Scratch in the ground table's own allocator (D102): the list is interned and dropped.
-    let alloc = ground.alloc();
+    let _alloc = ground.alloc();
     let mut all = Vec::new();
     all.push(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(full)?);
     all.extend_from_slice(ground.view().list(instance.args).map_err(malformed)?);

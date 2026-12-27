@@ -26,7 +26,7 @@ use crate::resolve::{Ns, Paths};
 /// `Arc` and `Pin` a typed receiver (`self: Pin<&mut Self>`) is read against
 /// ([`super::receiver::classify`]). The checker decides from them
 /// (`blaze_typeck::dyn_compat`, the rule's one home), through `TraitDef.members`.
-pub fn member<'n, S: NamesSource<'n>>(
+pub(crate) fn member<'n, S: NamesSource<'n>>(
     resolver: &Paths<S>,
     module: LibKey,
     owner: LibKey,
@@ -176,7 +176,7 @@ pub fn member<'n, S: NamesSource<'n>>(
 
 /// The kinds of trait members the verdict reads.
 #[derive(Clone, Copy, Debug)]
-pub enum Member {
+pub(crate) enum Member {
     Fn,
     Type,
     Const,
@@ -390,7 +390,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         if last.return_notation {
             return Err(Why::Unsupported("return type notation (`Tr(..)`)", r));
         }
-        let alloc = tys.alloc();
+        let _alloc = tys.alloc();
         let mut given: OwnedVec<'_, PTy> = Vec::new();
         let mut binds: OwnedVec<'_, (Name, PTy)> = Vec::new();
         let mut at = 0usize;
@@ -473,7 +473,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         principal: &mut Option<(LibKey, List)>,
         preds: &mut OwnedVec<'_, PTy>,
     ) -> Result<(), Why> {
-        let alloc = tys.alloc();
+        let _alloc = tys.alloc();
         // The traits this bound names (`Self` erased) and its `Name = T` projections (the
         // owner's checker key, its arguments `Self` first): one trait and its bindings, or
         // what a trait alias stands for (the unstable book, `trait_alias`: `dyn Alias` is
@@ -586,7 +586,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         // `step_upcast`) relies on them being present on the object type.
         if let Some((p_key, p_args)) = principal {
             const MOST_SUPERS: usize = 256;
-            let alloc = tys.alloc();
+            let _alloc = tys.alloc();
             let mut todo: OwnedVec<'_, (LibKey, List)> = Vec::new();
             let mut seen: OwnedVec<'_, (LibKey, List)> = Vec::new();
             todo.push((p_key, p_args));

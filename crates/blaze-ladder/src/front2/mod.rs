@@ -10,18 +10,18 @@
 //! | [`index`] | every impl and lang item, from the library's tables |
 //! | [`types`] | a written type to a portable one through the resolver; `Why::Need` for a head not lowered yet |
 
-pub mod adt_facts;
+pub(crate) mod adt_facts;
 pub mod adt_outlives;
 pub mod adt_variance;
-pub mod anon;
+pub(crate) mod anon;
 pub mod asks;
 mod async_output;
 mod back_needs;
-pub mod block_crates;
+pub(crate) mod block_crates;
 pub mod scope_table;
 pub mod expansion_origin;
 pub mod block_traits;
-pub mod block_type_uses;
+pub(crate) mod block_type_uses;
 pub mod body;
 mod body_const_gaps;
 pub mod body_host;
@@ -34,14 +34,14 @@ mod lifetime_shadow_tests;
 mod method_probe_tests;
 pub mod body_left;
 pub mod body_reads;
-pub mod borrow_reads;
+pub(crate) mod borrow_reads;
 pub mod borrows;
 pub mod borrows_print;
-pub mod borrows_nested;
-pub mod borrows_unmade;
+pub(crate) mod borrows_nested;
+pub(crate) mod borrows_unmade;
 mod bound_kids;
 pub mod buckets;
-pub mod call_generics;
+pub(crate) mod call_generics;
 pub mod check;
 pub mod by_origin;
 pub(crate) mod code_id;
@@ -51,41 +51,42 @@ mod const_enum;
 mod const_open;
 mod const_param_ty;
 mod const_words;
-pub mod const_inherent;
-pub mod const_project;
+pub(crate) mod const_inherent;
+pub(crate) mod const_project;
 pub mod const_fn_fact;
-pub mod const_qpath;
-pub mod const_select;
+pub(crate) mod const_qpath;
+pub(crate) mod const_select;
 mod const_drop;
 pub mod consts;
 pub(crate) mod coroutine_needs;
-pub mod coroutine_recipes;
+pub(crate) mod coroutine_recipes;
 pub(crate) mod coroutines;
 pub mod drop_with;
-pub mod dyn_ty;
+pub(crate) mod dyn_ty;
 pub(crate) mod effects_driver;
-pub mod exact_interior;
+pub(crate) mod exact_interior;
 pub mod fill;
-pub mod fn_attrs;
+pub(crate) mod fn_attrs;
 pub(crate) mod fmt_template;
-pub mod gat;
+pub(crate) mod gat;
 mod gat_bounds;
 pub mod glob_uses;
 pub mod foreign_closures;
-pub mod foreign_locals;
+pub(crate) mod foreign_locals;
 mod foreign_head;
-pub mod llvm_intrinsic;
-pub mod intrinsic_rule;
+pub(crate) mod llvm_intrinsic;
+pub(crate) mod intrinsic_rule;
 pub mod head_record;
-pub mod head_text;
+pub(crate) mod head_text;
 pub mod heads;
-pub mod parametric;
+pub(crate) mod parametric;
 pub mod rows;
 pub mod index;
-pub mod inline_for;
-pub mod inspect;
-pub mod inspect_view;
-pub mod item_comptime_for;
+pub(crate) mod inline_for;
+pub(crate) mod inspect;
+#[cfg(test)]
+pub(crate) mod inspect_view;
+pub(crate) mod item_comptime_for;
 pub mod keys;
 pub mod linked;
 pub mod langs;
@@ -94,29 +95,30 @@ pub(crate) mod links;
 pub mod locals;
 mod member_names;
 pub mod lower_made;
-pub mod machine_verify;
-pub mod on_unimplemented;
+#[cfg(test)]
+pub(crate) mod machine_verify;
+pub(crate) mod on_unimplemented;
 pub mod opaque_auto;
-pub mod own_trait;
+pub(crate) mod own_trait;
 pub mod alloc_shim;
 pub mod export_shim;
 pub mod internal_symbol;
 /// The soft-float routines (`__addtf3` ..) bound from the program's compiler_builtins
 /// (INTRINSICS.md 3.5, P5b).
 pub mod builtins_shim;
-pub mod panic_entry;
-pub mod pattern_ty;
+pub(crate) mod panic_entry;
+pub(crate) mod pattern_ty;
 pub mod poly_canon;
 pub mod nested_exports;
-pub mod preds;
-pub mod heads_regions;
+pub(crate) mod preds;
+pub(crate) mod heads_regions;
 pub mod program;
 pub mod project;
 pub mod project_records;
 pub mod reach;
 pub mod reads;
 pub mod receiver;
-pub mod rpitit;
+pub(crate) mod rpitit;
 pub mod scoped;
 // D189 point 4: the surface pass over the finished module names.
 pub mod surface_names;
@@ -124,12 +126,12 @@ mod self_size;
 pub mod shared_keys;
 pub mod source;
 pub mod spell;
-pub mod stalled_goals;
+pub(crate) mod stalled_goals;
 pub mod start;
-pub mod statics;
+pub(crate) mod statics;
 pub mod tables;
-pub mod test_entry;
-pub mod texts;
+pub(crate) mod test_entry;
+pub(crate) mod texts;
 pub mod tait;
 mod type_expand;
 pub(crate) mod type_name;
@@ -139,25 +141,26 @@ pub mod world_items;
 /// The world's E0425 answer: the segment a body path stopped at.
 mod world_path_miss;
 /// The note an E0425 carries when the path's written `std` is bstd.
-pub mod world_paths;
+pub(crate) mod world_paths;
 /// An E0425 finding's words.
 mod path_miss_shown;
 pub use path_miss_shown::MACRO_REFUSED;
 /// A written type that names nothing (E0412).
-pub mod type_miss;
+pub(crate) mod type_miss;
 mod adt_paths;
 mod static_shown;
 mod written;
 mod witness_spellings;
 /// A token keeps its mark, in an item's head and types (token-mark-F1).
 pub mod item_site;
-pub mod header_written;
+pub(crate) mod header_written;
 pub mod item_shown;
 /// What a body's verdict says, as `check` prints it: one home for both paths.
 pub mod said;
 pub mod row_path;
 /// WHY a census row is left out: the evidence under a build census's `SPLIT` rows.
-pub mod census_why;
+#[cfg(test)]
+pub(crate) mod census_why;
 
 use blaze_scope::resolve::Names;
 
@@ -234,13 +237,6 @@ impl<'n> Front2<'n> {
     pub fn new(names: &'n Names<'n>, frame: &'n blaze_mem::Frame, user: &[SourceFile<'_>], alloc: blaze_own::Alloc<'static>) -> Result<Front2<'n>, FrontError> {
         let linked = linked::Linked::of(names, &[0], alloc).map_err(FrontError::Roots)?;
         Self::for_program_in(names, frame, user, &linked, alloc)
-    }
-
-    /// The old form of [`Front2::for_program_in`], its key map over the ambient process heap:
-    /// kept only for its callers outside this crate's lane (blaze-real examples/tempo_front.rs,
-    /// front2/program.rs `Front2Program`); they move to [`Front2::for_program_in`], then this goes.
-    pub fn for_program(names: &'n Names<'n>, frame: &'n blaze_mem::Frame, user: &[SourceFile<'_>], linked: &linked::Linked) -> Result<Front2<'n>, FrontError> {
-        Self::for_program_in(names, frame, user, linked, blaze_own::Alloc::global())
     }
 
     /// The front end over `names` for ONE program, the crates `linked` links (linked.rs), and
@@ -346,126 +342,10 @@ mod do_defer_run_tests {
     use crate::front2::program::Front2Program;
     use crate::front2::project::{BodyRef, ProjectWorld};
     use crate::refusal::SourceFile;
-    use crate::run::{NewFront, run};
+
     use crate::seam::FrontEnd;
 
     const EDITION: &str = "2024";
-
-    const NEW: NewFront<'static> = NewFront {
-        package: "ladder",
-        edition: EDITION,
-        shelf: None,
-        overflow: OverflowChecks::Off,
-    };
-
-    /// Real `#![no_core]` Rust source exercising:
-    /// 1. Normal block-exit LIFO `defer` ordering (`921`).
-    /// 2. Nested `defer` scopes and `defer` registered inside a `defer` body (`5_342_671`).
-    /// 3. Labeled `break 'b` running inner defers LIFO without firing outer defers early (`43_251`).
-    /// 4. Early `return` running defers LIFO while preserving the normal exit path (`99`/`721`, `42`/`821`).
-    /// 5. Contextual `defer` remaining an ordinary identifier (`fn defer`, `let defer = 10`).
-    const DEFER_PROGRAM: &str = r#"#![feature(no_core, lang_items)]
-#![no_core]
-#![no_main]
-
-#[lang = "sized"]
-trait Sized {}
-
-#[lang = "copy"]
-trait Copy {}
-
-impl Copy for u64 {}
-impl Copy for i32 {}
-impl Copy for bool {}
-
-fn normal_lifo() -> u64 {
-    let mut log: u64 = 0;
-    {
-        defer { log = log * 10 + 1; }
-        defer { log = log * 10 + 2; }
-        log = log * 10 + 9;
-    }
-    log
-}
-
-fn nested_defers() -> u64 {
-    let mut log: u64 = 0;
-    {
-        defer {
-            defer { log = log * 10 + 1; }
-            log = log * 10 + 7;
-        }
-        {
-            defer { log = log * 10 + 2; }
-            {
-                defer { log = log * 10 + 3; }
-                log = 5;
-            }
-            log = log * 10 + 4;
-        }
-        log = log * 10 + 6;
-    }
-    log
-}
-
-fn labeled_break_defer() -> u64 {
-    let mut log: u64 = 0;
-    {
-        defer { log = log * 10 + 1; }
-        'b: {
-            defer { log = log * 10 + 2; }
-            defer { log = log * 10 + 3; }
-            log = 4;
-            break 'b;
-        }
-        log = log * 10 + 5;
-    }
-    log
-}
-
-fn helper_early(out: &mut u64, early: u64) -> u64 {
-    defer { *out = *out * 10 + 1; }
-    defer { *out = *out * 10 + 2; }
-    if early == 1 {
-        *out = *out * 10 + 7;
-        return 99;
-    }
-    *out = *out * 10 + 8;
-    42
-}
-
-fn defer(x: u64) -> u64 {
-    let defer = 10u64;
-    defer + x
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn main() -> i32 {
-    if normal_lifo() != 921 {
-        return 1;
-    }
-    if nested_defers() != 5_342_671 {
-        return 2;
-    }
-    if labeled_break_defer() != 43_251 {
-        return 3;
-    }
-    let mut early_log: u64 = 0;
-    let r_early = helper_early(&mut early_log, 1);
-    if r_early != 99 || early_log != 721 {
-        return 4;
-    }
-    let mut normal_log: u64 = 0;
-    let r_normal = helper_early(&mut normal_log, 0);
-    if r_normal != 42 || normal_log != 821 {
-        return 5;
-    }
-    if defer(5) != 15 {
-        return 6;
-    }
-    77
-}
-"#;
 
     /// Real `#![no_core]` Rust source with a two-suspend `.do` workflow and zero local borrows across
     /// suspension points.

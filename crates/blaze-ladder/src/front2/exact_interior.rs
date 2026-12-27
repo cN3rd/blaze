@@ -38,7 +38,6 @@ use blaze_borrow::lower::{InteriorPart, Refusal, lower_async_witness};
 use blaze_own::{Alloc, cap::Vec};
 use blaze_typeck as tc;
 
-use crate::guarded::Covariant;
 
 use super::body::Body;
 use super::borrows::{BorrowLangs, gather_facts};
@@ -48,7 +47,7 @@ use super::source::NamesSource;
 
 /// One async block's exact interior: the elements of its tuple, types of the owner's check
 /// record (`Checked::types`), sorted by record id; or why the block's flow was refused.
-pub enum BlockInterior {
+pub(crate) enum BlockInterior {
     /// Sorted, deduplicated parts kept with the other block records.
     Exact(Vec<InteriorPart>),
     Refused(Refusal),
@@ -56,13 +55,13 @@ pub enum BlockInterior {
 
 /// The exact interiors of one body's async blocks, by the block's expression id, in expression
 /// order.
-pub struct Exacts {
+pub(crate) struct Exacts {
     blocks: Vec<(tc::ExprId, BlockInterior)>,
 }
 
-impl<'a> Exacts {
+impl Exacts {
     /// Block `block`'s interior; `None` when `block` is no async block of the body.
-    pub fn of(&self, block: tc::ExprId) -> Option<&BlockInterior> {
+    pub(crate) fn of(&self, block: tc::ExprId) -> Option<&BlockInterior> {
         let index = self.blocks.binary_search_by_key(&block.0, |(id, _)| id.0).ok()?;
         Some(&self.blocks.as_slice().get(index)?.1)
     }
@@ -70,7 +69,7 @@ impl<'a> Exacts {
 
 /// The exact interior of every async block of `body`, checked clean as `done`. `None` when the
 /// body has no async block: no facts are gathered and nothing is lowered (rule 77).
-pub fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     exec: &tc::CheckedExecBody<'_>,

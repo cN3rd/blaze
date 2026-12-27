@@ -3,7 +3,6 @@
 //! One home shared by `engine_export.rs` (`blaze build`), `run_parent.rs` (`blaze run`), and
 //! `phases.rs` (`.blaze/start.txt` and `--stats`).
 
-use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 use core::time::Duration;
 
@@ -12,34 +11,35 @@ use blaze_own::{SharedAlloc, String, Vec};
 
 /// Maximum number of entries retained in each per-worker and merged top-N compile profile table
 /// (Rule 18: strictly bounded memory).
-pub const TOP_FN_LIMIT: usize = 10;
+pub(crate) const TOP_FN_LIMIT: usize = 10;
 
+#[cfg(test)]
 /// Empty timing data for synthetic profile entries.
-pub fn zero_lower_breakdown() -> LowerBreakdown {
+pub(crate) fn zero_lower_breakdown() -> LowerBreakdown {
     LowerBreakdown::default()
 }
 
 /// Borrowed comparison key shared by [`FnCompileStat`] and [`MakeSizes`] so fast-path rejection
 /// before allocation and bounded insertion use one ordering (Rule 30).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FnCompileKey<'a> {
-    pub name: &'a str,
-    pub lower_ns: u64,
-    pub lower_breakdown: LowerBreakdown,
-    pub build_ns: u64,
-    pub emit_ns: u64,
-    pub insts: u64,
-    pub blocks: u64,
-    pub frame_estimate: u64,
-    pub entry_bytes: u64,
+pub(crate) struct FnCompileKey<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) lower_ns: u64,
+    pub(crate) lower_breakdown: LowerBreakdown,
+    pub(crate) build_ns: u64,
+    pub(crate) emit_ns: u64,
+    pub(crate) insts: u64,
+    pub(crate) blocks: u64,
+    pub(crate) frame_estimate: u64,
+    pub(crate) entry_bytes: u64,
 }
 
 impl<'a> FnCompileKey<'a> {
-    pub fn of_sizes(sizes: &'a MakeSizes) -> Self {
+    pub(crate) fn of_sizes(sizes: &'a MakeSizes) -> Self {
         Self::of_named_sizes(&sizes.function.path, sizes)
     }
 
-    pub fn of_named_sizes(name: &'a str, sizes: &'a MakeSizes) -> Self {
+    pub(crate) fn of_named_sizes(name: &'a str, sizes: &'a MakeSizes) -> Self {
         let label: &'a str = if name.is_empty() { &*sizes.function.path } else { name };
         Self {
             name: label,
@@ -55,7 +55,7 @@ impl<'a> FnCompileKey<'a> {
     }
 
     #[inline]
-    pub const fn total_ns(&self) -> u64 {
+    pub(crate) const fn total_ns(&self) -> u64 {
         self.lower_ns.saturating_add(self.build_ns).saturating_add(self.emit_ns)
     }
 }
@@ -125,20 +125,20 @@ fn cmp_largest_key(a: &FnCompileKey<'_>, b: &FnCompileKey<'_>) -> core::cmp::Ord
 
 /// One compiled function's bounded profiling sample held in a worker or coordinator top-10 table.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FnCompileStat {
-    pub name: String<SharedAlloc<'static>>,
-    pub lower_ns: u64,
-    pub lower_breakdown: LowerBreakdown,
-    pub build_ns: u64,
-    pub emit_ns: u64,
-    pub insts: u64,
-    pub blocks: u64,
-    pub frame_estimate: u64,
-    pub entry_bytes: u64,
+pub(crate) struct FnCompileStat {
+    pub(crate) name: String<SharedAlloc<'static>>,
+    pub(crate) lower_ns: u64,
+    pub(crate) lower_breakdown: LowerBreakdown,
+    pub(crate) build_ns: u64,
+    pub(crate) emit_ns: u64,
+    pub(crate) insts: u64,
+    pub(crate) blocks: u64,
+    pub(crate) frame_estimate: u64,
+    pub(crate) entry_bytes: u64,
 }
 
 impl FnCompileStat {
-    pub fn from_key(key: &FnCompileKey<'_>, alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn from_key(key: &FnCompileKey<'_>, alloc: SharedAlloc<'static>) -> Self {
         let mut name = String::with_capacity_in(key.name.len(), alloc);
         name.push_str(key.name);
         Self {
@@ -154,7 +154,7 @@ impl FnCompileStat {
         }
     }
 
-    pub fn key(&self) -> FnCompileKey<'_> {
+    pub(crate) fn key(&self) -> FnCompileKey<'_> {
         FnCompileKey {
             name: self.name.as_str(),
             lower_ns: self.lower_ns,
@@ -202,14 +202,14 @@ fn insert_bounded(
 /// Lock-free per-worker (and post-join merged coordinator) bounded top-10 slowest and largest
 /// compiled function tables collected across `blaze build` and `blaze run`.
 #[derive(Debug)]
-pub struct CompileTopStats {
-    pub slowest: Vec<FnCompileStat, SharedAlloc<'static>>,
-    pub largest: Vec<FnCompileStat, SharedAlloc<'static>>,
+pub(crate) struct CompileTopStats {
+    pub(crate) slowest: Vec<FnCompileStat, SharedAlloc<'static>>,
+    pub(crate) largest: Vec<FnCompileStat, SharedAlloc<'static>>,
     alloc: SharedAlloc<'static>,
 }
 
 impl CompileTopStats {
-    pub fn new_in(alloc: SharedAlloc<'static>) -> Self {
+    pub(crate) fn new_in(alloc: SharedAlloc<'static>) -> Self {
         Self {
             slowest: Vec::with_capacity_in(TOP_FN_LIMIT, alloc),
             largest: Vec::with_capacity_in(TOP_FN_LIMIT, alloc),
@@ -217,11 +217,11 @@ impl CompileTopStats {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.slowest.is_empty() && self.largest.is_empty()
     }
 
-    pub fn record_sizes(&mut self, sizes: &MakeSizes) {
+    pub(crate) fn record_sizes(&mut self, sizes: &MakeSizes) {
         let key = FnCompileKey::of_sizes(sizes);
         self.record_key(&key);
     }
@@ -229,12 +229,12 @@ impl CompileTopStats {
     /// Records one compiled function's `MakeSizes` under an explicit display `name` (falling back
     /// to `sizes.function.path` when `name` is empty). Shared by `run_parent.rs` (JIT) and
     /// `engine_export.rs` (AOT).
-    pub fn record_make_sizes(&mut self, name: &str, sizes: &MakeSizes) {
+    pub(crate) fn record_make_sizes(&mut self, name: &str, sizes: &MakeSizes) {
         let key = FnCompileKey::of_named_sizes(name, sizes);
         self.record_key(&key);
     }
 
-    pub fn record_key(&mut self, key: &FnCompileKey<'_>) {
+    pub(crate) fn record_key(&mut self, key: &FnCompileKey<'_>) {
         let enter_slow = would_accept_key(self.slowest.as_slice(), key, cmp_slowest_key);
         let enter_large = would_accept_key(self.largest.as_slice(), key, cmp_largest_key);
         if !enter_slow && !enter_large {
@@ -253,8 +253,9 @@ impl CompileTopStats {
         }
     }
 
+    #[cfg(test)]
     /// Deterministically merges another worker's bounded top-10 tables into `self`.
-    pub fn merge(&mut self, other: CompileTopStats) {
+    pub(crate) fn merge(&mut self, other: CompileTopStats) {
         for entry in other.slowest {
             insert_bounded(&mut self.slowest, entry, cmp_slowest_key);
         }
@@ -398,7 +399,7 @@ fn format_lower_top_col(b: &LowerBreakdown) -> Result<StackBuf, fmt::Error> {
 
 /// Formats the top-10 slowest and top-10 largest compiled function tables for `.blaze/start.txt`
 /// and `--stats`, including the dominant `lower` sub-phase from [`LowerBreakdown`].
-pub fn format_top_fn_tables(out: &mut impl fmt::Write, top: &CompileTopStats) -> fmt::Result {
+pub(crate) fn format_top_fn_tables(out: &mut impl fmt::Write, top: &CompileTopStats) -> fmt::Result {
     if !top.slowest.is_empty() {
         writeln!(out, "build top-{TOP_FN_LIMIT} slowest compiled fns:")?;
         writeln!(

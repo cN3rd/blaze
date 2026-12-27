@@ -22,11 +22,10 @@
 //! A body's read list (reads.rs) names heads by checker key under the head kinds of
 //! [`FactKind`]; [`ProjectWorld::want_of_fact`] gives each such fact its want.
 
-use blaze_own::cap::VecCompat;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::{Covariant, dedup_sorted};
+use crate::guarded::dedup_sorted;
 use blaze_scope::resolve::At;
 use blaze_surface::{ItemIndex, ItemKind};
 use blaze_typeck::ItemKey;
@@ -44,15 +43,6 @@ use crate::front2::tables::head::{FreezeError, FreezeFailure, FrozenHead};
 
 /// The domain of a want's digest: the count of its heads, then each head record's digest.
 const WANT_DOMAIN: &str = "blaze-ladder front2 signature digest 1";
-
-/// Where a want's item is written: crate `krate` of the world (0: the program's own), its file
-/// `file` (an `At::File`'s index), its outline entry `item` there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WantPlace {
-    pub krate: usize,
-    pub file: u32,
-    pub item: ItemIndex,
-}
 
 /// Why a head could not be named or digested, each naming the key or want it is about.
 #[derive(Debug)]
@@ -85,7 +75,7 @@ impl core::fmt::Display for HeadDigestError {
 /// predicates, an ADT's definition, a trait's definition, an impl's header, a container's
 /// member by name, an associated item's parent, an item's attributes or const parameters, an
 /// associated type's generics. The rest are names, buckets, lang items or body records.
-pub const fn reads_a_head(kind: FactKind) -> bool {
+pub(crate) const fn reads_a_head(kind: FactKind) -> bool {
     matches!(
         kind,
         FactKind::Head
@@ -110,92 +100,6 @@ pub const fn reads_a_head(kind: FactKind) -> bool {
 }
 
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
-    /// The want a fact of a body's read list reads; `None` for a fact about no head
-    /// ([`reads_a_head`]).
-    pub fn want_of_fact(&self, fact: Fact) -> Result<Option<Want>, HeadDigestError> {
-        let opaque_owner = self.opaque_fn(ItemKey(fact.key));
-        if !reads_a_head(fact.kind) && fact.kind != FactKind::Coroutine && !(fact.kind == FactKind::Opaque && opaque_owner.is_some()) {
-            return Ok(None);
-        }
-        let key = opaque_owner.unwrap_or(ItemKey(fact.key));
-        let names = self.front.names;
-        let keys = &self.front.keys;
-        let kind = by_origin::kind_of_key(names, keys, key).map_err(|error| HeadDigestError::Fill { fact, error })?;
-        let want = by_origin::key_want(names, keys, key, kind).map_err(|error| HeadDigestError::Fill { fact, error })?;
-        // A trait's member signatures share one head, but a provided method's
-        // hidden type and coroutines belong to that particular method's body.
-        if matches!(fact.kind, FactKind::Opaque | FactKind::Coroutine) {
-            if let Want::Members(container) = want {
-                return Ok(Some(Want::MemberFn(container, key)));
-            }
-        }
-        Ok(Some(want))
-    }
-
-    /// The parts of this checked body's hidden types that another body can read.
-    pub fn hidden_facts(&self, owner: ItemKey, scratch: Alloc<'_>, put: impl FnMut(Fact, u64)) -> Result<(), blaze_typeck::CheckError> {
-        self.store.hidden.published(owner, scratch, put)
-    }
-
-    /// The want whose item is the outline entry `item` of file `file` of the program's own
-    /// crate: what a `Signature` task of that entry makes. `None`: the entry is no head of its
-    /// own (a module, a `use`, a variant or field, a trait's member, an impl's const or type).
-    pub fn want_at_entry(&self, file: u32, item: ItemIndex) -> Option<Want> {
-        let names = self.front.names;
-        let mut found = None;
-        names.each_item(0, &mut |key, _module| {
-            if found.is_some() {
-                return;
-            }
-            let Some(place) = names.place_of(key) else { return };
-            if place.at != At::File(file) {
-                return;
-            }
-            if place.item == item {
-                found = by_origin::kind_of_lib(names, key).ok().and_then(|kind| by_origin::item_want(names, kind).ok());
-                return;
-            }
-            if names.kind_of_item(key) != Some(ItemKind::Impl) {
-                return;
-            }
-            names.each_member(key, &mut |m| {
-                if m.item == item && m.kind == ItemKind::Function && m.written_by.is_none() {
-                    // Its key as COMPUTED from its container and name (keys.rs `member_key_of`),
-                    // never as filed: a member is filed only once its impl's head was made in
-                    // this world, so asking the filed key made the want (and the `Signature`'s
-                    // out) hang on which body the job checked first (rule 25; blaze-cli
-                    // order_tests.rs `reversed_order_answers_alike`, lane FH 2026-11-17). The
-                    // want's making (`Store::step`) makes the impl's head first and files it.
-                    found = m.name.map(|name| Want::MemberFn(key, crate::front2::keys::member_key_of(checker_of(key), crate::front2::keys::MemberKind::Fn, name)));
-                }
-            });
-        });
-        found
-    }
-
-    /// Where `want`'s item is written ([`WantPlace`]).
-    pub fn want_place(&self, want: Want) -> Result<WantPlace, HeadDigestError> {
-        let names = self.front.names;
-        let lib = match want {
-            Want::Head(k) | Want::Adt(k) | Want::Impl(k) | Want::Fn(k) | Want::Members(k) | Want::MemberFn(k, _) => k,
-        };
-        let place = names.place_of(lib).ok_or(HeadDigestError::Unplaced { want })?;
-        let At::File(file) = place.at else { return Err(HeadDigestError::Unplaced { want }) };
-        let Want::MemberFn(_, f) = want else {
-            return Ok(WantPlace { krate: place.krate, file, item: place.item });
-        };
-        let Some(Origin::Member { name, .. }) = self.front.keys.origin(f) else {
-            return Err(HeadDigestError::NotAMember { want, key: f });
-        };
-        let mut item = None;
-        names.each_member(lib, &mut |m| {
-            if m.kind == ItemKind::Function && m.name == Some(&**name) && m.written_by.is_none() {
-                item = Some(m.item);
-            }
-        });
-        let item = item.ok_or(HeadDigestError::Unplaced { want })?;
-        Ok(WantPlace { krate: place.krate, file, item })
-    }
 
     /// The written types of `want`'s fn signature that name nothing (E0412, front2
     /// type_miss.rs), each made the error type in its head: empty for a want that is no fn's,
@@ -268,7 +172,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 /// count, then each head's [`head_record::reader_digest`] in that order. `want` must be made.
 /// Each head's lifetime part is made first (lifetimes.rs `Store::make_lives`): it is in what
 /// the head means (head_record.rs form 10), so an edit of a lifetime bound alone moves it.
-pub fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, keys: &crate::front2::keys::Keys, store: &mut crate::front2::heads::Store<'n>, want: Want, alloc: Alloc<'_>) -> Result<ContentId, HeadDigestError> {
+pub(crate) fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, keys: &crate::front2::keys::Keys, store: &mut crate::front2::heads::Store<'n>, want: Want, alloc: Alloc<'_>) -> Result<ContentId, HeadDigestError> {
     let heads = want_heads(store, want, alloc);
     store.make_lives(names, keys, &heads)
         .map_err(|error| HeadDigestError::Ensure { want, error: HeadError::rows(want, error) })?;
@@ -287,7 +191,7 @@ pub fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, k
 
 /// A want's digest from its `count` heads' reader digests, in [`want_heads`]'s order: the one
 /// formula a `Signature`'s out and a frozen head's meaning (front2/tables/head.rs) share.
-pub fn digest_of_heads(count: usize, digests: impl IntoIterator<Item = ContentId>) -> ContentId {
+pub(crate) fn digest_of_heads(count: usize, digests: impl IntoIterator<Item = ContentId>) -> ContentId {
     let mut h = Hasher::new(WANT_DOMAIN);
     h.update(&blaze_own::blaze_int::Cast::<usize, u64>::widen(count).to_le_bytes());
     for d in digests {
@@ -344,9 +248,10 @@ fn register_owner<'n, N: NamesSource<'n>>(names: N, keys: &Keys, key: ItemKey, o
     Ok(())
 }
 
+#[cfg(test)]
 /// Read all entries before publishing their opaque references to the consumer.
 /// References point at a definition. Only the defining cell supplies predicates.
-pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
+pub(crate) fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: Alloc<'static>, out: Alloc<'a>,
 ) -> Result<Vec<(HeadAt, Head<'n>)>, FreezeError> {
@@ -362,7 +267,7 @@ pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
 
 /// As [`import_with_opaque_origins`], keeping each decoded [`Head`] boxed in `alloc` so importing
 /// a frozen head uses minimal stack space.
-pub fn import_with_opaque_origins_boxed<'n, 'a, N: NamesSource<'n>>(
+pub(crate) fn import_with_opaque_origins_boxed<'n, 'a, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: Alloc<'static>, out: Alloc<'a>,
 ) -> Result<Vec<(HeadAt, blaze_own::Box<Head<'n>, Alloc<'static>>)>, FreezeError> {
@@ -381,11 +286,11 @@ pub fn import_with_opaque_origins_boxed<'n, 'a, N: NamesSource<'n>>(
 /// As [`import_with_opaque_origins_boxed`], delegating fn-text verification to `verify_text` so a
 /// stretch can verify each immutable `(key, prefix, want, text)` once (rule 74).
 #[expect(clippy::too_many_arguments, reason = "verified variant of import_with_opaque_origins_boxed")]
-pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
+pub(crate) fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>,
     verify_text: &mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool,
-    alloc: Alloc<'static>, out: Alloc<'a>,
+    alloc: Alloc<'static>, _out: Alloc<'a>,
 ) -> Result<Vec<(HeadAt, blaze_own::Box<Head<'n>, Alloc<'static>>)>, FreezeError> {
     let want = frozen.want();
     let entries = frozen.heads();
@@ -515,7 +420,7 @@ fn verify_opaque_origins<'n, N: NamesSource<'n>>(
 ///
 /// A trait's associated types' item bounds (filed in `Store::preds` under each type's key) are
 /// no head of their own kind yet (`HeadAt`), so not listed.
-pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc: Alloc<'a>) -> Vec<HeadAt> {
+pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, _alloc: Alloc<'a>) -> Vec<HeadAt> {
     {
         let mut out = Vec::new();
         // The owner keys are sorted (singletons or the sorted trait members below).
@@ -595,12 +500,5 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
             }
         }
         out
-    }
-}
-
-/// A want's library key: the item it is of (an impl fn's: its impl's).
-pub fn want_lib(want: Want) -> LibKey {
-    match want {
-        Want::Head(k) | Want::Adt(k) | Want::Impl(k) | Want::Fn(k) | Want::Members(k) | Want::MemberFn(k, _) => k,
     }
 }

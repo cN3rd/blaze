@@ -156,15 +156,15 @@ pub(crate) trait BatchWalkHost<G, B> {
 /// Tuning parameters for [`BatchWalkDriver::run`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BatchWalkConfig {
-    pub worker_budget: usize,
-    pub collect_sizes: bool,
-    pub enrich_refusals: bool,
-    pub per_worker_in_flight: usize,
-    pub steal_low_water: usize,
-    pub max_queued_per_worker: usize,
-    pub hand_wait: Duration,
-    pub recv_slice: Duration,
-    pub end_wait: Duration,
+    pub(crate) worker_budget: usize,
+    pub(crate) collect_sizes: bool,
+    pub(crate) enrich_refusals: bool,
+    pub(crate) per_worker_in_flight: usize,
+    pub(crate) steal_low_water: usize,
+    pub(crate) max_queued_per_worker: usize,
+    pub(crate) hand_wait: Duration,
+    pub(crate) recv_slice: Duration,
+    pub(crate) end_wait: Duration,
 }
 
 impl BatchWalkConfig {
@@ -1270,13 +1270,13 @@ impl CachedLirTierDriver {
 /// Configuration for [`MultiSuiteDriver::start`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MultiSuiteConfig {
-    pub children: usize,
-    pub workers: usize,
-    pub hash_seed: u64,
-    pub code_wait: Duration,
-    pub most_asks: usize,
-    pub most_kept: usize,
-    pub hand_wait: Duration,
+    pub(crate) children: usize,
+    pub(crate) workers: usize,
+    pub(crate) hash_seed: u64,
+    pub(crate) code_wait: Duration,
+    pub(crate) most_asks: usize,
+    pub(crate) most_kept: usize,
+    pub(crate) hand_wait: Duration,
 }
 
 impl MultiSuiteConfig {

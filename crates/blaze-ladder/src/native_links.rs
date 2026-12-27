@@ -33,7 +33,6 @@ use blaze_scope::resolve::CrateNames;
 use blaze_surface::ItemIndex;
 
 use crate::front2::links::{CrateExport, CrateInit, CrateLinks, LinkDecl, LinkKind, LinksError, Modifiers, scope_links};
-use crate::guarded::{Covariant, guard};
 pub use crate::natives::Asked;
 use crate::natives::{CrateNative, NativeError, NativeInputs, NativeSummary, asked, native_key, native_layout, native_library};
 pub use blaze_native::libraries::{Library, LibraryKind, Linked, Source};
@@ -45,7 +44,6 @@ pub const TABLE_MAGIC: [u8; 4] = *b"BZLK";
 /// `u32::MAX` for none) for Rust `.init_array` / `__mod_init_func` statics.
 pub const TABLE_FORM: u16 = 2;
 const DIGEST_DOMAIN: &str = "blaze-ladder link table digest";
-const HEAD: usize = 8;
 
 /// The digest a `Links` part's source and out are: of the table's whole bytes.
 pub fn table_digest(table: &[u8]) -> ContentId {
@@ -76,7 +74,7 @@ where
 }
 
 /// `links` as a state-0 table.
-pub fn write_table(links: &CrateLinks<'_>, out: &mut Vec<u8>) -> Result<(), TableError> {
+pub(crate) fn write_table(links: &CrateLinks<'_>, out: &mut Vec<u8>) -> Result<(), TableError> {
     let mut append = |bytes: &[u8]| { push_all(out, bytes) };
     head(&mut append, 0)?;
     for n in [links.decls.len(), links.foreign.len(), links.exports.len(), links.inits.len()] {
@@ -258,7 +256,7 @@ pub fn program_layout<'a>(
     native_layout(&NativeInputs { platform, producer, crates: &natives, installs }, seed, bump)
 }
 
-fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], alloc: Alloc<'a>) -> Result<Vec<CrateNative<'a>>, NativeError<'a>> {
+fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], _alloc: Alloc<'a>) -> Result<Vec<CrateNative<'a>>, NativeError<'a>> {
     let mut natives = Vec::new();
     natives.try_reserve_exact(crates.len()).map_err(|_| NativeError::Alloc)?;
     for c in crates.iter() {
