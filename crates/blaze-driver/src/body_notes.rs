@@ -1,6 +1,6 @@
 //! Stable diagnostic text for grouping refused and unchecked bodies.
 
-use blaze_mem::Frame;
+use alloc::string::String;
 
 /// `words` (a verdict's not-checked words, front2 said.rs `refused_words`, which print the
 /// refusal's `Debug`) onto `into`, each `ItemKey(<hex>)` replaced by `ItemKey(_)`. An item key is
@@ -8,7 +8,7 @@ use blaze_mem::Frame;
 /// held it differed between the rows of one body and was printed once a holder (D191's fold
 /// says a note once by its bytes, engine_lines.rs); and a key alone names nothing to a reader
 /// (rule 19: the note already names the file and the body).
-pub fn push_keyless(into: &mut blaze_own::String<&Frame>, words: &str) {
+pub fn push_keyless(into: &mut String, words: &str) {
     const KEY: &str = "ItemKey(";
     let mut rest = words;
     while let Some(at) = rest.find(KEY) {
@@ -37,7 +37,7 @@ pub fn first_refusal_class(words: &str) -> &str {
     words.split("; ").next().unwrap_or(words)
 }
 
-pub fn normalize_refused_words(words: &str, into: &mut blaze_own::String<&Frame>) {
+pub fn normalize_refused_words(words: &str, into: &mut String) {
     let mut chars = words.chars().peekable();
     let mut previous = '\0';
     while let Some(ch) = chars.next() {

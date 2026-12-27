@@ -1,6 +1,5 @@
 //! Lexical scans and surface ownership for front-end planning.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::ItemIndex;
 
@@ -93,10 +92,10 @@ pub fn scan_format_captures<'a>(lit: &'a str, emit: &mut impl FnMut(&'a str)) {
     }
 }
 
-/// Zero-allocation streaming identifier extractor over a Rust source slice (`blaze_lex::tokenize`).
+/// Zero-allocation streaming identifier extractor over a Rust source slice.
 /// Automatically skips comments and whitespace while capturing raw idents and format captures.
 pub fn scan_idents_in_slice<'a>(slice: &'a str, emit: &mut impl FnMut(&'a str)) {
-    use blaze_lex::{LiteralKind, TokenKind};
+    use rustc_lexer::{LiteralKind, TokenKind};
     for (kind, _, _, word) in significant_tokens(slice) {
         if kind == TokenKind::Ident {
             emit(word);
@@ -143,11 +142,10 @@ impl<'s> MainScan<'s> {
 /// Extracts `orig as alias` rename edges from a `use` item's text as `(alias, orig)`.
 pub fn extract_use_aliases<'a>(
     use_text: &'a str,
-    alloc: Alloc<'_>,
     mut alias: impl FnMut((&'a str, &'a str)),
     mut imported: impl FnMut(&'a str),
 ) {
-    use blaze_lex::TokenKind;
+    use rustc_lexer::TokenKind;
     let mut prev_ident: Option<&'a str> = None;
     let mut prefixes: Vec<Option<&'a str>> = Vec::new();
     let mut saw_as = false;
@@ -206,14 +204,14 @@ pub struct ParsedImplHeader<'a> {
 }
 
 #[inline]
-fn is_arrow_gt(tokens: &[(blaze_lex::TokenKind, &str)], at: usize) -> bool {
-    matches!(at.checked_sub(1).and_then(|i| tokens.get(i)), Some((blaze_lex::TokenKind::Minus | blaze_lex::TokenKind::Eq, _)))
+fn is_arrow_gt(tokens: &[(rustc_lexer::TokenKind, &str)], at: usize) -> bool {
+    matches!(at.checked_sub(1).and_then(|i| tokens.get(i)), Some((rustc_lexer::TokenKind::Minus | rustc_lexer::TokenKind::Eq, _)))
 }
 
 #[inline]
-fn is_path_prefix(tokens: &[(blaze_lex::TokenKind, &str)], at: usize) -> bool {
-    matches!(tokens.get(at + 1), Some((blaze_lex::TokenKind::Colon, _)))
-        && matches!(tokens.get(at + 2), Some((blaze_lex::TokenKind::Colon, _)))
+fn is_path_prefix(tokens: &[(rustc_lexer::TokenKind, &str)], at: usize) -> bool {
+    matches!(tokens.get(at + 1), Some((rustc_lexer::TokenKind::Colon, _)))
+        && matches!(tokens.get(at + 2), Some((rustc_lexer::TokenKind::Colon, _)))
 }
 
 /// Parses an `impl` header (`impl<...> [Trait<...> for] SelfTy<...> [where ...]`), returning
@@ -222,10 +220,9 @@ fn is_path_prefix(tokens: &[(blaze_lex::TokenKind, &str)], at: usize) -> bool {
 /// `Self` type or trait generic arguments to the caller, which handles duplicates.
 pub fn parse_impl_header<'a>(
     sig: &'a str,
-    alloc: Alloc<'_>,
     mut emit: impl FnMut(&'a str),
 ) -> ParsedImplHeader<'a> {
-    use blaze_lex::TokenKind;
+    use rustc_lexer::TokenKind;
     let mut tokens: Vec<(TokenKind, &'a str)> = Vec::new();
     for (kind, _, _, word) in significant_tokens(sig) {
         tokens.push((kind, word));
@@ -380,11 +377,11 @@ pub fn private_function(view: blaze_surface::FileItemsView<'_>, entry: blaze_sur
 }
 
 /// Non-trivia tokens with byte bounds and spelling in the original source.
-pub(crate) fn significant_tokens(text: &str) -> impl Iterator<Item = (blaze_lex::TokenKind, usize, usize, &str)> {
-    use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
+pub(crate) fn significant_tokens(text: &str) -> impl Iterator<Item = (rustc_lexer::TokenKind, usize, usize, &str)> {
+    use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
     let mut offset = 0usize;
-    tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE).filter_map(move |token| {
+    tokenize(text, FrontmatterAllowed::No).filter_map(move |token| {
         let start = offset;
         offset += usize::try_from(token.len).unwrap_or(usize::MAX);
         if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. }
@@ -398,7 +395,7 @@ pub(crate) fn significant_tokens(text: &str) -> impl Iterator<Item = (blaze_lex:
 /// First block, function, impl, trait or assembly invocation forbidden by
 /// Stage-2 `UnsafePolicy::ForbidNonBlessed`, including foreign blocks and functions.
 pub fn scan_stage2_unsafe_tokens(text: &str) -> Option<(usize, usize, &'static str)> {
-    use blaze_lex::{LiteralKind, TokenKind};
+    use rustc_lexer::{LiteralKind, TokenKind};
 
     let mut tokens = significant_tokens(text).peekable();
     let mut scoped = None;
@@ -474,14 +471,14 @@ pub fn scan_stage2_unsafe_tokens(text: &str) -> Option<(usize, usize, &'static s
 /// The frozen static head checks the exact prefix through the initializer delimiter.
 /// The outline's signature stops at the preceding token, so scan just the gap for `=`.
 pub fn static_head_prefix<'t>(item: &blaze_surface::Item, text: &'t str, body_start: u32) -> Option<&'t [u8]> {
-    use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
+    use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
     if item.signature.end > body_start {
         return None;
     }
     let gap = item.text(text, blaze_surface::Range::new(item.signature.end, body_start));
     let mut end = item.signature.end;
-    for token in tokenize(gap, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for token in tokenize(gap, FrontmatterAllowed::No) {
         end = end.checked_add(token.len)?;
         if token.kind == TokenKind::Eq {
             return Some(item.text(text, blaze_surface::Range::new(0, end)).as_bytes());
@@ -604,9 +601,8 @@ mod tests {
                     fn nested() { struct Local; } fn main() {} fn r#main() {}
                     mod inner { pub fn visible() {} pub(super) fn restricted() {} }
                     pub use inner::visible;";
-        let alloc = blaze_own::testing::heap().alloc();
-        let outline = blaze_zir::file_items::outline(text, Edition::E2024, alloc);
-        let bytes = outline.to_file_items(text, ContentId::of("head tiers", text.as_bytes()), alloc)
+        let outline = blaze_zir::file_items::outline(text, Edition::E2024);
+        let bytes = outline.to_file_items(text, ContentId::of("head tiers", text.as_bytes()))
             .map_err(|_| "serialize outline")?;
         let view = blaze_surface::FileItemsView::read(&bytes).map_err(|_| "open outline")?;
         let mut private = Vec::new();
@@ -619,9 +615,8 @@ mod tests {
 
     #[test]
     fn raw_keywords_survive_alias_lookup_and_impl_indexing() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut aliases = Vec::new();
-        extract_use_aliases("use crate::{r#as as r#type, r#match as invoke};", alloc, |pair| aliases.push(pair), |_| {});
+        extract_use_aliases("use crate::{r#as as r#type, r#match as invoke};", |pair| aliases.push(pair), |_| {});
         aliases.sort_unstable();
         let mut called = Vec::new();
         scan_idents_in_slice("r#type(); invoke();", &mut |ident| {
@@ -632,7 +627,7 @@ mod tests {
         assert_eq!(called.as_slice(), &["as", "match"]);
 
         let mut types = Vec::new();
-        let parsed = parse_impl_header("impl<r#const> r#trait for r#struct<r#const>", alloc, |ident| types.push(ident));
+        let parsed = parse_impl_header("impl<r#const> r#trait for r#struct<r#const>", |ident| types.push(ident));
         assert_eq!(parsed.trait_name, Some("trait"));
         assert!(!parsed.uncertain);
         assert_eq!(types.as_slice(), &["struct"]);
@@ -640,7 +635,6 @@ mod tests {
 
     #[test]
     fn impl_paths_distinguish_trait_qualification_from_nested_types() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut types = Vec::new();
         for (sig, foreign) in [
             ("impl ::dep::Callback for &Local", true),
@@ -652,7 +646,7 @@ mod tests {
             ("impl dep::Local for Local", true),
         ] {
             types.clear();
-            let parsed = parse_impl_header(sig, alloc, |ident| types.push(ident));
+            let parsed = parse_impl_header(sig, |ident| types.push(ident));
             assert_eq!(parsed.explicit_foreign, foreign, "{sig}");
             assert!(!parsed.uncertain && types.contains(&"Local"), "{sig}");
         }
@@ -660,9 +654,8 @@ mod tests {
 
     #[test]
     fn self_aliases_follow_nested_use_prefixes() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut aliases = Vec::new();
-        extract_use_aliases("use foo::{Bar::{self as Baz, union as call}, self as parent};", alloc, |pair| aliases.push(pair), |_| {});
+        extract_use_aliases("use foo::{Bar::{self as Baz, union as call}, self as parent};", |pair| aliases.push(pair), |_| {});
         assert_eq!(aliases.as_slice(), &[("Baz", "Bar"), ("call", "union"), ("parent", "foo")]);
     }
 

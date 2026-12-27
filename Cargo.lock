@@ -507,12 +507,12 @@ dependencies = [
  "blaze-ids",
  "blaze-lint",
  "blaze-surface",
- "blaze-tool-rt",
  "blaze-ty",
  "blaze-typeck",
  "blaze-world",
  "blaze-zir",
  "edition",
+ "rustc_lexer",
  "toml_edit",
 ]
 

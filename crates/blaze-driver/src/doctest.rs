@@ -1,7 +1,6 @@
 //! Lexical scanning, Markdown fences and source transforms for Rust doctests.
 
 use crate::source_scan::{MainScan, significant_tokens};
-use blaze_own::Alloc;
 use alloc::string::String;
 use core::iter::Peekable;
 
@@ -166,7 +165,7 @@ pub fn is_closing_fence(line: &str, fence_char: u8, min_len: usize) -> bool {
 }
 
 /// Unhides `# ` (and bare `#`) lines and unescapes `##` -> `#`, while preserving `#![...]` and `#[...]`.
-pub fn preprocess_hidden_lines(raw: &str, _alloc: Alloc<'_>) -> String {
+pub fn preprocess_hidden_lines(raw: &str) -> String {
     let mut out = String::new();
     for (idx, line) in raw.split('\n').enumerate() {
         if idx > 0 {
@@ -197,7 +196,7 @@ pub fn contains_fn_main(code: &str) -> bool {
 
 /// Consume one leading inner attribute, retaining the range inside its brackets.
 fn next_crate_attr<'s>(
-    tokens: &mut impl Iterator<Item = (blaze_lex::TokenKind, usize, usize, &'s str)>,
+    tokens: &mut impl Iterator<Item = (rustc_lexer::TokenKind, usize, usize, &'s str)>,
 ) -> Option<(usize, core::ops::Range<usize>)> {
     if tokens.next()?.3 != "#" || tokens.next()?.3 != "!" {
         return None;
@@ -341,7 +340,7 @@ pub fn contains_no_std_attr(code: &str) -> bool {
 }
 
 /// Splits leading crate-level inner attributes (`#![...]`) from the remainder of `code`.
-pub fn split_crate_attrs(code: &str, _alloc: Alloc<'_>) -> (String, String) {
+pub fn split_crate_attrs(code: &str) -> (String, String) {
     let mut attrs = String::new();
     let mut body = String::new();
     let mut tokens = significant_tokens(code);
@@ -485,13 +484,12 @@ mod tests {
 
     #[test]
     fn hoists_inner_attributes_after_unhiding_lines() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
-            let code = preprocess_hidden_lines("#![no_std]\n# use core::fmt;\n##[test]", alloc);
-            let (attrs, body) = split_crate_attrs(code.as_str(), alloc);
+            let code = preprocess_hidden_lines("#![no_std]\n# use core::fmt;\n##[test]");
+            let (attrs, body) = split_crate_attrs(code.as_str());
             assert_eq!(attrs.as_str(), "#![no_std]\n");
             assert_eq!(body.as_str(), "use core::fmt;\n#[test]\n");
-            let (attrs, body) = split_crate_attrs("#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n] fn f() {}", alloc);
+            let (attrs, body) = split_crate_attrs("#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n] fn f() {}");
             assert_eq!(attrs.as_str(), "#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n]\n");
             assert_eq!(body.as_str(), " fn f() {}\n");
         }

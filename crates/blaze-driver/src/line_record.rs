@@ -1,7 +1,6 @@
 //! Wire format for printed diagnostics. The host supplies task kinds and handles compression.
 
 use blaze_ids::ContentId;
-use blaze_own::SharedAlloc;
 use alloc::vec::Vec;
 
 /// The record's form.
@@ -87,7 +86,7 @@ pub struct Block<'a> {
 }
 
 impl<'a> Block<'a> {
-    pub fn new_in(borrowed: &'a [u8], alloc: SharedAlloc<'a>) -> Self {
+    pub fn new_in(borrowed: &'a [u8]) -> Self {
         Self { borrowed, owned: Vec::new() }
     }
 
@@ -323,7 +322,7 @@ mod tests {
 
     #[test]
     fn borrowed_block_keeps_its_prefix_when_extended() {
-        let mut block = Block::new_in(b"old", blaze_own::testing::heap().shared());
+        let mut block = Block::new_in(b"old");
         assert_eq!(note(block.owned_mut(), Class::Borrows, b"a"), Ok(()));
         assert_eq!(note(block.owned_mut(), Class::Outside, b""), Ok(()));
         assert_eq!(block.as_slice(), b"old\x01\x05\x01\0\0\0a\x01\x06\0\0\0\0");

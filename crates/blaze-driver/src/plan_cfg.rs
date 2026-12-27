@@ -30,11 +30,10 @@
 //! each unit's `test` and build script, both the crate list's, which the plan reads whole: an
 //! edit of a `#[cfg]` re-plans its file, and its rows' names move with the units that reach it.
 
+use alloc::vec::Vec;
 use blaze_expand::{Delim, Edition, TokenKind, Tri, cfg_predicate_tri, lex};
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use blaze_surface::{AttrKind, FileItemsView, Item};
-use blaze_tool_rt::guarded::Scratch;
 use blaze_world::crate_list::CrateList;
 
 /// The domain of an entry's cumulative `#[cfg]` / `#[cfg_attr]` attribute chain hash
@@ -99,8 +98,8 @@ impl Cut {
 /// `#[cfg_attr(..)]`), lexed in `edition`, in `g`. Text that does not read as one (a lex error,
 /// no `cfg(..)` group, a malformed predicate) is `Unknown` under every `test`: plan time does not
 /// know it, and the unit's names step reports it where it is the crate's to report.
-fn attr_cut(kind: AttrKind, written: &str, edition: Edition, g: Alloc<'_>) -> Cut {
-    let Ok(tokens) = lex(written, edition, g) else { return Cut::all(Tri::Unknown) };
+fn attr_cut(kind: AttrKind, written: &str, edition: Edition) -> Cut {
+    let Ok(tokens) = lex(written, edition) else { return Cut::all(Tri::Unknown) };
     let list = tokens.tokens();
     let ident = |at: usize, word: &str| matches!(list.get(at).map(|token| token.kind), Some(TokenKind::Ident { .. })) && tokens.text_at(at) == word;
     if kind == AttrKind::CfgAttr {
@@ -115,7 +114,7 @@ fn attr_cut(kind: AttrKind, written: &str, edition: Edition, g: Alloc<'_>) -> Cu
     };
     let Some(close) = tokens.close_of(open) else { return Cut::all(Tri::Unknown) };
     let under = |test: Tri| {
-        let outcome = cfg_predicate_tri(&tokens, open + 1..close, g, &mut |name, value| match (name, value) {
+        let outcome = cfg_predicate_tri(&tokens, open + 1..close, &mut |name, value| match (name, value) {
             ("test", None) => test,
             (_, Some(_)) | (_, None) => Tri::Unknown,
         });
@@ -125,8 +124,8 @@ fn attr_cut(kind: AttrKind, written: &str, edition: Edition, g: Alloc<'_>) -> Cu
 }
 
 /// The cut of the cfg attributes of `item` (the file's own, for `None`) in `view`.
-fn own_cut(view: &FileItemsView<'_>, item: Option<&Item>, edition: Edition, g: Alloc<'_>) -> Cut {
-    view.cfgs(item).fold(Cut::HOLDS, |cut, (kind, written)| cut.and(attr_cut(kind, written, edition, g)))
+fn own_cut(view: &FileItemsView<'_>, item: Option<&Item>, edition: Edition) -> Cut {
+    view.cfgs(item).fold(Cut::HOLDS, |cut, (kind, written)| cut.and(attr_cut(kind, written, edition)))
 }
 
 /// Hashes the non-trivia Rust tokens of a `#[cfg(..)]` / `#[cfg_attr(..)]` attribute so
@@ -134,12 +133,12 @@ fn own_cut(view: &FileItemsView<'_>, item: Option<&Item>, edition: Edition, g: A
 pub fn hash_cfg_tokens(h: &mut Hasher, written: &str) {
     let mut end = 0usize;
     let mut count = 0u32;
-    for token in blaze_lex::tokenize(written, blaze_lex::FrontmatterAllowed::No, blaze_lex::Cpu::BASELINE) {
+    for token in rustc_lexer::tokenize(written, rustc_lexer::FrontmatterAllowed::No) {
         let start = end;
         end += usize::try_from(token.len).unwrap_or(usize::MAX);
         if matches!(
             token.kind,
-            blaze_lex::TokenKind::Whitespace | blaze_lex::TokenKind::LineComment { .. } | blaze_lex::TokenKind::BlockComment { .. }
+            rustc_lexer::TokenKind::Whitespace | rustc_lexer::TokenKind::LineComment { .. } | rustc_lexer::TokenKind::BlockComment { .. }
         ) {
             continue;
         }
@@ -182,8 +181,8 @@ fn fold_cfgs(above: Option<ContentId>, view: &FileItemsView<'_>, item: Option<&I
 /// first byte (what a part's `place` is: blaze-cli work.rs), sorted.
 pub struct FileCuts {
     pub own: Cut,
-    at: Scratch<(u32, Cut)>,
-    cfgs: Scratch<(u32, ContentId)>,
+    at: Vec<(u32, Cut)>,
+    cfgs: Vec<(u32, ContentId)>,
 }
 
 impl FileCuts {
@@ -209,20 +208,20 @@ impl FileCuts {
     }
 }
 
-/// The cuts of a decoded `FileItemsView`, lexed in `edition`, in `g`: the one home shared by
+/// The cuts of a decoded `FileItemsView`, lexed in `edition`: shared by
 /// outline planning and `run_ids` (verifying a missing `BodyCheck` row was plan-time
 /// cfg-cut by every reaching unit; rule 30).
-pub fn cuts_of_view<'g>(view: &FileItemsView<'_>, edition: Edition, g: Alloc<'g>) -> FileCuts {
-    let own = own_cut(view, None, edition, g);
+pub fn cuts_of_view(view: &FileItemsView<'_>, edition: Edition) -> FileCuts {
+    let own = own_cut(view, None, edition);
     let own_cfg = fold_cfgs(None, view, None);
     // Each entry's chain, in the file's order: a parent comes before its entries.
     {
-        let mut chain: Scratch<(Cut, Option<ContentId>)> = Scratch::with_capacity(view.len(), g);
-        let mut at = Scratch::new(g);
-        let mut cfgs = Scratch::new(g);
+        let mut chain: Vec<(Cut, Option<ContentId>)> = Vec::with_capacity(view.len());
+        let mut at = Vec::new();
+        let mut cfgs = Vec::new();
         for entry in view.items() {
             let (above, above_cfg) = entry.parent.and_then(|parent| chain.get(parent.at()).copied()).unwrap_or((own, own_cfg));
-            let cut = above.and(own_cut(view, Some(&entry.item), edition, g));
+            let cut = above.and(own_cut(view, Some(&entry.item), edition));
             let cfg = fold_cfgs(above_cfg, view, Some(&entry.item));
             chain.push((cut, cfg));
             if cut != Cut::HOLDS {
@@ -315,8 +314,7 @@ mod tests {
 
     #[test]
     fn test_atom_does_not_decide_an_unknown_feature() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let cut = attr_cut(AttrKind::Cfg, r#"#[cfg(all(test, feature = "extra"))]"#, Edition::E2024, alloc);
+        let cut = attr_cut(AttrKind::Cfg, r#"#[cfg(all(test, feature = "extra"))]"#, Edition::E2024);
         assert!(cut.cuts_by_test(Tri::No));
         assert_eq!(cut.under(Tri::Yes), Tri::Unknown);
         assert_eq!(cut.under(Tri::Unknown), Tri::Unknown);

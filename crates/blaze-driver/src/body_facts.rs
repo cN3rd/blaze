@@ -199,7 +199,7 @@ pub fn write(record: BodyFactsRecord<'_>, into: &mut impl Extend<u8>) -> Result<
             .chain(rule.to_le_bytes())
             .chain([0, 0])
             .chain(count.to_le_bytes())
-            .chain(blaze_own::pod::as_bytes_slice(covers).iter().copied())
+            .chain(covers.iter().flatten().copied())
             .chain(slot(typed.as_ref()))
             .chain(slot(body_ir.as_ref()))
             .chain(slot(semantic_deps.as_ref())),
@@ -266,7 +266,10 @@ pub fn read(bytes: &[u8]) -> Result<BodyFactsRecord<'_>, BodyFactsError> {
     if !tail.is_empty() {
         return Err(size);
     }
-    let covers = blaze_own::pod::cast_slice::<u8, [u8; KEY]>(keys).map_err(|_| size)?;
+    let (covers, rest) = keys.as_chunks::<KEY>();
+    if !rest.is_empty() {
+        return Err(size);
+    }
     validate_order(covers)?;
     Ok(BodyFactsRecord { class, covers, typed, body_ir, semantic_deps })
 }
@@ -394,7 +397,6 @@ mod tests {
         assert_eq!(read(&past), Err(BodyFactsError::Size { count: 2, len: with_typed.len() + 1 }), "a byte past the typed key");
 
         // The writer refuses what the reader would, and writes nothing.
-        let alloc = blaze_own::testing::heap().alloc();
         let mut out: alloc::vec::Vec<u8, _> = alloc::vec::Vec::new();
         assert_eq!(write(record(Class::Clean, &[second, first], Some(TYPED)), &mut out), Err(BodyFactsError::Unsorted { at: 1 }), "unsorted keys are not written");
         // An error class with no error cannot be written: its count is a `NonZeroU32` (finding 13).

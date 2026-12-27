@@ -119,20 +119,16 @@ impl fmt::Display for Witness<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CLASSES, FindingKind, Witness, classify, classify_code};
+    use super::Witness;
+    use alloc::string::ToString;
     use blaze_air::const_eval_seam::{
         ConstPurityVerdict, ConstTryDischarge, ConstTryFailure, ConstTryPayload, ConstUsingCaps,
         RequiresArgBinding, RequiresConstVal, RequiresFailureWitness,
     };
     use blaze_effects::EffectSet;
-    use blaze_lint::Rule;
-    use blaze_own::TextHead;
-    use blaze_typeck::DiagCode;
 
     fn check(witness: Witness<'_>, expected: &str) {
-        let shown = TextHead::<255>::shown(&witness);
-        assert!(!shown.is_cut());
-        assert_eq!(shown.kept(), expected);
+        assert_eq!(witness.to_string(), expected);
     }
 
     #[test]

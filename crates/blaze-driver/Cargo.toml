@@ -21,13 +21,13 @@ blaze-expand.workspace = true
 blaze-ids.workspace = true
 blaze-lint.workspace = true
 blaze-surface.workspace = true
-blaze-tool-rt.workspace = true
 blaze-ty.workspace = true
 blaze-typeck.workspace = true
 blaze-zir.workspace = true
 blaze-world = { path = "../blaze-world", default-features = false }
 toml_edit.workspace = true
 edition.workspace = true
+rustc_lexer.workspace = true
 
 [dev-dependencies]
 

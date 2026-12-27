@@ -1,6 +1,6 @@
 //! Unused-dependency lint policy shared by manifest and crate-root readers.
 
-use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
+use rustc_lexer::TokenKind;
 
 /// Effective lint level for `unused-dependency` on a workspace member.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,34 +61,6 @@ pub fn is_unused_dep_lint_name(tool: Option<&str>, name: &str) -> bool {
 /// Parses leading crate-root inner lint attributes (`#![allow(...)]`, `#![expect(...)]`,
 /// `#![warn(...)]`, `#![deny(...)]`, `#![forbid(...)]`) for unused-dependency lints.
 pub fn parse_crate_root_lint_level(text: &str) -> Option<UnusedDepLevel> {
-    struct Sig<'t> {
-        text: &'t str,
-        pos: usize,
-        tokens: blaze_lex::Tokens<'t>,
-    }
-    impl<'t> Iterator for Sig<'t> {
-        type Item = (TokenKind, &'t str);
-        fn next(&mut self) -> Option<Self::Item> {
-            loop {
-                let token = self.tokens.next()?;
-                let start = self.pos;
-                self.pos = start.saturating_add(usize::try_from(token.len).unwrap_or(usize::MAX));
-                if matches!(
-                    token.kind,
-                    TokenKind::Whitespace
-                        | TokenKind::LineComment { .. }
-                        | TokenKind::BlockComment { .. }
-                ) {
-                    continue;
-                }
-                if token.kind == TokenKind::Eof {
-                    return None;
-                }
-                return Some((token.kind, self.text.get(start..self.pos)?));
-            }
-        }
-    }
-
     let depth_of = |kind: TokenKind, depth: usize| -> usize {
         if matches!(kind, TokenKind::OpenBracket | TokenKind::OpenParen | TokenKind::OpenBrace) {
             depth.saturating_add(1)
@@ -102,9 +74,9 @@ pub fn parse_crate_root_lint_level(text: &str) -> Option<UnusedDepLevel> {
         }
     };
 
-    let mut sig =
-        Sig { text, pos: 0, tokens: tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) }
-            .peekable();
+    let mut sig = crate::source_scan::significant_tokens(text)
+        .map(|(kind, _, _, word)| (kind, word))
+        .peekable();
     let mut level: Option<UnusedDepLevel> = None;
 
     loop {

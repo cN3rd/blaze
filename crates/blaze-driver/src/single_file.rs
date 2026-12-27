@@ -1,8 +1,8 @@
-//! Synthesize the manifest and source of a standalone script in the caller's allocator.
+//! Synthesize the manifest and source of a standalone script.
 //! Removing a shebang or frontmatter must preserve the original line numbers.
 
-use crate::source_scan::{MainScan, significant_tokens, unraw};
-use blaze_own::Alloc;
+use crate::source_scan::significant_tokens;
+use alloc::{format, string::String};
 
 /// Returns `true` when `raw` names a single Blaze or Rust source file (`*.bl` or `*.rs`).
 pub fn is_script_arg(raw: &str) -> bool {
@@ -11,7 +11,7 @@ pub fn is_script_arg(raw: &str) -> bool {
 
 /// Parsed single-file script: synthesized `Cargo.toml` text and line-preserving `src/main.rs` text.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Synthesized<'f> {
+pub struct Synthesized {
     pub extension: &'static str,
     pub package_name: String,
     pub manifest: String,
@@ -28,7 +28,7 @@ fn file_stem(raw: &str) -> &str {
 }
 
 /// Sanitize a file stem into a valid Cargo package name (`[a-z0-9_-]`, starting with ASCII letter).
-fn sanitize_package_name<'f>(stem: &str, alloc: Alloc<'f>) -> String {
+fn sanitize_package_name(stem: &str) -> String {
     let mut raw = String::with_capacity(stem.len().max(6));
     for ch in stem.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
@@ -54,7 +54,7 @@ fn sanitize_package_name<'f>(stem: &str, alloc: Alloc<'f>) -> String {
 
 /// Mirror the parser's `using_brace` lookahead just after the opening brace.
 fn using_brace(tail: &str) -> bool {
-    use blaze_lex::TokenKind;
+    use rustc_lexer::TokenKind;
 
     let mut tokens = significant_tokens(tail).peekable();
     if tokens.next_if(|next| next.3 == "}").is_some() {
@@ -75,11 +75,10 @@ fn detect_edition() -> &'static str {
 
 /// Resolve keys in the parsed document so quoted keys, comments, nested tables and
 /// multiline values cannot change which section receives the edition.
-fn script_manifest<'f>(
+fn script_manifest(
     fm: &str,
     name: &str,
     edition: impl Fn() -> &'static str,
-    alloc: Alloc<'f>,
 ) -> String {
     let new_package = || {
         // Append after any root keys so they cannot become package fields.
@@ -107,16 +106,14 @@ fn script_manifest<'f>(
         return String::from(fm);
     }
     match package {
-        toml_edit::Item::Table(table) if table.is_dotted() => blaze_own::text::format(
-            alloc, format_args!("package.edition = \"{}\"\n{fm}", edition()),
-        ),
+        toml_edit::Item::Table(table) if table.is_dotted() => format!("package.edition = \"{}\"\n{fm}", edition()),
         toml_edit::Item::Table(table) if table.is_implicit() => new_package(),
         toml_edit::Item::Table(_) => {
             let mut edit = document.into_mut();
             if let Some(table) = edit["package"].as_table_like_mut() {
                 table.insert("edition", toml_edit::value(edition()));
             }
-            blaze_own::text::format(alloc, format_args!("{edit}"))
+            format!("{edit}")
         }
         toml_edit::Item::Value(toml_edit::Value::InlineTable(_)) => {
             let mut edit = document.into_mut();
@@ -131,7 +128,7 @@ fn script_manifest<'f>(
                 }
                 table.insert("edition", toml_edit::Value::from(edition()));
             }
-            blaze_own::text::format(alloc, format_args!("{edit}"))
+            format!("{edit}")
         }
         toml_edit::Item::Value(toml_edit::Value::String(_) | toml_edit::Value::Integer(_)
             | toml_edit::Value::Float(_) | toml_edit::Value::Boolean(_)
@@ -141,8 +138,8 @@ fn script_manifest<'f>(
 }
 
 /// Parse a single-file `.bl` or `.rs` script into its `Cargo.toml` and line-preserving source.
-pub fn synthesize<'f>(path: &str, raw_text: &str, alloc: Alloc<'f>) -> Synthesized<'f> {
-    let package_name = sanitize_package_name(file_stem(path), alloc);
+pub fn synthesize(path: &str, raw_text: &str) -> Synthesized {
+    let package_name = sanitize_package_name(file_stem(path));
     let is_bl = false;
 
     // Scan only the prefix. A missing closing fence leaves the candidate block in the source.
@@ -176,7 +173,7 @@ pub fn synthesize<'f>(path: &str, raw_text: &str, alloc: Alloc<'f>) -> Synthesiz
     }
 
     let manifest = script_manifest(
-        frontmatter.as_str(), package_name.as_str(), detect_edition, alloc,
+        frontmatter.as_str(), package_name.as_str(), detect_edition,
     );
 
     Synthesized { extension: if is_bl { "bl" } else { "rs" }, package_name, manifest, source }
@@ -184,7 +181,7 @@ pub fn synthesize<'f>(path: &str, raw_text: &str, alloc: Alloc<'f>) -> Synthesiz
 
 #[cfg(test)]
 mod tests {
-    use super::{detect_edition, file_stem, is_script_arg, script_manifest, synthesize};
+    use super::{script_manifest, synthesize};
 
     #[test]
     fn braced_capabilities_require_a_single_colon_after_the_name() {
@@ -194,9 +191,8 @@ mod tests {
 
     #[test]
     fn shebang_and_frontmatter_preserve_line_numbers() {
-        let alloc = blaze_own::testing::heap().alloc();
         let script = "#!/usr/bin/env -S blaze run\n---\nedition = \"2024\"\n---\nfn main(cx: &Cx, out: Out) -> Result<(), Error> {\n    out.line(cx, \"hi\")?;\n    Ok(())\n}\n";
-        let s = synthesize("hello_script.rs", script, alloc);
+        let s = synthesize("hello_script.rs", script);
         assert_eq!(s.package_name.as_str(), "hello_script");
         assert!(s.manifest.as_str().contains("edition = \"2024\""));
         let orig_line = script.lines().position(|l| l.starts_with("fn main"));
@@ -207,15 +203,14 @@ mod tests {
 
     #[test]
     fn edition_edit_preserves_existing_manifest_sections_and_comments() {
-        let alloc = blaze_own::testing::heap().alloc();
         let source = "[package]\nname = \"app\" # keep\n\n[dependencies]\na = \"1\"\n";
-        let changed = script_manifest(source, "app", || "2024", alloc);
+        let changed = script_manifest(source, "app", || "2024");
         assert!(changed.as_str().contains("name = \"app\" # keep"));
         assert!(changed.as_str().contains("edition = \"2024\""));
         assert!(changed.as_str().contains("\n[dependencies]\na = \"1\"\n"));
-        let inline = script_manifest("package = { name = \"app\" }\n", "app", || "2024", alloc);
+        let inline = script_manifest("package = { name = \"app\" }\n", "app", || "2024");
         assert_eq!(inline.as_str(), "package = { name = \"app\", edition = \"2024\" }\n");
-        let dotted = script_manifest("package.name = \"app\"\n", "app", || "2024", alloc);
+        let dotted = script_manifest("package.name = \"app\"\n", "app", || "2024");
         assert_eq!(dotted.as_str(), "package.edition = \"2024\"\npackage.name = \"app\"\n");
     }
 

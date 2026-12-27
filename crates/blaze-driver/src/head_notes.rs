@@ -2,12 +2,10 @@
 //! A missing cell denotes the whole task. A separate terminal cause lets
 //! different paths to a failed head share one group.
 
-use blaze_own::BoxCompat;
-use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
-use blaze_own::String;
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
-use blaze_mem::Frame;
+use blaze_ids::{ContentId, Hasher};
 
 const SEP: char = '\u{1F}';
 /// The most reasons the closing lines print.
@@ -37,17 +35,16 @@ impl RootKind {
     }
 }
 
-/// Keep the rendered text in the request's allocator.
-pub fn leak(g: Alloc<'static>, args: core::fmt::Arguments<'_>) -> &'static str {
-    alloc::boxed::Box::leak_static(blaze_own::text::format(g, args).into_boxed_str())
+pub fn leak(args: core::fmt::Arguments<'_>) -> &'static str {
+    alloc::fmt::format(args).leak()
 }
 
 /// A seed has no task cell and carries its own reason.
-pub fn seed_words<'f>(head: &'static str, why: &'static str, frame: &'f Frame) -> String<&'f Frame> {
-    words(None, RootKind::Head, head, why, why, frame)
+pub fn seed_words(head: &'static str, why: &'static str) -> String {
+    words(None, RootKind::Head, head, why, why)
 }
 
-fn push_part(out: &mut String<&Frame>, part: &str) {
+fn push_part(out: &mut String, part: &str) {
     out.push(SEP);
     for ch in part.chars() {
         out.push(if ch == SEP { ' ' } else { ch });
@@ -55,9 +52,9 @@ fn push_part(out: &mut String<&Frame>, part: &str) {
 }
 
 /// Encode a cell as 32 lowercase hex digits or a dash, then the separated fields.
-pub fn words<'f>(
-    cell: Option<[u8; 16]>, kind: RootKind, head: &str, why: &str, group: &str, frame: &'f Frame,
-) -> String<&'f Frame> {
+pub fn words(
+    cell: Option<[u8; 16]>, kind: RootKind, head: &str, why: &str, group: &str,
+) -> String {
     let mut out = String::new();
     out.push_str(kind.tag());
     match cell {
@@ -131,10 +128,10 @@ impl Group<'_, '_> {
         h.finish()
     }
 
-    pub fn line<'f>(&self, frame: &'f Frame) -> String<&'f Frame> {
+    pub fn line(&self) -> String {
         let count = self.rows.len();
         let why = self.why;
-        let mut line = blaze_own::text::format(frame, format_args!("heads: {count} head(s) failed: {why}: first "));
+        let mut line = format!("heads: {count} head(s) failed: {why}: first ");
         for (i, (_, head)) in self.rows.iter().take(NAMED).enumerate() {
             if i != 0 {
                 line.push_str(", ");
@@ -149,10 +146,7 @@ impl Group<'_, '_> {
 
 /// A head in two units can have two cells and the same path and reason.
 /// Count it once and rank reasons by descending count, then alphabetically.
-pub fn groups<'a, 'b, 'f>(
-    all: &'a mut Vec<(&'b str, &'b str), &'f Frame>,
-    frame: &'f Frame,
-) -> Vec<Group<'a, 'b>, &'f Frame> {
+pub fn groups<'a, 'b>(all: &'a mut Vec<(&'b str, &'b str)>) -> Vec<Group<'a, 'b>> {
     all.as_mut_slice().sort_unstable();
     all.dedup();
     let mut groups = Vec::new();

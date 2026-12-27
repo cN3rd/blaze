@@ -209,11 +209,12 @@ impl<'l> BodyFrames<'l> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::string::String;
     use super::{AtEnd, BodyFrames, InStretch, NamesMemory, ScopePeak, at_end_row};
 
     #[test]
     fn skipped_bodies_leave_no_line_and_equal_peaks_keep_the_first_label() {
-        let mut text = blaze_own::String::new_in(blaze_own::testing::heap().alloc());
+        let mut text = String::new();
         BodyFrames::of([(17, InStretch::No, "skipped")]).line(&mut text);
         assert_eq!(text.as_str(), "");
 
@@ -234,7 +235,7 @@ mod tests {
         let mut at = AtEnd::default();
         at.record(1, 2, [1, 0, 3], [0; 3]);
         at.record(2, 1, [1, 0, 3], [1, 0, 3]);
-        let mut text = blaze_own::String::new_in(blaze_own::testing::heap().alloc());
+        let mut text = String::new();
         at_end_row(1, &at, &mut text)?;
         assert!(text.as_str().ends_with("(raised in this stage: regions heap)"));
         Ok(())

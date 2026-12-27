@@ -211,12 +211,12 @@ impl Watch {
 
 #[cfg(test)]
 mod tests {
+    use alloc::string::String;
 
     use super::{LABEL, Label};
 
     #[test]
     fn label_keeps_only_the_utf8_prefix_that_fits() -> Result<(), core::str::Utf8Error> {
-        let alloc = blaze_own::testing::heap().alloc();
         let prefix = core::str::from_utf8(&[b'x'; LABEL - 1])?;
         let mut text = String::from(prefix);
         text.push_str("é!");

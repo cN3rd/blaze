@@ -1,6 +1,5 @@
 //! Whole-file partitioning and deterministic merge of head task results.
 
-use blaze_own::SharedAlloc;
 use alloc::vec::Vec;
 
 /// Explicit job controls can request cuts smaller than the command's fixed item budget.
@@ -98,7 +97,7 @@ impl core::fmt::Display for MergeError {
 /// The split jobs' results (`arrived`: (split, result) in completion order) in split order, which
 /// is task order: what the merge reads, so no order of completion shows in a row (rule 25).
 /// Each split exactly once, or a typed refusal. Under [`MergePlant::Arrival`], in arrival order.
-pub fn in_split_order<'a, T>(arrived: Vec<(u32, T)>, splits: usize, plant: MergePlant, alloc: SharedAlloc<'a>) -> Result<Vec<T>, MergeError> {
+pub fn in_split_order<T>(arrived: Vec<(u32, T)>, splits: usize, plant: MergePlant) -> Result<Vec<T>, MergeError> {
     let count = u32::try_from(splits).unwrap_or(u32::MAX);
     let mut slots: Vec<Option<T>> = Vec::with_capacity(splits);
     slots.extend((0..splits).map(|_| None));

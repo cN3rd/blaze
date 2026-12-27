@@ -48,8 +48,8 @@ impl FileEdition {
 pub mod source_slot {
     //! Physical module spellings and the source identities shared by layout and outlining.
 
+    use alloc::borrow::Cow;
     use blaze_ids::ContentId;
-    use blaze_mem::Frame;
 
     pub const BOTH_DOMAIN: &str = "blaze-cli module at both 1";
 
@@ -88,11 +88,11 @@ pub mod source_slot {
     }
 
     /// Alternative files in sweep variant order (1, 2, 3).
-    pub fn alternate_paths<'f>(slot: &str, frame: &'f Frame) -> [&'f str; 3] {
+    pub fn alternate_paths(slot: &str) -> [Cow<'_, str>; 3] {
         [
-            real_path(slot, AT_MOD_RS, frame),
-            real_path(slot, AT_BL, frame),
-            real_path(slot, AT_MOD_RS | AT_BL, frame),
+            real_path(slot, AT_MOD_RS),
+            real_path(slot, AT_BL),
+            real_path(slot, AT_MOD_RS | AT_BL),
         ]
     }
 
@@ -125,15 +125,16 @@ pub mod source_slot {
 
     /// The file a slot was found at: `x.rs`, `x/mod.rs` ([`AT_MOD_RS`]), `x.bl` ([`AT_BL`]),
     /// or `x/mod.bl` ([`AT_MOD_RS`] | [`AT_BL`]).
-    pub fn real_path<'f>(slot: &str, flags: u8, frame: &'f Frame) -> &'f str {
+    pub fn real_path(slot: &str, flags: u8) -> Cow<'_, str> {
         let (stem, suffix) = real_path_parts(slot, flags);
-        let mut out = blaze_own::String::with_capacity_in(stem.len() + suffix.len(), frame);
-        out.push_str(stem);
-        out.push_str(suffix);
-        out.into_bump_str()
+        if suffix.is_empty() {
+            Cow::Borrowed(stem)
+        } else {
+            Cow::Owned([stem, suffix].concat())
+        }
     }
 
-    /// The same spellings feed both frame paths and shared outline records.
+    /// The same spellings feed both lookup paths and shared outline records.
     pub fn real_path_parts(slot: &str, flags: u8) -> (&str, &'static str) {
         let suffix = match (flags & AT_MOD_RS != 0, flags & AT_BL != 0) {
             (false, false) => return (slot, ""),

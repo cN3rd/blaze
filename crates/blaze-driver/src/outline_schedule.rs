@@ -1,13 +1,11 @@
 //! Content keys, source-weighted priorities and completion-driven scheduling for name resolution.
 
-use blaze_own::cap::VecInCompat;
-use core::cmp;
+use core::cmp::{self, Reverse};
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use alloc::collections::BinaryHeap;
+use alloc::{vec, vec::Vec};
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::Heap4;
-use alloc::vec::Vec;
 use blaze_surface::Edition;
 use blaze_zir::Extensions;
 
@@ -46,7 +44,7 @@ pub struct PreparseStats {
 
 /// Graham/Hu Critical-Path + LPT scheduling priority for one DAG node.
 ///
-/// Ordered for `Heap4` (min-heap) so highest `critical_height` pops FIRST, breaking ties by
+/// Ordered for a min-heap so highest `critical_height` pops first, breaking ties by
 /// longest remaining `chain_height`, then highest own LPT `work`, then lowest node `id` (Rule 25).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KahnPriority {
@@ -68,8 +66,6 @@ impl PartialOrd for KahnPriority {
 
 impl Ord for KahnPriority {
     fn cmp(&self, other: &Self) -> cmp::Ordering {
-        // `Heap4` is a min-heap: pop largest `critical_height` first, then deepest `chain_height`,
-        // then largest own `work`, then smallest `id` (100% deterministic, Rule 25).
         other
             .critical_height
             .cmp(&self.critical_height)
@@ -204,18 +200,18 @@ enum NodeState {
 /// Pure sans-IO Kahn forward-wake priority DAG scheduler (zero fixed wavefront barriers).
 ///
 /// Tracks atomic `remaining_deps[node]` + reverse CSR `dependents[node]` + Graham/Hu Critical-Path
-/// + LPT `Heap4` ready queue. Decrementing a dependent's counter to `0` immediately pushes it onto
+/// + LPT ready queue. Decrementing a dependent's counter to `0` immediately pushes it onto
 /// the ready worklist without waiting for any slow sibling in the same topological level.
-pub struct KahnScheduler<'a> {
+pub struct KahnScheduler {
     states: Vec<NodeState>,
     remaining_deps: Vec<AtomicU32>,
     dependents_offsets: Vec<usize>,
     dependents_items: Vec<u32>,
     priorities: Vec<KahnPriority>,
-    ready: Heap4<KahnPriority, Alloc<'a>>,
+    ready: BinaryHeap<Reverse<KahnPriority>>,
 }
 
-impl<'a> KahnScheduler<'a> {
+impl KahnScheduler {
     /// Builds the Kahn forward-wake scheduler in `O(V + E log(1 + D) + R log(1 + R))` worst-case time.
     /// For `V` nodes, sorting dependency rows processes `E` entries with maximum row length `D`
     /// before deduplication. Seeding the ready heap takes `R` pushes for `R` roots.
@@ -227,7 +223,6 @@ impl<'a> KahnScheduler<'a> {
         count: usize,
         edges_of: impl Fn(usize) -> I,
         work_of: impl Fn(usize) -> u64,
-        alloc: Alloc<'a>,
     ) -> Result<Self, KahnError>
     where
         I: IntoIterator<Item = usize>,
@@ -236,7 +231,7 @@ impl<'a> KahnScheduler<'a> {
         let mut deps_offsets = Vec::with_capacity(count.saturating_add(1));
         let mut deps_items = Vec::with_capacity(count.saturating_mul(2));
         let mut in_deg = Vec::with_capacity(count);
-        let mut rev_deg = Vec::from_elem_in(0u32, count, alloc);
+        let mut rev_deg = vec![0u32; count];
         let mut row = Vec::new();
 
         for u in 0..count {
@@ -274,7 +269,7 @@ impl<'a> KahnScheduler<'a> {
         if let Some(starts) = dependents_offsets.get(0..count) {
             cursor.extend_from_slice(starts);
         }
-        let mut dependents_items = Vec::from_elem_in(0u32, deps_items.len(), alloc);
+        let mut dependents_items = vec![0u32; deps_items.len()];
         for u_u32 in 0..node_count {
             let u = usize::try_from(u_u32).unwrap_or(usize::MAX);
             let from = deps_offsets.get(u).copied().unwrap_or(0);
@@ -319,11 +314,7 @@ impl<'a> KahnScheduler<'a> {
         }
 
         // Exact Graham/Hu critical-path + LPT priority in reverse topological order.
-        let mut priorities = Vec::from_elem_in(
-            KahnPriority { critical_height: 0, chain_height: 0, work: 0, id: 0 },
-            count,
-            alloc,
-        );
+        let mut priorities = vec![KahnPriority { critical_height: 0, chain_height: 0, work: 0, id: 0 }; count];
         for &u_u32 in topo.iter().rev() {
             let u = usize::try_from(u_u32).unwrap_or(usize::MAX);
             let from = dependents_offsets.get(u).copied().unwrap_or(0);
@@ -348,21 +339,21 @@ impl<'a> KahnScheduler<'a> {
             }
         }
 
-        // Initialize atomic `remaining_deps` and seed `Heap4` with all `in_degree == 0` roots.
+        // Initialize atomic `remaining_deps` and seed the heap with all `in_degree == 0` roots.
         let mut remaining_deps = Vec::with_capacity(count);
-        let mut ready = Heap4::new_in(alloc);
+        let mut ready = BinaryHeap::new();
         for u in 0..count {
             let deg = in_deg.get(u).copied().unwrap_or(0);
             remaining_deps.push(AtomicU32::new(deg));
             if deg == 0 {
                 if let Some(&prio) = priorities.get(u) {
-                    ready.push(prio);
+                    ready.push(Reverse(prio));
                 }
             }
         }
 
         Ok(Self {
-            states: Vec::from_elem_in(NodeState::Pending, count, alloc),
+            states: vec![NodeState::Pending; count],
             remaining_deps,
             dependents_offsets,
             dependents_items,
@@ -396,7 +387,7 @@ impl<'a> KahnScheduler<'a> {
 
     /// Dispatches the highest-priority ready node.
     pub fn pop_ready(&mut self) -> Option<usize> {
-        let node = usize::try_from(self.ready.pop()?.id).unwrap_or(usize::MAX);
+        let node = usize::try_from(self.ready.pop()?.0.id).unwrap_or(usize::MAX);
         *self.states.get_mut(node)? = NodeState::Dispatched;
         Some(node)
     }
@@ -421,7 +412,7 @@ impl<'a> KahnScheduler<'a> {
                 // Each deduplicated edge contributes one count and is visited exactly once.
                 if counter.fetch_sub(1, Ordering::AcqRel) == 1 {
                     if let Some(&prio) = self.priorities.get(child) {
-                        self.ready.push(prio);
+                        self.ready.push(Reverse(prio));
                         woken = woken.saturating_add(1);
                     }
                 }
@@ -457,14 +448,13 @@ impl<'a> KahnScheduler<'a> {
 
 /// Weight each node by source size and fanout plus the longest dependent path.
 /// Supply the nodes in dependency-first order.
-pub fn reweight_critical_heights<'a, 'mem>(
+pub fn reweight_critical_heights<'a>(
     count: usize,
     topo: &[u32],
     dependents_of: impl Fn(usize) -> &'a [u32],
     crate_source_bytes: &[u64],
-    alloc: Alloc<'mem>,
 ) -> Vec<u64> {
-    let mut heights = Vec::from_elem_in(0u64, count, alloc);
+    let mut heights = vec![0u64; count];
     for &u_u32 in topo.iter().rev() {
         let u = usize::try_from(u_u32).unwrap_or(usize::MAX);
         let dependents = dependents_of(u);
@@ -487,9 +477,7 @@ pub fn reweight_critical_heights<'a, 'mem>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use alloc::vec::Vec;
-use blaze_own::testing::heap;
+use alloc::{string::String, vec::Vec};
 
     use super::{KahnCompleteError, KahnError, KahnScheduler, NamesParallelStats, OutlineCacheKey, PreparseStats};
 
@@ -497,7 +485,7 @@ use blaze_own::testing::heap;
 
     #[test]
     fn kahn_rejects_undispatched_and_unknown_nodes() -> Result<(), KahnError> {
-        let mut sched = KahnScheduler::new(3, |u| u.checked_sub(1), |_| 1, heap().alloc())?;
+        let mut sched = KahnScheduler::new(3, |u| u.checked_sub(1), |_| 1)?;
         assert_eq!(sched.complete(0), Err(KahnCompleteError::NotDispatched { node: 0 }));
         assert_eq!(sched.pop_ready(), Some(0));
         assert_eq!(sched.complete(1), Err(KahnCompleteError::NotDispatched { node: 1 }));
@@ -516,7 +504,7 @@ use blaze_own::testing::heap;
 
     #[test]
     fn kahn_duplicate_completion_cannot_wake_a_join_or_underflow_it() -> Result<(), KahnError> {
-        let mut sched = KahnScheduler::new(3, |u| if u == 2 { 0..2 } else { 0..0 }, |_| 1, heap().alloc())?;
+        let mut sched = KahnScheduler::new(3, |u| if u == 2 { 0..2 } else { 0..0 }, |_| 1)?;
         assert_eq!(sched.pop_ready(), Some(0));
         assert_eq!(sched.pop_ready(), Some(1));
         assert_eq!(sched.complete(0), Ok(0));
@@ -539,13 +527,13 @@ use blaze_own::testing::heap;
     fn kahn_rejects_invalid_edges_and_oversized_graphs() {
         for dependency in [2, usize::MAX] {
             assert_eq!(
-                KahnScheduler::new(2, |_| [dependency], |_| 1, heap().alloc()).err(),
+                KahnScheduler::new(2, |_| [dependency], |_| 1).err(),
                 Some(KahnError::InvalidDependency { node: 0, dependency }),
             );
         }
         if let Some(count) = usize::try_from(u32::MAX).unwrap_or(usize::MAX).checked_add(1) {
             assert_eq!(
-                KahnScheduler::new(count, |_| core::iter::empty(), |_| 1, heap().alloc()).err(),
+                KahnScheduler::new(count, |_| core::iter::empty(), |_| 1).err(),
                 Some(KahnError::TooManyNodes { count }),
             );
         }
@@ -562,12 +550,10 @@ use blaze_own::testing::heap;
         // Nodes: 0 = A (10ms), 1 = B (10ms, depends on A), 2 = C (100ms, independent root).
         let edges: [&[usize]; 3] = [&[], &[0], &[]];
         let durations: [u64; 3] = [10 * MS, 10 * MS, 100 * MS];
-        let alloc = heap().alloc();
         let Ok(mut sched) = KahnScheduler::new(
             3,
             |u| edges[u].iter().copied(),
             |u| durations[u] / MS,
-            alloc,
         ) else { panic!("acyclic graph") };
         assert_eq!(sched.remaining_deps(0), 0);
         assert_eq!(sched.remaining_deps(1), 1);
@@ -655,12 +641,10 @@ use blaze_own::testing::heap;
             &[],
         ];
         let work_kib: [u64; 8] = [1, 10, 10, 10, 10, 10, 2, 100];
-        let alloc = heap().alloc();
         let Ok(mut sched) = KahnScheduler::new(
             edges.len(),
             |u| edges[u].iter().copied(),
             |u| work_kib[u],
-            alloc,
         ) else { panic!("acyclic") };
 
         // Verify Graham/Hu critical heights & chain heights.
@@ -671,7 +655,7 @@ use blaze_own::testing::heap;
         assert_eq!(core_p.critical_height, 50);
 
         // With equal-work roots (all work = 1), deep chain `core` (height 5) pops strictly before leaf `tiny` (height 1).
-        let Ok(mut unit_sched) = KahnScheduler::new(edges.len(), |u| edges[u].iter().copied(), |_| 1, alloc) else { panic!("acyclic") };
+        let Ok(mut unit_sched) = KahnScheduler::new(edges.len(), |u| edges[u].iter().copied(), |_| 1) else { panic!("acyclic") };
         assert_eq!(unit_sched.pop_ready(), Some(1), "deep chain root core (height 5) must pop FIRST over leaves");
 
         // With LPT weights, `heavy` (100 KiB) > `core` (50 KiB chain) > `light` (2 KiB) > `tiny` (1 KiB).
@@ -688,7 +672,6 @@ use blaze_own::testing::heap;
     #[test]
     fn kahn_scheduler_shuffled_completions_zero_deadlock_zero_missed_wake_dst() {
         // 24-node realistic diamond + multi-chain crate DAG (strictly acyclic: deps < u).
-        let alloc = heap().alloc();
         let mut edges: [Vec<usize, _>; 24] = core::array::from_fn(|_| Vec::new());
         let n = edges.len();
         // Chain 0 -> 1 -> 2 -> 3 (core -> alloc -> std -> proc_macro)
@@ -726,7 +709,6 @@ use blaze_own::testing::heap;
                 n,
                 |u| edges[u].iter().copied(),
                 |u| u64::try_from((u % 7) + 1).unwrap_or(1),
-                alloc,
             ) else { panic!("acyclic 24-node DAG") };
 
             let mut running = Vec::new();
@@ -772,11 +754,11 @@ use blaze_own::testing::heap;
         // Cycle refusal including 1-node self-loops (Rule 18).
         let self_loop: [&[usize]; 1] = [&[0]];
         assert_eq!(
-            KahnScheduler::new(1, |u| self_loop[u].iter().copied(), |_| 1, alloc).err(),
+            KahnScheduler::new(1, |u| self_loop[u].iter().copied(), |_| 1).err(),
             Some(KahnError::Cycle { stuck: 0 }),
         );
         let cyclic: [&[usize]; 3] = [&[2], &[0], &[1]];
-        assert!(KahnScheduler::new(3, |u| cyclic[u].iter().copied(), |_| 1, alloc).is_err());
+        assert!(KahnScheduler::new(3, |u| cyclic[u].iter().copied(), |_| 1).is_err());
     }
 
     #[test]
