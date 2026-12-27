@@ -27,7 +27,6 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
@@ -36,13 +35,11 @@ use blaze_lir::{
     func::{Conv, Ext, FnAttrs, ParamFactsRec, ParamKind, ParamRec, SigId, SigRec},
     ty::Form,
 };
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 use blaze_typeck::{Mutbl, PNode, PTy, PTys};
 
 use crate::abi::Pass;
-use crate::guarded::scratch;
 use crate::schema_hash::{SchemaFacts, SchemaHashError, hash_type_schema, u64_len};
 
 /// BLAKE3 derive-key domain for deterministic hot-reload function signature hashes
@@ -271,7 +268,7 @@ pub struct FnSigDesc<'a> {
 }
 
 /// Typed refusal returned by signature hashing when an input is malformed or exceeds bounds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum HotSigError {
     /// Lowered LIR function carried an unrecognized calling convention byte.
     UnknownConv { raw: u8 },
@@ -284,7 +281,7 @@ pub enum HotSigError {
     /// A `using` clause contained two parameters with the same canonical `type_hash`.
     DuplicateUsingParam,
     /// Allocator refused a scratch buffer.
-    Alloc(AllocFailure),
+    Alloc(TryReserveError),
     /// Underlying structural type hashing failed.
     Schema(SchemaHashError),
     /// Caller-supplied layout lookup failed.
@@ -293,7 +290,7 @@ pub enum HotSigError {
 
 impl fmt::Display for HotSigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             HotSigError::UnknownConv { raw } => {
                 write!(f, "hot fn sig hash: unrecognized LIR calling convention byte {raw}")
             }
@@ -468,12 +465,13 @@ fn hash_lir_ty_iterative(
 ) -> Result<(), HotSigError> {
     // Bounded fixed stack — avoids any heap allocation on the LIR hot path.
     let mut stack = [root; 64];
-    let overflow = HotSigError::WalkLimitExceeded { limit: stack.len() };
+    let limit = stack.len();
+    let overflow = || HotSigError::WalkLimitExceeded { limit };
     let mut sp = 1usize;
 
     while sp > 0 {
         sp -= 1;
-        let ty = *stack.get(sp).ok_or(overflow)?;
+        let ty = *stack.get(sp).ok_or_else(overflow)?;
         *steps = steps.saturating_add(1);
         if *steps > MAX_SIG_WALK {
             return Err(HotSigError::WalkLimitExceeded { limit: MAX_SIG_WALK });
@@ -487,8 +485,8 @@ fn hash_lir_ty_iterative(
             })?;
             h.update(&[LIR_TY_COMPOUND]);
             h.update(&u64_len(members.len())?.to_le_bytes());
-            let end = sp.checked_add(members.len()).ok_or(overflow)?;
-            let slots = stack.get_mut(sp..end).ok_or(overflow)?;
+            let end = sp.checked_add(members.len()).ok_or_else(overflow)?;
+            let slots = stack.get_mut(sp..end).ok_or_else(overflow)?;
             for (slot, &m) in slots.iter_mut().zip(members.iter().rev()) {
                 *slot = LirTy(m);
             }
@@ -550,7 +548,7 @@ fn hash_pass(h: &mut Hasher, pass: ParamAbiClass) {
 /// [`HotSigError::DuplicateUsingParam`].
 pub fn fn_sig_hash_typed(
     desc: &FnSigDesc<'_>,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<FnSigHash, HotSigError> {
     if desc.using_params.len() > MAX_USING_PARAMS {
         return Err(HotSigError::TooManyUsingParams {
@@ -560,7 +558,7 @@ pub fn fn_sig_hash_typed(
     }
 
     let mut using_sorted = {
-        scratch(blaze_own::cap::try_to_vec(desc.using_params).map_err(HotSigError::Alloc)?, alloc)
+        crate::reserve::copied(desc.using_params).map_err(HotSigError::Alloc)?
     };
     using_sorted.as_mut_slice().sort_unstable_by(|a, b| {
         a.type_hash
@@ -630,7 +628,7 @@ pub fn hash_abi_type<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<[u8; 32], HotSigError> {
     hash_abi_type_inner(facts, tys, root, alloc)
 }
@@ -639,10 +637,10 @@ fn hash_abi_type_inner<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<[u8; 32], HotSigError> {
     let mut h = Hasher::new(HOT_ABI_TY_DOMAIN);
-    let mut work = scratch(Vec::new(), alloc);
+    let mut work = Vec::new();
     work.push(root);
     let mut steps = 0usize;
 
@@ -679,7 +677,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
                 if elems.len() > remaining {
                     return Err(HotSigError::WalkLimitExceeded { limit: MAX_SIG_WALK });
                 }
-                work.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?;
+                work.try_reserve(elems.len()).map_err(HotSigError::Alloc)?;
                 for &e in elems.iter().rev() {
                     work.push(e);
                 }
@@ -695,7 +693,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
                 if args.len() > remaining {
                     return Err(HotSigError::WalkLimitExceeded { limit: MAX_SIG_WALK });
                 }
-                work.try_reserve(args.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?;
+                work.try_reserve(args.len()).map_err(HotSigError::Alloc)?;
                 for &a in args.iter().rev() {
                     work.push(a);
                 }
@@ -714,7 +712,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
                 if elems.len() > remaining {
                     return Err(HotSigError::WalkLimitExceeded { limit: MAX_SIG_WALK });
                 }
-                work.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?;
+                work.try_reserve(elems.len()).map_err(HotSigError::Alloc)?;
                 for &e in elems.iter().rev() {
                     work.push(e);
                 }
@@ -760,10 +758,10 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     ret: PTy,
     using_params: &[(PTy, ContextAbiMut, bool)],
     layout_of: &dyn Fn(PTy) -> Result<(u64, u64, ParamAbiClass), HotSigError>,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<FnSigHash, HotSigError> {
     let mut typed_params = {
-        scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(params.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?, alloc)
+        crate::reserve::exact(params.len()).map_err(HotSigError::Alloc)?
     };
     for &p in params {
         let type_hash = hash_abi_type(facts, tys, p, alloc)?;
@@ -776,7 +774,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     let typed_ret = TypedParamAbi { type_hash: ret_hash, size: ret_size, align: ret_align, pass: ret_pass };
 
     let mut typed_using = {
-        scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(using_params.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSigError::Alloc)?, alloc)
+        crate::reserve::exact(using_params.len()).map_err(HotSigError::Alloc)?
     };
     for &(u_ty, mutability, non_escaping) in using_params {
         let type_hash = hash_abi_type(facts, tys, u_ty, alloc)?;
@@ -811,7 +809,6 @@ mod tests {
         func::{Conv, Ext, FnAttrs, ParamKind, SlotKind},
         verify_in,
     };
-    use blaze_own::testing::heap;
     use blaze_typeck::{AdtKind, CtorKind, IntTy, ItemKey, Mutbl, Name, PNode, PTy, PortableTys, UintTy};
 
     use super::{
@@ -848,7 +845,7 @@ mod tests {
         }
     }
 
-    fn build_fn_body_v1(alloc: blaze_own::Alloc<'_>, conv: Conv, attrs: FnAttrs) -> Func<blaze_own::Alloc<'_>> {
+    fn build_fn_body_v1(alloc: alloc::alloc::Global, conv: Conv, attrs: FnAttrs) -> Func<alloc::alloc::Global> {
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(conv, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
         b.set_signature(sig);
@@ -865,7 +862,7 @@ mod tests {
         }
     }
 
-    fn build_fn_body_v2_edited(alloc: blaze_own::Alloc<'_>, conv: Conv, attrs: FnAttrs) -> Func<blaze_own::Alloc<'_>> {
+    fn build_fn_body_v2_edited(alloc: alloc::alloc::Global, conv: Conv, attrs: FnAttrs) -> Func<alloc::alloc::Global> {
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(conv, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
         b.set_signature(sig);
@@ -887,8 +884,8 @@ mod tests {
 
     #[test]
     fn body_edits_and_opt_hints_preserve_fn_sig_hash_identically() {
-        let h = heap();
-        let a = h.alloc();
+        let h = alloc::alloc::Global;
+        let a = alloc::alloc::Global;
 
         let f1 = build_fn_body_v1(a, Conv::C, FnAttrs::default());
         let f2 = build_fn_body_v2_edited(
@@ -920,8 +917,8 @@ mod tests {
 
     #[test]
     fn param_return_conv_and_abi_attr_changes_mutate_fn_sig_hash() {
-        let h = heap();
-        let a = h.alloc();
+        let h = alloc::alloc::Global;
+        let a = alloc::alloc::Global;
 
         let sig_hash = |view: blaze_lir::View<'_>| {
             let verified = match verify_in(view, a) {
@@ -1000,9 +997,9 @@ mod tests {
 
     #[test]
     fn abi_tuple_reserves_budget_for_pending_siblings() {
-        let h = heap();
-        let a = h.alloc();
-        let mut g = PortableTys::new_in(a);
+        let h = alloc::alloc::Global;
+        let a = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let Ok(ty) = g.intern(PNode::Bool) else {
             panic!("failed to intern ty");
         };
@@ -1038,9 +1035,9 @@ mod tests {
 
     #[test]
     fn using_params_are_order_invariant_and_sensitive_to_type_or_mutability() {
-        let h = heap();
-        let a = h.alloc();
-        let mut g = PortableTys::new_in(a);
+        let h = alloc::alloc::Global;
+        let a = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let Ok(u32_t) = g.intern(PNode::Uint(UintTy::U32)) else {
             panic!("failed to intern u32_t");
         };

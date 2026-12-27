@@ -10,9 +10,6 @@ use alloc::format;
 use std::println;
 
 use blaze_lir::Ty;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::cap;
 use blaze_typeck::{Adt, ExprId, ItemKey, PNode, PTy, PortableTys, UintTy};
 
 use crate::layout::{LayoutCx, Layouts, Missing};
@@ -32,7 +29,7 @@ struct CoroutineData {
 }
 
 fn coroutine_fixture() -> Fixture<CoroutineData> {
-    let mut types = PortableTys::new_in(Alloc::global());
+    let mut types = PortableTys::new_in();
     let wide = fixture_ok(types.intern(PNode::Uint(UintTy::U64)), "intern type");
     let byte = fixture_ok(types.intern(PNode::Uint(UintTy::U8)), "intern type");
     let fields = fixture_ok(types.intern_list(&[wide, byte]), "intern type list");
@@ -74,11 +71,11 @@ fn coroutine_ty(ground: &mut PortableTys<'_>) -> PTy {
 #[test]
 fn a_coroutine_is_laid_out_as_its_upvars_then_the_pass_state() {
     let world = coroutine_fixture();
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let t = coroutine_ty(&mut ground);
     let mut ls = Layouts::new_in(Global);
 
-    let early = ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: Alloc::global() });
+    let early = ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: alloc::alloc::Global });
     let early = match early {
         Ok(_) => panic!("a coroutine was laid out before its body was built and split"),
         Err(error) => format!("{error}"),
@@ -86,7 +83,7 @@ fn a_coroutine_is_laid_out_as_its_upvars_then_the_pass_state() {
     assert!(early.contains("is not made yet"), "the refusal does not name a missing record: {early}");
 
     world.data.state.set(Some(StateShape { size: 40, align: 3, tag_offset: 32, tag_ty: Ty::I8 }));
-    let id = ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: Alloc::global() }).unwrap_or_else(|error| panic!("the refusal was cached: {error}"));
+    let id = ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: alloc::alloc::Global }).unwrap_or_else(|error| panic!("the refusal was cached: {error}"));
     let row = ls.get(id);
     assert_eq!((row.size, row.align), (40, 3));
     assert!(row.scalar.is_none() && row.pair.is_none(), "a coroutine's state has no scalar form");
@@ -94,10 +91,10 @@ fn a_coroutine_is_laid_out_as_its_upvars_then_the_pass_state() {
     // The control, in tables of its own (a layout made is cached by type).
     let small = coroutine_fixture();
     small.data.state.set(Some(StateShape { size: 8, align: 3, tag_offset: 4, tag_ty: Ty::I8 }));
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let t = coroutine_ty(&mut ground);
     let mut ls = Layouts::new_in(Global);
-    let refused = match ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &small, scratch: Alloc::global() }) {
+    let refused = match ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &small, scratch: alloc::alloc::Global }) {
         Ok(_) => panic!("a state smaller than its upvars was laid out"),
         Err(error) => format!("{error}"),
     };
@@ -119,7 +116,7 @@ fn a_coroutine_is_laid_out_as_its_upvars_then_the_pass_state() {
 #[test]
 fn a_coroutine_is_named_by_owner_ordinal_and_arguments() {
     let world = coroutine_fixture();
-    let mut from = PortableTys::new_in(Alloc::global());
+    let mut from = PortableTys::new_in();
     let t = coroutine_ty(&mut from);
     let none = fixture_ok(from.intern_list(&[]), "intern type list");
     let output = fixture_ok(from.intern(PNode::Uint(UintTy::U64)), "intern type");
@@ -127,8 +124,8 @@ fn a_coroutine_is_named_by_owner_ordinal_and_arguments() {
     let second = fixture_ok(coroutine_identity(&mut from, OWNER, 1, none), "coroutine identity");
     assert_ne!(t, second, "two async blocks of one body share a type");
 
-    let mut out = PortableTys::new_in(Alloc::global());
-    let copied = crate::ground(from.view(), t, &[], &mut out, Alloc::global(), &world).unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
+    let mut out = PortableTys::new_in();
+    let copied = crate::ground(from.view(), t, &[], &mut out, alloc::alloc::Global, &world).unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
     let Some(read) = coroutine_of(out.view(), copied) else {
         panic!("the copy is not a coroutine");
     };
@@ -138,7 +135,7 @@ fn a_coroutine_is_named_by_owner_ordinal_and_arguments() {
     let interior = fixture_ok(from.intern(PNode::Tuple(none)), "intern type");
     let raw = fixture_ok(from.intern(PNode::Future(ExprId(7), output, interior)), "intern type");
     assert_eq!(coroutine_of(from.view(), raw), None);
-    let refused = match crate::ground(from.view(), raw, &[], &mut out, Alloc::global(), &world) {
+    let refused = match crate::ground(from.view(), raw, &[], &mut out, alloc::alloc::Global, &world) {
         Ok(_) => panic!("a future named by its expression entered a ground table"),
         Err(error) => format!("{error}"),
     };
@@ -151,10 +148,10 @@ fn a_coroutine_is_named_by_owner_ordinal_and_arguments() {
 /// owning body) refuses it by name.
 #[test]
 fn ground_own_rewrites_nested_future_to_coroutine_identity() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
     let world = coroutine_fixture();
-    let mut from = PortableTys::new_in(alloc);
+    let mut from = PortableTys::new_in();
     let none = fixture_ok(from.intern_list(&[]), "intern type list");
     let output = fixture_ok(from.intern(PNode::Uint(UintTy::U64)), "intern type");
     let interior = fixture_ok(from.intern(PNode::Tuple(none)), "intern type");
@@ -162,7 +159,7 @@ fn ground_own_rewrites_nested_future_to_coroutine_identity() {
     let pair = fixture_ok(from.intern_list(&[output, raw]), "intern type list");
     let wrapped = fixture_ok(from.intern(PNode::Tuple(pair)), "intern type");
 
-    let mut out = PortableTys::new_in(alloc);
+    let mut out = PortableTys::new_in();
     let err = match crate::ground(from.view(), wrapped, &[], &mut out, alloc, &world) {
         Err(err) => err,
         Ok(ty) => panic!("{}: got Ok({ty:?})", "`ground` without an owning body must refuse a nested PNode::Future"),
@@ -207,7 +204,7 @@ struct NicheData {
 }
 
 fn niche_fixture(answer_niche: bool) -> Fixture<NicheData> {
-    let mut types = PortableTys::new_in(Alloc::global());
+    let mut types = PortableTys::new_in();
     let wide = fixture_ok(types.intern(PNode::Uint(UintTy::U64)), "intern type");
     let fields = fixture_ok(types.intern_list(&[wide]), "intern type list");
     let env = fixture_ok(types.intern(PNode::Tuple(fields)), "intern type");
@@ -217,13 +214,13 @@ fn niche_fixture(answer_niche: bool) -> Fixture<NicheData> {
         tag_offset: 8,
         tag_ty: Ty::I8,
         points: 1,
-        fields: cap::Vec::new(),
-        suspend_point_ids: cap::Vec::new(),
+        fields: alloc::vec::Vec::new(),
+        suspend_point_ids: alloc::vec::Vec::new(),
     };
     let state = StateShape::of(&layout);
     let niche = answer_niche.then(|| crate::niche_of(&layout));
     drop(layout);
-    let mut option_types = PortableTys::new_in(Alloc::global());
+    let mut option_types = PortableTys::new_in();
     let param = fixture_ok(option_types.intern(PNode::Param(0)), "intern type");
     let option_fields = [blaze_typeck::Field { name: blaze_typeck::Name(0), ty: param }];
     let none = blaze_typeck::Variant {
@@ -290,13 +287,13 @@ fn option_of_a_future_takes_the_tag_niche() {
     use crate::layout::{Prim, TagEncoding, Variants, WrappingRange};
 
     let world = niche_fixture(true);
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let t = coroutine_ty(&mut ground);
     let arg = fixture_ok(ground.intern_list(&[t]), "intern type list");
     let option = fixture_ok(ground.intern(PNode::Adt(OPTION, arg)), "intern type");
     let mut ls = Layouts::new_in(Global);
 
-    let id = ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: Alloc::global() }).unwrap_or_else(|error| panic!("the future was refused: {error}"));
+    let id = ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: alloc::alloc::Global }).unwrap_or_else(|error| panic!("the future was refused: {error}"));
     let future = *ls.get(id);
     assert_eq!((future.size, future.align), (16, 3));
     let Some(niche) = future.niche else {
@@ -306,7 +303,7 @@ fn option_of_a_future_takes_the_tag_niche() {
     assert_eq!(niche.scalar.prim, Prim::Int { bytes: 1, signed: false });
     assert_eq!(niche.scalar.valid, WrappingRange { start: 0, end: 3 }, "one point: tags 0..=3 are valid");
 
-    let id = ls.of(option, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: Alloc::global() }).unwrap_or_else(|error| panic!("Option<future> was refused: {error}"));
+    let id = ls.of(option, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: alloc::alloc::Global }).unwrap_or_else(|error| panic!("Option<future> was refused: {error}"));
     let row = *ls.get(id);
     assert!(row.size == 16, "Option<future> must use the tag's niche: {} != 16", row.size);
     match row.variants {
@@ -318,22 +315,22 @@ fn option_of_a_future_takes_the_tag_niche() {
 
     // Control 1: no answer, no niche: the tagged form.
     let plain = niche_fixture(false);
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let t = coroutine_ty(&mut ground);
     let arg = fixture_ok(ground.intern_list(&[t]), "intern type list");
     let option = fixture_ok(ground.intern(PNode::Adt(OPTION, arg)), "intern type");
     let mut ls = Layouts::new_in(Global);
-    let id = ls.of(option, &mut LayoutCx { ground: &mut ground, facts: &plain, scratch: Alloc::global() }).unwrap_or_else(|error| panic!("Option<future> was refused: {error}"));
+    let id = ls.of(option, &mut LayoutCx { ground: &mut ground, facts: &plain, scratch: alloc::alloc::Global }).unwrap_or_else(|error| panic!("Option<future> was refused: {error}"));
     let unanswered = ls.get(id).size;
     assert_eq!(unanswered, 24, "with no niche Option<future> is the tag at 0 then the 16-byte future at 8");
 
     // Control 2: an answer about another tag than the state's is refused by name.
     let mut other = niche_fixture(true);
     other.data.niche = Some(crate::StateNiche { tag_offset: 0, tag_ty: Ty::I8, valid_end: 3 });
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let t = coroutine_ty(&mut ground);
     let mut ls = Layouts::new_in(Global);
-    let refused = match ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &other, scratch: Alloc::global() }) {
+    let refused = match ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &other, scratch: alloc::alloc::Global }) {
         Ok(_) => panic!("a niche about another tag than the state's was used"),
         Err(error) => format!("{error}"),
     };

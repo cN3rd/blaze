@@ -117,7 +117,9 @@ fn randomized_dags_match_predecessor_scan() {
 
 #[test]
 fn the_oracle_catches_a_missing_dependency() {
-    blaze_sim::control(Config::cases(64), false, true, BAD_DISPATCH, exercise_dag);
+    let config = Config::cases(64);
+    blaze_sim::check(config.clone(), |tape| exercise_dag(tape, false));
+    crate::test_fixtures::assert_oracle_failure(config, BAD_DISPATCH, |tape| exercise_dag(tape, true));
 }
 
 #[test]

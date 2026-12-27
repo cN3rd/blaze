@@ -20,7 +20,7 @@
 //! and one struct more: `struct S { bx: Box<P>, k: G }` [41].
 
 use super::super::{
-    Alloc, Arm, BinOp, BindAnn, BodyBuf, Built, CtorKind, DROPPED, DROP_IN_PLACE, Expr, ExprId, FieldInit,
+    Arm, BinOp, BindAnn, BodyBuf, Built, CtorKind, DROPPED, DROP_IN_PLACE, Expr, ExprId, FieldInit,
     FieldPat, G_DROP, Global, ItemKey, List, MAIN, Mutbl, Name, PNode, Pat, PatId,
     PortableTys, Stmt, Subst, T, test_adts, TestWorld, build_instance, calls_of, fixture_ok, g_lit, host_g_drop,
     run_native_with,
@@ -46,7 +46,7 @@ fn s_world() -> TestWorld {
 fn run_s(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32, Global> {
     let mut b = BodyBuf::new();
     let root = body(&mut b);
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let main = build_instance(w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("the build of main: {e}"));
     let text = blaze_lir::print(main.func.view());
     assert!(main.refs.iter().all(|r| r.item != BOX_DEREF), "a `Box`'s dereference called `Deref::deref`:\n{text}");
@@ -75,7 +75,7 @@ fn run_s(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32, G
 /// `P { <field>: <pat>, .. }`.
 fn p_pat(b: &mut BodyBuf, field: &str, pat: PatId) -> PatId {
     let start = fixture_ok(u32::try_from(b.field_pats.0.len()), "fixture fits u32");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.field_pats.0.push(FieldPat { name: Name::of(field), pat });
     }
     let path = b.path("P");
@@ -96,14 +96,14 @@ fn match_a(b: &mut BodyBuf, scrutinee: ExprId, by_ref: bool, guard: Option<ExprI
     let a_e = b.local(a);
     let body = b.field(a_e, "x");
     let start = fixture_ok(u32::try_from(b.arms.0.len()), "fixture fits u32");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.arms.0.push(Arm { pat, guard, body });
     }
     let mut len = 1;
     if guard.is_some() {
         let wild = b.pat(Pat::Wild);
         let zero = b.int(0, None);
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             b.arms.0.push(Arm { pat: wild, guard: None, body: zero });
         }
         len = 2;
@@ -118,7 +118,7 @@ fn g_times_ten(b: &mut BodyBuf, x: PatId) -> ExprId {
     let v = b.bin(BinOp::Mul, xe, ten);
     let path = b.path("G");
     let start = fixture_ok(u32::try_from(b.field_inits.0.len()), "fixture fits u32");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: v });
     }
     b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
@@ -184,7 +184,7 @@ fn let_s(b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>) -> PatId {
     let k = g_lit(b, 7);
     let path = b.path("S");
     let start = fixture_ok(u32::try_from(b.field_inits.0.len()), "fixture fits u32");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.field_inits.0.push(FieldInit { name: Name::of("bx"), expr: bx });
         b.field_inits.0.push(FieldInit { name: Name::of("k"), expr: k });
     }
@@ -240,7 +240,7 @@ fn an_if_let_on_a_fields_box_contents_moves_by_the_locals_word() {
                 let v = b.bin(BinOp::Mul, ax, ten);
                 let path = b.path("G");
                 let start = fixture_ok(u32::try_from(b.field_inits.0.len()), "fixture fits u32");
-                { let alloc = blaze_own::testing::heap().alloc();
+                { let alloc = alloc::alloc::Global;
                     b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: v });
                 }
                 let rhs = b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
@@ -276,7 +276,7 @@ fn an_if_let_on_a_fields_box_contents_moves_by_the_locals_word() {
     let y = b.bind("y");
     stmts.push(Stmt::Let { pat: y, ty: None, init: Some(m), else_: None });
     let root = b.block(&stmts, None);
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let Err(error) = build_instance(&w, &b, MAIN, root, &[], &mut ground) else {
         panic!("a move out of `*r.bx` behind a shared reference must be refused (E0507)")
     };
@@ -364,7 +364,7 @@ fn temp_box_world() -> TestWorld {
     let r_p = w.ref_(Mutbl::Not, p);
     w.func(55, "mk_ref", &[], r_p);
     w.strukt(56, "D", &[("bx", box_p)]);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         w.drops.0.push((D_WRAP, D_WRAP_DROP));
     }
 
@@ -380,7 +380,7 @@ fn temp_box_world() -> TestWorld {
 fn run_temp(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32, Global> {
     let mut b = BodyBuf::new();
     let root = body(&mut b);
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let main = build_instance(w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("the build of main: {e}"));
     let text = blaze_lir::print(main.func.view());
     assert!(main.refs.iter().all(|r| r.item != BOX_DEREF), "a `Box`'s dereference called `Deref::deref`:\n{text}");
@@ -430,7 +430,7 @@ fn p_lit(b: &mut BodyBuf, a: u128, c: u128) -> ExprId {
     let gc = g_lit(b, c);
     let path = b.path("P");
     let start = fixture_ok(u32::try_from(b.field_inits.0.len()), "fixture fits u32");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: ga });
         b.field_inits.0.push(FieldInit { name: Name::of("c"), expr: gc });
     }
@@ -453,7 +453,7 @@ fn star_box_e(b: &mut BodyBuf, is_a: bool) -> ExprId {
 /// `A(<inner>)`.
 fn a_pat(b: &mut BodyBuf, inner: PatId) -> PatId {
     let start = fixture_ok(u32::try_from(b.pat_lists.0.len()), "fixture fits u32");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.pat_lists.0.push(inner);
     }
     let path = b.path("A");
@@ -463,7 +463,7 @@ fn a_pat(b: &mut BodyBuf, inner: PatId) -> PatId {
 /// `B(<inner>)`.
 fn b_pat(b: &mut BodyBuf, inner: PatId) -> PatId {
     let start = fixture_ok(u32::try_from(b.pat_lists.0.len()), "fixture fits u32");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.pat_lists.0.push(inner);
     }
     let path = b.path("B");
@@ -564,7 +564,7 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
             let body3 = b.local(g);
 
             let start = fixture_ok(u32::try_from(b.arms.0.len()), "fixture fits u32");
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 b.arms.0.push(Arm { pat: pat1, guard: Some(guard), body: body1 });
                 b.arms.0.push(Arm { pat: pat2, guard: None, body: body2 });
                 b.arms.0.push(Arm { pat: pat3, guard: None, body: body3 });
@@ -592,7 +592,7 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
         let g = b.bind("g");
         let body = b.local(g);
         let start = fixture_ok(u32::try_from(b.arms.0.len()), "fixture fits u32");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             b.arms.0.push(Arm { pat: g, guard: None, body });
         }
         let m = b.e(Expr::Match { scrutinee, arms: List { start, len: 1 } });
@@ -616,7 +616,7 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
         let pat = p_pat(b, "a", a);
         let body = b.local(a);
         let start = fixture_ok(u32::try_from(b.arms.0.len()), "fixture fits u32");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             b.arms.0.push(Arm { pat, guard: None, body });
         }
         let m = b.e(Expr::Match { scrutinee, arms: List { start, len: 1 } });
@@ -636,7 +636,7 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
         let g7 = g_lit(b, 7);
         let spath = b.path("S");
         let fstart = fixture_ok(u32::try_from(b.field_inits.0.len()), "fixture fits u32");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             b.field_inits.0.push(FieldInit { name: Name::of("bx"), expr: bx });
             b.field_inits.0.push(FieldInit { name: Name::of("k"), expr: g7 });
         }
@@ -684,7 +684,7 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
         let then = b.block(&[u_stmt], None);
         let iff = b.e(Expr::If { cond, then, else_: None });
         let root = b.block(&[Stmt::Expr { expr: iff, semi: true }], None);
-        let mut ground = PortableTys::new_in(Alloc::global());
+        let mut ground = PortableTys::new_in();
         let Err(error) = build_instance(&w, &b, MAIN, root, &[], &mut ground) else {
             panic!("a move out of `*mk_ref()` behind a shared reference must be refused (E0507)")
         };
@@ -699,7 +699,7 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
             let bx = b.call("mk_p", &[five, six]);
             let dpath = b.path("D");
             let fstart = fixture_ok(u32::try_from(b.field_inits.0.len()), "fixture fits u32");
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 b.field_inits.0.push(FieldInit { name: Name::of("bx"), expr: bx });
             }
             let d_expr = b.e(Expr::Struct { path: dpath, fields: List { start: fstart, len: 1 }, base: blaze_typeck::StructBase::None });
@@ -720,7 +720,7 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
     {
         let mut b = BodyBuf::new();
         let root = d_scrutinee(false)(&mut b);
-        let mut ground = PortableTys::new_in(Alloc::global());
+        let mut ground = PortableTys::new_in();
         let Err(error) = build_instance(&w, &b, MAIN, root, &[], &mut ground) else {
             panic!("a move out of `*(D {{ bx: .. }}.bx)` through a `Drop` struct must be refused (E0509)")
         };
@@ -750,12 +750,12 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
         let then = b.block(&[Stmt::Expr { expr: f_call, semi: true }], None);
         let iff = b.e(Expr::If { cond, then, else_: None });
         let root = b.block(&[Stmt::Expr { expr: iff, semi: true }], None);
-        let mut ground = PortableTys::new_in(Alloc::global());
+        let mut ground = PortableTys::new_in();
         let view = b.view(MAIN, root);
-        let checked = crate::tests::checked_fixture(&view, &uw, Alloc::global());
+        let checked = crate::tests::checked_fixture(&view, &uw, alloc::alloc::Global);
         assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
         let Some(sig) = uw.sig(MAIN) else { panic!("a signature") };
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
         let main = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&uw, &b), Global)
             .unwrap_or_else(|e| panic!("the build of main: {e}"));
         blaze_lir::verify(main.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));

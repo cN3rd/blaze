@@ -3,7 +3,7 @@
 //! pattern at the peeled type, the value is the reference.
 
 use super::{
-    Alloc, BinOp, BindAnn, BodyBuf, Edition, Expr, ExprId, FieldInit, FieldPat, Global, IntSuffix, ItemKey, List,
+    BinOp, BindAnn, BodyBuf, Edition, Expr, ExprId, FieldInit, FieldPat, Global, IntSuffix, ItemKey, List,
     MAIN, Mutbl, Name, PNode, Pat, PatId, PortableTys, Stmt, TestWorld, U32, UintTy, build, build_instance,
     run_native,
 };
@@ -100,7 +100,7 @@ fn struct_init_s(b: &mut BodyBuf, a_val: u128, b_val: u128) -> ExprId {
     let a = u32_lit(b, a_val);
     let bv = u32_lit(b, b_val);
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: a });
         b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: bv });
     }
@@ -109,7 +109,7 @@ fn struct_init_s(b: &mut BodyBuf, a_val: u128, b_val: u128) -> ExprId {
 
 fn struct_pat_s(b: &mut BodyBuf, a_pat: PatId, b_pat: PatId) -> PatId {
     let Ok(fstart) = u32::try_from(b.field_pats.0.len()) else { panic!("fixture index") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.field_pats.0.push(FieldPat { name: Name::of("a"), pat: a_pat });
         b.field_pats.0.push(FieldPat { name: Name::of("b"), pat: b_pat });
     }
@@ -161,7 +161,7 @@ fn let_ref_bind_over_reference_param_local_double_ref_and_explicit_ref_pat() {
     let mut hb = BodyBuf::new();
     hb.edition = Edition::E2021;
     let self_ref = plain(&mut hb, "self_ref");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         hb.params.0.push(self_ref);
     }
     let ha = ref_bind(&mut hb, "a", Mutbl::Not);
@@ -175,7 +175,7 @@ fn let_ref_bind_over_reference_param_local_double_ref_and_explicit_ref_pat() {
     let hb_val = deref_local(&mut hb, hb_pat);
     let hret = hb.bin(BinOp::Add, ha_scaled, hb_val);
     let hroot = hb.block(&[hstmt], Some(hret));
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let helper_built = build_instance(&w, &hb, READ_METHOD, hroot, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
 
     // fn main() -> u32

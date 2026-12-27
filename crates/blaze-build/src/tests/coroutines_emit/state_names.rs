@@ -20,7 +20,6 @@ use crate::tests::fixture_ok;
 use alloc::alloc::Global;
 use alloc::vec::Vec as StdVec;
 
-use blaze_own::Alloc;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
 use blaze_typeck::{BinOp, Capture, ExprId, PatId};
 
@@ -43,7 +42,7 @@ impl Laid {
     pub(super) fn new(env: (u64, u8), saved: &[(Identity, (u64, u8), bool)], points: u32, plant: StatePlant) -> Laid {
         let sizes: StdVec<(u64, u8)> = saved.iter().map(|s| s.1).collect();
         let flags: StdVec<bool> = saved.iter().map(|s| s.2).collect();
-        let l = lay_state(env, &sizes, &flags, points, Alloc::global(), Global).unwrap_or_else(|e| panic!("lay_state: {e}"));
+        let l = lay_state(env, &sizes, &flags, points, alloc::alloc::Global, Global).unwrap_or_else(|e| panic!("lay_state: {e}"));
         let mut rows: StdVec<StateName> = saved
             .iter()
             .enumerate()
@@ -123,8 +122,8 @@ fn every_slot_kept_across_a_suspension_names_a_flow_local() {
 
 #[test]
 fn lay_state_with_upvar_flags_places_flags_inside_region() {
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
     let saved_sizes = [(8u64, 3u8), (16, 3)];
     let saved_flags = [true, false];
     let laid = lay_state_with_upvar_flags((24, 3), &saved_sizes, &saved_flags, 2, 1, a, a)
@@ -381,8 +380,8 @@ fn partially_moved_local_across_await_keeps_rest_word_in_state() {
     let saved_sizes = [(16u64, 3u8), (16u64, 3u8)];
     let needs_flag = [true, false];
     let needs_rest = [true, false];
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
     let l = lay_state_with_flags((0, 0), &saved_sizes, &needs_flag, &needs_rest, &[], &[], 1, a, a)
         .unwrap_or_else(|e| panic!("lay_state_with_flags: {e}"));
     assert!(l.rest[0].is_some_and(|w| w % 8 == 0 && w >= l.state.region.start && w + 8 <= l.state.region.end));
@@ -523,8 +522,8 @@ fn partially_moved_temp_across_await_keeps_rest_word_in_state() {
     let root = b.async_block(body, Capture::Move);
     let progs = [Prog { item, b: &b, root, lits: &lits }];
     let view = b.view(item, root);
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
     let temp_partial = crate::coroutine_state::may_partial_move_temps(&view, a);
     assert!(temp_partial[tup.ix()], "may_partial_move_temps must flag `(mk_d(), mk_d())`");
     let saved_sizes = [(16u64, 3u8), (16u64, 3u8)];
@@ -819,8 +818,8 @@ fn may_partial_move_bindings_marks_expr_let_scrutinee() {
     let body = b.block(&[s0], Some(cond));
     let root = b.async_block(body, Capture::Move);
     let view = b.view(item, root);
-    let heap = blaze_own::testing::heap();
-    let a = heap.alloc();
+    let heap = alloc::alloc::Global;
+    let a = alloc::alloc::Global;
     let mut ty = blaze_typeck::InferCtx::new_in(a);
     let checked = match blaze_typeck::check(&view, &w.fx, &mut ty, &blaze_typeck::Needs::new_in(a), a) {
         Ok(blaze_typeck::Outcome::Done(c)) => c,

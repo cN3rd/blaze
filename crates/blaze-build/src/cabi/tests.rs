@@ -3,7 +3,6 @@
 use alloc::alloc::Global;
 
 use blaze_lir::{Ty, func::Conv};
-use blaze_own::Alloc;
 use blaze_typeck::{AdtKind, FloatTy, IntTy, PNode, PTy, UintTy};
 
 use super::{ArgLoc, CAbiError, Class, Ext, Place, Platform, RetLoc, assign, class_of, pass_of, ret};
@@ -19,7 +18,7 @@ const F64: PNode = PNode::Float(FloatTy::F64);
 
 fn class(w: &World, g: &mut G, ty: PTy) -> Result<Class, CAbiError> {
     let mut ls = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: w, scratch: Alloc::global() };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: w, scratch: alloc::alloc::Global };
     class_of(&mut ls, ty, &mut cx, Global)
 }
 
@@ -72,7 +71,7 @@ fn explicit_aapcs_leaves_narrow_register_bits_unspecified() -> Result<(), crate:
     let mut layouts = Layouts::new_in(Global);
     for (node, ty) in [(U8, Ty::I8), (PNode::Int(IntTy::I16), Ty::I16)] {
         let scalar = g.n(node);
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch: Alloc::global() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch: alloc::alloc::Global };
         assert_eq!(
             pass_of(&mut layouts, scalar, &mut cx, Global, Conv::Aapcs, None)?,
             Pass::Scalar { ty, ext: blaze_lir::func::Ext::None, agg: false },
@@ -92,7 +91,7 @@ fn all_hfa_widths_reach_the_lir_signature() -> Result<(), crate::BuildError> {
     ] {
         let elem = g.n(PNode::Float(float));
         let array = g.array(elem, 4);
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch: Alloc::global() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch: alloc::alloc::Global };
         let pass = pass_of(&mut layouts, array, &mut cx, Global, Conv::Aapcs, None)?;
         assert_eq!(pass, Pass::Hfa { ty, count: 4 });
         let (params, returns) = crate::abi::sig_scratch(&[pass], &[], pass, cx.scratch);

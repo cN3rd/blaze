@@ -3,16 +3,10 @@
 //! Names and heads are item-indexed prefixes. AIR is a function-indexed prefix of
 //! checked bodies. This also represents a world stopped at any earlier stage.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::marker::PhantomData;
 
 use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::Erased;
-use blaze_own::LinearGuard;
-use blaze_own::replace_linear;
 use blaze_typeck::ItemKey;
 
 use super::{
@@ -20,7 +14,6 @@ use super::{
     WorldItemId, WorldOpaqueId, WorldResult, key_hash, open_frame, seal_frame, split_field,
 };
 use WorldFormatError::{Invalid, Overflow};
-use crate::guarded::scratch;
 use crate::u32_to_usize;
 
 const TAG: [u8; 8] = *b"BZWRLD01";
@@ -600,7 +593,7 @@ impl<T: Wire> Column<T> {
     fn reserve(&mut self, len: usize) -> WorldResult<(u32, u32)> {
         let range = span(self.bytes.len() / T::WIDTH, len, T::WIDTH, T::NAME)?;
         let additional = byte_len(len, T::WIDTH, T::NAME)?;
-        ({ self.bytes.try_reserve(additional) }).map_err(blaze_own::AllocFailure::from)
+        ({ self.bytes.try_reserve(additional) })
             .map_err(WorldFormatError::Allocation)?;
         Ok(range)
     }
@@ -761,7 +754,7 @@ impl<A: Allocator + Copy> CompiledWorldBuf<A> {
 
 /// Append-only stage columns. Push methods assign byte offsets and edge spans.
 pub struct CompiledWorldBuilder<A: Allocator + Copy> {
-    alloc: Erased<A>,
+    alloc: A,
     outlines: Column<OutlineRow>,
     names: Column<NameRow>,
     heads: Column<HeadRow>,
@@ -806,7 +799,7 @@ impl<A: Allocator + Copy> Drop for CompiledWorldBuilder<A> {
 impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
     pub fn new_in(alloc: A) -> Self {
         Self {
-            alloc: Erased::new(alloc),
+            alloc: alloc,
             outlines: Column::new(),
             names: Column::new(),
             heads: Column::new(),
@@ -852,8 +845,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
     }
 
     pub fn finish_in(self, alloc: A) -> WorldResult<CompiledWorldBuf<A>> {
-        let erased = Erased::new(alloc);
-        let mut bytes = scratch(CapVec::new(), erased.handle());
+        let mut bytes = CapVec::new();
         let index_bytes = self.pack(
             &[
                 ("outlines", self.outlines.view().len(), self.outlines.bytes.as_slice()),
@@ -1029,7 +1021,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         let outlines = self.outlines.view();
         let slots = index_len(outlines.len())?;
         let len = index_byte_len(slots)?;
-        ({  self.index.try_resize(len, 0xff) })
+        ({  { let length = len; let values = &mut self.index; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, 0xff)) } })
             .map_err(WorldFormatError::Allocation)?;
         if let Err(error) = write_index(&mut self.index, slots, outlines) {
             self.index.clear();
@@ -1052,7 +1044,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         let total = total.checked_add(index_bytes)
             .and_then(|n| n.checked_add(self.payload.len())).ok_or(Overflow("world"))?;
         let payload_len = u32::try_from(self.payload.len()).map_err(|_| Overflow("payload"))?;
-        bytes.try_reserve_exact(byte_len(total, 1, "world")?).map_err(blaze_own::AllocFailure::from)
+        bytes.try_reserve_exact(byte_len(total, 1, "world")?)
             .map_err(WorldFormatError::Allocation)?;
         bytes.resize(FRAME_LEN, 0);
         for &(_, count, _) in columns {
@@ -1077,7 +1069,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
 
     fn reserve_payload(&mut self, len: usize, section: &'static str) -> WorldResult<(u32, u32)> {
         let range = span(self.payload.len(), len, 1, section)?;
-        ({  self.payload.try_reserve(len) }).map_err(blaze_own::AllocFailure::from)
+        ({  self.payload.try_reserve(len) })
             .map_err(WorldFormatError::Allocation)?;
         Ok(range)
     }

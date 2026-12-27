@@ -45,10 +45,10 @@ fn validity_follows_the_layout() {
         (Check::Zero, opt_ref, true),
         (Check::Zero, none_of, true),
     ];
-    let mut ls = Layouts::new_in(blaze_own::testing::heap().alloc());
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
     let mut n = 0;
     for (check, ty, want) in cases {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: blaze_own::testing::heap().alloc() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
         let got = match permits(check, ty, &mut ls, &mut cx) {
             Ok(got) => got,
             Err(err) => panic!("{check:?} of type {} failed: {err:?}", ty.0),
@@ -58,7 +58,7 @@ fn validity_follows_the_layout() {
     }
     // The planted rule: with no fill check (the zero fill read as always valid) `&u8` would
     // pass; it must not.
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: blaze_own::testing::heap().alloc() };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
     assert!(matches!(permits(Check::Zero, ref_u8, &mut ls, &mut cx), Ok(false)));
     println!("validity: {n} decided");
 }

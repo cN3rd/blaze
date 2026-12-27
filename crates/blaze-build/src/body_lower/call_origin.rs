@@ -5,7 +5,7 @@ use blaze_typeck::{PNode, PTy};
 
 use super::{
     AllocRegionId, BuildError, CallAlloc, CallCheckKind, CallRequirement, CapVec, DropAction, Lower, Mutbl, OriginRegion,
-    RefTarget, WRONG_ALLOC_DROP, malformed, scratch,
+    RefTarget, WRONG_ALLOC_DROP, malformed,
 };
 use crate::body_layout::{implements_drop_with, is_canonical_alloc};
 
@@ -78,9 +78,9 @@ fn neutral_constructor_type(path: &str) -> Option<&'static str> {
     after_generics(method.strip_prefix("::new")?)?.is_empty().then_some(ty)
 }
 
-impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
     pub(super) fn has_contextual_obligation(&mut self, place: PlaceId) -> Result<bool, BuildError> {
-        let action = self.work.0.scheduled.get(place.index()).copied().flatten();
+        let action = self.work.scheduled.get(place.index()).copied().flatten();
         Ok(matches!(action, Some(DropAction::Fields { .. } | DropAction::Context { region: Some(_), .. }
             | DropAction::Unresolved)) || self.ty_is_contextual(self.ground_row(self.place_row(place)?.ty)?)?)
     }
@@ -93,9 +93,9 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         let ancestor = self.enclosing_contextual_ancestor(place);
         // A deferred check may run after the provider's scope has closed.
         // Reading an origin must never schedule a new drop in that scope.
-        let action = self.work.0.scheduled.get(place.index()).copied().flatten().unwrap_or(DropAction::None);
+        let action = self.work.scheduled.get(place.index()).copied().flatten().unwrap_or(DropAction::None);
         if let DropAction::Fields { start, end } = action {
-            let fields = self.work.0.drop_fields.get(start..end).ok_or(malformed("AIR argument fields"))?;
+            let fields = self.work.drop_fields.get(start..end).ok_or(malformed("AIR argument fields"))?;
             for &(field, _) in fields {
                 origin = origin.join(self.origin_region(field), local);
             }
@@ -343,7 +343,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             let Some((target, pointee)) = input.writable else { continue };
             let mut expected = None;
             for i in arguments.clone() {
-                let operand = *self.air.0.operands.get(i).ok_or(malformed("an AIR call argument"))?;
+                let operand = *self.air.operands.get(i).ok_or(malformed("an AIR call argument"))?;
                 match self.provider_argument(operand, |this, ty| this.pointee_provider(pointee, ty))? {
                     ProviderArgument::Absent => continue,
                     ProviderArgument::Nested => return Err(wrong),
@@ -410,10 +410,10 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                     self.record_origin(owner, exchange)?;
                     // Product drops consult the leaves independently of the root.
                     if let Some(Some(DropAction::Fields { start, end })) =
-                        self.work.0.scheduled.get(owner.index()).copied()
+                        self.work.scheduled.get(owner.index()).copied()
                     {
                         for i in start..end {
-                            let &(field, drop) = self.work.0.drop_fields.get(i)
+                            let &(field, drop) = self.work.drop_fields.get(i)
                                 .ok_or(malformed("an AIR exchange field"))?;
                             if matches!(drop, DropAction::Context { region: Some(_), .. } | DropAction::Unresolved) {
                                 self.record_flow(owner, field)?;
@@ -444,7 +444,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     ) -> Result<(), BuildError> {
         let ty = self.ground_row(self.place_row(owner)?.ty)?;
         for j in arguments {
-            let op = *self.air.0.operands.get(j).ok_or(malformed("an AIR call argument"))?;
+            let op = *self.air.operands.get(j).ok_or(malformed("an AIR call argument"))?;
             if let ProviderArgument::Direct =
                 self.provider_argument(op, |this, field| this.pointee_provider(ty, field))?
             {
@@ -489,7 +489,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         if closure_dispatch {
             let i = explicit_args.next().ok_or(malformed("a missing AIR closure receiver"))?;
             receiver_index = Some(i);
-            let receiver = *self.air.0.operands.get(i).ok_or(malformed("an AIR call receiver"))?;
+            let receiver = *self.air.operands.get(i).ok_or(malformed("an AIR call receiver"))?;
             let ty = self.ground_row(self.operand_type(receiver)?)?;
             if self.ty_reaches_provider(ty, |this, field| this.is_alloc_provider(field))? {
                 captured = self.operand_provider_region(receiver)?;
@@ -522,7 +522,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         let arguments = explicit_args.clone().chain(using_args.range().filter(|&i| Some(i) != provider));
         if let Some(dest) = dest && contextual && call_alloc != CallAlloc::Foreign {
             for i in arguments.clone() {
-                let operand = *self.air.0.operands.get(i).ok_or(malformed("an AIR call argument"))?;
+                let operand = *self.air.operands.get(i).ok_or(malformed("an AIR call argument"))?;
                 match self.provider_argument(operand, |this, ty| this.result_provider(dest, action, ty))? {
                     ProviderArgument::Absent => continue,
                     ProviderArgument::Nested => foreign_provider = true,
@@ -550,11 +550,11 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             CallAlloc::None if captured.is_some() => (true, captured, !foreign_provider),
             CallAlloc::None => (explicit_provider && !foreign_provider, self.active_alloc_region(), false),
         };
-        let mut inputs = scratch(CapVec::new(), self.air.1);
+        let mut inputs = CapVec::new();
         let explicit = args.range().map(|i| (i, Some(i) != receiver_index));
         let capabilities = using_args.range().map(|i| (i, check_inputs && Some(i) != provider));
         for (i, validate) in explicit.chain(capabilities) {
-            let operand = *self.air.0.operands.get(i).ok_or(malformed("an AIR call argument"))?;
+            let operand = *self.air.operands.get(i).ok_or(malformed("an AIR call argument"))?;
             if Some(i) == receiver_index {
                 // A writable capture does not erase the closure's by-value owners.
                 if call_alloc == CallAlloc::None && let Operand::Move(place) | Operand::Copy(place) = operand {
@@ -608,7 +608,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         // of writable slots. Unit-returning calls can also rebind those slots.
         self.exchange_origins(inputs.as_slice(), arguments)?;
         for i in args.range().chain(using_args.range()) {
-            let operand = *self.air.0.operands.get(i).ok_or(malformed("an AIR call argument"))?;
+            let operand = *self.air.operands.get(i).ok_or(malformed("an AIR call argument"))?;
             self.invalidate_writable_argument(operand, captured.is_some() && Some(i) == receiver_index)?;
         }
         // The generated call_mut borrow preserves the closure identity, but
@@ -657,7 +657,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             return Ok(true);
         }
         if let DropAction::Fields { start, end } = action {
-            let fields = self.work.0.drop_fields.get(start..end).ok_or(malformed("AIR result fields"))?;
+            let fields = self.work.drop_fields.get(start..end).ok_or(malformed("AIR result fields"))?;
             for &(field, drop) in fields {
                 if matches!(drop, DropAction::Context { region: Some(_), .. } | DropAction::Unresolved) {
                     let ty = self.ground_row(self.place_row(field)?.ty)?;

@@ -25,7 +25,6 @@
 use alloc::alloc::Global;
 use alloc::vec::Vec as StdVec;
 
-use blaze_own::Alloc;
 use blaze_typeck::fixture::Bb;
 use blaze_typeck::{CtorKind, Def, Expr, ExprId, ItemKey, Mutbl, PNode, PortableTys, UintTy, UnOp};
 
@@ -110,7 +109,7 @@ fn bin(b: &mut Bb, op: blaze_typeck::BinOp, lhs: ExprId, rhs: ExprId) -> ExprId 
 #[test]
 fn a_dyn_tail_two_structs_deep_is_rounded_at_each_level() {
     let (w, a) = world_nested_dyn();
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
 
     let mut ib = Bb::new();
     let s = ib.param("self");

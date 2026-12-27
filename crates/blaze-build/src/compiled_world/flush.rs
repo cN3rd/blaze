@@ -5,9 +5,7 @@ use alloc::vec::Vec;
 use core::alloc::Allocator;
 
 use blaze_ids::ContentId;
-use blaze_own::DropWith;
-use blaze_own::Erased;
-use blaze_own::cap::VecDeque;
+use alloc::collections::VecDeque;
 
 use super::dense::{CrateIdx, DenseShardId, DenseShardWorld, InsertError, LocalItemIdx, ShardPhase};
 use super::{WorldFormatError, WorldResult};
@@ -15,15 +13,9 @@ use super::{WorldFormatError, WorldResult};
 /// Each sealed shard gets one submission attempt, even if another write fails.
 #[must_use = "drain the queue through AsyncShardFlusher::finish_and_sync"]
 pub struct ShardFlushQueue<A: Allocator + Copy> {
-    alloc: Erased<A>,
+    alloc: A,
     pending: VecDeque<DenseShardId>,
     limit: usize,
-}
-
-impl<A: Allocator + Copy> Drop for ShardFlushQueue<A> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.pending, VecDeque::new()));
-    }
 }
 
 impl<A: Allocator + Copy> ShardFlushQueue<A> {
@@ -31,9 +23,8 @@ impl<A: Allocator + Copy> ShardFlushQueue<A> {
         if limit == 0 {
             return Err(WorldFormatError::Invalid("zero flush queue capacity"));
         }
-        let alloc = Erased::new(alloc);
-        let pending = { let alloc = alloc.handle(); VecDeque::try_with_capacity(limit, alloc) }
-            .map_err(WorldFormatError::Allocation)?;
+        let mut pending = VecDeque::new();
+        pending.try_reserve_exact(limit).map_err(WorldFormatError::Allocation)?;
         Ok(Self { alloc, pending, limit })
     }
 
@@ -57,17 +48,11 @@ pub struct InRamShardWorld<'a, A: Allocator + Copy> {
     queue: ShardFlushQueue<A>,
 }
 
-impl<A: Allocator + Copy> Drop for InRamShardWorld<'_, A> {
-    fn drop(&mut self) {
-        self.dense.release(self.queue.alloc.handle());
-    }
-}
-
 impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
     /// Each entry in `counts` is the number of local items in one crate.
     pub fn new_in(counts: &[u32], capacity: usize, alloc: A) -> WorldResult<Self> {
         let queue = ShardFlushQueue::new_in(capacity, alloc)?;
-        let dense = { let alloc = queue.alloc.handle(); DenseShardWorld::new(counts, alloc) }?;
+        let dense = DenseShardWorld::new(counts, alloc::alloc::Global)?;
         Ok(Self { dense, queue })
     }
 
@@ -76,7 +61,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
     }
 
     pub fn mount(&mut self, id: DenseShardId, expected: ContentId, bytes: &'a [u8]) -> WorldResult<()> {
-        { let alloc = self.queue.alloc.handle(); self.dense.mount(id, expected, bytes, alloc) }
+        self.dense.mount(id, expected, bytes, alloc::alloc::Global)
     }
 
     /// A full queue blocks only the final phase slot of a shard. On `Full` the slot
@@ -88,11 +73,10 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
         phase: ShardPhase,
         bytes: &'a [u8],
     ) -> Result<(), InsertError> {
-        { let alloc = self.queue.alloc.handle();
-            if let Some(id) = self.dense.insert(krate, item, phase, bytes, self.queue.is_full(), alloc)? {
-                // The queue reserves its full limit before any slot can be sealed.
-                self.queue.pending.push_back(id, alloc);
-            }
+        let scratch = alloc::alloc::Global;
+        if let Some(id) = self.dense.insert(krate, item, phase, bytes, self.queue.is_full(), scratch)? {
+            // The queue reserves its full limit before any slot can be sealed.
+            self.queue.pending.push_back(id);
         }
         Ok(())
     }
@@ -118,8 +102,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
         let Some(id) = self.queue.pending.pop_front() else {
             return Ok(false);
         };
-        let scratch = self.queue.alloc.handle();
-        let mut bytes = crate::guarded::scratch(alloc::vec::Vec::new(), scratch);
+        let mut bytes = alloc::vec::Vec::new();
         let digest = {  self.dense.encode(id, &mut bytes) }
             .map_err(|error| FlushError::Format(id, error))?;
         sink.write(id, digest, &bytes).map_err(|error| FlushError::Write(id, error))?;
@@ -210,7 +193,7 @@ impl<'a, A: Allocator + Copy, S: ShardPersistSink> AsyncShardFlusher<'a, A, S> {
     /// Errors are in submission order, followed by sync and completeness errors.
     /// The success path allocates no error storage.
     pub fn finish_and_sync(mut self) -> Result<FlushSummary, Vec<FlushError<S::Error>, A>> {
-        let mut errors = Vec::new_in(*self.world.queue.alloc.inner());
+        let mut errors = Vec::new_in(self.world.queue.alloc);
         if let Some(error) = self.failure {
             errors.push(error);
         }

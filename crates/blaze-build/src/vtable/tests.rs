@@ -2,7 +2,6 @@
 //! gives (codegen.md, "Trait objects: vtables and dynamic calls").
 
 use alloc::alloc::Global;
-use blaze_own::blaze_int::{Cast, idx};
 
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::{ItemKey, List, Mutbl, PNode, PTy, PTys, PortableTys, UintTy};
@@ -33,7 +32,7 @@ fn relocation_limits_count_header_bytes_before_allocation() {
 
 #[test]
 fn repeated_supers_keep_first_visit_order_across_index_growth() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let supers: Vec<_> = (100u128..200).chain(100..200)
         .map(|i| ObjectSuper::plain(ItemKey(i))).collect();
     let facts = |t: ItemKey| Some(ObjectTrait {
@@ -47,7 +46,7 @@ fn repeated_supers_keep_first_visit_order_across_index_growth() {
     assert_eq!(&shape.prefix[..], &[ItemKey(100), C]);
     assert_eq!(shape.words.len(), 99);
     for (i, w) in shape.words.iter().enumerate() {
-        assert_eq!(*w, Word::Super { trait_: ItemKey(101 + Cast::<usize, u128>::widen(i)), args: TraitArgs::At(List::EMPTY) });
+        assert_eq!(*w, Word::Super { trait_: ItemKey(101 + (i as u128)), args: TraitArgs::At(List::EMPTY) });
     }
 }
 
@@ -117,7 +116,7 @@ fn super_word(trait_: ItemKey) -> Word {
 /// `C, A, Z` is the prefix, and `B` (off it) gets one word after its methods.
 #[test]
 fn the_shape_follows_the_traits_text() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
     let s = match Shape::of(C, |t| f.facts(t), alloc) {
         Ok(value) => value,
@@ -145,13 +144,13 @@ fn the_shape_follows_the_traits_text() {
 /// `c2` to `C` adds one word at `C`'s end and changes `C`'s key (its shape), not `B`'s table.
 #[test]
 fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
     let s = match Shape::of(C, |t| f.facts(t), alloc) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let mut g = PortableTys::new_in(alloc);
+    let mut g = PortableTys::new_in();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(alone) = g.intern_list(&[u32_]) else { panic!("failed to intern alone") };
     let build = |g: &mut PortableTys<'_>, drop: Option<Instance>| {
@@ -162,7 +161,7 @@ fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
     };
     let t1 = build(&mut g, None);
     let t2 = build(&mut g, None);
-    assert_eq!(t1.bytes.len(), 8 * (idx(HEADER_WORDS) + 5));
+    assert_eq!(t1.bytes.len(), 8 * ((HEADER_WORDS as usize) + 5));
     let mut want = vec![0u8; 64];
     want[8] = 4;
     want[16] = 4;
@@ -259,7 +258,7 @@ fn fn_facts(t: ItemKey) -> Option<ObjectTrait<'static>> {
 /// Prints `fn traits: words [Method(0x61 at [u32, u64]), Method(0x71 at [u32, u64])]`.
 #[test]
 fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let s = match Shape::of(FN, fn_facts, alloc) {
         Ok(value) => value,
         Err(err) => panic!("Fn_'s shape: {err:?}"),
@@ -267,7 +266,7 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
     assert_eq!(items(&s.words), [method(MUT, 0x61), method(FN, 0x71)]);
     assert_eq!(&s.prefix[..], &[ONCE, MUT, FN], "the whole tree is the first chain");
     assert_eq!((s.upcast(MUT), s.upcast(ONCE)), (Some(Upcast::Prefix), Some(Upcast::Prefix)));
-    let mut g = PortableTys::new_in(alloc);
+    let mut g = PortableTys::new_in();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(at_args) = g.intern_list(&[u32_, u64_]) else { panic!("failed to intern at_args") };
@@ -324,7 +323,7 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
 /// - Diamond at equal compound args succeeds; diamond at distinct compound args returns `TwiceAtOtherArgs`.
 #[test]
 fn concrete_compound_and_transitive_supertrait_args() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     const AS_REF: ItemKey = ItemKey(0x100);
     const AS_MUT: ItemKey = ItemKey(0x101);
     const BUFFER: ItemKey = ItemKey(0x102);
@@ -340,18 +339,18 @@ fn concrete_compound_and_transitive_supertrait_args() {
     const DIAMOND_BAD: ItemKey = ItemKey(0x133);
     const OPT_ADT: ItemKey = ItemKey(0x900);
 
-    let mut tys_buf = PortableTys::new_in(alloc);
+    let mut tys_buf = PortableTys::new_in();
     let Ok(u8_) = tys_buf.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern u8_") };
     let Ok(slice_u8) = tys_buf.intern(PNode::Slice(u8_)) else { panic!("failed to intern slice_u8") };
     let Ok(list_slice_u8) = tys_buf.intern_list(&[slice_u8]) else { panic!("failed to intern list_slice_u8") };
 
-    let mut tys_sub = PortableTys::new_in(alloc);
+    let mut tys_sub = PortableTys::new_in();
     let Ok(p1_sub) = tys_sub.intern(PNode::Param(1)) else { panic!("failed to intern p1_sub") };
     let Ok(p1_list) = tys_sub.intern_list(&[p1_sub]) else { panic!("failed to intern p1_list") };
     let Ok(opt_p1) = tys_sub.intern(PNode::Adt(OPT_ADT, p1_list)) else { panic!("failed to intern opt_p1") };
     let Ok(list_opt_p1) = tys_sub.intern_list(&[opt_p1]) else { panic!("failed to intern list_opt_p1") };
 
-    let mut tys_mid = PortableTys::new_in(alloc);
+    let mut tys_mid = PortableTys::new_in();
     let Ok(p1_mid) = tys_mid.intern(PNode::Param(1)) else { panic!("failed to intern p1_mid") };
     let Ok(ref_p1) = tys_mid.intern(PNode::Ref(Mutbl::Not, p1_mid)) else { panic!("failed to intern ref_p1") };
     let Ok(list_ref_p1) = tys_mid.intern_list(&[ref_p1]) else { panic!("failed to intern list_ref_p1") };
@@ -359,7 +358,7 @@ fn concrete_compound_and_transitive_supertrait_args() {
     let Ok(opt_p1_mid) = tys_mid.intern(PNode::Adt(OPT_ADT, p1_mid_list)) else { panic!("failed to intern opt_p1_mid") };
     let Ok(list_opt_p1_mid) = tys_mid.intern_list(&[opt_p1_mid]) else { panic!("failed to intern list_opt_p1_mid") };
 
-    let mut tys_diamond = PortableTys::new_in(alloc);
+    let mut tys_diamond = PortableTys::new_in();
     let Ok(du8) = tys_diamond.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern du8") };
     let Ok(du16) = tys_diamond.intern(PNode::Uint(UintTy::U16)) else { panic!("failed to intern du16") };
     let Ok(du8_l) = tys_diamond.intern_list(&[du8]) else { panic!("failed to intern du8_l") };
@@ -406,7 +405,7 @@ fn concrete_compound_and_transitive_supertrait_args() {
         })
     };
 
-    let mut g = PortableTys::new_in(alloc);
+    let mut g = PortableTys::new_in();
     let Ok(conc) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern conc") };
     let Ok(gu8) = g.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern gu8") };
     let Ok(g_slice_u8) = g.intern(PNode::Slice(gu8)) else { panic!("failed to intern g_slice_u8") };
@@ -500,7 +499,7 @@ fn concrete_compound_and_transitive_supertrait_args() {
 /// that supertrait's own placed table. The tables live for the test (leaked).
 #[cfg(target_arch = "aarch64")]
 fn place_table(f: &TraitGraph, t: ItemKey, concrete: blaze_typeck::PTy, size: u64, align: u64, g: &mut PortableTys<'_>) -> u64 {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let shape = match Shape::of(t, |x| f.facts(x), alloc) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -542,9 +541,9 @@ fn a_vtable_address_in_code_is_a_relocation_to_the_placed_table() {
     use blaze_lir::func::{BlockKind, Conv, RefKind};
     use blaze_lir::{Builder, Full, Ty};
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
-    let mut g = PortableTys::new_in(alloc);
+    let mut g = PortableTys::new_in();
     let Ok(concrete) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern concrete") };
     let mut b = Builder::<Global, Full>::new_in(64, Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
@@ -631,7 +630,7 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
             _ => return None,
         })
     };
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let s_once = match Shape::of(ONCE, facts, alloc) {
         Ok(value) => value,
         Err(err) => panic!("Once shape: {err:?}"),
@@ -645,7 +644,7 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
     assert_eq!(s_fn.slot_info(ItemKey(0x61)), Some((1, false)));
     assert_eq!(s_fn.slot_info(ItemKey(0x71)), Some((2, false)));
     assert_eq!(s_fn.upcast(ONCE), Some(Upcast::Prefix));
-    let mut g = PortableTys::new_in(alloc);
+    let mut g = PortableTys::new_in();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(at_args) = g.intern_list(&[u32_, u64_]) else { panic!("failed to intern at_args") };
@@ -667,14 +666,14 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
 /// 3-word vtable `[drop_in_place, size, align]` with zero methods and zero supertrait slots.
 #[test]
 fn auto_only_principal_builds_header_only_vtable() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let shape = match Shape::of(super::AUTO_ONLY_PRINCIPAL, |_| None, alloc) {
         Ok(value) => value,
         Err(err) => panic!("auto-only shape: {err:?}"),
     };
     assert!(shape.words.is_empty());
     assert!(shape.prefix.is_empty());
-    let mut g = PortableTys::new_in(alloc);
+    let mut g = PortableTys::new_in();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let drop_args = match g.intern_list(&[u32_]) {
         Ok(value) => value,
@@ -711,7 +710,7 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
     };
     use crate::layout::{LayoutCx, Layouts};
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
     let shape = match Shape::of(C, |t| f.facts(t), alloc) {
         Ok(value) => value,
@@ -731,8 +730,8 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
     assert_eq!(WITNESS_GET_TAG_OFFSET, 32);
     assert_eq!(WITNESS_STORE_TAG_OFFSET, 40);
     assert_eq!(desc.header_words, 6);
-    assert_eq!(idx(desc.body_words), shape.words.len());
-    assert_eq!(desc.byte_len(), 8 * (6 + Cast::<usize, u64>::widen(shape.words.len())));
+    assert_eq!((desc.body_words as usize), shape.words.len());
+    assert_eq!(desc.byte_len(), 8 * (6 + (shape.words.len() as u64)));
     let first = match PolyWitness::method_offset(0) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -744,7 +743,7 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
     };
     assert_eq!(second, 56);
 
-    let mut g = PortableTys::new_in(alloc);
+    let mut g = PortableTys::new_in();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let bound = PolyWitnessBound { param_index: 1, principal: C, args: List::EMPTY };
@@ -796,8 +795,8 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
     use super::{SinglePayloadTagSpec::{self, Direct, Niche}, VwtEnumTag, WITNESS_LAYOUT_PRINCIPAL};
     use crate::layout::{LayoutCx, Layouts};
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut g = PortableTys::new_in(alloc);
+    let alloc = alloc::alloc::Global;
+    let mut g = PortableTys::new_in();
     let Ok(u8_) = g.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern u8_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(align16) = g.intern(PNode::Uint(UintTy::U128)) else { panic!("failed to intern align16") };

@@ -21,9 +21,8 @@
 use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 
-use blaze_own::String;
+use alloc::string::String;
 use alloc::vec::Vec;
-use crate::guarded::guard;
 use blaze_typeck::{Abi, FloatTy, IntTy, ItemKey, Mutbl, Name, PNode, PTy, PTys, Safety, UintTy};
 
 /// The longest name printed: 1 MiB.
@@ -116,11 +115,10 @@ enum Piece {
     AssocName(ItemKey, Name),
 }
 
-/// `ty` (of ground table `tys`) printed as `type_name` prints it, in `alloc`.
-pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn TypeNames, alloc: A) -> Result<String<A>, TypeNameError> {
-    let mut out = String::new_in(alloc);
-    let erased = blaze_own::Erased::new(alloc);
-    let cap_alloc = erased.handle();
+/// `ty` (of ground table `tys`) printed as `type_name` prints it.
+pub fn type_name_text(tys: PTys<'_>, ty: PTy, names: &dyn TypeNames) -> Result<String, TypeNameError> {
+    let mut out = String::new();
+    let cap_alloc = alloc::alloc::Global;
     {
         let mut stack = Vec::new();
         // One node's pieces in reading order, pushed onto `stack` reversed.
@@ -161,7 +159,7 @@ pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn T
 }
 
 /// Writes `t`'s leaves straight into `out`, or puts its pieces in `seq` in reading order.
-fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<Piece>) -> Result<(), TypeNameError> {
+fn node(tys: PTys<'_>, t: PTy, out: &mut String, seq: &mut Vec<Piece>) -> Result<(), TypeNameError> {
     let past = TypeNameError::PastTable { ty: t };
     let list = |l| tys.list(l).map_err(|_| past);
     let not = |what| Err(TypeNameError::NotGround { ty: t, what });
@@ -371,7 +369,7 @@ fn args(seq: &mut Vec<Piece>, list: &[PTy]) {
     seq.push(Piece::Text(">"));
 }
 
-fn push_width_name<A: Allocator>(out: &mut String<A>, prefix: u8, bits: u8) {
+fn push_width_name(out: &mut String, prefix: u8, bits: u8) {
     out.push(char::from(prefix));
     if bits >= 100 {
         out.push(char::from(b'0' + bits / 100));
@@ -382,7 +380,7 @@ fn push_width_name<A: Allocator>(out: &mut String<A>, prefix: u8, bits: u8) {
     out.push(char::from(b'0' + bits % 10));
 }
 
-fn push_int_name<A: Allocator>(out: &mut String<A>, i: IntTy) {
+fn push_int_name(out: &mut String, i: IntTy) {
     match i {
         IntTy::Isize => out.push_str("isize"),
         IntTy::I8 => out.push_str("i8"),
@@ -406,7 +404,7 @@ fn int_bits(i: IntTy) -> u32 {
     }
 }
 
-fn push_uint_name<A: Allocator>(out: &mut String<A>, u: UintTy) {
+fn push_uint_name(out: &mut String, u: UintTy) {
     match u {
         UintTy::Usize => out.push_str("usize"),
         UintTy::U8 => out.push_str("u8"),

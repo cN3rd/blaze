@@ -20,15 +20,12 @@
 //! With a storage conflict matrix, fields with disjoint lifetimes may share bytes.
 //! Their identities and drop flags remain distinct.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_lir::Ty;
 use blaze_lir::coroutine::FIRST_POINT;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
-use crate::guarded::scratch as scratch_vec;
 use blaze_typeck::borrow_air::identity::Identity;
 
 use crate::{BuildError, StateShape};
@@ -177,7 +174,7 @@ pub fn lay_state<A: Allocator + Copy>(
     saved: &[(u64, u8)],
     needs_flag: &[bool],
     points: u32,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
     alloc: A,
 ) -> Result<Laid<A>, BuildError> {
     lay_state_with_upvar_flags(env, saved, needs_flag, 0, points, scratch, alloc)
@@ -193,7 +190,7 @@ pub fn lay_state_with_upvar_flags<A: Allocator + Copy>(
     needs_flag: &[bool],
     upvar_flags: usize,
     points: u32,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
     alloc: A,
 ) -> Result<Laid<A>, BuildError> {
     // Check the prefix plus flags before allocating both flag tables. The
@@ -201,9 +198,9 @@ pub fn lay_state_with_upvar_flags<A: Allocator + Copy>(
     if !matches!(u32::try_from(upvar_flags), Ok(n) if env.0 < u64::from(u32::MAX - n)) {
         return Err(BuildError::UnsupportedSig { what: "a coroutine state past 4 GiB" });
     }
-    let needs_rest = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(false, saved.len())), scratch) };
-    let mut upvar_has_flag = scratch_vec(CapVec::<bool>::new(), scratch);
-    let mut upvar_has_rest = scratch_vec(CapVec::<bool>::new(), scratch);
+    let needs_rest = {  CapVec::from_iter(core::iter::repeat_n(false, saved.len())) };
+    let mut upvar_has_flag = CapVec::<bool>::new();
+    let mut upvar_has_rest = CapVec::<bool>::new();
     let too_many = |_| BuildError::UnsupportedSig { what: "a coroutine upvar table too large to allocate" };
     ({  upvar_has_flag.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
     ({  upvar_has_rest.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
@@ -224,7 +221,7 @@ pub fn lay_state_with_flags<A: Allocator + Copy>(
     upvar_has_flag: &[bool],
     upvar_has_rest: &[bool],
     points: u32,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
     alloc: A,
 ) -> Result<Laid<A>, BuildError> {
     lay_state_with_conflicts(env, saved, None, needs_flag, needs_rest, upvar_has_flag, upvar_has_rest, points, scratch, alloc)
@@ -244,7 +241,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
     upvar_has_flag: &[bool],
     upvar_has_rest: &[bool],
     points: u32,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
     alloc: A,
 ) -> Result<Laid<A>, BuildError> {
     // Built at each use: `BuildError` is not `Clone`.
@@ -286,7 +283,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
     let mut field: Vec<u32, A> = Vec::with_capacity_in(saved.len(), alloc);
     field.resize(saved.len(), 0);
     let missing = || BuildError::Malformed { what: "a missing saved coroutine field" };
-    let mut order = {  scratch_vec(CapVec::with_capacity(saved.len()), scratch) };
+    let mut order = {  CapVec::with_capacity(saved.len()) };
     {  order.extend(0..saved.len()); }
     if let Some(matrix) = conflicts {
         // Greedy falling-size, falling-align, rising-index placement: each field at the lowest
@@ -298,8 +295,8 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
         };
         let n = saved.len();
         order.sort_unstable_by_key(|&i| (core::cmp::Reverse(saved.get(i).copied()), i));
-        let mut placed = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(false, n)), scratch) };
-        let mut taken = {  scratch_vec(CapVec::with_capacity(n), scratch) };
+        let mut placed = {  CapVec::from_iter(core::iter::repeat_n(false, n)) };
+        let mut taken = {  CapVec::with_capacity(n) };
         let mut max_end = start;
         for &idx in order.iter() {
             let &(size, align) = saved.get(idx).ok_or_else(missing)?;
@@ -407,7 +404,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
 /// whenever the walk (`Walk::scan_flags`) may allocate an 8-byte partial-move field-flags word
 /// (`rest` / `KeptFlags`) for that binding (field/tuple-field/deref place move, struct update base,
 /// match/let destructuring scrutinee, or non-whole closure/async capture).
-pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked: &blaze_typeck::Checked<'_>, alloc: Alloc<'a>) -> Vec<bool> {
+pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked: &blaze_typeck::Checked<'_>, alloc: alloc::alloc::Global) -> Vec<bool> {
     use blaze_typeck::{Expr, ExprId, Stmt, UnOp};
 
     let mut out = Vec::with_capacity(body.pats.len());
@@ -474,7 +471,7 @@ pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked:
 /// the walk (`own_scrutinee`, `move_temp_field`, `move_temp_box`, `take_temp_field`) may allocate
 /// an 8-byte partial-move field-flags word (`rest` / `Held::Moved`) for a temporary value of that
 /// expression.
-pub fn may_partial_move_temps<'a>(body: &blaze_typeck::BodyView<'_>, alloc: Alloc<'a>) -> Vec<bool> {
+pub fn may_partial_move_temps<'a>(body: &blaze_typeck::BodyView<'_>, alloc: alloc::alloc::Global) -> Vec<bool> {
     use blaze_typeck::{Expr, ExprId, Pat, Stmt, UnOp};
 
     let mut out = Vec::with_capacity(body.exprs.len());
@@ -545,7 +542,7 @@ mod overlap_tests {
 
     #[test]
     fn tag_count_uses_the_unsigned_lir_switch_range() {
-        let a = blaze_own::testing::heap().alloc();
+        let a = alloc::alloc::Global;
         let last = u32::MAX - super::FIRST_POINT;
         let plan = |points| lay_state((0, 0), &[], &[], points, a, a);
         assert!(matches!(plan(last), Ok(laid) if laid.state.shape.tag_ty == super::Ty::I32
@@ -555,7 +552,7 @@ mod overlap_tests {
 
     #[test]
     fn state_must_have_room_for_the_tag_before_rounding() {
-        let a = blaze_own::testing::heap().alloc();
+        let a = alloc::alloc::Global;
         for size in [u64::MAX, u64::from(u32::MAX)] {
             assert!(matches!(lay_state((size, 0), &[], &[], 0, a, a), Err(BuildError::UnsupportedSig { .. })));
             assert!(matches!(lay_state((0, 0), &[(size, 0)], &[false], 0, a, a), Err(BuildError::UnsupportedSig { .. })));
@@ -571,7 +568,7 @@ mod overlap_tests {
 
     #[test]
     fn state_conflicts_are_undirected_and_dimension_checked() {
-        let a = blaze_own::testing::heap().alloc();
+        let a = alloc::alloc::Global;
         let plan = |matrix: &[u64]| lay_state_with_conflicts(
             (0, 0), &[(8, 3), (4, 2)], Some(matrix), &[false; 2], &[false; 2], &[], &[], 0, a, a,
         );
@@ -587,7 +584,7 @@ mod overlap_tests {
 
     #[test]
     fn lay_state_with_conflicts_overlaps_disjoint_fields_and_keeps_flags_separate() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         // Fields 0 and 1 are 1024-byte disjoint sequential sub-futures; field 2 is a 16-byte
         // local conflicting with both 0 and 1.
         let saved = [(1024u64, 3u8), (1024u64, 3u8), (16u64, 3u8)];

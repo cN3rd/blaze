@@ -37,7 +37,6 @@ use core::cell::{Cell, RefCell};
 use alloc::{alloc::Global, string::String, vec::Vec as StdVec};
 use std::println;
 
-use blaze_own::Alloc;
 use blaze_typeck::{Capture, ExprId, InferCtx, ItemKey, Needs, Outcome, PortableTys};
 
 use super::{CoroutineRows, Prog, async_body, async_fn, call_await, coroutine_fixture, let_u64, open_world};
@@ -102,8 +101,8 @@ fn build_under(panic: Panic) -> Result<Made, BuildError> {
     let progs = [Prog { item: a, b: &b, root, lits: &lits }];
 
     let view = b.view(a, root);
-    let mut infer = InferCtx::new_in(Alloc::global());
-    let checked = match blaze_typeck::check(&view, &w.fx, &mut infer, &Needs::new_in(Alloc::global()), Alloc::global()) {
+    let mut infer = InferCtx::new_in(alloc::alloc::Global);
+    let checked = match blaze_typeck::check(&view, &w.fx, &mut infer, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),
         Err(error) => panic!("the check failed: {error:?}"),
@@ -112,12 +111,12 @@ fn build_under(panic: Panic) -> Result<Made, BuildError> {
     let Some(sig) = w.fx.sig_of(a) else {
         panic!("the fn's signature");
     };
-    let exec = crate::exec_body(&view, &checked, Alloc::global())?;
+    let exec = crate::exec_body(&view, &checked, alloc::alloc::Global)?;
     let Some(ordinal) = crate::coroutines_in(&exec).find(|c| c.1 == root).map(|c| c.0) else {
         panic!("the body's root is its async block");
     };
-    let mut table = PortableTys::new_in(Alloc::global());
-    let (env, output) = crate::coroutine_facts(&exec, ordinal, sig.parent_count + sig.own_count, &mut table, Alloc::global())
+    let mut table = PortableTys::new_in();
+    let (env, output) = crate::coroutine_facts(&exec, ordinal, sig.parent_count + sig.own_count, &mut table, alloc::alloc::Global)
         .unwrap_or_else(|e| panic!("the coroutine's facts: {e}"));
     let rows = [(a, ordinal, env, output)];
     let states = RefCell::new(StdVec::new());
@@ -138,8 +137,8 @@ fn build_under(panic: Panic) -> Result<Made, BuildError> {
         w: &w, progs: &progs, rows: &rows, table: table.view(), states: &states,
         panic, extra_lang_fn: &extra_lang_fn,
     });
-    let mut ground = PortableTys::new_in(Alloc::global());
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+    let mut ground = PortableTys::new_in();
+    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
     let co = crate::build_coroutine(&view, &checked, ordinal, &mut subst, &adts, None, Global)?;
     blaze_lir::verify(co.resume.func.view()).unwrap_or_else(|e| panic!("the split's poll does not verify: {e}"));
     let refs: StdVec<ItemKey> = co.resume.refs.iter().map(|it| it.item).collect();

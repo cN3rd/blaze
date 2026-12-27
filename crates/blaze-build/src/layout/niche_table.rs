@@ -22,15 +22,9 @@
 //! The control (`a_planted_always_tagged_layout_fails_the_table`): with niche filling planted
 //! off (`Layouts::niche_off`), the `Option<NonZero<u8>>` row (what a `transmute` to its byte
 //! reads) and the other niche rows fail.
-//!
-//! The tables are in an [`Inline`] buffer on the test thread's own stack (a thread made with a
-//! large stack): no heap is conjured for them.
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
-use blaze_own::Inline;
 use blaze_typeck::{AdtKind, IntTy, Mutbl, PNode, PTy, UintTy};
 
 use super::tests::{F, G, World};
@@ -108,7 +102,7 @@ fn wrong<A: Allocator + Clone>(name: &str, ls: &Layouts<A>, id: LayoutId, w: &Wa
     out
 }
 
-fn lay_in<A: Allocator + Clone>(facts: &dyn LayoutFacts, g: &mut G, ls: &mut Layouts<A>, scratch: Alloc<'_>, t: PTy) -> Result<LayoutId, LayoutError> {
+fn lay_in<A: Allocator + Clone>(facts: &dyn LayoutFacts, g: &mut G, ls: &mut Layouts<A>, scratch: alloc::alloc::Global, t: PTy) -> Result<LayoutId, LayoutError> {
     let mut cx = LayoutCx { ground: &mut g.t, facts, scratch };
     ls.of(t, &mut cx)
 }
@@ -129,24 +123,10 @@ fn pat(g: &mut G, base: PTy, start: u128, end: u128) -> PTy {
     g.n(PNode::Pat(base, l))
 }
 
-/// Runs `f` on a thread with a 64 MiB stack (the [`Inline`] buffers live there), its panic
-/// carried out whole.
-fn on_a_large_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
-    std::thread::scope(|s| {
-        let thread = match std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(s, f) {
-            Ok(thread) => thread,
-            Err(err) => panic!("the test's thread starts: {err:?}"),
-        };
-        thread.join().unwrap_or_else(|p| std::panic::resume_unwind(p))
-    })
-}
-
 /// Every row laid out in `ls` (niche filling planted off when `niche_off`): the failures, and
 /// whether the `Option<NonZero<u8>>` row (the transmute row) failed.
 fn table(niche_off: bool) -> (Vec<String>, bool) {
-    let inline = Inline::<{ 8 << 20 }>::new();
-    let erased = Erased::new(&inline);
-    let mut ls = Layouts::new_in(&inline);
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
     ls.niche_off = niche_off;
     let rust = ReprAttrs::RUST;
     let transparent = ReprAttrs { transparent: true, ..ReprAttrs::RUST };
@@ -427,7 +407,7 @@ fn table(niche_off: bool) -> (Vec<String>, bool) {
     let mut failures = Vec::new();
     let mut transmute_row_failed = false;
     for (name, t, want) in rows {
-        let found = match lay_in(&w, &mut g, &mut ls, erased.handle(), t) {
+        let found = match lay_in(&w, &mut g, &mut ls, alloc::alloc::Global, t) {
             Ok(id) => wrong(name, &ls, id, &want),
             Err(e) => vec![format!("{name}: refused: {e}")],
         };
@@ -441,7 +421,7 @@ fn table(niche_off: bool) -> (Vec<String>, bool) {
 
 #[test]
 fn every_row_is_rustcs_layout() {
-    let (failures, _) = on_a_large_stack(|| table(false));
+    let (failures, _) = table(false);
     assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));
 }
 
@@ -449,7 +429,7 @@ fn every_row_is_rustcs_layout() {
 /// byte, `None` 0) fails, as every niche row does.
 #[test]
 fn a_planted_always_tagged_layout_fails_the_table() {
-    let (failures, transmute_row_failed) = on_a_large_stack(|| table(true));
+    let (failures, transmute_row_failed) = table(true);
     assert!(transmute_row_failed, "with niche filling off the Option<NonZero<u8>> row passed: the table does not see the niche; failures: {failures:?}");
     assert!(failures.len() > 20, "with niche filling off only {} checks failed: {failures:?}", failures.len());
 }

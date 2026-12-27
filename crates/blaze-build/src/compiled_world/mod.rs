@@ -128,7 +128,7 @@ pub fn content_id_from_item_key(key: ItemKey) -> ContentId {
 
 /// Seed and input order are part of both the shard assignment and the on-disk index.
 fn key_hash(key: ItemKey) -> u32 {
-    blaze_own::low_u32(blaze_own::xxh64(&key.0.to_le_bytes(), 0))
+    xxhash_rust::xxh64::xxh64(&key.0.to_le_bytes(), 0) as u32
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -162,9 +162,9 @@ impl<A: core::alloc::Allocator + Copy> ShardSet<A> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorldFormatError {
-    Allocation(blaze_own::AllocFailure),
+    Allocation(alloc::collections::TryReserveError),
     Manifest(ManifestError),
     Invalid(&'static str),
     Overflow(&'static str),
@@ -191,9 +191,9 @@ type WorldResult<T> = core::result::Result<T, WorldFormatError>;
 
 // Stable TryReserveError has no kind accessor. An exact reservation
 // can fail only on layout overflow or allocator refusal.
-fn reserve_failure<T>(count: usize, what: &'static str) -> WorldFormatError {
+fn reserve_failure<T>(count: usize, what: &'static str, error: alloc::collections::TryReserveError) -> WorldFormatError {
     match core::alloc::Layout::array::<T>(count) {
-        Ok(layout) => WorldFormatError::Allocation(blaze_own::AllocFailure::Refused { what, layout }),
+        Ok(_) => WorldFormatError::Allocation(error),
         Err(_) => WorldFormatError::Overflow(what),
     }
 }

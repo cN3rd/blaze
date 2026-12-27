@@ -17,11 +17,11 @@
 //! `S { p: G, q: G }`.
 
 use super::{
-    Adts, Alloc, Arm, BodyBuf, BodyView, BuildError, CtorKind, Expr, ExprId, FieldInit,
+    Adts, Arm, BodyBuf, BodyView, BuildError, CtorKind, Expr, ExprId, FieldInit,
     FieldPat, Global, I32, InferCtx, Instance, ItemKey, List, MAIN, Mutbl, Name, Needs,
     Outcome, PNode, PTy, Pat, PatId, PortableTys, Scrut, Stmt, String, Subst, TestAdts,
     TestWorld, U32, UNIT, USIZE, build_instance, fixture_ok, format, g_drops, g_lit, g_world,
-    guard, match_world, scrut_value, test_adts, variant_pat,
+    match_world, scrut_value, test_adts, variant_pat,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{Built, DROPPED, DROP_IN_PLACE, G_DROP, host_g_drop, run_native_with};
@@ -99,7 +99,7 @@ fn drops(form: Form) -> Result<Vec<i32, Global>, String> {
             let s_path = b.path("S");
             let (g1, g2) = (g_lit(&mut b, 1), g_lit(&mut b, 2));
             let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 b.field_inits.0.push(FieldInit { name: Name::of("p"), expr: g1 });
                 b.field_inits.0.push(FieldInit { name: Name::of("q"), expr: g2 });
             }
@@ -107,7 +107,7 @@ fn drops(form: Form) -> Result<Vec<i32, Global>, String> {
             stmts.push(let_stmt(s, value));
             let (p, w0) = (b.bind("p"), b.pat(Pat::Wild));
             let Ok(fstart) = u32::try_from(b.field_pats.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 b.field_pats.0.push(FieldPat { name: Name::of("p"), pat: p });
                 b.field_pats.0.push(FieldPat { name: Name::of("q"), pat: w0 });
             }
@@ -192,7 +192,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
     let args: Vec<ExprId, Global> = match param {
         Param::Wild => {
             let w0 = fb.pat(Pat::Wild);
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 fb.params.0.push(w0);
             }
             let mut a = Vec::new();
@@ -206,7 +206,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
             let (w1, y) = (fb.pat(Pat::Wild), fb.bind("y"));
             let second = fb.pats_list(&[w1, y]);
             let second = fb.pat(Pat::Tuple { elems: second, rest: None });
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 fb.params.0.extend_from_slice(&[first, second]);
             }
             let mut a = Vec::new();
@@ -220,7 +220,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
             let inner = fb.pat(Pat::Tuple { elems: inner, rest: None });
             let outer = fb.pats_list(&[inner, w1]);
             let outer = fb.pat(Pat::Tuple { elems: outer, rest: None });
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 fb.params.0.push(outer);
             }
             let inner_v = g_tuple(&mut mb, &[1, 2]);
@@ -238,7 +238,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
     let froot = fb.block(&fstmts, None);
     let call = mb.call("f", &args);
     let mroot = mb.block(&[Stmt::Expr { expr: call, semi: true }], None);
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let f = build_instance(&w, &fb, F, froot, &[], &mut ground)?;
     let main = build_instance(&w, &mb, MAIN, mroot, &[], &mut ground)?;
     #[cfg(not(target_arch = "aarch64"))]
@@ -250,12 +250,12 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
     {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, groot);
-        let checked = crate::tests::check_fixture(&view, &w, Alloc::global())?;
+        let checked = crate::tests::check_fixture(&view, &w, alloc::alloc::Global)?;
         let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         // The nodes of the ground table (the world's `pair` and `nested` name its own lists):
         // `G`'s first, then `(G, G)`, then `((G, G), G)`, each glue placed after its callees'.
@@ -271,7 +271,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
         for &t in types.iter() {
             let Ok(ty) = ground.intern(t) else { panic!("intern") };
             let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: Alloc::global() };
+            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
             let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
                 .map_err(|e| format!("the glue: {e}"))?;
             glues.push((args, built));
@@ -404,7 +404,7 @@ fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
                 Order::MatchTuple => {
                     let body = b.block(&[], None);
                     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-                    { let alloc = blaze_own::testing::heap().alloc();
+                    { let alloc = alloc::alloc::Global;
                         b.arms.0.push(Arm { pat, guard: None, body });
                     }
                     let m = b.e(Expr::Match { scrutinee: value, arms: List { start, len: 1 } });
@@ -423,7 +423,7 @@ fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
             let path = b.path("Trio");
             let (g1, g2, g3) = (g_lit(&mut b, 1), g_lit(&mut b, 2), g_lit(&mut b, 3));
             let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: g1 });
                 b.field_inits.0.push(FieldInit { name: Name::of("y"), expr: g2 });
                 b.field_inits.0.push(FieldInit { name: Name::of("z"), expr: g3 });
@@ -431,7 +431,7 @@ fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
             let value = b.e(Expr::Struct { path, fields: List { start, len: 3 }, base: blaze_typeck::StructBase::None });
             let (z, x, y) = (b.bind("z"), b.bind("x"), b.bind("y"));
             let Ok(fstart) = u32::try_from(b.field_pats.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 b.field_pats.0.push(FieldPat { name: Name::of("z"), pat: z });
                 b.field_pats.0.push(FieldPat { name: Name::of("x"), pat: x });
                 b.field_pats.0.push(FieldPat { name: Name::of("y"), pat: y });
@@ -440,7 +440,7 @@ fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
             let pat = b.pat(Pat::Struct { path: pat_path, fields: List { start: fstart, len: 3 }, rest: false });
             let body = b.block(&[], None);
             let Ok(astart) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 b.arms.0.push(Arm { pat, guard: None, body });
             }
             let m = b.e(Expr::Match { scrutinee: value, arms: List { start: astart, len: 1 } });
@@ -631,7 +631,7 @@ fn drop_with_impl(
 /// type table contains Alloc and Plain has no contextual destructor.
 #[test]
 fn plain_adt_lowers_without_an_alloc_type() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut world = TestWorld::new();
     let plain = ItemKey(520);
     world.strukt(plain.0, "Plain", &[("0", U32)]);
@@ -651,13 +651,13 @@ fn plain_adt_lowers_without_an_alloc_type() {
     ) else { panic!("missing fixture facts") };
     assert!(checked.diags.is_empty(), "{:?}", checked.diags);
     let Some(sig) = world.sig(F) else { panic!("missing fixture signature") };
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
     let adts = context_adts(test_adts(&world, &body), None);
     let result = crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts, alloc);
-    let air = guard(fixture_ok(result, "lower Plain without Alloc"), alloc);
+    let air = fixture_ok(result, "lower Plain without Alloc");
     let stage = fixture_ok(
-        crate::build_air_stage_b(&air.0, &mut subst, &adts, None, alloc, alloc), "lower Plain to LIR",
+        crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, alloc), "lower Plain to LIR",
     );
     assert!(stage.refs.is_empty());
 }
@@ -678,7 +678,7 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
     use blaze_typeck::typed_body::{Proj, Unwind};
     use blaze_typeck::{UsingCap, UsingParam};
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut world = TestWorld::new();
     let move_out = matches!(usage, ContextUse::Return | ContextUse::ReturnArray);
     let partial = usage == ContextUse::ReturnFirst;
@@ -748,7 +748,7 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
     if provider.is_some() {
         sig.using_params = &using;
     }
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     fixture_ok(ground.intern(PNode::Adt(HEAP, List::EMPTY)), "world Alloc type");
     let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
     let adts = context_adts(test_adts(&world, &body), None);
@@ -773,8 +773,8 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
         assert_eq!(what, MISSING_DROP_ALLOC);
         return;
     }
-    let air = guard(fixture_ok(result, "implicit contextual drop"), alloc);
-    let rows = fixture_ok(air.0.body.verify(), "valid contextual AIR").view();
+    let air = fixture_ok(result, "implicit contextual drop");
+    let rows = fixture_ok(air.body.verify(), "valid contextual AIR").view();
     let drops = rows.statements.iter().filter_map(|row| {
         let StmtKind::DropWith { place, ctx, is_bump_alloc, needs_drop, unwind, .. } = row.kind else {
             return None;
@@ -805,7 +805,7 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
         assert_eq!(drops.count(), count);
     }
     let stage = fixture_ok(
-        crate::build_air_stage_b(&air.0, &mut subst, &adts, None, alloc, alloc), "contextual drop lowers",
+        crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, alloc), "contextual drop lowers",
     );
     let lir = stage.lir.view();
     let calls = (0..lir.len()).filter(|&i| matches!(lir.op(i), blaze_lir::Op::Call | blaze_lir::Op::Invoke));
@@ -878,7 +878,7 @@ fn missing_using_alloc_reports_the_source_binding() {
 fn dropping_an_unchanged_contextual_parameter_reports_missing_alloc() {
     let mut body = BodyBuf::new();
     let x = body.bind("x");
-    { let alloc = blaze_own::testing::heap().alloc(); body.params.0.push(x); }
+    { let alloc = alloc::alloc::Global; body.params.0.push(x); }
     let root = body.block(&[], None);
     let result = region_drops(&body, root, &[], HEAP, RegionExit::DropParam);
     assert!(matches!(result,
@@ -911,7 +911,7 @@ fn region_params() -> (BodyBuf, PatId, PatId) {
     let mut body = BodyBuf::new();
     let arena = body.bind("arena");
     let param = body.bind("alloc");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         body.params.0.extend_from_slice(&[arena, param]);
     }
     (body, arena, param)
@@ -937,7 +937,7 @@ fn region_drops(
 ) -> Result<Vec<RegionDrop, Global>, BuildError> {
     use blaze_typeck::{UsingCap, UsingParam};
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut world = TestWorld::new();
     let key = if exit == RegionExit::ElideBump { BITS } else { BUFFER };
     if exit == RegionExit::Unwind {
@@ -1102,9 +1102,9 @@ fn region_drops(
     if !matches!(exit, RegionExit::Constructor | RegionExit::DropParam | RegionExit::UsingFromParam { .. }) {
         sig.using_params = &caps;
     }
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
-    let mut table = PortableTys::new_in(alloc);
+    let mut table = PortableTys::new_in();
     let closure = if checked.closures.len() == 0 {
         None
     } else {
@@ -1112,12 +1112,12 @@ fn region_drops(
         Some(crate::layout::ClosureFacts { types: table.view(), kind, sig, env })
     };
     let adts = context_adts(test_adts(&world, body), closure);
-    let air = guard(if let RegionExit::FnMut(expr) = exit {
+    let air = if let RegionExit::FnMut(expr) = exit {
         crate::lower_closure_to_air(&view, &checked, expr, crate::FnTrait::FnMut, &mut subst, &adts, alloc)?
     } else {
         crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts, alloc)?
-    }, alloc);
-    let rows = fixture_ok(air.0.body.verify(), "verified lexical capability AIR").view();
+    };
+    let rows = fixture_ok(air.body.verify(), "verified lexical capability AIR").view();
     let mut drops = Vec::new();
     for row in rows.statements {
         if let StmtKind::DropWith { place, ctx, is_bump_alloc, needs_drop, .. } = row.kind {
@@ -1131,7 +1131,7 @@ fn region_drops(
         }
     }
     if exit == RegionExit::Reinitialize {
-        let stage = crate::build_air_stage_b(&air.0, &mut subst, &adts, None, alloc, alloc)?;
+        let stage = crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, alloc)?;
         assert!(stage.refs.iter().any(|r| r.item == RELEASE));
     }
     Ok(drops)
@@ -1439,7 +1439,7 @@ fn a_contextual_parameter_without_an_entry_allocator_cannot_adopt_a_local_provid
     let mut body = BodyBuf::new();
     let arena = body.bind("arena");
     let x = body.bind("x");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         body.params.0.extend_from_slice(&[arena, x]);
     }
     let binding = body.bind("alloc");
@@ -1545,8 +1545,8 @@ fn replacing_a_field_respects_the_whole_values_destructor() {
     let w = body.bind("w");
     let path = body.path("W");
     let value = g_lit(&mut body, 1);
-    let start = fixture_ok(super::len32(body.field_inits.0.len()), "field index");
-    { let alloc = blaze_own::testing::heap().alloc();
+    let start = fixture_ok(u32::try_from(body.field_inits.0.len()), "field index");
+    { let alloc = alloc::alloc::Global;
         body.field_inits.0.push(FieldInit { name: Name::of("f"), expr: value });
     }
     let init = body.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
@@ -2749,8 +2749,8 @@ fn fn_mut_can_write_a_capture_beside_its_allocator() {
         let lhs = body.local(if write_alloc { alloc } else { spare });
         let path = body.path("Alloc");
         let handle = body.int(1, None);
-        let start = fixture_ok(super::len32(body.field_inits.0.len()), "field index");
-        { let alloc = blaze_own::testing::heap().alloc();
+        let start = fixture_ok(u32::try_from(body.field_inits.0.len()), "field index");
+        { let alloc = alloc::alloc::Global;
             body.field_inits.0.push(FieldInit { name: Name::of("handle"), expr: handle });
         }
         let rhs = body.e(Expr::Struct {

@@ -2,7 +2,7 @@
 //! Those needing drop are destroyed in reverse order, with a drop flag under a branch.
 
 use super::{
-    Alloc, Arm, BinOp, BodyBuf, DROPPED, DROP_IN_PLACE, Edition, Expr, ExprId, G_DROP, Global, I32,
+    Arm, BinOp, BodyBuf, DROPPED, DROP_IN_PLACE, Edition, Expr, ExprId, G_DROP, Global, I32,
     ItemKey, List, MAIN, Mutbl, PNode, Pat, PatId, PortableTys, Scrut, Stmt, Subst, test_adts,
     TestWorld, UNIT, Val, build, build_instance, g_drops, g_lit, g_world, host_address, host_g_drop, match_world,
     one, run_native_with, scrut_value, variant_pat,
@@ -18,7 +18,7 @@ fn borrowed_array_survives_the_initializer_branch() {
     w.bounds_fn();
     let mut b = BodyBuf::new();
     let s = b.bind("s");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.params.0.push(s);
     }
     // let buckets: &[i32] = match s {
@@ -45,7 +45,7 @@ fn borrowed_array_survives_the_initializer_branch() {
     let third = b.e(Expr::Ref { mutbl: Mutbl::Not, operand: array });
     let otherwise = b.block(&[], Some(third));
     let branch = b.e(Expr::If { cond, then, else_: Some(otherwise) });
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.arms.0.push(Arm { pat: zero, guard: None, body: first });
         b.arms.0.push(Arm { pat: wild, guard: None, body: branch });
     }
@@ -145,7 +145,7 @@ fn borrowed_temporaries_drop_at_their_statements_end_in_reverse() {
         ],
         None,
     );
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
 
     // An extended temporary (`let r = &G { x: 6 };`) is built now: see the next test.
@@ -154,16 +154,16 @@ fn borrowed_temporaries_drop_at_their_statements_end_in_reverse() {
     {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, groot);
-        let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
+        let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
         let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         let Ok(ty) = ground.intern(g) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
         let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
@@ -260,7 +260,7 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
     let wild = b.pat(Pat::Wild);
     let p10 = peek_of(&mut b, 10);
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.arms.0.push(Arm { pat: pat8, guard: Some(g9), body: arm0 });
         b.arms.0.push(Arm { pat: wild, guard: None, body: p10 });
     }
@@ -297,23 +297,23 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
         ],
         None,
     );
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
 
     #[cfg(target_arch = "aarch64")]
     {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, groot);
-        let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
+        let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
         let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         let Ok(ty) = ground.intern(g) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
         let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());

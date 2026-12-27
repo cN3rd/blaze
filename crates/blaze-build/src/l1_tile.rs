@@ -1,16 +1,11 @@
 //! A worker keeps one aligned slab and lends it to one function at a time.
 //! Reset only after the function's scratch borrowers have finished.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::{Cell, RefCell};
 use core::ptr::NonNull;
 
 use alloc::vec::Vec;
-use blaze_own::BumpAlloc;
-use blaze_own::Erased;
-use blaze_own::Headed;
-use blaze_own::Header;
 
 use crate::Global;
 
@@ -64,18 +59,14 @@ impl Drop for Slab {
 }
 
 /// Worker-local bump allocator. Neither its cursor nor its blocks cross worker threads.
-#[repr(C)]
 pub struct L1TileArena {
-    header: Header,
     primary: Slab,
     overflow: RefCell<Vec<Slab>>,
 }
 
 impl Default for L1TileArena {
     fn default() -> Self {
-        let _heap = Erased::new(Global);
         Self {
-            header: Header::of::<Self>(),
             // Default cannot return AllocError. A zero-sized slab owns no memory
             // and propagates that failure on each nonempty allocation.
             primary: Slab::new(L1_TILE_BYTES, L1_TILE_ALIGN).unwrap_or_else(|AllocError| Slab {
@@ -114,7 +105,6 @@ impl L1TileArena {
     #[inline]
     pub fn reset(&mut self) {
         self.primary.used.set(0);
-        let _heap = Erased::new(Global);
         { 
             self.overflow.get_mut().clear();
         }
@@ -128,14 +118,6 @@ impl Drop for L1TileArena {
         }
     }
 }
-
-// SAFETY: repr(C), with Header::of::<Self>() permanently at offset zero.
-#[expect(unsafe_code, reason = "certify the allocator header at offset zero")]
-unsafe impl Headed for L1TileArena {}
-
-// SAFETY: slabs own all handed-out blocks until reset or drop, both exclusive.
-#[expect(unsafe_code, reason = "certify the lifetime of bump allocations")]
-unsafe impl BumpAlloc for L1TileArena {}
 
 // SAFETY: each slab grants only disjoint, aligned ranges and stays at a stable address.
 // Individual frees do nothing. Default grow and shrink allocate a fresh range and copy.
@@ -164,7 +146,7 @@ impl core::alloc::AllocatorNightly for L1TileArena {}
 #[cfg(test)]
 mod tests {
     use super::{Allocator, L1TileArena, L1_TILE_ALIGN, L1_TILE_BYTES, Layout};
-    use blaze_own::Bump;
+    use alloc::vec::Vec;
 
     #[test]
     fn reset_reuses_the_entire_primary() {
@@ -185,7 +167,8 @@ mod tests {
     #[test]
     fn reset_releases_spills_and_keeps_the_primary() {
         let mut tile = L1TileArena::new();
-        let words = Bump::of(&tile).alloc_slice_copy(&[7u64, 13]);
+        let mut words = Vec::new_in(&tile);
+        words.extend_from_slice(&[7u64, 13]);
         let Ok(big) = Layout::from_size_align(L1_TILE_BYTES + 1, 4096) else { panic!("invalid spill layout") };
         let Ok(first) = tile.allocate_zeroed(big) else { panic!("first spill allocation failed") };
         assert_eq!(first.cast::<u8>().as_ptr().addr() % 4096, 0);
@@ -202,7 +185,8 @@ mod tests {
             }
         }
         assert_eq!((bytes[0], bytes[L1_TILE_BYTES]), (1, 2));
-        assert_eq!(words, &[7, 13]);
+        assert_eq!(words.as_slice(), &[7, 13]);
+        drop(words);
         assert_eq!(tile.overflow.borrow().len(), 17);
         tile.reset();
         assert!(tile.overflow.borrow().is_empty());

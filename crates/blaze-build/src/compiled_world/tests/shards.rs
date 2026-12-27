@@ -309,13 +309,13 @@ fn dependency_heads_reject_resealed_bad_rows_even_after_a_valid_first_row() -> R
     ] {
         let sealed = SealedShardBuf::new_in(&[head_item(1, FIRST_HEAD), row], &[], Global)?;
         let bytes = sealed.as_bytes();
-        assert!(SealedShardView::classify_dependency_heads(bytes).err() == Some(expected));
+        assert!(SealedShardView::classify_dependency_heads(bytes).err().as_ref() == Some(&expected));
         let mut calls = 0;
         let result = SealedShardView::<DependencyHeads>::from_bytes_with(bytes, |_| {
             calls += 1;
             Ok::<(), core::convert::Infallible>(())
         });
-        assert!(result.err() == Some(expected));
+        assert!(result.err().as_ref() == Some(&expected));
         assert_eq!(calls, 0, "invalid shard must not publish even the first row");
     }
     Ok(())
@@ -399,12 +399,12 @@ fn bad_reloc_bytes_never_publish_a_mount() {
     let mut damaged = bytes.clone();
     let Some(last) = damaged.last_mut() else { panic!("empty relocation image") };
     *last ^= 1;
-    let alloc = blaze_own::Alloc::global();
+    let alloc = alloc::alloc::Global;
     let encoded = match writer().encode_signed(alloc, |_| [1; 64]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let signed = crate::guarded::scratch(encoded, alloc);
+    let signed = encoded;
     let mut mounts = ShardMountSet::new_in(Global);
     assert_eq!(
         mounts.mount_reloc_bytes(actual, &damaged),
@@ -709,15 +709,15 @@ fn api_mount_rejects_other_contracts_and_wrong_digests_before_insertion() -> Res
     let actual = split.summary.api_digest;
     let expected = split.summary.priv_digest;
     assert_ne!(expected, actual);
-    let contract = ShardError::Frame(WorldFormatError::Invalid("BZEX01 store bundle contract"));
+    let contract = || ShardError::Frame(WorldFormatError::Invalid("BZEX01 store bundle contract"));
     for bytes in [split.priv_impl.as_bytes(), sealed.as_bytes(), raw.shards()[0].as_bytes()] {
-        assert_eq!(ApiShardView::from_bytes(bytes).err(), Some(contract));
-        assert_eq!(mounts.mount_api_bytes(actual, bytes), Err(contract));
+        assert_eq!(ApiShardView::from_bytes(bytes).err(), Some(contract()));
+        assert_eq!(mounts.mount_api_bytes(actual, bytes), Err(contract()));
     }
-    assert_eq!(PrivShardView::from_bytes(split.api.as_bytes()).err(), Some(contract));
-    let mismatch = ShardError::DigestMismatch { expected, actual };
-    assert_eq!(mounts.mount_api(expected, split.api.view()), Err(mismatch));
-    assert_eq!(mounts.mount_api_bytes(expected, split.api.as_bytes()), Err(mismatch));
+    assert_eq!(PrivShardView::from_bytes(split.api.as_bytes()).err(), Some(contract()));
+    let mismatch = || ShardError::DigestMismatch { expected, actual };
+    assert_eq!(mounts.mount_api(expected, split.api.view()), Err(mismatch()));
+    assert_eq!(mounts.mount_api_bytes(expected, split.api.as_bytes()), Err(mismatch()));
     let aliased = CrateApiSummary { api_digest: expected, ..split.summary };
     assert_eq!(
         mounts.mount_upstream_api(&aliased, |_| panic!("requested a private digest")),
@@ -729,7 +729,7 @@ fn api_mount_rejects_other_contracts_and_wrong_digests_before_insertion() -> Res
     );
     assert_eq!(
         mounts.mount_upstream_api(&split.summary, |_| Some(split.priv_impl.as_bytes())),
-        Err(contract)
+        Err(contract())
     );
     let wrong_count = CrateApiSummary { api_item_count: 1, ..split.summary };
     assert_eq!(

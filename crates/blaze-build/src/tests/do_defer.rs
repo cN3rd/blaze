@@ -290,7 +290,7 @@ fn defer_runs_in_lifo_order_on_early_return() {
     let v44 = hb.int(44, Some(IntSuffix::Uint(UintTy::U64)));
     let hroot = hb.block(&[hd1, hd2, Stmt::Expr { expr: if_expr, semi: true }, write_8], Some(v44));
 
-    let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut ground = PortableTys::new_in();
     let helper_built = super::build_instance(&w, &hb, helper_key, hroot, &[], &mut ground)
         .unwrap_or_else(|e| panic!("helper build failed: {e}"));
 
@@ -331,7 +331,7 @@ fn defer_runs_in_lifo_order_on_early_return() {
         .unwrap_or_else(|e| panic!("main build failed: {e}"));
 
     let bodies = TwoBodies { main_key: MAIN, helper_key, main: &main_built, helper: &helper_built };
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let outcome = run_calls_in(main_built.func.view(), BodyId([0u8; 32]), &[], 10_000_000, &bodies, alloc)
         .unwrap_or_else(|e| panic!("eval failed: {e:?}"));
     match outcome {
@@ -400,9 +400,9 @@ fn bb_bin(b: &mut Bb, op: BinOp, lhs: ExprId, rhs: ExprId) -> ExprId {
 }
 
 fn check_fx(fx: &Fx, view: &BodyView<'_>) -> blaze_typeck::Checked<'static> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ty = InferCtx::new_in(alloc);
-    match blaze_typeck::check(view, fx, &mut ty, &Needs::new_in(alloc), alloc) {
+    let alloc = alloc::alloc::Global;
+    let mut ty = InferCtx::new_in();
+    match blaze_typeck::check(view, fx, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "unexpected diagnostics: {:?}", c.diags);
             c
@@ -428,8 +428,8 @@ fn do_suspension_outside_machine_harness_returns_typed_error() {
     assert!(checked.suspends, "`.do` body must mark checked.suspends");
 
     let Some(sig) = w.fx.sig_of(w.workflow) else { panic!("workflow sig") };
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let alloc = alloc::alloc::Global;
+    let mut ground = PortableTys::new_in();
     let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
     let adts = do_fixture(&w, &[]);
     let Err(err) = crate::build(&view, &checked, &sig, &mut subst, &adts, alloc) else {
@@ -457,7 +457,7 @@ fn do_suspension_outside_machine_harness_returns_typed_error() {
 /// ```
 #[test]
 fn do_suspension_lowers_to_lir_suspend_and_splits_with_zero_pin_proven() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let w = do_world();
     let mut b = Bb::new();
     let x = b.param("x");
@@ -504,7 +504,7 @@ fn do_suspension_lowers_to_lir_suspend_and_splits_with_zero_pin_proven() {
     assert_eq!(shape.grace_max_steps, 2);
 
     // 2. Full `split_do_machine_body` pipeline proves zero-`Pin` and emits verified `step`/`on_cancel`.
-    let mut ground2 = PortableTys::new_in(alloc);
+    let mut ground2 = PortableTys::new_in();
     let mut subst2 = Subst { args: &[], ground: &mut ground2, scratch: alloc };
     let split = split_do_machine_body(&view, &checked, &sig, &mut subst2, &adts, 2, alloc)
         .unwrap_or_else(|e| panic!("split_do_machine_body failed: {e}"));
@@ -537,7 +537,7 @@ fn do_suspension_lowers_to_lir_suspend_and_splits_with_zero_pin_proven() {
 /// still proves `zero_pin_proven == true`.
 #[test]
 fn do_suspension_with_aggregate_request_kills_temp_slot_for_zero_pin() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let w = do_world();
     let mut b = Bb::new();
     let x = b.param("x");
@@ -554,7 +554,7 @@ fn do_suspension_with_aggregate_request_kills_temp_slot_for_zero_pin() {
     let Some(sig) = w.fx.sig_of(w.ask_agg_fn) else { panic!("ask_agg sig") };
     let adts = do_fixture(&w, &[]);
 
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
     let split = split_do_machine_body(&view, &checked, &sig, &mut subst, &adts, 1, alloc)
         .unwrap_or_else(|e| panic!("aggregate `.do` machine split failed: {e}"));

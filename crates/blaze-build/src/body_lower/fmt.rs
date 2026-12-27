@@ -8,9 +8,6 @@ use blaze_typeck::typed_body::{
     AggregateKind, AirTy, AssertKind, BinOp, CastKind, ConstKind, Operand, PlaceId, Proj, Range,
     Value,
 };
-use blaze_own::Alloc;
-use blaze_own::blaze_int::Cast;
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec as CapVec;
 use blaze_typeck::{
     AdjustKind, AdtKind, ExprId, FmtTrait, FmtUse, List, Mutbl, Name, PNode, PTy, UintTy,
@@ -279,14 +276,14 @@ struct PointerField {
     pointee: PTy,
 }
 
-impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
     pub(super) fn format_args(
         &mut self,
         expr: ExprId,
         dest: PlaceId,
         args: List,
         uses: List,
-        alloc: Alloc<'a>,
+        alloc: alloc::alloc::Global,
     ) -> Result<(), BuildError> {
         let uses = self.body.fmt_uses.get(list_range(uses)?).ok_or(malformed("format argument uses"))?;
         let args = self.body.expr_lists.get(list_range(args)?).ok_or(malformed("format arguments"))?;
@@ -298,7 +295,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         };
 
         // Argument expressions are evaluated once, left to right, before any constructor.
-        let mut refs = super::super::scratch(CapVec::new(), alloc);
+        let mut refs = CapVec::new();
         for &arg in args {
             let adjusts = self.adjustments(arg);
             let dual = matches!(
@@ -321,7 +318,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         let Some(template) = template else {
             // The effect world has checked uses and adjustments. Keep the template's
             // expression identity and argument provenance until native lowering has its bytes.
-            let mark = self.expr_scratch.0.operands.len();
+            let mark = self.expr_scratch.operands.len();
             for &use_ in uses {
                 let (reference, pointee) = self.format_argument_ref(&mut refs, use_, alloc)?;
                 if use_.trait_ == FmtTrait::Count {
@@ -332,7 +329,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                     let fits = self.test_value(expr, BinOp::Le, Operand::Copy(count), max, alloc)?;
                     self.assert(expr, fits, true, AssertKind::User, &[])?;
                 }
-                self.expr_scratch.0.operands.push(reference);
+                self.expr_scratch.operands.push(reference);
             }
             let args = self.commit_operands(mark)?;
             return self.assign(dest, Value::FormatArgs { template: expr.0, args }, self.span(expr));
@@ -369,14 +366,14 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             return Err(self.unsupported(expr, "a `format_args!` with more than u16::MAX uses"));
         }
         let mismatch = || malformed("a format template whose placeholders and counts differ from its uses");
-        let start = ix(self.air.0.data.len())?;
+        let start = ix(self.air.data.len())?;
         let mut remaining = uses;
         let values = uses.iter().filter(|use_| use_.trait_ != FmtTrait::Count).count();
         let mut next_count = u16::try_from(values).map_err(|_| mismatch())?;
         for piece in pieces {
             match *piece {
-                FmtPiece::Text(text) if uses.is_empty() => self.air.0.data.extend_from_slice(text.as_bytes()),
-                FmtPiece::Text(text) => encode_text(text, &mut self.air.0.data)?,
+                FmtPiece::Text(text) if uses.is_empty() => self.air.data.extend_from_slice(text.as_bytes()),
+                FmtPiece::Text(text) => encode_text(text, &mut self.air.data)?,
                 FmtPiece::Arg { spec } => {
                     let options = parse_spec(spec).map_err(|why| self.unsupported(expr, why.what()))?;
                     let count = counts_of(options);
@@ -389,7 +386,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                         return Err(mismatch());
                     }
                     remaining = rest;
-                    encode_placeholder(options, &mut next_count, &mut self.air.0.data)?;
+                    encode_placeholder(options, &mut next_count, &mut self.air.data)?;
                 }
             }
         }
@@ -397,16 +394,16 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             return Err(mismatch());
         }
         if !uses.is_empty() {
-            self.air.0.data.push(0);
+            self.air.data.push(0);
         }
-        Ok(Range { start, end: ix(self.air.0.data.len())? })
+        Ok(Range { start, end: ix(self.air.data.len())? })
     }
 
     fn format_argument_ref(
         &mut self,
         refs: &mut [ArgumentRef<'_>],
         use_: FmtUse,
-        alloc: Alloc<'a>,
+        alloc: alloc::alloc::Global,
     ) -> Result<(Operand, PTy), BuildError> {
         let arg = refs.get_mut((use_.arg as usize)).ok_or(malformed("a format use past its arguments"))?;
         let value = if use_.trait_ == FmtTrait::Count {
@@ -433,7 +430,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         uses: &[FmtUse],
         refs: &mut [ArgumentRef<'_>],
         args_field: PointerField,
-        alloc: Alloc<'a>,
+        alloc: alloc::alloc::Global,
     ) -> Result<Operand, BuildError> {
         let adt = self.adts.fmt_argument_adt()
             .ok_or(BuildError::NoLangFn { expr: Some(expr), name: "format_argument" })?;
@@ -510,7 +507,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         }
     }
 
-    fn format_pointer_field(&mut self, owner: AirTy, field: u32, alloc: Alloc<'a>) -> Result<PointerField, BuildError>
+    fn format_pointer_field(&mut self, owner: AirTy, field: u32, alloc: alloc::alloc::Global) -> Result<PointerField, BuildError>
 {
         let ty = self.field_type(owner, 0, field, alloc)?;
         let pointer = if let PNode::Adt(item, _) = self.node(ty)? {

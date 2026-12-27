@@ -7,7 +7,7 @@
 #![cfg_attr(not(test), no_std)]
 // Keep exceptions local to the L1 allocator, read-back entry and native test fixtures.
 #![deny(unsafe_code)]
-#![feature(allocator_ext)]
+#![feature(allocator_ext, try_reserve_kind)]
 #![cfg_attr(test, feature(fn_static))]
 
 extern crate alloc;
@@ -32,7 +32,7 @@ pub mod coroutine_state;
 pub mod data;
 pub mod drop_facts;
 mod dyn_tail;
-pub(crate) mod guarded;
+mod reserve;
 pub mod hot_schema;
 pub mod hot_sig;
 pub mod imports;
@@ -125,7 +125,7 @@ use alloc::alloc::Global;
 use alloc::vec::Vec;
 
 use blaze_lir::VerifyError;
-pub(crate) use blaze_own::blaze_int::idx as u32_to_usize;
+pub(crate) const fn u32_to_usize(n: u32) -> usize { n as usize }
 use blaze_typeck::{
     Adt, BodyView, Checked, ExprId, FmtTrait, FnSig, ItemKey, LangItem, List, Mutbl, PTy, PTys,
     PatId, PortableTys,
@@ -187,7 +187,7 @@ pub struct Subst<'g, 't> {
     pub args: &'g [PTy],
     pub ground: &'g mut PortableTys<'t>,
     /// The allocator of grounding's scratch columns.
-    pub scratch: blaze_own::Alloc<'g>,
+    pub scratch: alloc::alloc::Global,
 }
 
 /// A checked default in the declaration's generic environment. Its result type
@@ -1838,7 +1838,7 @@ fn exec_mode(mode: blaze_typeck::FnMode) -> Result<(), BuildError> {
 fn exec_body<'a>(
     body: &BodyView<'a>,
     checked: &'a Checked<'a>,
-    scratch: blaze_own::Alloc<'a>,
+    scratch: alloc::alloc::Global,
 ) -> Result<blaze_typeck::CheckedExecBody<'a>, BuildError> {
     if !checked.diags.is_empty() {
         return Err(BuildError::Diagnostics {
@@ -1846,7 +1846,7 @@ fn exec_body<'a>(
         });
     }
     { let alloc = scratch;
-        blaze_typeck::project_exec(body, checked, alloc)
+        blaze_typeck::project_exec(body, checked)
             .map_err(BuildError::Erasure)?
             .ok_or(BuildError::Malformed { what: "a verification owner reached runtime lowering" })
     }
@@ -1940,13 +1940,11 @@ pub fn build_witness_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
             what: "a witness body whose bound count is out of range",
         });
     }
-    let erased = blaze_own::Erased::new(alloc);
     let air = body_lower::lower_checked_direct(
         &exec, sig, subst, adts, alloc, body_lower::LowerEntry::Owned { source_entry: true },
     )?;
-    let mut air = guarded::guard(air, erased.handle());
-    machine_lower::add_witness_params(&mut air.0, bounds, subst, adts, alloc)?;
-    let (air, _) = air;
+    let mut air = air;
+    machine_lower::add_witness_params(&mut air, bounds, subst, adts, alloc)?;
     body_layout::build_direct(air, None, subst, adts, alloc)
 }
 
@@ -2211,7 +2209,7 @@ pub fn object_reads(
     checked: &Checked<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: blaze_own::Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<alloc::vec::Vec<vtable::ObjectRead>, BuildError> {
     let exec = crate::exec_body(body, checked, subst.scratch)?;
     object_reads::read(&exec.body(), exec.checked(), subst, adts, alloc)

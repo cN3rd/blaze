@@ -18,7 +18,6 @@ use alloc::format;
 use std::println;
 
 use blaze_lir::Ty;
-use blaze_own::Alloc;
 use blaze_typeck::{Adt, AdtKind, CtorKind, ExprId, Field, ItemKey, List, Name, PNode, PTy, PortableTys, UintTy, Variant};
 
 use crate::drop_facts::needs_drop;
@@ -46,7 +45,7 @@ struct HeldData {
 }
 
 fn held_fixture(answers: bool) -> Fixture<HeldData> {
-    let mut types = PortableTys::new_in(Alloc::global());
+    let mut types = PortableTys::new_in();
     let param = fixture_ok(types.intern(PNode::Param(0)), "intern type");
     let fields = fixture_ok(types.intern_list(&[param]), "intern type list");
     let env = fixture_ok(types.intern(PNode::Tuple(fields)), "intern type");
@@ -107,10 +106,10 @@ fn held_record(from: &mut PortableTys<'_>) -> PTy {
 #[test]
 fn an_async_future_held_in_a_struct_lays_out_and_drops_by_its_identity() {
     let world = held_fixture(true);
-    let mut from = PortableTys::new_in(Alloc::global());
+    let mut from = PortableTys::new_in();
     let held = held_record(&mut from);
-    let mut ground = PortableTys::new_in(Alloc::global());
-    let g = crate::ground(from.view(), held, &[], &mut ground, Alloc::global(), &world).unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
+    let mut ground = PortableTys::new_in();
+    let g = crate::ground(from.view(), held, &[], &mut ground, alloc::alloc::Global, &world).unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
 
     // The ground type: `Held<Coroutine { OWNER, 0, [u64] }>`.
     let Ok(PNode::Adt(HELD, l)) = ground.view().node(g) else { panic!("`Held<..>` did not ground to `Held`") };
@@ -124,7 +123,7 @@ fn an_async_future_held_in_a_struct_lays_out_and_drops_by_its_identity() {
 
     // Layout: the struct of one field, the 16-byte state.
     let mut ls = Layouts::new_in(Global);
-    let id = ls.of(g, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: Alloc::global() }).unwrap_or_else(|error| panic!("`Held<future>` was refused: {error}"));
+    let id = ls.of(g, &mut LayoutCx { ground: &mut ground, facts: &world, scratch: alloc::alloc::Global }).unwrap_or_else(|error| panic!("`Held<future>` was refused: {error}"));
     let row = *ls.get(id);
     assert_eq!((row.size, row.align), (16, 3), "`Held<future>` is not the state's size and alignment");
 
@@ -135,16 +134,16 @@ fn an_async_future_held_in_a_struct_lays_out_and_drops_by_its_identity() {
         asked += 1;
         Ok(None)
     };
-    let needs = needs_drop(g, &mut ground, &world, None, &mut drop_impl, Alloc::global()).unwrap_or_else(|error| panic!("needs_drop refused `Held<future>`: {error}"));
+    let needs = needs_drop(g, &mut ground, &world, None, &mut drop_impl, alloc::alloc::Global).unwrap_or_else(|error| panic!("needs_drop refused `Held<future>`: {error}"));
     assert!(needs, "`Held<future>` must need drop: its future's state is dropped by the coroutine's `drop`");
     assert_eq!(asked, 1, "`Held`'s `Drop` impl is asked once, by its own type");
 
     // Control 1: no facts for the identity, no layout: refused by name.
     let silent = held_fixture(false);
-    let mut ground = PortableTys::new_in(Alloc::global());
-    let g = crate::ground(from.view(), held, &[], &mut ground, Alloc::global(), &silent).unwrap_or_else(|error| panic!("grounding needs no facts: {error}"));
+    let mut ground = PortableTys::new_in();
+    let g = crate::ground(from.view(), held, &[], &mut ground, alloc::alloc::Global, &silent).unwrap_or_else(|error| panic!("grounding needs no facts: {error}"));
     let mut ls = Layouts::new_in(Global);
-    let refused = match ls.of(g, &mut LayoutCx { ground: &mut ground, facts: &silent, scratch: Alloc::global() }) {
+    let refused = match ls.of(g, &mut LayoutCx { ground: &mut ground, facts: &silent, scratch: alloc::alloc::Global }) {
         Ok(_) => panic!("a coroutine the world does not answer was laid out"),
         Err(error) => format!("{error}"),
     };
@@ -160,8 +159,8 @@ fn an_async_future_held_in_a_struct_lays_out_and_drops_by_its_identity() {
     let raw = fixture_ok(from.intern(PNode::Future(ExprId(7), wide, interior)), "intern type");
     let raw_args = fixture_ok(from.intern_list(&[raw]), "intern type list");
     let raw_held = fixture_ok(from.intern(PNode::Adt(HELD, raw_args)), "intern type");
-    let mut ground = PortableTys::new_in(Alloc::global());
-    let refused = match crate::ground(from.view(), raw_held, &[], &mut ground, Alloc::global(), &world) {
+    let mut ground = PortableTys::new_in();
+    let refused = match crate::ground(from.view(), raw_held, &[], &mut ground, alloc::alloc::Global, &world) {
         Ok(_) => panic!("a future named by its expression entered a ground table"),
         Err(error) => format!("{error}"),
     };

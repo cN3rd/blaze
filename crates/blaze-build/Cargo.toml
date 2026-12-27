@@ -14,6 +14,10 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+arrayvec.workspace = true
+bytemuck = "1"
+crossbeam-utils = { version = "0.8", default-features = false }
+xxhash-rust = { version = "0.8", features = ["xxh64"] }
 # The input: the body form (`BodyView`), the check's record (`Checked`), portable types.
 # `default-features = false` sheds `blaze-machine` and `blaze-lint-defs`.
 blaze-typeck = { path = "../blaze-typeck", default-features = false }

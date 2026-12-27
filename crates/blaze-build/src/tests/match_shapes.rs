@@ -17,7 +17,7 @@ const U64: PNode = PNode::Uint(UintTy::U64);
 
 /// A byte string literal pattern of `text`'s bytes (tests.rs `str_pat` reads `pat_strs`).
 fn bytes_pat(b: &mut BodyBuf, text: &'static str) -> PatId {
-    let p = b.pat(Pat::Lit(Lit::ByteStr(blaze_own::blaze_int::Cast::<usize, u64>::widen(text.len()))));
+    let p = b.pat(Pat::Lit(Lit::ByteStr((text.len() as u64))));
     { 
         b.pat_strs.push((p, text));
     }
@@ -173,7 +173,7 @@ fn byte_strings_and_zero_sized_enums_through_references_match() {
     let root = b.block(&stmts, Some(sum));
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
-    assert_eq!(blaze_own::blaze_int::Cast::<u64, u32>::truncate(run_native(&[(MAIN, &built)])), 22_378);
+    assert_eq!((run_native(&[(MAIN, &built)]) as u32), 22_378);
     let _ = built;
 }
 
@@ -251,11 +251,11 @@ fn constant_patterns_compare_structurally() {
         for (i, &c) in pats.iter().enumerate() {
             let path = b.path(c);
             let p = b.pat(Pat::Path(path));
-            let r = b.int(blaze_own::blaze_int::Cast::<usize, u128>::widen(i) + 1, None);
+            let r = b.int((i as u128) + 1, None);
             list.push((p, r));
         }
         let wild = b.pat(Pat::Wild);
-        let r = b.int(blaze_own::blaze_int::Cast::<usize, u128>::widen(pats.len()) + 1, None);
+        let r = b.int((pats.len() as u128) + 1, None);
         list.push((wild, r));
         let arms = arms(b, &list);
         let s = b.path(scrutinee);
@@ -282,7 +282,7 @@ fn constant_patterns_compare_structurally() {
     let root = b.block(&stmts, Some(sum));
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
-    assert_eq!(blaze_own::blaze_int::Cast::<u64, u32>::truncate(run_native(&[(MAIN, &built)])), 2_232_312);
+    assert_eq!((run_native(&[(MAIN, &built)]) as u32), 2_232_312);
     let _ = built;
 
     // The control: a NaN constant as a pattern is refused by name.
@@ -429,11 +429,11 @@ fn slice_and_ref_constant_patterns_compare_pointees() {
         for (i, &c) in pats.iter().enumerate() {
             let path = b.path(c);
             let p = b.pat(Pat::Path(path));
-            let r = b.int(blaze_own::blaze_int::Cast::<usize, u128>::widen(i) + 1, None);
+            let r = b.int((i as u128) + 1, None);
             list.push((p, r));
         }
         let wild = b.pat(Pat::Wild);
-        let r = b.int(blaze_own::blaze_int::Cast::<usize, u128>::widen(pats.len()) + 1, None);
+        let r = b.int((pats.len() as u128) + 1, None);
         list.push((wild, r));
         let al = arms(b, &list);
         let s = b.path(scrutinee);
@@ -458,7 +458,7 @@ fn slice_and_ref_constant_patterns_compare_pointees() {
     let root = b.block(&stmts, Some(sum));
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
-    assert_eq!(blaze_own::blaze_int::Cast::<u64, u32>::truncate(run_native(&[(MAIN, &built)])), 23_222);
+    assert_eq!((run_native(&[(MAIN, &built)]) as u32), 23_222);
     let _ = built;
 }
 
@@ -509,7 +509,7 @@ fn match_on_ref_to_enum_with_catchall_binding() {
         let c2 = b.e(Expr::Cast { operand: d2, ty: u32_ty });
         let al = arms(&mut b, &[(p1, d1), (p2, c2)]);
         let root = b.e(Expr::Match { scrutinee: s, arms: al });
-        let mut g = PortableTys::new_in(blaze_own::testing::heap().alloc());
+        let mut g = PortableTys::new_in();
         build_instance(w, &b, fn_key, root, &[], &mut g).unwrap_or_else(|e| panic!("{e}"))
     };
     let f_ref = build_inspect(&w, inspect_ref);
@@ -597,6 +597,6 @@ fn match_on_ref_to_enum_with_catchall_binding() {
     let root = b.block(&stmts, Some(sum));
     let main = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
-    assert_eq!(blaze_own::blaze_int::Cast::<u64, u32>::truncate(run_native(&[(inspect_ref, &f_ref), (inspect_ref_ref, &f_ref_ref), (MAIN, &main)])), 1705);
+    assert_eq!((run_native(&[(inspect_ref, &f_ref), (inspect_ref_ref, &f_ref_ref), (MAIN, &main)]) as u32), 1705);
     let _ = (f_ref, f_ref_ref, main);
 }

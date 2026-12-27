@@ -4,12 +4,9 @@
 //! so the provider must supply records for that ABI. Checking relocation spans
 //! alone cannot distinguish a padded 32-bit record from a 64-bit one.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::Int;
 use alloc::vec::Vec as CapVec;
-use crate::guarded::scratch as scratch_vec;
 use crate::u32_to_usize;
 
 use crate::lower_lir::{LayoutKind, StageBError};
@@ -94,9 +91,9 @@ impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, 
                 let args = self.body.tys().list(args)
                     .ok_or(malformed("an AIR constant with invalid arguments"))?;
                 let scratch = self.layout_cx.scratch;
-                let args_buf = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(args.len()) }
-                    .map_err(|cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty: constant.ty, cause: blaze_own::AllocFailure::from(cause) }))?;
-                let mut ground = scratch_vec(args_buf, scratch);
+                let args_buf = {  crate::reserve::exact(args.len()) }
+                    .map_err(|cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty: constant.ty, cause: core::convert::identity(cause) }))?;
+                let mut ground = args_buf;
                 for arg in args {
                     let ty = self.ground_ty(arg)
                         .ok_or(malformed("an AIR constant argument without a ground type"))?;
@@ -197,7 +194,7 @@ impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, 
             }
             let root = evaluated.record.alloc(0)
                 .ok_or(malformed("a constant record with no root allocation"))?;
-            if root.bytes.len().widen_to::<u64>() < required.size {
+            if (root.bytes.len() as u64) < required.size {
                 return Err(malformed("a constant record whose root is shorter than its type"));
             }
             if promoted && root.align < required.align {
@@ -217,17 +214,17 @@ impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, 
     ) -> Result<RefId, BuildError> {
         let Evaluated { record, expr } = evaluated;
         let scratch = self.layout_cx.scratch;
-        let mut rows = scratch_vec(CapVec::new(), scratch);
+        let mut rows = CapVec::new();
         let count = record.allocs();
         let refused = |cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty, cause });
-        ({  rows.try_resize(count, Allocation::Unvisited) }).map_err(refused)?;
+        ({  { let length = count; let values = &mut rows; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, Allocation::Unvisited)) } }).map_err(refused)?;
         *rows.first_mut().ok_or(malformed("a constant without a root row"))? = Allocation::Visiting;
         // Walk dependencies depth-first so every local target has a LIR row
         // when its referring allocation is emitted. A back edge is a cycle.
-        let mut pending = scratch_vec(CapVec::new(), scratch);
+        let mut pending = CapVec::new();
         pending.push((0usize, 0usize));
-        let mut bytes = scratch_vec(CapVec::new(), scratch);
-        let mut relocs = scratch_vec(CapVec::new(), scratch);
+        let mut bytes = CapVec::new();
+        let mut relocs = CapVec::new();
         while let Some((index, next)) = pending.last_mut() {
             let allocation = record.alloc(*index)
                 .ok_or(malformed("a constant's allocation index past its record"))?;
@@ -253,9 +250,9 @@ impl<'g, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'_, 'g, '_, 
                 return Err(BuildError::UnsupportedSig { what: "a constant with a mutable allocation" });
             }
             bytes.clear();
-            ({  bytes.try_extend_from_slice(allocation.bytes) }).map_err(refused)?;
+            ({  { let source = allocation.bytes; let values = &mut bytes; values.try_reserve_exact(source.len()).map(|()| values.extend_from_slice(source)) } }).map_err(refused)?;
             relocs.clear();
-            ({  relocs.try_reserve(allocation.relocs.len()) }).map_err(blaze_own::AllocFailure::from).map_err(refused)?;
+            ({  relocs.try_reserve(allocation.relocs.len()) }).map_err(refused)?;
             for reloc in allocation.relocs {
                 let target = match reloc.target {
                     DataTarget::Local(target) => {

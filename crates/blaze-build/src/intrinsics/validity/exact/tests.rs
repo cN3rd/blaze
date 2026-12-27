@@ -31,7 +31,7 @@ use crate::layout::{IntRepr, LayoutCx, Layouts, ReprAttrs};
 ///   is not; `[!; 0]` is.
 #[test]
 fn validity_is_exact_for_every_type() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let mut w = World::default();
     let option = w.option();
     let nonzero = w.strukt(1, &[F::P(0)], ReprAttrs::RUST);
@@ -90,10 +90,10 @@ fn validity_is_exact_for_every_type() {
         (Check::Inhabited, nevers_0, true),
         (Check::Inhabited, opt_nz, true),
     ];
-    let mut ls = Layouts::new_in(heap.alloc());
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
     let mut n = 0;
     for (check, ty, want) in cases {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
         let got = match permits(check, ty, &mut ls, &mut cx) {
             Ok(got) => got,
             Err(err) => panic!("{check:?} of type {} failed: {err:?}", ty.0),
@@ -106,7 +106,7 @@ fn validity_is_exact_for_every_type() {
 
 #[test]
 fn union_validity_is_exact() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let w = World::default();
     let mut g = G::new();
     let u8_ = g.n(PNode::Uint(UintTy::U8));
@@ -151,9 +151,9 @@ fn union_validity_is_exact() {
         (Check::Inhabited, u_uninhab, false),
         (Check::Inhabited, u_empty, false),
     ];
-    let mut ls = Layouts::new_in(heap.alloc());
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
     for (check, ty, want) in cases {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
         let got = match permits(check, ty, &mut ls, &mut cx) {
             Ok(got) => got,
             Err(err) => panic!("{check:?} of union {} failed: {err:?}", ty.0),

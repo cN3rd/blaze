@@ -28,7 +28,7 @@ use blaze_lir::func::{RefId, RefKind};
 use blaze_lir::{Block, BlockKind, Op, Value, View};
 
 use super::{
-    Alloc, BodyBuf, BuildError, Built, CtorKind, DROP_IN_PLACE, Expr, ExprId, FieldInit, Global, H_DROP, I32,
+    BodyBuf, BuildError, Built, CtorKind, DROP_IN_PLACE, Expr, ExprId, FieldInit, Global, H_DROP, I32,
     Instance, ItemKey, List, MAIN, Mutbl, Name, PNode, PortableTys, Stmt, String, Subst,
     test_adts, TestWorld, UNIT, format, g_lit, g_world,
 };
@@ -86,7 +86,7 @@ impl Edges {
 
 /// Checks `body` as `main` in `w` and builds it.
 fn build_main(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built<Global>, BuildError> {
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     build_main_in(w, b, root, &mut ground)
 }
 
@@ -94,10 +94,10 @@ fn build_main(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built<Global>,
 /// argument list of `drop_in_place::<T>` for a `T` interned again is the one the build made.
 fn build_main_in(w: &TestWorld, b: &BodyBuf, root: ExprId, ground: &mut PortableTys<'static>) -> Result<Built<Global>, BuildError> {
     let view = b.view(MAIN, root);
-    let checked = crate::tests::checked_fixture(&view, w, Alloc::global());
+    let checked = crate::tests::checked_fixture(&view, w, alloc::alloc::Global);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut subst = Subst { args: &[], ground, scratch: Alloc::global() };
+    let mut subst = Subst { args: &[], ground, scratch: alloc::alloc::Global };
     crate::build(&view, &checked, &sig, &mut subst, &test_adts(w, b), Global)
 }
 
@@ -504,7 +504,7 @@ fn struct_lit(b: &mut BodyBuf, name: &str, fields: &[(&str, ExprId)], base: Opti
 
 /// `main` from `root` in `w`, built and verified, with the ground table it built over.
 fn built_from(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<(Built<Global>, PortableTys<'static>), BuildError> {
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let built = build_main_in(w, b, root, &mut ground)?;
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     Ok((built, ground))

@@ -51,7 +51,6 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec as StdVec;
 
-use blaze_own::Alloc;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
@@ -211,8 +210,8 @@ fn world() -> World {
 }
 
 fn checked_of(w: &World, view: &BodyView<'_>, what: &str) -> Result<Checked<'static>, String> {
-    let mut ty = InferCtx::new_in(Alloc::global());
-    let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(Alloc::global()), Alloc::global()) {
+    let mut ty = InferCtx::new_in(alloc::alloc::Global);
+    let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => return Err(format!("the check of {what} needed {:?}", n.questions)),
         Err(error) => return Err(format!("the check of {what} failed: {error:?}")),
@@ -240,7 +239,7 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
         planted: |f| f.data.2,
         ..Fixture::new((w, lits, planted))
     };
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let finish = |built: &Built<Global>, what: &str| -> Result<(), String> {
         blaze_lir::verify(built.func.view()).map_err(|error| format!("{what} does not verify: {error}"))?;
         super::emits(built, &[]);
@@ -250,7 +249,7 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
     let mchecked = checked_of(w, &mview, "main")?;
     let sig = w.fx.sig_of(w.main).ok_or_else(|| String::from("no signature for main"))?;
     let main = {
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
         crate::build(&mview, &mchecked, &sig, &mut subst, &adts, Global).map_err(|error| format!("the build of main failed: {error}"))?
     };
     finish(&main, "main")?;
@@ -263,7 +262,7 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
             continue;
         }
         let name = w.fx.name_of(item);
-        let r = blaze_typeck::resolve_instance(&w.fx, item, args, &mut ground, Alloc::global())
+        let r = blaze_typeck::resolve_instance(&w.fx, item, args, &mut ground, alloc::alloc::Global)
             .map_err(|error| format!("`{name}` has no impl at its arguments: {error:?}"))?;
         let at = w.impls.iter().position(|p| p.item == r.item).ok_or_else(|| format!("`{name}` resolved to a fn with no body here"))?;
         if checked[at].is_none() {
@@ -273,7 +272,7 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
         let gargs = ground.view().list(r.args).map_err(|error| format!("read arguments of `{name}`: {error:?}"))?.to_vec();
         let sig = w.fx.sig_of(r.item).ok_or_else(|| format!("no signature for `{name}`'s impl fn"))?;
         let built = {
-            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: Alloc::global() };
+            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: alloc::alloc::Global };
             crate::build(&views[at], c, &sig, &mut subst, &adts, Global).map_err(|error| format!("the build of `{name}`'s impl fn failed: {error}"))?
         };
         finish(&built, name)?;
@@ -416,7 +415,7 @@ fn main_body(form: Form, (dl, dr): (u32, u32), named: bool, a: i32, b: i32) -> (
     (bb, root, lits)
 }
 
-/// The words of the oracle's finding (`blaze_sim::control` looks for them).
+/// The words of the oracle's finding.
 const SAYS: &str = "where the operator's definition gives";
 
 /// `form` on `a` and `b` at every borrow depth: each built answer is the definition's.
@@ -466,8 +465,10 @@ fn an_operator_gives_its_definition_at_every_borrow_depth() {
 #[test]
 fn the_control_comparing_addresses_is_caught() {
     let w = world();
-    blaze_sim::control(Config::cases(120), Planted::Nothing, Planted::CompareAddresses, SAYS, |tape: &Tape, planted: Planted| {
-        operators_agree(&w, tape, planted)
+    let config = Config::cases(120);
+    blaze_sim::check(config.clone(), |tape| operators_agree(&w, tape, Planted::Nothing));
+    crate::test_fixtures::assert_oracle_failure(config, SAYS, |tape| {
+        operators_agree(&w, tape, Planted::CompareAddresses)
     });
 }
 

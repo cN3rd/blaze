@@ -1,7 +1,5 @@
 //! Trait-shape dependencies for the instance key, gathered before codegen.
 
-use blaze_own::Alloc;
-use blaze_own::LinearGuard;
 use alloc::vec::Vec;
 
 use blaze_typeck::{
@@ -9,7 +7,6 @@ use blaze_typeck::{
 };
 
 use crate::checked_lookup::adjustments;
-use crate::guarded::scratch;
 use crate::layout::{LayoutCx, Layouts};
 use crate::vtable::{ObjectRead, Shape, Upcast, VtableError, Word};
 use crate::{Adts, BuildError, Subst, ground_own};
@@ -19,11 +16,11 @@ pub(crate) fn read(
     checked: &Checked<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<Vec<ObjectRead>, BuildError> {
     let expressions = checked.callees.column::<0>();
     let count = if expressions.is_empty() { 0 } else { body.exprs.len() };
-    let mut rows = scratch(Vec::from_iter(core::iter::repeat_n(usize::MAX, count)), alloc);
+    let mut rows = Vec::from_iter(core::iter::repeat_n(usize::MAX, count));
     index_callees(&mut rows, expressions)?;
     let mut reads = Reads {
         body,
@@ -33,7 +30,7 @@ pub(crate) fn read(
         adts,
         layouts: Layouts::new_in(alloc),
     };
-    let mut out = scratch(Vec::new(), alloc);
+    let mut out = Vec::new();
     for (index, &expr) in body.exprs.iter().enumerate() {
         let expression = ExprId(u32::try_from(index).map_err(|_| malformed("an expression index beyond u32"))?);
         if let Some((method, self_ty)) = reads.call(expr, expression)? {
@@ -72,13 +69,13 @@ pub(crate) fn read(
     Ok(out)
 }
 
-struct Reads<'b, 'v, 'c, 'g, 's, 't, 'a> {
+struct Reads<'b, 'v, 'c, 'g, 's, 't> {
     body: &'b BodyView<'v>,
     checked: &'b Checked<'c>,
     callee_by_expr: &'b [usize],
     subst: &'g mut Subst<'s, 't>,
     adts: &'b dyn Adts,
-    layouts: Layouts<Alloc<'a>>,
+    layouts: Layouts<alloc::alloc::Global>,
 }
 
 fn malformed(what: &'static str) -> BuildError {
@@ -114,7 +111,7 @@ mod tests {
     }
 }
 
-impl Reads<'_, '_, '_, '_, '_, '_, '_> {
+impl Reads<'_, '_, '_, '_, '_, '_> {
     fn expr_ty(&self, expr: ExprId) -> Result<PTy, BuildError> {
         self.checked
             .expr_ty
@@ -324,8 +321,8 @@ impl Reads<'_, '_, '_, '_, '_, '_, '_> {
         tail: bool,
     ) -> Result<(PTy, PTy), BuildError> {
         let alloc = self.layouts.alloc();
-        let mut a = scratch(Vec::new(), alloc);
-        let mut b = scratch(Vec::new(), alloc);
+        let mut a = Vec::new();
+        let mut b = Vec::new();
         let mut cx = LayoutCx {
             ground: self.subst.ground,
             facts: self.adts.facts(),

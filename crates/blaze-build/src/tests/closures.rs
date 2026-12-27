@@ -247,8 +247,8 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
     let checked: StdVec<_> = views
         .iter()
         .map(|view| {
-            let mut ty = InferCtx::new_in(blaze_own::testing::heap().alloc());
-            let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(blaze_own::testing::heap().alloc()), blaze_own::testing::heap().alloc()) {
+            let mut ty = InferCtx::new_in(alloc::alloc::Global);
+            let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
                 Ok(Outcome::Done(c)) => c,
                 Ok(Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),
                 Err(error) => panic!("the check failed: {error:?}"),
@@ -257,20 +257,20 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
             c
         })
         .collect();
-    let mut table = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut table = PortableTys::new_in();
     let mut rows = StdVec::new();
     for ((p, c), view) in progs.iter().zip(checked.iter()).zip(views.iter()) {
         let Some(s) = w.fx.sig_of(p.item) else { panic!("the fn's signature") };
         for ordinal in 0..fixture_ok(u32::try_from(c.closures.len()), "fixture fits u32") {
-            let (kind, sig, env) = crate::layout::closure_facts(view, c, ordinal, s.parent_count + s.own_count, &mut table, blaze_own::testing::heap().alloc())
+            let (kind, sig, env) = crate::layout::closure_facts(view, c, ordinal, s.parent_count + s.own_count, &mut table, alloc::alloc::Global)
                 .unwrap_or_else(|e| panic!("closure {ordinal}'s facts: {e}"));
             rows.push((p.item, ordinal, kind, sig, env));
         }
     }
-    let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut ground = PortableTys::new_in();
     let adts = closure_fixture(ClosureRows { w, progs, closures: &rows, table: table.view() });
     let Some(sig) = w.fx.sig_of(w.main) else { panic!("main's signature") };
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: blaze_own::testing::heap().alloc() };
+    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
     let main = crate::build(&views[0], &checked[0], &sig, &mut subst, &adts, Global).unwrap_or_else(|e| panic!("the build of main failed: {e}"));
     super::emits(&main, &[]);
     let mut bodies: StdVec<(ItemKey, List, Built<Global>)> = StdVec::new();
@@ -280,13 +280,13 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
     gb.param("p");
     let groot = gb.block(&[], None);
     let gview = gb.view(w.dip, groot);
-    let gchecked = crate::tests::checked_fixture(&gview, &w.fx, blaze_own::testing::heap().alloc());
+    let gchecked = crate::tests::checked_fixture(&gview, &w.fx, alloc::alloc::Global);
     let mut todo: StdVec<(ItemKey, List)> = main.refs.iter().map(|r| (r.item, r.args)).collect();
     // An instance is built once per KEY (instance.rs `instance_key`, as the store names it), not
     // per argument list: two instances whose keys collide would share one body here too.
     let key = |ground: &PortableTys<'_>, item: ItemKey, args: List| {
         fixture_ok(
-            crate::instance_key(blaze_ids::ContentId::of("test code", &item.0.to_le_bytes()), args, ground.view(), blaze_own::testing::heap().alloc()),
+            crate::instance_key(blaze_ids::ContentId::of("test code", &item.0.to_le_bytes()), args, ground.view(), alloc::alloc::Global),
             "an instance key",
         )
     };
@@ -306,7 +306,7 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
                 };
                 let oargs = fixture_ok(ground.view().list(c.owner_args), "the owner's arguments").to_vec();
                 let Some(sig) = w.fx.sig_of(c.owner) else { panic!("the owner's signature") };
-                let scratch = blaze_own::testing::heap().alloc();
+                let scratch = alloc::alloc::Global;
                 let mut reference = fixture_ok(ground.fork_in(scratch), "closure ground");
                 let mut subst = Subst { args: &oargs, ground: &mut ground, scratch };
                 crate::lowering_counts::reset();
@@ -320,13 +320,12 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
                         panic!("closure")
                     };
                     let mut subst = Subst { args: &oargs, ground: &mut reference, scratch };
-                    let erased = blaze_own::Erased::new(Global);
                     let air = fixture_ok(
                         crate::lower_closure_to_air(&views[at], &checked[at], expr, which, &mut subst, &adts, Global),
                         "owned closure",
                     );
-                    let air = crate::guarded::guard(air, erased.handle());
-                    super::direct_lir::assert_owned(&built, &air.0, &mut subst, &adts);
+                    let air = air;
+                    super::direct_lir::assert_owned(&built, &air, &mut subst, &adts);
                     assert_eq!(ground, reference);
                 } else {
                     let Some(method) = adts.fn_trait_method(kind) else { panic!("closure method") };
@@ -345,19 +344,19 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
                 } else {
                     (None, StdVec::new())
                 };
-                let mut subst = Subst { args: &fargs, ground: &mut ground, scratch: blaze_own::testing::heap().alloc() };
+                let mut subst = Subst { args: &fargs, ground: &mut ground, scratch: alloc::alloc::Global };
                 crate::build_fn_shim(all[0], all[1], which, sig.as_ref(), &mut subst, &adts, Global)
                     .unwrap_or_else(|e| panic!("the fn shim's {which:?} method failed: {e}"))
             }
         } else if item == w.dip {
             let gargs = fixture_ok(ground.view().list(args), "the glue's argument").to_vec();
             let Some(sig) = w.fx.sig_of(w.dip) else { panic!("`drop_in_place`'s signature") };
-            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: blaze_own::testing::heap().alloc() };
+            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: alloc::alloc::Global };
             crate::build_drop_glue(&gview, &gchecked, &sig, &mut subst, &adts, Global).unwrap_or_else(|e| panic!("the glue at {gargs:?} failed: {e}"))
         } else if let Some(at) = progs.iter().position(|p| p.item == item) {
             let gargs = fixture_ok(ground.view().list(args), "the instance's arguments").to_vec();
             let Some(sig) = w.fx.sig_of(item) else { panic!("the fn's signature") };
-            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: blaze_own::testing::heap().alloc() };
+            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: alloc::alloc::Global };
             crate::build(&views[at], &checked[at], &sig, &mut subst, &adts, Global).unwrap_or_else(|e| panic!("the build of {item:?} failed: {e}"))
         } else {
             continue;
@@ -1353,13 +1352,13 @@ fn weigh(b: &mut Bb, lits: &mut StdVec<(ExprId, u128)>, x: ExprId, y: ExprId, z:
 
 /// The offsets of `S`'s fields `a`, `b`, `c` as the builder's `Layouts` places them.
 fn s_offsets(w: &World) -> [usize; 3] {
-    let table = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let table = PortableTys::new_in();
     let adts = closure_fixture(ClosureRows { w, progs: &[], closures: &[], table: table.view() });
-    let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut ground = PortableTys::new_in();
     let none = fixture_ok(ground.intern_list(&[]), "the empty list");
     let st = fixture_ok(ground.intern(PNode::Adt(w.s, none)), "`S`");
     let mut ls = Layouts::new_in(Global);
-    let id = ls.of(st, &mut LayoutCx { ground: &mut ground, facts: &adts, scratch: blaze_own::testing::heap().alloc() }).unwrap_or_else(|e| panic!("`S` has no layout: {e}"));
+    let id = ls.of(st, &mut LayoutCx { ground: &mut ground, facts: &adts, scratch: alloc::alloc::Global }).unwrap_or_else(|e| panic!("`S` has no layout: {e}"));
     let at = |j: u32| {
         let Some(offset) = ls.field_offset(id, j) else { panic!("`S`'s field has an offset") };
         fixture_ok(usize::try_from(offset), "an offset")
@@ -1471,11 +1470,11 @@ fn malformed_local_before_binding_and_uncaptured_non_zst_read_still_fail() {
     // (swapping the two statements of the block) so typeck succeeds with valid `local_ty`/`expr_ty`
     // while the builder sees the use before the binding.
     let build_main_err = |b: &Bb, view: &blaze_typeck::BodyView<'_>, root: ExprId, checked: &blaze_typeck::Checked<'_>, lits: &[(ExprId, u128)]| {
-        let table = PortableTys::new_in(blaze_own::testing::heap().alloc());
+        let table = PortableTys::new_in();
         let progs = [Prog { item: w.main, b, root, lits }];
         let adts = closure_fixture(ClosureRows { w: &w, progs: &progs, closures: &[], table: table.view() });
-        let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: blaze_own::testing::heap().alloc() };
+        let mut ground = PortableTys::new_in();
+        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
         crate::build(view, checked, &sig, &mut subst, &adts, Global)
     };
 
@@ -1490,7 +1489,7 @@ fn malformed_local_before_binding_and_uncaptured_non_zst_read_still_fail() {
         let ret = lit(&mut b, &mut lits, 0);
         let root = b.block(&[s_decl, s_use], Some(ret));
         let view = b.view(w.main, root);
-        let checked = crate::tests::checked_fixture(&view, &w.fx, blaze_own::testing::heap().alloc());
+        let checked = crate::tests::checked_fixture(&view, &w.fx, alloc::alloc::Global);
         assert!(checked.diags.is_empty());
         // Reorder statements so `let y = x;` precedes `let x = 5;`.
         let Expr::Block { stmts, .. } = b.exprs[root.ix()] else { panic!("block") };
@@ -1524,11 +1523,11 @@ fn malformed_local_before_binding_and_uncaptured_non_zst_read_still_fail() {
         let call = b.call(fe, &[]);
         let root = b.block(&[sf], Some(call));
         let view = b.view(w.main, root);
-        let checked = crate::tests::checked_fixture(&view, &w.fx, blaze_own::testing::heap().alloc());
+        let checked = crate::tests::checked_fixture(&view, &w.fx, alloc::alloc::Global);
         assert!(checked.diags.is_empty());
-        let mut table = PortableTys::new_in(blaze_own::testing::heap().alloc());
+        let mut table = PortableTys::new_in();
         let (kind, csig, env) = fixture_ok(
-            crate::layout::closure_facts(&view, &checked, 0, 0, &mut table, blaze_own::testing::heap().alloc()),
+            crate::layout::closure_facts(&view, &checked, 0, 0, &mut table, alloc::alloc::Global),
             "closure facts",
         );
         let Expr::Block { stmts, .. } = b.exprs[cbody.ix()] else { panic!("block") };
@@ -1538,8 +1537,8 @@ fn malformed_local_before_binding_and_uncaptured_non_zst_read_still_fail() {
         let progs = [Prog { item: w.main, b: &b, root, lits: &lits }];
         let rows = [(w.main, 0, kind, csig, env)];
         let adts = closure_fixture(ClosureRows { w: &w, progs: &progs, closures: &rows, table: table.view() });
-        let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: blaze_own::testing::heap().alloc() };
+        let mut ground = PortableTys::new_in();
+        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
         let err = match crate::build_closure(&bad_view, &checked, 0, kind, &sig, &mut subst, &adts, Global) {
             Err(err) => err,
             Ok(_) => panic!("closure-local ZST use before binding must fail"),
@@ -1561,21 +1560,21 @@ fn malformed_local_before_binding_and_uncaptured_non_zst_read_still_fail() {
         let call = b.call(fe, &[]);
         let root = b.block(&[s_outer, sf], Some(call));
         let view = b.view(w.main, root);
-        let mut checked = crate::tests::checked_fixture(&view, &w.fx, blaze_own::testing::heap().alloc());
+        let mut checked = crate::tests::checked_fixture(&view, &w.fx, alloc::alloc::Global);
         assert!(checked.diags.is_empty());
         // Strip captures so `outer` is uncaptured while read by value inside the closure.
         checked.captures.clear();
         checked.capture_places.clear();
-        let mut table = PortableTys::new_in(blaze_own::testing::heap().alloc());
+        let mut table = PortableTys::new_in();
         let (kind, csig, env) = fixture_ok(
-            crate::layout::closure_facts(&view, &checked, 0, 0, &mut table, blaze_own::testing::heap().alloc()),
+            crate::layout::closure_facts(&view, &checked, 0, 0, &mut table, alloc::alloc::Global),
             "closure facts",
         );
         let progs = [Prog { item: w.main, b: &b, root, lits: &lits }];
         let rows = [(w.main, 0, kind, csig, env)];
         let adts = closure_fixture(ClosureRows { w: &w, progs: &progs, closures: &rows, table: table.view() });
-        let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: blaze_own::testing::heap().alloc() };
+        let mut ground = PortableTys::new_in();
+        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
         let err = match crate::build_closure(&view, &checked, 0, kind, &sig, &mut subst, &adts, Global) {
             Err(err) => err,
             Ok(_) => panic!("uncaptured non-ZST read by value must fail"),

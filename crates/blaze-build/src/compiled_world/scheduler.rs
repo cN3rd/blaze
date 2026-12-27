@@ -1,14 +1,12 @@
 //! The caller drives time and execution. Each completion visits only its outgoing edges.
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
-use core::cmp::Reverse;
 use core::fmt;
 
-use blaze_own::cap::{Heap4, Vec as CapVec};
-use blaze_own::CachePadded;
-use blaze_own::Erased;
+use alloc::collections::BinaryHeap;
+use alloc::vec::Vec as CapVec;
+use crossbeam_utils::CachePadded;
 
 use super::NodeId;
 use crate::u32_to_usize;
@@ -411,8 +409,7 @@ impl<A: Allocator + Copy> KahnLptScheduler<A> {
     // precede their parent, so even a diamond queues each increased node just once.
     // Zero is a free scratch sentinel because every staged priority strictly grows.
     fn raise_priorities(&mut self, deps: &[NodeId], weight_ns: u64) -> Result<(), SchedulerError> {
-        let erased = Erased::new(self.alloc);
-        let mut queue = Heap4::new();
+        let mut queue = BinaryHeap::new();
         let mut parents = deps;
         let mut tail = weight_ns;
         loop {
@@ -431,15 +428,13 @@ impl<A: Allocator + Copy> KahnLptScheduler<A> {
                 };
                 if candidate > node.priority && candidate > path.staged {
                     if path.staged == 0 {
-                        { let alloc = erased.handle();
-                            queue.push(Reverse((path.rank, id)), alloc);
-                            self.work.push(id);
-                        }
+                        queue.push((path.rank, id));
+                        self.work.push(id);
                     }
                     path.staged = candidate;
                 }
             }
-            let Some(Reverse((_, id))) = queue.pop() else { break };
+            let Some((_, id)) = queue.pop() else { break };
             let i = u32_to_usize(id.0);
             tail = self.paths.get(i).ok_or(SchedulerError::UnknownNode(id))?.staged;
             parents = if self.nodes.get(i).ok_or(SchedulerError::UnknownNode(id))?.remaining == 0 {

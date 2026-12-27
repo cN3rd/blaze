@@ -2,7 +2,7 @@
 //! library's `pin!` needs.
 
 use super::{
-    Alloc, BodyBuf, BodyView, DROPPED, DROP_IN_PLACE, Expr, ExprId, G_DROP, Global, I32, ItemKey, MAIN,
+    BodyBuf, BodyView, DROPPED, DROP_IN_PLACE, Expr, ExprId, G_DROP, Global, I32, ItemKey, MAIN,
     Mutbl, PatId, PortableTys, Stmt, StmtId, Subst, test_adts, TestWorld, UNIT, g_lit, g_world,
     host_address, host_g_drop, run_native_with,
 };
@@ -88,12 +88,12 @@ fn pin_macro_value_lives_past_its_block() {
     // Sorted, as `BodyView::super_lets` is: the inner blocks' statements came first.
     let super_lets = [super_v, super_w];
     let view = BodyView { super_lets: &super_lets, ..b.view(MAIN, root) };
-    let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
+    let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let main = {
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
         crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
             .unwrap_or_else(|e| panic!("the build failed: {e}"))
     };
@@ -103,16 +103,16 @@ fn pin_macro_value_lives_past_its_block() {
     {
         let mut gb = BodyBuf::new();
         let to_drop = gb.bind("to_drop");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             gb.params.0.push(to_drop);
         }
         let groot = gb.block(&[], None);
         let gview = gb.view(DROP_IN_PLACE, groot);
-        let gchecked = crate::tests::checked_fixture(&gview, &w, Alloc::global());
+        let gchecked = crate::tests::checked_fixture(&gview, &w, alloc::alloc::Global);
         let Some(gsig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         let Ok(ty) = ground.intern(g) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
         let glue = crate::build_drop_glue(&gview, &gchecked, &gsig, &mut subst, &test_adts(&w, &gb), Global)
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());

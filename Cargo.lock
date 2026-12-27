@@ -156,6 +156,7 @@ dependencies = [
 name = "blaze-build"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-borrow",
  "blaze-code",
  "blaze-emit",
@@ -168,6 +169,9 @@ dependencies = [
  "blaze-sim",
  "blaze-tier",
  "blaze-typeck",
+ "bytemuck",
+ "crossbeam-utils",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -3325,6 +3329,12 @@ dependencies = [
  "toml",
  "toml_edit",
 ]
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yoke"

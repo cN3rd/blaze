@@ -3,7 +3,7 @@
 //! natively, the result compared.
 
 use super::{
-    Alloc, Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldPat, Global, IntSuffix, Intrinsic, ItemKey,
+    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldPat, Global, IntSuffix, Intrinsic, ItemKey,
     List, Lit, MAIN, Mutbl, Name, PNode, Pat, PatId, PortableTys, ReprAttrs, SU32, Stmt, TestWorld, Ty, U32, U8,
     UNIT, USIZE, UintTy, build, build_instance, g_lit, g_world, record, variant_pat,
 };
@@ -223,7 +223,7 @@ fn tuples_refs_chars_ranges_slices_and_ors_match_in_order() {
     let root = b.block(&stmts, Some(sum));
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
-    assert_eq!(blaze_own::blaze_int::Cast::<u64, u32>::truncate(run_native(&[(MAIN, &built)])), 3_005_692);
+    assert_eq!((run_native(&[(MAIN, &built)]) as u32), 3_005_692);
     let _ = built;
 }
 
@@ -409,7 +409,7 @@ fn binding_ors_consts_floats_and_strings_match_by_value() {
     let root = b.block(&stmts, Some(sum));
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
-    assert_eq!(blaze_own::blaze_int::Cast::<u64, u32>::truncate(run_native(&[(MAIN, &built)])), 7_213_432);
+    assert_eq!((run_native(&[(MAIN, &built)]) as u32), 7_213_432);
     let _ = built;
 }
 
@@ -474,22 +474,22 @@ fn a_match_by_tests_moves_a_part_out_and_drops_the_rest_once() {
         let k_init = g_lit(&mut b, 9);
         stmts.push(Stmt::Let { pat: k, ty: None, init: Some(k_init), else_: None });
         let root = b.block(&stmts, None);
-        let mut ground = PortableTys::new_in(Alloc::global());
+        let mut ground = PortableTys::new_in();
         let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("temp={temp} sel={sel}: {e}"));
         #[cfg(target_arch = "aarch64")]
         {
             let mut gb = BodyBuf::new();
             let p = gb.bind("to_drop");
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 gb.params.0.push(p);
             }
             let groot = gb.block(&[], None);
             let view = gb.view(DROP_IN_PLACE, groot);
-            let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
+            let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
             let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
             let Ok(ty) = ground.intern(g) else { panic!("intern") };
             let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: Alloc::global() };
+            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
             let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
                 .unwrap_or_else(|e| panic!("{e}"));
             DROPPED.with(|d| d.borrow_mut().clear());
@@ -590,8 +590,8 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     let uarms = arms(&mut ub, &[(arm_pat, None, arm_body)]);
     let umatch = ub.e(Expr::Match { scrutinee: scr, arms: uarms });
     let uroot = ub.block(&[], Some(umatch));
-    let heap = blaze_own::testing::heap();
-    let mut g = PortableTys::new_in(heap.alloc());
+    let heap = alloc::alloc::Global;
+    let mut g = PortableTys::new_in();
     let unwrap_pair = build_instance(&w, &ub, UNWRAP_PAIR, uroot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
     blaze_lir::verify(unwrap_pair.func.view()).unwrap_or_else(|e| panic!("unwrap_pair does not verify: {e}"));
     let view = unwrap_pair.func.view();

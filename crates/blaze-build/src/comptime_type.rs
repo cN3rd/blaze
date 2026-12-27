@@ -2,14 +2,9 @@
 //! A store borrows one portable type universe. Descriptors can be discarded after
 //! registration. Use the same allocation grant for registration and teardown.
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
+use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::collections::TryReserveError;
 use blaze_typeck::{
     Adt, AdtKind, CtorKind, Field, ItemKey, List, Name, PTy, PTys, UintTy, Variant,
     typed_body::comptime_type::{
@@ -26,22 +21,22 @@ pub use facts::{ComptimeAdts, ComptimeLayoutFacts, ComptimeSchemaFacts};
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
     Synth(SynthTypeError),
     MissingFieldType(ContentId),
     Collision(ItemKey),
     WrongArena,
     ColumnOverflow,
-    Alloc(AllocFailure),
+    Alloc(TryReserveError),
 }
 
 impl From<SynthTypeError> for Error {
     fn from(e: SynthTypeError) -> Self { Self::Synth(e) }
 }
 
-impl From<AllocFailure> for Error {
-    fn from(e: AllocFailure) -> Self { Self::Alloc(e) }
+impl From<TryReserveError> for Error {
+    fn from(e: TryReserveError) -> Self { Self::Alloc(e) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +159,7 @@ impl<'w> ComptimeTypes<'w> {
         occupied: &dyn Fn(ItemKey) -> bool,
         key: ItemKey,
         row: Option<usize>,
-        alloc: Alloc<'_>,
+        alloc: alloc::alloc::Global,
     ) -> Result<(), Error> {
         if crate::synthetic_item::is_synthetic_item_key(key)
             || occupied(key) || index.contains_key(&key)
@@ -182,7 +177,7 @@ impl<'w> ComptimeTypes<'w> {
         key: ComptimeTypeKey,
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-        alloc: Alloc<'_>,
+        alloc: alloc::alloc::Global,
     ) -> Result<Registered, Error> {
         self.materialize(key, def, None, resolve, alloc)
     }
@@ -193,7 +188,7 @@ impl<'w> ComptimeTypes<'w> {
         def: ComptimeTypeDef<'_>,
         checked: Option<ContentId>,
         mut resolve: impl FnMut(ContentId) -> Option<PTy>,
-        alloc: Alloc<'_>,
+        alloc: alloc::alloc::Global,
     ) -> Result<Registered, Error> {
         let (id, _) = self.nominal.intern(key, def)?;
         let digest = self.nominal.digest(id).ok_or(SynthTypeError::MissingDigest { id })?;

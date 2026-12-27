@@ -2850,7 +2850,7 @@ pub fn fn_code_id(
     closure_ordinal: Option<u32>,
     args: blaze_typeck::List,
     ground: PTys<'_>,
-    scratch: blaze_own::Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Result<[u8; 32], crate::BuildError> {
     let effective_code = match closure_ordinal {
         None => code,

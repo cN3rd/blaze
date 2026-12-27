@@ -4,7 +4,6 @@
 use alloc::alloc::Global;
 use crate::test_fixtures::Fixture;
 
-use blaze_own::Alloc;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_typeck::{Adt, AdtKind, CtorKind, Field, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PortableTys, UintTy, Variant};
 
@@ -91,7 +90,7 @@ impl World {
     pub(crate) fn def(&mut self, kind: AdtKind, generics: u32, variants: &[&[F]], repr: ReprAttrs) -> ItemKey {
         let Ok(index) = u128::try_from(self.data.defs.len()) else { panic!("definition index out of range") };
         let key = ItemKey(0x1000 + index);
-        let mut types = PortableTys::new_in(Alloc::global());
+        let mut types = PortableTys::new_in();
         let mut vs = Vec::new();
         let mut fields = Vec::new();
         for (vi, fs) in variants.iter().enumerate() {
@@ -152,7 +151,7 @@ pub(crate) struct G {
 
 impl G {
     pub(crate) fn new() -> G {
-        G { t: PortableTys::new_in(Alloc::global()) }
+        G { t: PortableTys::new_in() }
     }
     pub(crate) fn n(&mut self, n: PNode) -> PTy {
         match self.t.intern(n) {
@@ -249,7 +248,7 @@ fn shared_tail_walks_reach_the_last_distinct_type() {
     }
     let ptr = g.r(tail);
     let mut ls = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: Alloc::global() };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
     assert!(matches!(ls.interior_mut(ty, &mut cx), Ok(true)));
     let Ok(id) = ls.of(ptr, &mut cx) else { panic!("expected valid layout") };
     assert!(ls.get(id).pair.is_some());
@@ -261,7 +260,7 @@ pub(crate) fn lay<A: core::alloc::Allocator + Clone>(
     ls: &mut Layouts<A>,
     t: PTy,
 ) -> Result<LayoutId, super::LayoutError> {
-    let mut cx = LayoutCx { ground: &mut g.t, facts: w, scratch: Alloc::global() };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: w, scratch: alloc::alloc::Global };
     ls.of(t, &mut cx)
 }
 
@@ -1388,7 +1387,7 @@ fn pointer_width_32_lays_out_usize_isize_and_pointers_at_4_bytes() {
     let slice = g.n(PNode::Slice(u8_));
     let wide = g.r(slice);
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut ls32 = Layouts::with_ptr_bytes_in(4, alloc);
     let mut ls64 = Layouts::new_in(alloc);
     for (ty, want32, want64) in [
@@ -1517,7 +1516,7 @@ fn random_types(tape: &Tape) -> Result<(), Broke> {
                 let adt = w.adt(k).ok_or_else(|| oracle(format!("missing ADT {k:?}")))?;
                 let mut ps = Vec::new();
                 for f in adt.fields {
-                    let ty = crate::ground(adt.types, f.ty, &args, &mut g.t, Alloc::global(), &w)
+                    let ty = crate::ground(adt.types, f.ty, &args, &mut g.t, alloc::alloc::Global, &w)
                         .map_err(|e| oracle(format!("type {t:?}: {e:?}")))?;
                     ps.push(ty);
                 }
@@ -1774,23 +1773,23 @@ fn a_repr_asked_before_its_head_caches_nothing() {
     let pt = g.adt(packed, &[]);
     let holder = w.strukt(1, &[F::P(0)], ReprAttrs::RUST);
     let ht = g.adt(holder, &[pt]);
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
 
     // Asked first, before the head: refused by name, nothing kept.
-    let mut ls = Layouts::new_in(heap.alloc());
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
     w.data.unmade.set(Some(packed));
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
     let Err(err) = ls.of(ht, &mut cx) else { panic!("expected layout refusal") };
     assert!(matches!(err.why, Refusal::NoAdt(item) if item == packed), "{err}");
     w.data.unmade.set(None);
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
     let Ok(id) = ls.of(ht, &mut cx) else { panic!("laid out once the head exists") };
     let asked_first = size_align(&ls, id);
     assert_eq!(asked_first, (5, 1), "repr(packed) u8, u32: no padding, held unpadded");
 
     // Asked after the head: the same answer.
-    let mut fresh = Layouts::new_in(heap.alloc());
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
+    let mut fresh = Layouts::new_in(alloc::alloc::Global);
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
     let Ok(id) = fresh.of(ht, &mut cx) else { panic!("expected valid layout") };
     assert_eq!(size_align(&fresh, id), asked_first, "the order of asking changes nothing");
 
@@ -1813,8 +1812,8 @@ fn a_repr_asked_before_its_head_caches_nothing() {
         },
         ..Fixture::new(&w)
     };
-    let mut wrong = Layouts::new_in(heap.alloc());
-    let mut cx = LayoutCx { ground: &mut g.t, facts: &planted, scratch: heap.alloc() };
+    let mut wrong = Layouts::new_in(alloc::alloc::Global);
+    let mut cx = LayoutCx { ground: &mut g.t, facts: &planted, scratch: alloc::alloc::Global };
     let Ok(id) = wrong.of(ht, &mut cx) else { panic!("the planted reading answers") };
     assert_eq!(size_align(&wrong, id), (8, 4), "the planted default is caught: a padded layout");
 }
@@ -1848,8 +1847,8 @@ fn record_and_union_layouts() {
 
     let w = World::default();
     let mut g = G::new();
-    let h = blaze_own::testing::heap();
-    let mut ls = Layouts::new_in(h.alloc());
+    let h = alloc::alloc::Global;
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
     let u64_t = g.n(PNode::Uint(UintTy::U64));
     let u8_t = g.n(U8);
     let bool_t = g.n(PNode::Bool);
@@ -1977,7 +1976,7 @@ fn record_and_union_layouts() {
         (Check::Inhabited, u_nevers_ty, false),
         (Check::Inhabited, u_empty_ty, false),
     ] {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: h.alloc() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
         let Ok(allowed) = permits(check, ty, &mut ls, &mut cx) else { panic!("failed validity query for {ty:?}") };
         assert_eq!(allowed, want, "{check:?} of union type {}", ty.0);
     }
@@ -1991,8 +1990,8 @@ fn record_and_union_layouts() {
 fn unsizable_generic_tail_preserves_prefix_offsets_when_instantiated_with_high_align_sized_type() {
     let mut w = World::default();
     let mut g = G::new();
-    let h = blaze_own::testing::heap();
-    let mut ls = Layouts::new_in(h.alloc());
+    let h = alloc::alloc::Global;
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
 
     // `struct Poly<DATA: ?Sized> { start: u64, end: u64, data: DATA }`
     let poly = w.strukt(1, &[F::Leaf(U64), F::Leaf(U64), F::P(0)], ReprAttrs::RUST);
@@ -2175,8 +2174,8 @@ fn bit_packed_header_and_arbitrary_bit_width_layouts() {
 fn union_layout_is_canonical_and_order_independent() {
     let w = World::default();
     let mut g = G::new();
-    let h = blaze_own::testing::heap();
-    let mut ls = Layouts::new_in(h.alloc());
+    let h = alloc::alloc::Global;
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
 
     let unit_t = g.tuple(&[]);
     let bool_t = g.n(PNode::Bool);

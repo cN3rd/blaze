@@ -31,14 +31,11 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::cap::{String, Vec};
-use crate::guarded::guard;
+use alloc::collections::TryReserveError;
+use alloc::{string::String, vec::Vec};
 use blaze_typeck::{
     AdtKind, CtorKind, FloatTy, IntTy, ItemKey, List, Name, PNode, PTy, PTys, RecordSchema, UintTy,
 };
@@ -82,7 +79,7 @@ pub struct FieldSchemaInfo {
 }
 
 /// Typed failure returned by [`hash_type_schema`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SchemaHashError {
     /// A type construct that cannot appear in a persisted schema (e.g. reference, raw pointer,
     /// closure, fn pointer, `dyn Trait`, or non-ground parameter/alias/opaque/infer/error node).
@@ -94,7 +91,7 @@ pub enum SchemaHashError {
     /// the walk stack.
     CycleDetected { adt: ItemKey },
     /// The caller-provided [`Alloc`] refused a scratch allocation.
-    Alloc(AllocFailure),
+    Alloc(TryReserveError),
     /// [`SchemaFacts`] or [`PTys`] failed to supply required metadata or held malformed indices.
     TypeList { what: &'static str, cause: blaze_typeck::CheckError },
     FactsFailed { what: &'static str },
@@ -284,7 +281,7 @@ pub fn hash_type_schema<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<[u8; 32], SchemaHashError> {
     hash_type_schema_inner(facts, tys, root, alloc)
 }
@@ -293,7 +290,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<[u8; 32], SchemaHashError> {
     let mut h = Hasher::new(SCHEMA_DOMAIN);
     let mut work = Vec::new();
@@ -348,7 +345,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                 let field_count = usize::try_from(vinfo.field_count)
                     .map_err(|_| SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK })?;
                 check_budget(field_count, committed)?;
-                work.try_reserve(field_count).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
+                work.try_reserve(field_count).map_err(SchemaHashError::Alloc)?;
                 for field in (0..vinfo.field_count).rev() {
                     try_push(&mut work, Work::VisitField { adt, args, variant, field })?;
                 }
@@ -406,7 +403,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&[TAG_TUPLE]);
                         h.update(&u64_len(elems.len())?.to_le_bytes());
                         check_budget(elems.len(), committed)?;
-                        work.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
+                        work.try_reserve(elems.len()).map_err(SchemaHashError::Alloc)?;
                         for &elem in elems.iter().rev() {
                             try_push(&mut work, Work::VisitTy(elem))?;
                         }
@@ -428,13 +425,13 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                             check_budget(field_tys.len(), committed)?;
                             record_buf.clear();
                             record_buf
-                                .try_reserve(field_tys.len()).map_err(blaze_own::AllocFailure::from)
+                                .try_reserve(field_tys.len()).map_err(core::convert::identity)
                                 .map_err(SchemaHashError::Alloc)?;
                             for (&name, &fty) in names.iter().zip(field_tys.iter()) {
                                 try_push(&mut record_buf, (name, fty))?;
                             }
                             record_buf.sort_unstable_by_key(|&(name, _)| name);
-                            work.try_reserve(record_buf.len()).map_err(blaze_own::AllocFailure::from)
+                            work.try_reserve(record_buf.len())
                                 .map_err(SchemaHashError::Alloc)?;
                             for &(name, fty) in record_buf.iter().rev() {
                                 try_push(&mut work, Work::VisitRecordField { name, ty: fty })?;
@@ -449,7 +446,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&[TAG_STRUCTURAL_UNION]);
                         h.update(&u64_len(members.len())?.to_le_bytes());
                         check_budget(members.len(), committed)?;
-                        work.try_reserve(members.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
+                        work.try_reserve(members.len()).map_err(SchemaHashError::Alloc)?;
                         for &member in members.iter().rev() {
                             try_push(&mut work, Work::VisitTy(member))?;
                         }
@@ -552,7 +549,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         let mut path_result = Ok(());
                         facts.item_path(adt, &mut |piece| {
                             if path_result.is_ok() {
-                                path_result = Ok::<_, blaze_own::AllocFailure>(path_buf.push_str(piece));
+                                path_result = Ok::<_, alloc::collections::TryReserveError>(path_buf.push_str(piece));
                             }
                         })?;
                         path_result.map_err(SchemaHashError::Alloc)?;
@@ -572,7 +569,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         check_budget(pending, committed)?;
 
                         try_push(&mut active_adts, ty)?;
-                        work.try_reserve(pending.saturating_add(1)).map_err(blaze_own::AllocFailure::from)
+                        work.try_reserve(pending.saturating_add(1))
                             .map_err(SchemaHashError::Alloc)?;
                         try_push(&mut work, Work::EndAdt)?;
                         for variant in (0..info.variant_count).rev() {
@@ -784,11 +781,7 @@ const fn ctor_tag(ctor: CtorKind) -> u8 {
 mod tests {
     use core::cell::RefCell;
 
-    use blaze_own::Alloc;
-    use blaze_own::Erased;
-    use blaze_own::Inline;
     use alloc::vec::Vec;
-    use crate::guarded::guard;
     use blaze_typeck::{
         AdtKind, CtorKind, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys,
         PortableTys, RecordSchema, UintTy,
@@ -850,7 +843,7 @@ mod tests {
     }
 
     impl MockFacts {
-        fn new(_alloc: Alloc<'_>) -> Self {
+        fn new(_alloc: alloc::alloc::Global) -> Self {
             Self {
                 adts: Vec::new(),
                 reads: RefCell::new(Vec::new()),
@@ -864,7 +857,7 @@ mod tests {
             path_pieces: &'static [&'static str],
             repr: ReprAttrs,
             fields: &[(&'static str, Option<u64>, PTy)],
-            _alloc: Alloc<'_>,
+            _alloc: alloc::alloc::Global,
         ) {
             let mut fvec = Vec::new();
             for &(name, offset, ty) in fields {
@@ -1016,9 +1009,9 @@ mod tests {
         };
         use crate::comptime_type::{ComptimeSchemaFacts, ComptimeTypes};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let hash = |argument, noise, width| {
-            let mut base = PortableTys::new_in(alloc);
+            let mut base = PortableTys::new_in();
             if noise {
                 if let Err(err) = base.intern(PNode::Bool) {
                     panic!("unrelated type: {err:?}");
@@ -1047,17 +1040,14 @@ mod tests {
                     fields: SynthVariantFields::Tuple(&[ContentId([2; 32])]),
                 }],
             });
-            let mut types = guard(
-                ComptimeTypes::new(base.view(), &|key| key == STRUCT_A),
-                alloc,
-            );
+            let mut types = ComptimeTypes::new(base.view(), &|key| key == STRUCT_A);
             let reg = {
-                match types.0.intern(key, def, |_| Some(payload), alloc) {
+                match types.intern(key, def, |_| Some(payload), alloc) {
                     Ok(value) => value,
                     Err(err) => panic!("synthesized enum: {err:?}"),
                 }
             };
-            let mut ground = match PortableTys::over(&base, alloc) {
+            let mut ground = match PortableTys::over(&base) {
                 Ok(value) => value,
                 Err(err) => panic!("ground table: {err:?}"),
             };
@@ -1065,7 +1055,7 @@ mod tests {
                 Ok(value) => value,
                 Err(err) => panic!("root: {err:?}"),
             };
-            let facts = ComptimeSchemaFacts::new(&inner, &types.0);
+            let facts = ComptimeSchemaFacts::new(&inner, &types);
             let digest = match hash_type_schema(&facts, ground.view(), root, alloc) {
                 Ok(value) => value,
                 Err(err) => panic!("schema: {err:?}"),
@@ -1087,11 +1077,11 @@ mod tests {
 
     #[test]
     fn deterministic_across_runs_and_independent_of_interner_indices() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
 
         // Table 1: intern target types directly.
-        let mut g1 = PortableTys::new_in(alloc);
+        let mut g1 = PortableTys::new_in();
         let u32_1 = ok(g1.intern(PNode::Uint(UintTy::U32)));
         let u8_1 = ok(g1.intern(PNode::Uint(UintTy::U8)));
         let arr_1 = ok(g1.array_n(u8_1, 4));
@@ -1112,7 +1102,7 @@ mod tests {
         assert_eq!(f1.reads.borrow().as_slice(), &[STRUCT_A, STRUCT_A]);
 
         // Table 2: intern unrelated noise first so every PTy index differs, and stream path in 3 pieces.
-        let mut g2 = PortableTys::new_in(alloc);
+        let mut g2 = PortableTys::new_in();
         let _ = ok(g2.intern(PNode::Bool));
         let _ = ok(g2.intern(PNode::Char));
         let _ = ok(g2.intern(PNode::Int(IntTy::I128)));
@@ -1138,9 +1128,9 @@ mod tests {
 
     #[test]
     fn struct_field_rename_reorder_type_add_remove_and_offset_change_hash() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let i32_t = ok(g.intern(PNode::Int(IntTy::I32)));
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
@@ -1172,9 +1162,9 @@ mod tests {
 
     #[test]
     fn enum_variant_rename_discriminant_and_ctor_change_hash() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let e_ty = ok(g.intern(PNode::Adt(ENUM_E, List::EMPTY)));
 
         let hash_enum = |v0_name: &'static str,
@@ -1214,9 +1204,9 @@ mod tests {
 
     #[test]
     fn repr_attributes_change_hash() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let s_ty = ok(g.intern(PNode::Adt(STRUCT_A, List::EMPTY)));
 
@@ -1250,9 +1240,9 @@ mod tests {
 
     #[test]
     fn nested_struct_field_edit_changes_outer_hash() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let u64_t = ok(g.intern(PNode::Uint(UintTy::U64)));
         let inner_ty = ok(g.intern(PNode::Adt(STRUCT_INNER, List::EMPTY)));
@@ -1270,9 +1260,9 @@ mod tests {
 
     #[test]
     fn arrays_and_slices_distinguished() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
         let arr4 = ok(g.array_n(u8_t, 4));
         let arr8 = ok(g.array_n(u8_t, 8));
@@ -1289,9 +1279,9 @@ mod tests {
 
     #[test]
     fn structural_record_sorts_fields_canonically() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let i32_t = ok(g.intern(PNode::Int(IntTy::I32)));
@@ -1333,9 +1323,9 @@ mod tests {
 
     #[test]
     fn pattern_types_hash_range_bounds_and_const_sets() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let nz1 = ok(g.pattern(u32_t, u32_t, 32, &[(1, u128::from(u32::MAX))]));
         let nz2 = ok(g.pattern(u32_t, u32_t, 32, &[(2, u128::from(u32::MAX))]));
@@ -1357,9 +1347,9 @@ mod tests {
 
     #[test]
     fn nested_generic_option_and_diamond_dag_succeed_without_false_cycle() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let l_u32 = ok(g.intern_list(&[u32_t]));
         let opt_u32 = ok(g.intern(PNode::Adt(OPTION_K, l_u32)));
@@ -1405,9 +1395,9 @@ mod tests {
 
     #[test]
     fn refuses_non_persistable_types() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
 
@@ -1460,9 +1450,9 @@ mod tests {
 
     #[test]
     fn detects_recursive_adt_cycle() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let node_ty = ok(g.intern(PNode::Adt(NODE_K, List::EMPTY)));
 
         let mut facts = MockFacts::new(alloc);
@@ -1476,9 +1466,9 @@ mod tests {
 
     #[test]
     fn enforces_walk_limit_bound() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let mut cur = ok(g.intern(PNode::Uint(UintTy::U8)));
         for _ in 0..=MAX_TY_WALK {
             let list = ok(g.intern_list(&[cur]));

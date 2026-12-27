@@ -15,7 +15,6 @@ use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
 use blaze_lir::func::{BlockKind, Conv, Func, SlotKind};
 use blaze_lir::{Builder, Flags, Full, Op, Ty, Value};
-use blaze_own::Alloc;
 use blaze_typeck::{IntTy, ItemKey, PNode, PTy, UintTy};
 
 use super::super::{Arg, Call, GenericArg, IntrinsicCx, IntrinsicError, Out, VaListKind, Which, build};
@@ -27,14 +26,14 @@ const SIMD: ReprAttrs = ReprAttrs { simd: true, ..ReprAttrs::RUST };
 const U8: PNode = PNode::Uint(UintTy::U8);
 const I8: PNode = PNode::Int(IntTy::I8);
 
-fn test_alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn test_alloc() -> alloc::alloc::Global {
+    alloc::alloc::Global
 }
 
 struct Env {
     w: World,
     g: G,
-    ls: Layouts<Alloc<'static>>,
+    ls: Layouts<alloc::alloc::Global>,
     /// `#[repr(simd)] struct Simd<A>(A)`, as core_arch's `Simd<T, N>([T; N])`.
     vector: ItemKey,
 }
@@ -53,7 +52,7 @@ impl Env {
         self.g.adt(self.vector, &[a])
     }
 
-    fn call(&mut self, b: &mut Builder<Alloc<'static>, Full>, c: &Call<'_>) -> Result<Out, IntrinsicError> {
+    fn call(&mut self, b: &mut Builder<alloc::alloc::Global, Full>, c: &Call<'_>) -> Result<Out, IntrinsicError> {
         let mut cx = LayoutCx { ground: &mut self.g.t, facts: &self.w, scratch: test_alloc() };
         let needs_drop = |_: PTy| false;
         let mut icx = IntrinsicCx { layouts: &mut self.ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: VaListKind::Ptr };
@@ -71,9 +70,9 @@ fn at(result: Result<Out, IntrinsicError>, message: &str) -> Value {
 
 /// A fn of no parameters returning a `u64`: the 8-byte vectors `xs` and `ys` written lane by
 /// lane into two temporaries, then `body` given their addresses.
-fn run(env: &mut Env, xs: [u8; 8], ys: [u8; 8], body: impl FnOnce(&mut Env, &mut Builder<Alloc<'static>, Full>, Value, Value) -> Value) -> u128 {
+fn run(env: &mut Env, xs: [u8; 8], ys: [u8; 8], body: impl FnOnce(&mut Env, &mut Builder<alloc::alloc::Global, Full>, Value, Value) -> Value) -> u128 {
     let alloc = test_alloc();
-    let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -91,7 +90,7 @@ fn run(env: &mut Env, xs: [u8; 8], ys: [u8; 8], body: impl FnOnce(&mut Env, &mut
     }
     let r = body(env, &mut b, addrs[0], addrs[1]);
     b.ret(&[r]);
-    let f: Func<Alloc<'static>> = match b.finish_checked() {
+    let f: Func<alloc::alloc::Global> = match b.finish_checked() {
         Ok(f) => f,
         Err(err) => panic!("the built function verifies: {err:?}"),
     };
@@ -106,7 +105,7 @@ fn run(env: &mut Env, xs: [u8; 8], ys: [u8; 8], body: impl FnOnce(&mut Env, &mut
 }
 
 /// The vector at `v` as the `u64` of its 8 bytes, little endian (as `vreinterpret_u64_u8`).
-fn as_u64(b: &mut Builder<Alloc<'static>, Full>, v: Value) -> Value {
+fn as_u64(b: &mut Builder<alloc::alloc::Global, Full>, v: Value) -> Value {
     b.load(Ty::I64, Flags::NONE, v, 0, MemAttrs::aligned(3))
 }
 
@@ -255,7 +254,7 @@ fn wide_512bit_simd_chunks_into_four_native_128bit_vectors() {
     let idx64 = env.g.adt(env.vector, &[a_idx64]);
 
     let alloc = test_alloc();
-    let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+    let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
@@ -330,7 +329,7 @@ fn wide_512bit_simd_chunks_into_four_native_128bit_vectors() {
     let lane15 = b.load(Ty::I32, Flags::NONE, shuf_out, 60, MemAttrs::aligned(2));
     b.ret(&[lane15]);
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let f = match b.finish_checked() {
         Ok(f) => f,
         Err(err) => panic!("512-bit chunked SIMD verifies: {err:?}"),

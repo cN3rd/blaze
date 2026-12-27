@@ -124,10 +124,9 @@ pub fn class_of<A: Allocator + Copy>(ls: &mut Layouts<A>, ty: PTy, cx: &mut Layo
     }
     // Every type met by value, by an explicit stack: unions and enums of fields refused; the
     // fundamental members counted, each a scalar layout (a newtype of one included).
-    let erased = blaze_own::Erased::new(scratch);
-    let arena = erased.handle();
-    let mut stack = crate::guarded::scratch(alloc::vec::Vec::new(), arena);
-    let mut parts = crate::guarded::scratch(alloc::vec::Vec::new(), arena);
+    let arena = alloc::alloc::Global;
+    let mut stack = alloc::vec::Vec::new();
+    let mut parts = alloc::vec::Vec::new();
     {  stack.push(ty); }
     let mut float: Option<u8> = None;
     let mut members = 0u64;

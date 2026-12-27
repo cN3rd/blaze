@@ -30,7 +30,6 @@ use core::alloc::Allocator;
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv, RefKind};
 use blaze_lir::{Block, BuildError, Builder, Flags, Full, IntCond, Op, Ty, Value, VerifiedFunc};
-use blaze_own::blaze_int::Cast;
 
 use super::NO_MEMORY_TRAP;
 
@@ -406,12 +405,11 @@ mod tests {
         BAD_ROW_TRAP, BlockKind, Builder, CAP, Conv, Full, Param, Ty, Variadic, check_index, copy_layout,
     };
     use blaze_lir::eval::{Outcome, Trap, Val, run_in};
-    use blaze_own::testing::TestHeap;
 
     #[test]
     fn getter_bounds_index_and_rounded_allocation_before_use() {
         // Interpret the same guard blocks without the getter's external calls.
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let arg = Param::of(Ty::I64);
         let sig = b.sig(Conv::C, Variadic::No, &[arg; 4], &[arg]);
         b.set_signature(sig);
@@ -433,7 +431,7 @@ mod tests {
         };
         let run = |args: [u64; 4]| {
             let args = args.map(|x| Val::Int(u128::from(x)));
-            match run_in(func.view(), &args, 64, TestHeap) {
+            match run_in(func.view(), &args, 64, alloc::alloc::Global) {
                 Ok(outcome) => outcome,
                 Err(err) => panic!("interpret TLS guards: {err:?}"),
             }

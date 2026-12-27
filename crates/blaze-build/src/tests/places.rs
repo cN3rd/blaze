@@ -171,8 +171,8 @@ fn a_struct_with_a_slice_tail_is_read_through_its_wide_pointer() {
         });
     }
     let croot = c.block(&[], sum);
-    let heap = blaze_own::testing::heap();
-    let mut g = PortableTys::new_in(heap.alloc());
+    let heap = alloc::alloc::Global;
+    let mut g = PortableTys::new_in();
     let sum4 = build_instance(&w, &c, SUM4, croot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
 
     let mut b = BodyBuf::new();
@@ -289,8 +289,8 @@ fn a_nested_unsized_tail_struct_field_projection_is_read_without_by_value_refusa
     let hdr = lf.field(inner, "header");
     let len = lf.field(hdr, "length");
     let lroot = lf.block(&[], Some(len));
-    let heap = blaze_own::testing::heap();
-    let mut g = PortableTys::new_in(heap.alloc());
+    let heap = alloc::alloc::Global;
+    let mut g = PortableTys::new_in();
     let length_built = build_instance(&w, &lf, LENGTH, lroot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
 
     // fn main() -> usize { let raw = [42usize, 0]; let p: &Protected = transmute((&raw as *const usize, 4usize)); length(p) }

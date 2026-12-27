@@ -11,10 +11,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
 use alloc::vec::Vec as CapVec;
-use crate::guarded::{Guarded, guard, scratch as scratch_vec};
 use blaze_typeck::{
     AdjustKind, BodyView, Checked, Def, Expr, ExprId, FnPtrHeader, FnSig, ItemKey, List,
     PNode, PTy, PTys, Pat, PatId, PortableTys, StableHasher, Stmt, StructBase,
@@ -64,11 +61,10 @@ const MAX_REGION_PROBES: usize = 16;
 
 /// Proves that the type has no reference to the instance's generic arguments.
 fn is_concrete<A: Allocator + Copy>(tys: PTys<'_>, mut ty: PTy, owner: ItemKey, alloc: A) -> bool {
-    let erased = blaze_own::Erased::new(alloc);
-    let mut pending = scratch_vec(CapVec::new(), erased.handle());
+    let mut pending = CapVec::new();
     // A signature can borrow the entire workspace type table. Track only the
     // distinct nodes reached from this root, and allocate nothing for a leaf.
-    let mut visited: PtyMap<(), blaze_own::Alloc<'_>> = PtyMap::new_in(erased.handle());
+    let mut visited: PtyMap<(), alloc::alloc::Global> = PtyMap::new_in(alloc::alloc::Global);
     loop {
         if visited.len() == MAX_TYPE_NODES {
             return false;
@@ -183,7 +179,7 @@ pub struct MonoOutlinePlan {
 }
 
 impl<'a> MonoOutlinePlan {
-    pub fn empty_in(alloc: Alloc<'a>) -> Self {
+    pub fn empty_in(alloc: alloc::alloc::Global) -> Self {
         Self { regions: CapVec::new(), stats: MonoOutlineStats::default() }
     }
 
@@ -231,8 +227,7 @@ pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
         .parent_count
         .checked_add(sig.own_count)
         .ok_or_else(|| malformed("an outline owner's generic count past u32"))?;
-    let erased = Erased::new(alloc);
-    let arena = erased.handle();
+    let arena = alloc::alloc::Global;
     let plan = plan_mono_outlines(exec, sig, &OutlineOpts::for_generic(generic_count), arena)?;
     let region = plan
         .regions()
@@ -243,13 +238,13 @@ pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
     }
     let (mut params, mut inputs) = { 
         (
-            scratch_vec(CapVec::with_capacity(region.live_ins().len()), arena),
-            scratch_vec(CapVec::with_capacity(region.live_ins().len()), arena),
+            CapVec::with_capacity(region.live_ins().len()),
+            CapVec::with_capacity(region.live_ins().len()),
         )
     };
     let checked_types = checked.types.view();
     let scratch = subst.scratch;
-    let mut signature_types = PortableTys::new_in(scratch);
+    let mut signature_types = PortableTys::new_in();
     for live in region.live_ins() {
         let input = copy_written(
             checked_types,
@@ -286,7 +281,7 @@ pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
         output,
         types: signature_types.view(),
     };
-    let mut suffix_exprs = scratch_vec(CapVec::new(), arena);
+    let mut suffix_exprs = CapVec::new();
     let (root, exprs) = match region.kind {
         MonoRegionKind::ColdExpr { expr } => (expr, body.exprs),
         MonoRegionKind::BlockSuffix { block, split_stmt } => {
@@ -356,7 +351,7 @@ pub fn plan_mono_outlines<'a>(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     sig: &FnSig<'_>,
     opts: &OutlineOpts<'_>,
-    alloc: Alloc<'a>,
+    alloc: alloc::alloc::Global,
 ) -> Result<MonoOutlinePlan, BuildError> {
     let body = &exec.body();
     let checked = exec.checked();
@@ -377,14 +372,14 @@ pub fn plan_mono_outlines<'a>(
     let owner = body.owner;
     let arena = alloc;
     let mut reflection_items = { 
-        scratch_vec(<[_]>::to_vec(opts.reflection_items), arena)
+        <[_]>::to_vec(opts.reflection_items)
     };
     reflection_items.as_mut_slice().sort_unstable();
 
     // 1. Precompute concreteness & trivial-Copy for every `PatId`'s local type.
-    let mut pat_concrete = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)), arena) };
-    let mut pat_copy = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)), arena) };
-    let mut pat_simple_bind = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)), arena) };
+    let mut pat_concrete = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+    let mut pat_copy = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+    let mut pat_simple_bind = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
 
     for (i, &pat) in body.pats.iter().enumerate() {
         if checked.pat_ty.get(i).map_or(false, |&ty| is_concrete(tys, ty, owner, alloc)) {
@@ -404,12 +399,12 @@ pub fn plan_mono_outlines<'a>(
     }
 
     // 2. Build postorder of expressions reachable from `body.root` (iterative, zero recursion).
-    let mut visited = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)), arena) };
+    let mut visited = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
     let mut postorder = { 
-        scratch_vec(CapVec::with_capacity(n_exprs), arena)
+        CapVec::with_capacity(n_exprs)
     };
-    let mut stack = scratch_vec(CapVec::<(ExprId, bool)>::new(), arena);
-    let mut children = scratch_vec(CapVec::<ExprId>::new(), arena);
+    let mut stack = CapVec::<(ExprId, bool)>::new();
+    let mut children = CapVec::<ExprId>::new();
     if body.root.ix() < n_exprs {
         {  stack.push((body.root, false)); }
     }
@@ -439,13 +434,13 @@ pub fn plan_mono_outlines<'a>(
     // 3. Bottom-up pass over `postorder`: compute per-expression concreteness, AST node count,
     //    `has_return`, `has_break_or_continue`, and record `borrowed_pats` / `mutated_pats` /
     //    `moved_in_branch_pats`.
-    let mut expr_concrete = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)), arena) };
-    let mut expr_size = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u32, n_exprs)), arena) };
-    let mut expr_has_return = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)), arena) };
+    let mut expr_concrete = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
+    let mut expr_size = {  CapVec::from_iter(core::iter::repeat_n(0u32, n_exprs)) };
+    let mut expr_has_return = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
 
-    let mut pat_borrowed = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)), arena) };
-    let mut pat_mutated = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)), arena) };
-    let mut roots = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(None, n_exprs)), arena) };
+    let mut pat_borrowed = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+    let mut pat_mutated = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+    let mut roots = {  CapVec::from_iter(core::iter::repeat_n(None, n_exprs)) };
 
     for &e in postorder.iter() {
         let ix = e.ix();
@@ -499,7 +494,7 @@ pub fn plan_mono_outlines<'a>(
     }
 
     let mut plan = MonoOutlinePlan::empty_in(alloc);
-    let mut covered = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)), arena) };
+    let mut covered = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
 
     // 4. Candidate 1: Root block concrete suffix (`fn f<P: ...>(p: P, ...) { let x = p.as_ref(); <suffix> }`).
     let sig_output_concrete = is_concrete(sig.types, sig.output, owner, alloc);
@@ -556,9 +551,9 @@ pub fn plan_mono_outlines<'a>(
                 }
 
                 // Ensure any `break`/`continue` in the suffix targets a loop/block INSIDE the suffix.
-                let mut suffix_set = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)), arena) };
-                let mut suffix_declared = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)), arena) };
-                let mut suffix_used = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)), arena) };
+                let mut suffix_set = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
+                let mut suffix_declared = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+                let mut suffix_used = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
                 mark_suffix_sets(
                     body,
                     suffix,
@@ -651,9 +646,9 @@ pub fn plan_mono_outlines<'a>(
         probes += 1;
         // No outer adjustments on `e` (e.g., if `e` has `NeverToAny`, we outline `e` itself and
         // lowering preserves the `NeverToAny` adjustment).
-        let mut sub_set = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)), arena) };
-        let mut sub_declared = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)), arena) };
-        let mut sub_used = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)), arena) };
+        let mut sub_set = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
+        let mut sub_declared = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+        let mut sub_used = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
         mark_expr_sets(body, e, &mut sub_set, &mut sub_declared, &mut sub_used, alloc);
 
         if !targets_contained(body, &sub_set) {
@@ -1224,9 +1219,8 @@ fn pat_tree_concrete<A: Allocator + Copy>(
     pat_concrete: &[u8],
     alloc: A,
 ) -> bool {
-    let erased = Erased::new(alloc);
-    let arena = erased.handle();
-    let mut stack = scratch_vec(CapVec::<PatId>::new(), arena);
+    let arena = alloc::alloc::Global;
+    let mut stack = CapVec::<PatId>::new();
     {  stack.push(root); }
     while let Some(p) = stack.pop() {
         let ix = p.ix();
@@ -1318,9 +1312,8 @@ fn mark_pat_declared<A: Allocator + Copy>(
     declared: &mut [u8],
     alloc: A,
 ) {
-    let erased = Erased::new(alloc);
-    let arena = erased.handle();
-    let mut stack = scratch_vec(CapVec::<PatId>::new(), arena);
+    let arena = alloc::alloc::Global;
+    let mut stack = CapVec::<PatId>::new();
     {  stack.push(root); }
     while let Some(p) = stack.pop() {
         let ix = p.ix();
@@ -1371,10 +1364,9 @@ fn mark_expr_sets<A: Allocator + Copy>(
     used: &mut [u8],
     alloc: A,
 ) {
-    let erased = Erased::new(alloc);
-    let arena = erased.handle();
-    let mut stack = scratch_vec(CapVec::<ExprId>::new(), arena);
-    let mut kids = scratch_vec(CapVec::<ExprId>::new(), arena);
+    let arena = alloc::alloc::Global;
+    let mut stack = CapVec::<ExprId>::new();
+    let mut kids = CapVec::<ExprId>::new();
     {  stack.push(root); }
     while let Some(e) = stack.pop() {
         let ix = e.ix();
@@ -1515,12 +1507,12 @@ fn collect_root_suffix_live_ins<'a>(
     pat_borrowed: &[u8],
     pat_mutated: &[u8],
     max_live_ins: u32,
-    alloc: Alloc<'a>,
+    alloc: alloc::alloc::Global,
 ) -> Option<CapVec<LiveIn>> {
     // Track declaration order of all outer bindings (params first, then prefix `let` statements).
     let arena = alloc;
-    let mut decl_order = scratch_vec(CapVec::<PatId>::new(), arena);
-    let mut prefix_stmt_of = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(None, body.pats.len())), arena) };
+    let mut decl_order = CapVec::<PatId>::new();
+    let mut prefix_stmt_of = {  CapVec::from_iter(core::iter::repeat_n(None, body.pats.len())) };
 
     for &p in body.params {
         if matches!(body.pats.get(p.ix())?, Pat::Bind { sub: None, .. }) {
@@ -1539,7 +1531,7 @@ fn collect_root_suffix_live_ins<'a>(
 
     // Collect live-ins in declaration order.
     let mut live_ins = CapVec::new();
-    let mut in_live = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, body.pats.len())), arena) };
+    let mut in_live = {  CapVec::from_iter(core::iter::repeat_n(0u8, body.pats.len())) };
     let mut earliest_non_copy_prefix_stmt: Option<usize> = None;
 
     for &p in decl_order.iter() {
@@ -1639,7 +1631,6 @@ fn hash_ast_region_key<A: Allocator + Copy>(
     ret_from_sig: bool,
     alloc: A,
 ) -> Result<Option<ItemKey>, BuildError> {
-    let erased = blaze_own::Erased::new(alloc);
     let mut lo = StableHasher::new(MONO_OUTLINE_DOMAIN_LO);
     let mut hi = StableHasher::new(MONO_OUTLINE_DOMAIN_HI);
     let tys = checked.types.view();
@@ -1663,11 +1654,11 @@ fn hash_ast_region_key<A: Allocator + Copy>(
         for li in live_ins {
             h.u32(li.pat.0);
             h.tag(u8::from(li.is_copy));
-            let digest = type_id_hash(li.ty, tys, erased.handle())?;
+            let digest = type_id_hash(li.ty, tys, alloc::alloc::Global)?;
             h.u128(digest);
         }
         let ret_table: PTys<'_> = if ret_from_sig { sig.types } else { tys };
-        let digest = type_id_hash(ret_ty, ret_table, erased.handle())?;
+        let digest = type_id_hash(ret_ty, ret_table, alloc::alloc::Global)?;
         h.u128(digest);
         // Hash structural expression range counts & spans (item-relative, zero host paths).
         match kind {
@@ -1715,23 +1706,21 @@ mod tests {
     }
 
     /// A shared DAG with 41 nodes has more paths than MAX_TYPE_NODES. Only
-    /// distinct reachable nodes should consume the budget or scratch storage.
-    fn concrete_scratch(unrelated: u64) -> usize {
-        let heap = blaze_own::testing::heap();
-        let mut tys = PortableTys::new_in(heap.alloc());
+    /// distinct reachable nodes should consume the walk budget.
+    fn check_concreteness(unrelated: u64) {
+        let heap = alloc::alloc::Global;
+        let mut tys = PortableTys::new_in();
         for n in 0..unrelated {
             if let Err(err) = tys.usize_value(n) {
                 panic!("unrelated constant: {err:?}");
             }
         }
         let owner = ItemKey(1);
-        let scratch = blaze_own::HeapArena::new();
         let mut ty = match tys.intern(PNode::Bool) {
             Ok(ty) => ty,
             Err(err) => panic!("bool: {err:?}"),
         };
-        assert!(is_concrete(tys.view(), ty, owner, scratch.alloc()));
-        assert_eq!(scratch.used(), 0);
+        assert!(is_concrete(tys.view(), ty, owner, alloc::alloc::Global));
         for _ in 0..40 {
             let pair = match tys.intern_list(&[ty, ty]) {
                 Ok(pair) => pair,
@@ -1742,8 +1731,7 @@ mod tests {
                 Err(err) => panic!("tuple: {err:?}"),
             };
         }
-        assert!(is_concrete(tys.view(), ty, owner, scratch.alloc()));
-        let bytes = scratch.used();
+        assert!(is_concrete(tys.view(), ty, owner, alloc::alloc::Global));
         let param = match tys.intern(PNode::Param(0)) {
             Ok(param) => param,
             Err(err) => panic!("T: {err:?}"),
@@ -1756,21 +1744,20 @@ mod tests {
             Ok(generic) => generic,
             Err(err) => panic!("(T, tuple): {err:?}"),
         };
-        assert!(!is_concrete(tys.view(), generic, owner, scratch.alloc()));
-        assert!(!is_concrete(tys.view(), PTy(u32::MAX), owner, scratch.alloc()));
-        bytes
+        assert!(!is_concrete(tys.view(), generic, owner, alloc::alloc::Global));
+        assert!(!is_concrete(tys.view(), PTy(u32::MAX), owner, alloc::alloc::Global));
     }
 
     #[test]
-    fn concreteness_scratch_is_independent_of_the_signature_table() {
-        assert_eq!(concrete_scratch(0), concrete_scratch(4096));
+    fn concreteness_only_walks_reachable_nodes() {
+        check_concreteness(0);
+        check_concreteness(4096);
     }
 
     #[test]
     fn unresolved_or_owner_dependent_fields_prevent_outlining() -> Result<(), blaze_typeck::CheckError> {
-        let heap = blaze_own::testing::heap();
-        let mut tys = PortableTys::new_in(heap.alloc());
-        let scratch = blaze_own::HeapArena::new();
+        let heap = alloc::alloc::Global;
+        let mut tys = PortableTys::new_in();
         let owner = ItemKey(1);
         let unrelated = ItemKey(2);
         let concrete = tys.intern(PNode::Bool)?;
@@ -1785,7 +1772,7 @@ mod tests {
             let field = tys.intern(node)?;
             let fields = tys.intern_list(&[concrete, field])?;
             let aggregate = tys.intern(PNode::Tuple(fields))?;
-            assert!(!is_concrete(tys.view(), aggregate, owner, scratch.alloc()));
+            assert!(!is_concrete(tys.view(), aggregate, owner, alloc::alloc::Global));
         }
         Ok(())
     }

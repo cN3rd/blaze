@@ -32,7 +32,7 @@ impl QuadRoutines for NoRoutines {
 /// `f` of the 16-byte operands `ops` (`Vd` first), built, legalized and evaluated: the
 /// result's two 64-bit words.
 fn eval(f: Sha2Fn, ops: &[[u8; 16]]) -> [u64; 2] {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let mut b = Builder::<Global, Full>::new_in(64, Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64), Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -62,7 +62,7 @@ fn eval(f: Sha2Fn, ops: &[[u8; 16]]) -> [u64; 2] {
         Ok(func) => func,
         Err(e) => panic!("{}: the built function verifies: {e:?}", f.link_name()),
     };
-    let alloc = heap.alloc();
+    let alloc = alloc::alloc::Global;
     let mut legal = func.view().to_func_in(alloc);
     if let Err(e) = legalize(&mut legal, &NoRoutines, alloc) {
         panic!("{}: the vector operations legalize: {e:?}", f.link_name());

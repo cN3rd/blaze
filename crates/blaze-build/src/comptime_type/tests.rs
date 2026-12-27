@@ -1,8 +1,4 @@
 use blaze_ids::ContentId;
-use blaze_own::testing::{TestHeap, every_failure, heap};
-use blaze_own::DropWith;
-use blaze_own::Erased;
-use blaze_own::LinearGuard;
 use blaze_typeck::typed_body::comptime_type::{
     ComptimeTypeDef, ComptimeTypeKey, SynthEnumDef, SynthField, SynthRepr, SynthStructDef,
     SynthTypeError, SynthVariant, SynthVariantFields, SynthVisibility,
@@ -40,8 +36,8 @@ fn enumeration(repr: SynthRepr) -> ComptimeTypeDef<'static> {
     })
 }
 
-fn layout(def: ComptimeTypeDef<'_>) -> (Layouts<TestHeap>, LayoutId) {
-    let alloc = heap().alloc();
+fn layout(def: ComptimeTypeDef<'_>) -> (Layouts<alloc::alloc::Global>, LayoutId) {
+    let alloc = alloc::alloc::Global;
     let mut fields = G::new();
     let byte = fields.n(PNode::Uint(UintTy::U8));
     let word = fields.n(PNode::Uint(UintTy::U32));
@@ -61,7 +57,7 @@ fn layout(def: ComptimeTypeDef<'_>) -> (Layouts<TestHeap>, LayoutId) {
     let facts = ComptimeLayoutFacts::new(&world, &types);
     let mut ground = G::new();
     let ty = ground.adt(reg.item, &[]);
-    let mut layouts = Layouts::new_in(TestHeap);
+    let mut layouts = Layouts::new_in(alloc::alloc::Global);
     let mut cx = LayoutCx { ground: &mut ground.t, facts: &facts, scratch: alloc };
     let id = match layouts.of(ty, &mut cx) {
         Ok(value) => value,
@@ -134,7 +130,7 @@ fn rust_enum_uses_bool_niche_for_the_unit_variant() {
 
 #[test]
 fn only_complete_definitions_can_be_replayed() {
-    let alloc = heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut fields = G::new();
     let byte = fields.n(PNode::Uint(UintTy::U8));
     let word = fields.n(PNode::Uint(UintTy::U32));

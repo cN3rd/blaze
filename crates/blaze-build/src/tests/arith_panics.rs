@@ -41,7 +41,6 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec as StdVec;
 
-use blaze_own::Alloc;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
@@ -274,8 +273,8 @@ fn main_body(form: Form, t: Int, a: u128, b: u128, pad: u32) -> (Bb, ExprId, Std
 }
 
 fn checked_of(w: &World, view: &BodyView<'_>) -> Result<Checked<'static>, String> {
-    let mut ty = InferCtx::new_in(Alloc::global());
-    let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(Alloc::global()), Alloc::global()) {
+    let mut ty = InferCtx::new_in(alloc::alloc::Global);
+    let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => return Err(format!("the check of main needed {:?}", n.questions)),
         Err(error) => return Err(format!("the check of main failed: {error:?}")),
@@ -347,9 +346,9 @@ fn run(w: &World, form: Form, t: Int, a: u128, b: u128, s: Setting) -> Result<En
     let view = mb.view(w.main, root);
     let checked = checked_of(w, &view)?;
     let sig = w.fx.sig_of(w.main).ok_or_else(|| String::from("no signature for main"))?;
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let built: Built<Global> = {
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
         crate::build(&view, &checked, &sig, &mut subst, &adts, Global).map_err(|error| format!("the build of main failed: {error}"))?
     };
     blaze_lir::verify(built.func.view()).map_err(|error| format!("main does not verify: {error}"))?;
@@ -403,7 +402,7 @@ fn run(w: &World, form: Form, t: Int, a: u128, b: u128, s: Setting) -> Result<En
     Err(format!("the child ended with status {code} (read {got} bytes)"))
 }
 
-/// The words of the oracle's finding (`blaze_sim::control` looks for them).
+/// The words of the oracle's finding.
 const SAYS: &str = "where the Reference gives";
 
 fn agree(w: &World, form: Form, t: Int, a: u128, b: u128, s: Setting) -> Result<(), Broke> {
@@ -458,8 +457,10 @@ fn integer_arithmetic_ends_as_the_reference_defines() {
 #[test]
 fn the_control_no_check_on_rem_is_caught() {
     let w = world();
-    blaze_sim::control(Config::cases(3000), Planted::Nothing, Planted::NoRemOverflowCheck, SAYS, |tape: &Tape, planted: Planted| {
-        case(&w, tape, planted)
+    let config = Config::cases(3000);
+    blaze_sim::check(config.clone(), |tape| case(&w, tape, Planted::Nothing));
+    crate::test_fixtures::assert_oracle_failure(config, SAYS, |tape| {
+        case(&w, tape, Planted::NoRemOverflowCheck)
     });
 }
 

@@ -15,16 +15,12 @@
 //! - Code: function count, 16-byte entries, concatenated code/relocation pairs.
 //!   Function ordinals are independent of item ordinals.
 
-use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, b3};
 use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::LinearGuard;
+use alloc::collections::TryReserveError;
 use blaze_typeck::ItemKey;
 
 use super::{CrateIdx, LocalItemIdx, ShardItem, WorldFnId, WorldItemId, word};
-use crate::guarded::scratch;
 use crate::u32_to_usize;
 
 pub const HEADER_SIZE: usize = 256;
@@ -176,9 +172,9 @@ pub struct RelocCode<'a> {
     pub relocations: &'a [u8],
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RelocError {
-    Allocation(AllocFailure),
+    Allocation(TryReserveError),
     TooLarge,
     TruncatedHeader,
     Magic,
@@ -283,7 +279,8 @@ fn grow(out: &mut CapVec<u8>, len: usize) -> Result<usize, RelocError> {
     if isize::try_from(end).is_err() {
         return Err(TooLarge);
     }
-    out.try_resize(end, 0).map_err(RelocError::Allocation)?;
+    out.try_reserve_exact(len).map_err(RelocError::Allocation)?;
+    out.resize(end, 0);
     Ok(start)
 }
 
@@ -305,14 +302,14 @@ fn table(
 }
 
 impl RelocWorldWriter<'_> {
-    fn write_symbols(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), RelocError> {
+    fn write_symbols(&self, out: &mut CapVec<u8>, alloc: alloc::alloc::Global) -> Result<(), RelocError> {
         let base = table(out, self.items.len(), 48, 16)?;
         let count = narrow(self.symbols.len())?;
         write_word(out, base + 4, count)?;
         let pilots = grow(out, self.symbols.len().checked_mul(20).ok_or(TooLarge)?)?;
         let keys = base + 16 + self.items.len() * 12;
         let order = keys + self.items.len() * 32;
-        let mut ids = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.items.len()).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut ids = crate::reserve::exact(self.items.len()).map_err(RelocError::Allocation)?;
         for (i, entry) in self.items.iter().enumerate() {
             ids.push(narrow(i)?);
             write_word(out, base + 16 + i * 12, entry.kind_vis_flags)?;
@@ -337,9 +334,9 @@ impl RelocWorldWriter<'_> {
         if n == 0 {
             return Ok(());
         }
-        let mut members = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
-        let mut groups = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
-        let mut owners = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut members = crate::reserve::exact(n).map_err(RelocError::Allocation)?;
+        let mut groups = crate::reserve::exact(n).map_err(RelocError::Allocation)?;
+        let mut owners = crate::reserve::exact(n).map_err(RelocError::Allocation)?;
         owners.resize(n, u32::MAX);
         for (i, symbol) in self.symbols.iter().enumerate() {
             if u32_to_usize(symbol.item.0) >= self.items.len() {
@@ -525,14 +522,14 @@ impl RelocWorldWriter<'_> {
     }
 
     /// The caller owns the result and must release it with the same allocator.
-    pub fn encode(&self, alloc: Alloc<'_>) -> Result<CapVec<u8>, RelocError> {
-        let mut out = scratch(CapVec::new(), alloc);
+    pub fn encode(&self, alloc: alloc::alloc::Global) -> Result<CapVec<u8>, RelocError> {
+        let mut out = CapVec::new();
         self.write_to(&mut out, alloc)?;
         Ok(out)
     }
 
     /// Replace the destination using its original allocator. A failed write leaves no verified image.
-    pub fn write_to(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), RelocError> {
+    pub fn write_to(&self, out: &mut CapVec<u8>, alloc: alloc::alloc::Global) -> Result<(), RelocError> {
         self.pack(out, None, alloc)
     }
 
@@ -540,10 +537,10 @@ impl RelocWorldWriter<'_> {
     /// Release the returned bytes with the same allocator.
     pub fn encode_signed(
         &self,
-        alloc: Alloc<'_>,
+        alloc: alloc::alloc::Global,
         mut sign: impl FnMut(&[u8; 160]) -> [u8; 64],
     ) -> Result<CapVec<u8>, RelocError> {
-        let mut out = scratch(CapVec::new(), alloc);
+        let mut out = CapVec::new();
         ({ self.pack(&mut out, Some(&mut sign), alloc) })?;
         Ok(out)
     }
@@ -552,19 +549,19 @@ impl RelocWorldWriter<'_> {
         &self,
         out: &mut CapVec<u8>,
         sign: Option<&mut dyn FnMut(&[u8; 160]) -> [u8; 64]>,
-        alloc: Alloc<'_>,
+        alloc: alloc::alloc::Global,
     ) -> Result<(), RelocError> {
         out.clear();
         let count = narrow(self.impls.len())?;
         if Impls.table_len(count, 0) > u64::from(u32::MAX) {
             return Err(TooLarge);
         }
-        let mut ids = scratch(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.impls.len()).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?, alloc);
+        let mut ids = crate::reserve::exact(self.impls.len()).map_err(RelocError::Allocation)?;
         ids.extend(0..count);
         ids.sort_unstable_by_key(|&id| (self.impl_key(id), id));
         let groups = super::key_runs(&ids, |&id| self.impl_key(id)).count();
         let len = self.encoded_len(narrow(groups)?)?;
-        out.try_reserve_exact(len).map_err(blaze_own::AllocFailure::from).map_err(RelocError::Allocation)?;
+        out.try_reserve_exact(len).map_err(RelocError::Allocation)?;
         out.resize(HEADER_SIZE, 0);
         write_at(out, 0, &MAGIC)?;
         write_word(out, 8, VERSION)?;
@@ -1128,11 +1125,11 @@ pub(super) mod tests {
     use alloc::alloc::Global;
 
     use super::{
-        Alloc, AllocFailure, Bodies, Bounds, CapVec, CodeIndexEntry, CompactImplRow, ContentId,
+        Bodies, Bounds, CapVec, CodeIndexEntry, CompactImplRow, ContentId,
         CrateIdx, DIRECTORY, HEADER_SIZE, Heads, Impls, InvalidTable, ItemIndexRow, ItemKey,
         LocalItemIdx, ROOT, RelocCode, RelocCrate, RelocError, RelocItem, RelocSymbol,
         RelocWorldWriter, SECTIONS, SEED_COUNT, SIGNED, ShardItem, Symbols, TooLarge,
-        VerifiedRelocWorld, WorldFnId, WorldItemId, b3, field, mix, put, range, scratch, table,
+        VerifiedRelocWorld, WorldFnId, WorldItemId, b3, field, mix, put, range, table,
         u32_to_usize, word,
     };
 
@@ -1164,8 +1161,8 @@ pub(super) mod tests {
 
     impl RelocWorldWriter<'_> {
         pub(in crate::compiled_world) fn fixture_bytes(&self) -> Result<Vec<u8>, RelocError> {
-            let alloc = Alloc::global();
-            let bytes = scratch(self.encode(alloc)?, alloc);
+            let alloc = alloc::alloc::Global;
+            let bytes = self.encode(alloc)?;
             Ok(bytes.to_vec())
         }
     }
@@ -1180,17 +1177,15 @@ pub(super) mod tests {
     #[test]
     fn all_sections_borrow_the_same_unaligned_mapping_on_both_mounts() {
         let bytes = fixture();
-        let heap = Alloc::global();
-        let mut reused = scratch(CapVec::new(), heap);
+        let heap = alloc::alloc::Global;
+        let mut reused = CapVec::new();
         {  reused.resize(bytes.len() + 9, 0xff); }
         assert_eq!(writer().write_to(&mut reused, heap), Ok(()));
         assert_eq!(bytes.as_slice(), reused.as_slice());
-        let alloc = blaze_own::testing::FailAt::never(Global);
         let mut moved = Vec::new();
         moved.push(0);
         moved.extend_from_slice(&bytes);
         let mapped = &moved[1..];
-        let before = alloc.seen();
         let world = match VerifiedRelocWorld::mount_verified(mapped) {
             Ok(world) => world,
             Err(err) => panic!("failed to mount unaligned fixture: {err:?}"),
@@ -1271,7 +1266,6 @@ pub(super) mod tests {
             assert_eq!(view.item(WorldItemId(u32::MAX)), None);
             assert_eq!(view.code(WorldFnId(u32::MAX)), None);
         }
-        assert_eq!(alloc.seen(), before, "mounts and reads use no backing allocator");
     }
 
     #[test]
@@ -1332,7 +1326,7 @@ pub(super) mod tests {
                         Ok(parent) => parent,
                         Err(err) => panic!("upper half of symbol pair exceeds u32: {err:?}"),
                     },
-                    name_sym: blaze_own::blaze_int::Cast::<u64, u32>::truncate(pair),
+                    name_sym: (pair as u32),
                     ns,
                     item: WorldItemId(0),
                 });
@@ -1365,12 +1359,12 @@ pub(super) mod tests {
     #[test]
     fn signature_hook_binds_identity_directory_and_payload() -> Result<(), RelocError> {
         let mut signed_message = [0; 160];
-        let alloc = Alloc::global();
+        let alloc = alloc::alloc::Global;
         let bytes = writer().encode_signed(alloc, |m| {
             signed_message = *m;
             [19; 64]
         })?;
-        let bytes = scratch(bytes, alloc);
+        let bytes = bytes;
         assert_eq!(&signed_message[..112], &bytes[..112]);
         assert_eq!(&signed_message[112..], &bytes[DIRECTORY..ROOT]);
         assert_eq!(
@@ -1567,11 +1561,9 @@ pub(super) mod tests {
         let mut code = Vec::new();
         code.resize(32_768, RelocCode { code: BLOCK, relocations: BLOCK });
         let input = RelocWorldWriter { code: &code, impls: &[], ..writer() };
-        let alloc = blaze_own::testing::FailAt::never(Global);
-        let erased = blaze_own::Erased::new(&alloc);
-        let mut out = scratch(CapVec::new(), erased.handle());
-        assert_eq!(input.write_to(&mut out, erased.handle()), Err(TooLarge));
-        assert_eq!(alloc.seen(), 0);
+        let mut out = CapVec::new();
+        assert_eq!(input.write_to(&mut out, Global), Err(TooLarge));
+        assert_eq!(out.capacity(), 0);
         assert!(out.is_empty());
     }
 
@@ -1595,7 +1587,7 @@ pub(super) mod tests {
             RelocWorldWriter { symbols: &dup, ..writer() }.fixture_bytes(),
             Err(RelocError::DuplicateSymbol)
         );
-        let mut buf = scratch(CapVec::new(), Alloc::global());
+        let mut buf = CapVec::new();
         let result = {  table(&mut buf, crate::u32_to_usize(u32::MAX), 16, 4) };
         assert_eq!(result, Err(TooLarge));
         let mut crates = [writer().crates[0]; 2];

@@ -25,6 +25,12 @@ fn item_keys_are_the_first_sixteen_content_bytes_in_little_endian_order() {
     assert_eq!(content_id_from_item_key(key).0, id.0);
 }
 
+#[test]
+fn persisted_item_key_hash_matches_legacy_xxh64() {
+    let key = ItemKey(u128::from_le_bytes(*b"0123456789abcdef"));
+    assert_eq!(super::key_hash(key), 0x4e37_6d0b);
+}
+
 fn outline(key: u128) -> OutlineRow {
     OutlineRow {
         item_key: key,

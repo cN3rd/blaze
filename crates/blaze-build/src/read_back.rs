@@ -23,7 +23,6 @@
 
 // #![blaze::host_glue]
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 
@@ -43,7 +42,7 @@ use crate::layout::{Fields, LayoutCx, LayoutError, Layouts, Prim, TBI_ADDR_MASK,
 pub enum ReadBackError {
     Layout(LayoutError),
     Data(crate::data::DataError),
-    Allocation(blaze_own::AllocFailure),
+    Allocation(alloc::collections::TryReserveError),
     Ground { ty: PTy, cause: blaze_typeck::CheckError },
     Map(blaze_launch_rt::sys::SysError),
     /// A part of the value the harness does not read, named.
@@ -155,14 +154,13 @@ pub fn read_back<A: Allocator + Clone>(
     }
     record.check().map_err(ReadBackError::Data)?;
     let alloc = layouts.alloc();
-    let erased = blaze_own::Erased::new(alloc.clone());
-    let arena = erased.handle();
+    let arena = alloc::alloc::Global;
     // Place every allocation at its alignment in one buffer of 16-byte words, then fill its
     // relocations: each word is the target allocation's address plus the addend it holds.
-    let mut at = crate::guarded::scratch(CapVec::new(), arena);
+    let mut at = CapVec::new();
     let mut end = 0u64;
     let too_large = || ReadBackError::Record { why: "an image too large for host storage" };
-    ({  at.try_reserve_exact(record.allocs.len()) }).map_err(blaze_own::AllocFailure::from).map_err(ReadBackError::Allocation)?;
+    ({  at.try_reserve_exact(record.allocs.len()) }).map_err(ReadBackError::Allocation)?;
     let host_size = |n: u64| usize::try_from(n).map_err(|_| too_large());
     let limit = u64::try_from(isize::MAX).map_err(|_| too_large())? - 32;
     for a in record.allocs.iter() {
@@ -175,15 +173,15 @@ pub fn read_back<A: Allocator + Clone>(
         let len = u64::try_from(a.bytes.len()).map_err(|_| too_large())?;
         end = start.checked_add(len).filter(|&n| n <= limit).ok_or_else(too_large)?;
     }
-    let mut words = crate::guarded::scratch(CapVec::new(), arena);
+    let mut words = CapVec::new();
     let end = host_size(end)?;
     let word_count = end / 16 + usize::from(end % 16 != 0) + 1;
     { 
-        words.try_reserve_exact(word_count).map_err(blaze_own::AllocFailure::from).map_err(ReadBackError::Allocation)?;
-        words.try_resize(word_count, 0u128).map_err(ReadBackError::Allocation)?;
+        words.try_reserve_exact(word_count).map_err(ReadBackError::Allocation)?;
+        words.resize(word_count, 0u128);
     }
-    let buf = blaze_own::pod::as_bytes_slice_mut(words.as_mut_slice()).get_mut(..end).ok_or_else(too_large)?;
-    let base = blaze_own::blaze_int::Cast::<usize, u64>::widen(buf.as_ptr().expose_provenance());
+    let buf = bytemuck::cast_slice_mut::<_, u8>(&mut words).get_mut(..end).ok_or_else(too_large)?;
+    let base = (buf.as_ptr().expose_provenance() as u64);
     for (a, &start) in record.allocs.iter().zip(at.iter()) {
         let placed = buf.get_mut(host_size(start)?..).and_then(|rest| rest.get_mut(..a.bytes.len())).ok_or_else(too_large)?;
         placed.copy_from_slice(&a.bytes);
@@ -211,11 +209,11 @@ pub fn read_back<A: Allocator + Clone>(
     let out = b.param(Ty::PTR);
     let mut leaves = 0u32;
     let enqueue = |stack: &mut CapVec<Part>, part| stack.push(part);
-    let mut stack = crate::guarded::scratch(CapVec::new(), arena);
+    let mut stack = CapVec::new();
     let mut remaining = MAX_READ_PARTS;
     charge_parts(&mut remaining, 1, ty)?;
     enqueue(&mut stack, Part { ty, ptr: root, off: 0, allocation: 0, offset: 0, tbi: false });
-    let mut parts = crate::guarded::scratch(CapVec::new(), arena);
+    let mut parts = CapVec::new();
     let leaf = |b: &mut Builder<A, Full>, v: Value, leaves: &mut u32| -> Result<(), ReadBackError> {
         let wide = match b.ty(v) == Ty::I64 {
             true => v,
@@ -433,7 +431,7 @@ pub fn read_back<A: Allocator + Clone>(
         os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux },
     };
     let (emitted, _, _) =
-        emit_opt_record_measured(func.verified(), &ReadBackNames, &RoutinePlaces::NONE, isa, &[], cx.scratch)
+        emit_opt_record_measured(func.verified(), &ReadBackNames, &RoutinePlaces::NONE, isa, &[])
             .map_err(ReadBackError::Emit)?;
     if !emitted.relocs.is_empty() || !emitted.words.is_empty() || !emitted.relro.is_empty() {
         return Err(ReadBackError::Record { why: "a read-back function with parts to place (it calls nothing)" });
@@ -479,7 +477,6 @@ mod tests;
 #[test]
 fn a_tag_cannot_select_an_uninhabited_zst_payload() {
     use alloc::alloc::Global;
-    use blaze_own::Alloc;
     use blaze_typeck::AdtKind;
     use crate::layout::{IntRepr, ReprAttrs, tests::{F, G, World}};
 
@@ -489,7 +486,7 @@ fn a_tag_cannot_select_an_uninhabited_zst_payload() {
     let key = world.def(AdtKind::Enum, 0, &[&[], &[F::Leaf(PNode::Never)]], repr);
     let ty = ground.adt(key, &[]);
     let mut layouts = Layouts::new_in(Global);
-    let mut cx = LayoutCx { ground: &mut ground.t, facts: &world, scratch: Alloc::global() };
+    let mut cx = LayoutCx { ground: &mut ground.t, facts: &world, scratch: alloc::alloc::Global };
     let record = DataRecord::literal(&[1], Global);
     assert!(matches!(read_back(ty, &record, &mut layouts, &mut cx),
         Err(ReadBackError::Refused { why: "a tag for an uninhabited variant", .. })));

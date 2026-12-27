@@ -3,7 +3,7 @@
 //! natively, the drops compared.
 
 use super::{
-    Alloc, Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, Global, ItemKey, List, MAIN, Name,
+    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, Global, ItemKey, List, MAIN, Name,
     PNode, Pat, PortableTys, Stmt, Subst, test_adts, TestWorld, UNIT, build_instance, g_lit, g_world,
     variant_pat,
 };
@@ -88,22 +88,22 @@ fn a_field_moved_out_then_assigned_drops_by_its_bit() {
         let g9 = g_lit(&mut b, 9);
         stmts.push(Stmt::Let { pat: k, ty: None, init: Some(g9), else_: None });
         let root = b.block(&stmts, None);
-        let mut ground = PortableTys::new_in(Alloc::global());
+        let mut ground = PortableTys::new_in();
         let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("sel={sel}: {e}"));
         #[cfg(target_arch = "aarch64")]
         {
             let mut gb = BodyBuf::new();
             let p = gb.bind("to_drop");
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 gb.params.0.push(p);
             }
             let groot = gb.block(&[], None);
             let view = gb.view(DROP_IN_PLACE, groot);
-            let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
+            let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
             let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
             let Ok(ty) = ground.intern(g) else { panic!("intern") };
             let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: Alloc::global() };
+            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
             let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
                 .unwrap_or_else(|e| panic!("{e}"));
             DROPPED.with(|d| d.borrow_mut().clear());
@@ -199,27 +199,27 @@ fn whole_local_scrutinee_bound_in_or_pattern_drops_once() {
             Stmt::Expr { expr: m, semi: true },
         ];
         let root = b.block(&stmts, None);
-        let mut ground = PortableTys::new_in(Alloc::global());
+        let mut ground = PortableTys::new_in();
         let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("kind={kind}: {e}"));
         #[cfg(target_arch = "aarch64")]
         {
             let mut gb = BodyBuf::new();
             let p = gb.bind("to_drop");
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 gb.params.0.push(p);
             }
             let groot = gb.block(&[], None);
             let view = gb.view(DROP_IN_PLACE, groot);
-            let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
+            let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
             let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
             let Ok(g_ty) = ground.intern(g) else { panic!("intern g") };
             let Ok(g_args) = ground.intern_list(&[g_ty]) else { panic!("intern g args") };
-            let mut subst_g = Subst { args: &[g_ty], ground: &mut ground, scratch: Alloc::global() };
+            let mut subst_g = Subst { args: &[g_ty], ground: &mut ground, scratch: alloc::alloc::Global };
             let glue_g = crate::build_drop_glue(&view, &checked, &sig, &mut subst_g, &test_adts(&w, &gb), Global)
                 .unwrap_or_else(|e| panic!("{e}"));
             let Ok(e_pt) = ground.intern(e_ty) else { panic!("intern e") };
             let Ok(e_args) = ground.intern_list(&[e_pt]) else { panic!("intern e args") };
-            let mut subst_e = Subst { args: &[e_pt], ground: &mut ground, scratch: Alloc::global() };
+            let mut subst_e = Subst { args: &[e_pt], ground: &mut ground, scratch: alloc::alloc::Global };
             let glue_e = crate::build_drop_glue(&view, &checked, &sig, &mut subst_e, &test_adts(&w, &gb), Global)
                 .unwrap_or_else(|e| panic!("{e}"));
             DROPPED.with(|d| d.borrow_mut().clear());
@@ -300,11 +300,11 @@ fn whole_local_scrutinee_or_pattern_unwind_verifies_with_flag_guard() {
     ];
     let root = b.block(&stmts, None);
     let view = b.view(MAIN, root);
-    let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
+    let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut ground = PortableTys::new_in(Alloc::global());
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+    let mut ground = PortableTys::new_in();
+    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
     let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
         .unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));

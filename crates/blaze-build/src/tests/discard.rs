@@ -5,7 +5,7 @@
 //! statements, which the build refused with "`_` (`_ = e` is not built yet)".
 
 use super::{
-    Alloc, BodyBuf, DROPPED, DROP_IN_PLACE, Expr, ExprId, G_DROP, Global, MAIN, PNode,
+    BodyBuf, DROPPED, DROP_IN_PLACE, Expr, ExprId, G_DROP, Global, MAIN, PNode,
     PortableTys, Stmt, String, Subst, test_adts, TestWorld, UNIT, build_instance, g_lit, g_world, host_g_drop,
     run_native_with,
 };
@@ -13,7 +13,7 @@ use super::{
 /// Builds `main` (checked against `w`), runs it natively with the glue of `G` and of `(G, G)`,
 /// and returns what was dropped, in order (empty off aarch64, where nothing runs).
 fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, g: PNode) -> Result<Vec<i32, Global>, String> {
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let main = build_instance(w, b, MAIN, root, &[], &mut ground)?;
     #[cfg(not(target_arch = "aarch64"))]
     let seen: Vec<i32, Global> = Vec::new();
@@ -21,12 +21,12 @@ fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, g: PNode) -> Result<Vec<i3
     let seen = {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, groot);
-        let checked = crate::tests::checked_fixture(&view, w, Alloc::global());
+        let checked = crate::tests::checked_fixture(&view, w, alloc::alloc::Global);
         let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         let Ok(ty) = ground.intern(g) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
@@ -35,10 +35,10 @@ fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, g: PNode) -> Result<Vec<i3
         let Ok(elems) = ground.intern_list(&[ty, ty]) else { panic!("intern") };
         let Ok(tuple_ty) = ground.intern(PNode::Tuple(elems)) else { panic!("intern") };
         let Ok(tuple_args) = ground.intern_list(&[tuple_ty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
         let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
             .unwrap_or_else(|e| panic!("{e}"));
-        let mut subst = Subst { args: &[tuple_ty], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[tuple_ty], ground: &mut ground, scratch: alloc::alloc::Global };
         let tuple_glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());

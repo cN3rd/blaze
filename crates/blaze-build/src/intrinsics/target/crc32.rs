@@ -115,7 +115,6 @@ pub fn build<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>, f: Crc32Fn
 #[cfg(test)]
 mod tests {
     use blaze_lir::builder::{Param, Variadic};
-    use blaze_own::testing::TestHeap;
     use blaze_lir::eval::{Outcome, Val, run_in};
     use blaze_lir::func::{BlockKind, Conv, Func};
     use blaze_lir::{Builder, Full, Ty};
@@ -140,7 +139,7 @@ mod tests {
     }
 
     fn run_lir(f: Crc32Fn, crc: u64, data: u64) -> u64 {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(f.crc_ty())]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -156,11 +155,11 @@ mod tests {
         let v_data = b.iconst(f.data_ty(), u128::from(data_bits));
         let res = build(&mut b, f, v_crc, v_data);
         b.ret(&[res]);
-        let func: Func<TestHeap> = match b.finish_checked() {
+        let func: Func<alloc::alloc::Global> = match b.finish_checked() {
             Ok(value) => value,
             Err(err) => panic!("{}: {err:?}", "valid CRC32 LIR"),
         };
-        let outcome = match run_in(func.view(), &[], 1_000_000, TestHeap) {
+        let outcome = match run_in(func.view(), &[], 1_000_000, alloc::alloc::Global) {
             Ok(outcome) => outcome,
             Err(err) => panic!("{}: {err:?}", "LIR eval"),
         };

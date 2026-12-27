@@ -27,7 +27,6 @@ use blaze_launch_rt::exec::Executable;
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv, Func, RefKind};
 use blaze_lir::{Block, Builder, Flags, Full, Op, Ty, Value};
-use blaze_own::blaze_int::{Cast, idx};
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::tests::host_address;

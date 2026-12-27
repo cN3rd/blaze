@@ -2,8 +2,6 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
 use alloc::vec::Vec;
 use blaze_typeck::{CaptureKind, Def, Expr, ExprId, ItemKey, Mutbl, PNode, PTy, PTys, PortableTys, UnOp};
 
@@ -98,8 +96,7 @@ fn all_fields_trivial<A: Allocator + Copy>(
     adt_is_copy: Option<&mut dyn FnMut(PTy) -> bool>,
     alloc: A,
 ) -> Result<bool, BuildError> {
-    let erased = Erased::new(alloc);
-    { let alloc = erased.handle();
+    { let alloc = alloc::alloc::Global;
         trivial_fields(tys, ty, no_drop, adt_is_copy, alloc)
     }
 }
@@ -109,9 +106,9 @@ fn trivial_fields(
     ty: PTy,
     no_drop: bool,
     mut adt_is_copy: Option<&mut dyn FnMut(PTy) -> bool>,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<bool, BuildError> {
-    let mut work = super::scratch(Vec::new(), alloc);
+    let mut work = Vec::new();
     let mut visited = PtyMap::new_in(alloc);
     let mut next = Some(ty);
     while let Some(ty) = next.take().or_else(|| work.pop()) {
@@ -205,7 +202,7 @@ impl<A: Allocator> Products<'_, A> {
     }
 }
 
-impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
     // Discover products before creating any projections. A tuple or struct
     // with only ordinary glue keeps its single, possibly partial DropPlace.
     pub(super) fn product_drop(
@@ -230,8 +227,8 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             return Ok(drop);
         }
         let provider = binding.map(|p| self.ground_row(self.place_row(p)?.ty)).transpose()?;
-        { let alloc = self.air.1;
-            let mut rows = super::scratch(Vec::new(), self.air.1);
+        { let alloc = alloc::alloc::Global;
+            let mut rows = Vec::new();
             let mut products = Products { heads: PtyMap::new_in(self.backing), rows: &mut rows };
             self.product_shape(ty, provider, &mut products, 0, alloc)?;
             let mut remaining = crate::drop_facts::SEEN_CAP;
@@ -241,8 +238,8 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
 
     pub(super) fn ty_is_contextual(&mut self, ty: PTy) -> Result<bool, BuildError> {
         let provider = self.active_alloc().map(|p| self.ground_row(self.place_row(p)?.ty)).transpose()?;
-        { let alloc = self.air.1;
-            let mut rows = super::scratch(Vec::new(), self.air.1);
+        { let alloc = alloc::alloc::Global;
+            let mut rows = Vec::new();
             let mut products = Products { heads: PtyMap::new_in(self.backing), rows: &mut rows };
             self.contextual_field(ty, provider, &mut products, 0, alloc)
         }
@@ -250,7 +247,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
 
     fn contextual_field(
         &mut self, field: PTy, provider: Option<PTy>, products: &mut Products<'_, A>, depth: u32,
-        alloc: Alloc<'a>,
+        alloc: alloc::alloc::Global,
     ) -> Result<bool, BuildError> {
         use crate::body_layout::{ContextualDrop, contextual_drop};
 
@@ -262,7 +259,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     // products that have a contextual descendant and no whole destructor.
     fn product_shape(
         &mut self, ty: PTy, provider: Option<PTy>, products: &mut Products<'_, A>, depth: u32,
-        alloc: Alloc<'a>,
+        alloc: alloc::alloc::Global,
     ) -> Result<bool, BuildError> {
         use blaze_typeck::{AdtKind, LangItem};
 
@@ -340,7 +337,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             // but never use a type match as an owner-to-binding identity.
             // A whole unresolved drop lets move analysis discharge consumed
             // closures without reading a possibly uninitialized environment.
-            let mut providers = super::scratch(Vec::new(), alloc);
+            let mut providers = Vec::new();
             providers.push(None);
             for i in 0..count {
                 let field = self.field_ground_type(product, 0, i)?;
@@ -387,7 +384,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     fn project_drop_fields(
         &mut self, place: PlaceId, drop: DropAction, scope: Option<AllocScope>,
         products: &Products<'_, A>, depth: u32, remaining: &mut usize,
-        alloc: Alloc<'a>,
+        alloc: alloc::alloc::Global,
     ) -> Result<DropAction, BuildError> {
         let ty = self.place_row(place)?.ty;
         let provider = scope.map(|s| self.ground_row(self.place_row(s.place)?.ty)).transpose()?;
@@ -404,7 +401,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         if depth >= 256 {
             return Err(BuildError::UnsupportedSig { what: "contextual drop exceeds 256 nested products" });
         }
-        let start = self.work.0.drop_fields.len();
+        let start = self.work.drop_fields.len();
         for i in 0..count {
             *remaining = remaining.checked_sub(1).ok_or(BuildError::UnsupportedSig {
                 what: "contextual drop field expansion exceeds its limit",
@@ -415,10 +412,10 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             let action = self.project_drop_fields(child, action, scope, products, depth + 1, remaining, alloc)?;
             self.remember_drop(child, action)?;
             if !matches!(action, DropAction::None | DropAction::Fields { .. }) {
-                self.work.0.drop_fields.push((child, action));
+                self.work.drop_fields.push((child, action));
             }
         }
-        let end = self.work.0.drop_fields.len();
+        let end = self.work.drop_fields.len();
         if end == start {
             return Err(malformed("an empty contextual field plan"));
         }
@@ -432,13 +429,13 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     ) -> Result<DropAction, BuildError> {
         let mut replacement = None;
         for i in start..end {
-            let &(field, action) = self.work.0.drop_fields.get(i).ok_or(malformed("an AIR drop field"))?;
+            let &(field, action) = self.work.drop_fields.get(i).ok_or(malformed("an AIR drop field"))?;
             let resolved = self.resolve_drop_for_site(field, action, live_index)?;
             if replacement.is_none() && resolved == action {
                 continue;
             }
             { 
-                let fields = &mut self.work.0.drop_fields;
+                let fields = &mut self.work.drop_fields;
                 if replacement.is_none() {
                     replacement = Some(fields.len());
                     for j in start..i {
@@ -450,7 +447,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             }
         }
         Ok(match replacement {
-            Some(start) => DropAction::Fields { start, end: self.work.0.drop_fields.len() },
+            Some(start) => DropAction::Fields { start, end: self.work.drop_fields.len() },
             None => DropAction::Fields { start, end },
         })
     }
@@ -466,9 +463,9 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         // before the enclosing cleanup (including any projected replacement).
         // Cancellation uses normal blocks even though a second panic terminates.
         let current = self.current.take().ok_or(malformed("an AIR field drop outside a block"))?;
-        let kind = self.work.0.blocks.get(current.index()).ok_or(malformed("an AIR field drop block"))?.kind;
+        let kind = self.work.blocks.get(current.index()).ok_or(malformed("an AIR field drop block"))?.kind;
         for i in (start..end).rev() {
-            let &(field, action) = self.work.0.drop_fields.get(i).ok_or(malformed("an AIR drop field"))?;
+            let &(field, action) = self.work.drop_fields.get(i).ok_or(malformed("an AIR drop field"))?;
             let stmt = action.statement(field, next, unwind).ok_or(malformed("an empty AIR field drop"))?;
             if i == start {
                 self.current = Some(current);
@@ -510,18 +507,18 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     }
 
     pub(super) fn contains_interior_mut(&self, ty: PTy) -> Result<bool, BuildError> {
-        { let alloc = self.air.1;
+        { let alloc = alloc::alloc::Global;
             self.check_interior_mut(ty, alloc)
         }
     }
 
-    fn check_interior_mut(&self, ty: PTy, alloc: Alloc<'_>) -> Result<bool, BuildError> {
+    fn check_interior_mut(&self, ty: PTy, alloc: alloc::alloc::Global) -> Result<bool, BuildError> {
         let scratch = self.subst.scratch;
         // Keep field instantiation local to this query. The overlay preserves the ground ids.
-        let mut types = PortableTys::over(self.subst.ground, scratch)
+        let mut types = PortableTys::over(self.subst.ground)
             .map_err(BuildError::Erasure)?;
         let facts = self.adts.facts();
-        let mut work = super::scratch(Vec::new(), alloc);
+        let mut work = Vec::new();
         let mut visited = PtyMap::new_in(alloc);
         work.push(ty);
         while let Some(ty) = work.pop() {
@@ -555,7 +552,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                     if args.len() != generics {
                         return Err(malformed("AIR ADT generic argument count"));
                     }
-                    let owned_args = super::scratch(<[_]>::to_vec(args), alloc);
+                    let owned_args = <[_]>::to_vec(args);
                     for (i, field) in adt.fields.iter().enumerate() {
                         let i = ix(i)?;
                         work.push(ground(adt.types, field.ty, &owned_args, &mut types, scratch, facts)
@@ -565,7 +562,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                 PNode::Closure { owner, ordinal, args } => {
                     let closure = facts.closure(owner, ordinal).ok_or(malformed("AIR closure fields"))?;
                     let args = view.list(args).map_err(BuildError::Erasure)?;
-                    let owned_args = super::scratch(<[_]>::to_vec(args), alloc);
+                    let owned_args = <[_]>::to_vec(args);
                     work.push(ground(closure.types, closure.env, &owned_args, &mut types, scratch, facts)?);
                 }
                 PNode::Future(_, _, interior) => work.push(interior),
@@ -573,7 +570,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                     let coroutine = facts.coroutine(owner, ordinal)
                         .ok_or(malformed("AIR coroutine captures"))?;
                     let args = view.list(args).map_err(BuildError::Erasure)?;
-                    let owned_args = super::scratch(<[_]>::to_vec(args), alloc);
+                    let owned_args = <[_]>::to_vec(args);
                     work.push(ground(coroutine.types, coroutine.env, &owned_args, &mut types, scratch, facts)?);
                 }
                 PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
@@ -613,8 +610,6 @@ mod tests {
         UnOp, classify_place, is_copy_pty, symbolic_needs_drop,
     };
     use blaze_typeck::typed_body::{ConstKind, Operand, Proj, StmtKind, Value};
-    use blaze_own::DropWith;
-    use blaze_own::LinearGuard;
     use blaze_typeck::{
         AdjustKind, InferCtx, ItemKey, Name, Needs, Outcome, PatId, PathIdx,
         fixture::{Bb, Fx},
@@ -648,7 +643,7 @@ mod tests {
 
     #[test]
     fn copy_and_symbolic_drop_walk_deep_types_and_cycles() -> Result<(), BuildError> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut nodes = [PNode::Bool; 301];
         let mut fields = [PTy(0); 300];
         for (start, (field, node)) in (0u32..).zip(fields.iter_mut().zip(nodes.iter_mut().skip(1))) {
@@ -686,7 +681,7 @@ mod tests {
 
     #[test]
     fn static_cell_borrows_project_the_static_address() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut world = Fx::new();
         let byte = world.u8();
         let cell = world.strukt("UnsafeCell", 0, &[("value", byte)]);
@@ -720,8 +715,8 @@ mod tests {
         let tail = body.tuple(&[borrowed, call, word_read, word_call]);
         let root = body.block(&[word_let], Some(tail));
         let body = body.view(owner, root);
-        let mut infer = InferCtx::new_in(alloc);
-        let checked = match blaze_typeck::check(&body, &world, &mut infer, &Needs::new_in(alloc), alloc) {
+        let mut infer = InferCtx::new_in();
+        let checked = match blaze_typeck::check(&body, &world, &mut infer, &Needs::new_in()) {
             Ok(Outcome::Done(checked)) => checked,
             Ok(Outcome::Need(_)) => panic!("fixture needs additional facts"),
             Err(err) => panic!("type check: {err:?}"),
@@ -742,7 +737,7 @@ mod tests {
             ..Fixture::new(CellStorage { world: &world, cell, statics: [storage, word_storage] })
         };
         let Some(sig) = world.sig_of(owner) else { panic!("missing static borrow fixture signature") };
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
         let air = match crate::lower_checked_to_air(&body, &checked, &sig, &mut subst, &facts, alloc) {
             Ok(air) => air,

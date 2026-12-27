@@ -560,7 +560,7 @@ mod tests {
             }
         };
         let mut g = G::new();
-        let mut ls = Layouts::new_in(blaze_own::testing::TestHeap);
+        let mut ls = Layouts::new_in(alloc::alloc::Global);
         let mut b = Builder::<Global, Full>::new_in(64, Global);
         let user = b.reference(RefKind::Func, 0);
         let finish = b.reference(RefKind::Func, 1);
@@ -606,7 +606,7 @@ mod tests {
         let mut w = World::default();
         let wrapper = w.strukt(0, &[F::Leaf(PNode::Uint(UintTy::U8))], ReprAttrs::RUST);
         let mut g = G::new();
-        let mut ls = Layouts::new_in(blaze_own::testing::TestHeap);
+        let mut ls = Layouts::new_in(alloc::alloc::Global);
         let byte = g.n(PNode::Uint(UintTy::U8));
         let status = g.n(PNode::Int(IntTy::I32));
         let aggregate = g.adt(wrapper, &[]);

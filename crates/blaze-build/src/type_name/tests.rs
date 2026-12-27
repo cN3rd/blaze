@@ -22,13 +22,13 @@ struct Paths;
 #[test]
 fn malformed_edges_and_noncanonical_dyn_predicates_are_rejected() {
     use blaze_typeck::{PTy, PTys};
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let cyclic = [PNode::Slice(PTy(0))];
     assert!(matches!(
-        type_name_text(PTys::flat(&cyclic, &[]), PTy(0), &Paths, alloc),
+        type_name_text(PTys::flat(&cyclic, &[]), PTy(0), &Paths),
         Err(TypeNameError::NotGround { .. })
     ));
-    let mut g = PortableTys::new_in(alloc);
+    let mut g = PortableTys::new_in();
     let Ok(principal) = g.intern(PNode::ExTrait(ITERATOR, List::EMPTY)) else { panic!("intern principal") };
     let Ok(auto) = g.intern(PNode::ExAuto(SEND)) else { panic!("intern auto") };
     let Ok(term) = g.intern(PNode::Bool) else { panic!("intern term") };
@@ -38,7 +38,7 @@ fn malformed_edges_and_noncanonical_dyn_predicates_are_rejected() {
     for pair in [[principal, principal], [auto, binding], [auto, principal]] {
         let Ok(args) = g.intern_list(&pair) else { panic!("intern args") };
         let Ok(ty) = g.intern(PNode::Dynamic(args)) else { panic!("intern ty") };
-        assert!(matches!(type_name_text(g.view(), ty, &Paths, alloc), Err(TypeNameError::NotGround { .. })));
+        assert!(matches!(type_name_text(g.view(), ty, &Paths), Err(TypeNameError::NotGround { .. })));
     }
 }
 
@@ -77,9 +77,9 @@ impl TypeNames for Paths {
 /// `[i8; 3]`; an item with no path refused naming it.
 #[test]
 fn type_names_print_full_paths_and_arguments() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
-    let mut g = PortableTys::new_in(alloc);
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
+    let mut g = PortableTys::new_in();
     let mut t = |n: PNode| match g.intern(n) {
         Ok(ty) => ty,
         Err(err) => panic!("intern primitive type: {err:?}"),
@@ -140,14 +140,14 @@ fn type_names_print_full_paths_and_arguments() {
     ];
     let view = g.view();
     for (ty, want) in cases {
-        let got = match type_name_text(view, ty, &Paths, alloc) {
+        let got = match type_name_text(view, ty, &Paths) {
             Ok(name) => name,
             Err(err) => panic!("print type name: {err:?}"),
         };
         assert_eq!(got.as_str(), want);
     }
     assert!(matches!(
-        type_name_text(view, unnamed, &Paths, alloc),
+        type_name_text(view, unnamed, &Paths),
         Err(TypeNameError::NoPath { item: UNNAMED })
     ));
     println!("type names: 13 printed, 1 refused");
@@ -155,9 +155,9 @@ fn type_names_print_full_paths_and_arguments() {
 
 #[test]
 fn supertrait_projection_passes_declaring_trait_to_assoc_type_name() {
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
-    let mut g = PortableTys::new_in(alloc);
+    let heap = alloc::alloc::Global;
+    let alloc = alloc::alloc::Global;
+    let mut g = PortableTys::new_in();
     let Ok(u8_) = g.intern(PNode::Uint(UintTy::U8)) else { panic!("intern u8_") };
     let Ok(u16_) = g.intern(PNode::Uint(UintTy::U16)) else { panic!("intern u16_") };
     let Ok(one_u8_l) = g.intern_list(&[u8_]) else { panic!("intern one_u8_l") };
@@ -192,14 +192,14 @@ fn supertrait_projection_passes_declaring_trait_to_assoc_type_name() {
     }
 
     let view = g.view();
-    let got = match type_name_text(view, dyn_fn, &Recording { saw: &saw }, alloc) {
+    let got = match type_name_text(view, dyn_fn, &Recording { saw: &saw }) {
         Ok(name) => name,
         Err(err) => panic!("print type name: {err:?}"),
     };
     assert_eq!(saw.get(), Some((FN_ONCE, OUTPUT)));
     assert_eq!(got.as_str(), "dyn core::ops::function::Fn<(u8,), Output = u16> + core::marker::Send + core::marker::Sync");
     assert!(matches!(
-        type_name_text(view, dyn_bad, &Paths, alloc),
+        type_name_text(view, dyn_bad, &Paths),
         Err(TypeNameError::NoName { trait_: FN, name: OUTPUT })
     ));
 }

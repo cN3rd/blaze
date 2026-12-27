@@ -82,7 +82,7 @@ fn tracked_generic_outline_forwards_the_inherited_location() {
         assert_eq!(args[1], index);
     }
 
-    let heap = blaze_own::testing::heap().alloc();
+    let heap = alloc::alloc::Global;
     let mut w = TestWorld::new();
     w.generic_func(PROCESS_FN.0, "tracked_len", 1, &[I32], I32);
     w.func(EXTRACT_FN.0, "tracked_leaf", &[I32], I32);
@@ -104,7 +104,7 @@ fn tracked_generic_outline_forwards_the_inherited_location() {
     let view = b.view(PROCESS_FN, root);
     let checked = check_body(&w, &b, PROCESS_FN, root);
     let Some(sig) = w.sig(PROCESS_FN) else { panic!("missing fixture signature") };
-    let mut ground = PortableTys::new_in(heap);
+    let mut ground = PortableTys::new_in();
     let ty = match ground.intern(I32) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -288,11 +288,11 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
     let Some(proc_sig) = w.sig(PROCESS_FN) else { panic!("missing fixture signature") };
     let opts = crate::OutlineOpts::for_generic(1);
     let view = b.view(PROCESS_FN, proc_root);
-    let exec = match crate::exec_body(&view, &checked, blaze_own::Alloc::global()) {
+    let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let plan = match crate::plan_mono_outlines(&exec, &proc_sig, &opts, blaze_own::testing::heap().alloc()) {
+    let plan = match crate::plan_mono_outlines(&exec, &proc_sig, &opts, alloc::alloc::Global) {
         Ok(value) => value,
         Err(err) => panic!("plan monomorphic outlines: {err:?}"),
     };
@@ -301,7 +301,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
     assert_eq!(region.live_ins().len(), 2, "live-ins: (base: i32, extracted: i32)");
 
     // Build 3 generic monomorphizations: WrapA, WrapB, WrapC.
-    let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut ground = PortableTys::new_in();
     let g_a = match ground.intern(wrap_a) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -340,8 +340,8 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
 
     // Symbolic AIR lowering (effect checking with `PNode::Param(0)`) must NOT outline into
     // `MONO_OUTLINE_ITEM`, so cold-branch effects stay inline and no synthetic key leaks into reads.
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut sym_ground = PortableTys::new_in(alloc);
+    let alloc = alloc::alloc::Global;
+    let mut sym_ground = PortableTys::new_in();
     let sym_p = match sym_ground.intern(PNode::Param(0)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -394,7 +394,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
             let path = mb.path(name);
             let val = mb.int(v, None);
             let Ok(start) = u32::try_from(mb.field_inits.0.len()) else { panic!("fixture index") };
-            { let alloc = blaze_own::testing::heap().alloc();
+            { let alloc = alloc::alloc::Global;
                 mb.field_inits.0.push(FieldInit { name: Name::of("v"), expr: val });
             }
             mb.e(Expr::Struct { path, fields: List { start, len: 1 }, base: StructBase::None })
@@ -435,7 +435,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
         // Build drop glues for G, WrapA, WrapB, WrapC.
         let mut gb = BodyBuf::new();
         let dp = gb.bind("to_drop");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             gb.params.0.push(dp);
         }
         let groot = gb.block(&[], None);
@@ -446,7 +446,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
                 Ok(value) => value,
                 Err(err) => panic!("unexpected error: {err:?}"),
             };
-            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: blaze_own::testing::heap().alloc() };
+            let mut subst = Subst { args: &[ty], ground: &mut ground, scratch: alloc::alloc::Global };
             let built = match crate::build_drop_glue(&gb.view(DROP_IN_PLACE, groot), &g_checked, &dsig, &mut subst, &test_adts(&w, &gb), Global) {
                 Ok(value) => value,
                 Err(err) => panic!("unexpected error: {err:?}"),
@@ -493,7 +493,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
                 (MAIN, None, &main_built),
             ],
         );
-        assert_eq!(blaze_own::blaze_int::Cast::<u64, i32>::truncate(ret), 204, "outlined generic execution must return exact sum 47 + 68 + 89 = 204");
+        assert_eq!((ret as i32), 204, "outlined generic execution must return exact sum 47 + 68 + 89 = 204");
         let drops = DROPPED.with(|d| d.borrow().clone());
         assert_eq!(
             drops.as_slice(),
@@ -554,11 +554,11 @@ fn cold_concrete_panic_suffix_outlines_1x_across_three_types() {
     let Some(sig) = w.sig(COLD_CHECK_FN) else { panic!("missing fixture signature") };
     let opts = crate::OutlineOpts::for_generic(1);
     let view = b.view(COLD_CHECK_FN, root);
-    let exec = match crate::exec_body(&view, &checked, blaze_own::Alloc::global()) {
+    let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, blaze_own::testing::heap().alloc()) {
+    let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, alloc::alloc::Global) {
         Ok(value) => value,
         Err(err) => panic!("plan monomorphic outlines: {err:?}"),
     };
@@ -567,7 +567,7 @@ fn cold_concrete_panic_suffix_outlines_1x_across_three_types() {
     let Some(region) = plan.regions().first() else { panic!("one region") };
     assert!(region.is_cold_suffix);
 
-    let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut ground = PortableTys::new_in();
     let t_i32 = match ground.intern(I32) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -609,7 +609,7 @@ fn cold_concrete_panic_suffix_outlines_1x_across_three_types() {
 
     // Hot path executes without touching cold path and returns `x = 77`.
     let res = super::one(&b1, &[blaze_lir::eval::Val::Int(77), blaze_lir::eval::Val::Int(2), blaze_lir::eval::Val::Int(10)]);
-    assert_eq!(blaze_own::blaze_int::Cast::<u128, i32>::truncate(res), 77);
+    assert_eq!((res as i32), 77);
 }
 
 /// Negative soundness tests:
@@ -641,11 +641,11 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let checked = check_body(&w, &b, ItemKey(730), root);
         let Some(sig) = w.sig(ItemKey(730)) else { panic!("missing fixture signature") };
         let view = b.view(ItemKey(730), root);
-        let exec = match crate::exec_body(&view, &checked, blaze_own::Alloc::global()) {
+        let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
-        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, blaze_own::testing::heap().alloc()) {
+        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, alloc::alloc::Global) {
             Ok(value) => value,
             Err(err) => panic!("plan monomorphic outlines: {err:?}"),
         };
@@ -673,11 +673,11 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let checked = check_body(&w, &b, ItemKey(731), root);
         let Some(sig) = w.sig(ItemKey(731)) else { panic!("missing fixture signature") };
         let view = b.view(ItemKey(731), root);
-        let exec = match crate::exec_body(&view, &checked, blaze_own::Alloc::global()) {
+        let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
-        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, blaze_own::testing::heap().alloc()) {
+        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, alloc::alloc::Global) {
             Ok(value) => value,
             Err(err) => panic!("plan monomorphic outlines: {err:?}"),
         };
@@ -711,11 +711,11 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let checked = check_body(&w, &b, ItemKey(732), root);
         let Some(sig) = w.sig(ItemKey(732)) else { panic!("missing fixture signature") };
         let view = b.view(ItemKey(732), root);
-        let exec = match crate::exec_body(&view, &checked, blaze_own::Alloc::global()) {
+        let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
-        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, blaze_own::testing::heap().alloc()) {
+        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, alloc::alloc::Global) {
             Ok(value) => value,
             Err(err) => panic!("plan monomorphic outlines: {err:?}"),
         };

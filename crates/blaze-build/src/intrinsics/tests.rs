@@ -8,7 +8,6 @@ use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
 use blaze_lir::func::{BlockKind, Conv, Func, SlotKind};
 use blaze_lir::{Builder, Flags, Full, Op, Ordering, Ty, Value};
-use blaze_own::Alloc;
 use blaze_typeck::{AdtKind, IntTy, PNode, PTy, UintTy};
 
 use super::{Arg, Call, GenericArg, IntrinsicCx, IntrinsicError, Out, Site, TABLE, VaListAbi, Which, build};
@@ -28,7 +27,7 @@ impl Env {
     }
 
     fn call(&mut self, b: &mut Builder<Global, Full>, c: &Call<'_>) -> Result<Out, IntrinsicError> {
-        let mut cx = LayoutCx { ground: &mut self.g.t, facts: &self.w, scratch: Alloc::global() };
+        let mut cx = LayoutCx { ground: &mut self.g.t, facts: &self.w, scratch: alloc::alloc::Global };
         let needs_drop = |t: PTy| t.0 % 2 == 1;
         let mut icx = IntrinsicCx { layouts: &mut self.ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: self.va_list };
         build(b, c, &mut icx)
@@ -306,7 +305,7 @@ fn volatile_copies_reject_a_packed_pointer_inside_an_aligned_struct() -> Result<
     let payload = env.g.adt(inner, &[byte]);
     let ty = env.g.adt(outer, &[payload]);
     let unit = env.g.tuple(&[]);
-    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: Alloc::global() };
+    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: alloc::alloc::Global };
     let inner_id = env.ls.of(payload, &mut cx)?;
     let outer_id = env.ls.of(ty, &mut cx)?;
     assert_eq!(env.ls.field_offset(inner_id, 1), Some(1));
@@ -926,7 +925,7 @@ fn type_id_is_one_value_per_type() {
     let (u32b, u8b) = (b.n(U32), b.n(U8));
     let pair_b = b.tuple(&[u8b, u32b]);
     assert_ne!(pair_a, pair_b, "the control: the type's index differs between the tables");
-    let h = |g: &G, t: PTy| match type_id_hash(t, g.t.view(), Alloc::global()) {
+    let h = |g: &G, t: PTy| match type_id_hash(t, g.t.view(), alloc::alloc::Global) {
         Ok(hash) => hash,
         Err(err) => panic!("a ground type: {err:?}"),
     };
@@ -957,7 +956,7 @@ fn type_id_is_the_one_hash_at_run_time() {
     let pair = env.g.tuple(&[u8_, u32_]);
     let tid = env.g.array(u64_, 2);
     for t in [u8_, pair] {
-        let want = match crate::instance::type_id_hash(t, env.g.t.view(), Alloc::global()) {
+        let want = match crate::instance::type_id_hash(t, env.g.t.view(), alloc::alloc::Global) {
             Ok(value) => value,
             Err(err) => panic!("a ground type: {err:?}"),
         };
@@ -1135,8 +1134,8 @@ fn structural_record_reflection_intrinsics_lower_to_constants() {
     let rec_overlap = env.g.n(PNode::Record(overlap_schema, overlap_fields));
 
     let eval_one = |env: &mut Env, call: &Call<'_>, rty: Ty| -> u128 {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let alloc = alloc::alloc::Global;
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let rs = [Param::of(rty)];
         let sig = b.sig(Conv::C, Variadic::No, &[], &rs);
         b.set_signature(sig);
@@ -1190,8 +1189,8 @@ fn structural_record_reflection_intrinsics_lower_to_constants() {
     }
     // Missing ADT propagates `LayoutError` with `Refusal::NoAdt` so lazy front ends load and retry.
     {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
+        let alloc = alloc::alloc::Global;
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: alloc };
         let needs_drop = |_: PTy| false;
         let mut icx = IntrinsicCx {
@@ -1345,7 +1344,7 @@ fn va_arg_reads_a_sysv64_va_list_across_registers_and_overflow() {
         ReprAttrs { c: true, ..ReprAttrs::RUST },
     );
     let va_ty = env.g.adt(list, &[i64_]);
-    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: Alloc::global() };
+    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: alloc::alloc::Global };
     let id = match env.ls.of(va_ty, &mut cx) {
         Ok(value) => value,
         Err(err) => panic!("compute layout: {err:?}"),
@@ -1420,7 +1419,7 @@ fn va_arg_reads_a_sysv64_va_list_across_registers_and_overflow() {
 fn sysv64_va_arg_i128_can_start_in_an_odd_gp_slot() {
     let mut env = Env::new();
     let ty = env.g.n(PNode::Int(IntTy::I128));
-    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: Alloc::global() };
+    let mut cx = LayoutCx { ground: &mut env.g.t, facts: &env.w, scratch: alloc::alloc::Global };
     let id = match env.ls.of(ty, &mut cx) {
         Ok(value) => value,
         Err(err) => panic!("compute layout: {err:?}"),

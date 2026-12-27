@@ -18,7 +18,6 @@
 use alloc::alloc::Global;
 use alloc::vec::Vec as StdVec;
 
-use blaze_own::Alloc;
 use blaze_typeck::fixture::Bb;
 use blaze_typeck::{Abi as TAbi, BinOp, Expr, ExprId, FnPtrHeader, ItemKey, LangItem, Mutbl, PNode, PortableTys, Safety, UnOp};
 #[cfg(target_arch = "aarch64")]
@@ -77,7 +76,7 @@ fn tfield(b: &mut Bb, base: ExprId, index: u32) -> ExprId {
 #[test]
 fn a_rust_call_method_of_an_object_takes_its_tuple_spread() {
     let (w, call2, c, f) = world_call2();
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
 
     let mut ib = Bb::new();
     let s = ib.param("self");
@@ -136,7 +135,7 @@ fn a_rust_call_method_of_an_object_takes_its_tuple_spread() {
 #[cfg(target_arch = "aarch64")]
 fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
 
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = alloc::alloc::Global;
     let mut w = world();
     let fx = &mut w.fx;
     let rust_call = FnPtrHeader { abi: TAbi::RustCall, safety: Safety::Safe, c_variadic: false };
@@ -172,7 +171,7 @@ fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
     w.traits.push((once2, Default::default(), [ObjectMethod { item: call_once_tr, dispatch: MethodDispatch::ByValueShim }].into()));
     w.rust_call.extend([call_once_tr, call_once_a, box_call_once]);
 
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
 
     // Build `impl Once2 for A { extern "rust-call" fn call_once(self, t: (u64, u64)) -> u64 { self.x * 100 + t.0 * 10 + t.1 } }`.
     let mut ib = Bb::new();

@@ -1,6 +1,5 @@
 use core::alloc::Allocator;
 
-use blaze_own::blaze_int::idx;
 use blaze_typeck::typed_body::{
     Block, BlockKind, Callee, Operand, PlaceId, Range, StmtKind, SuspendKind, Unwind, Value, air_stmt_succs,
 };
@@ -9,20 +8,20 @@ use super::{
     AllocRegionId, BuildError, CallCheckKind, CallRequirement, CapVec, CheckedCall, CheckedCapture, CheckedReturn,
     DropAction, DropRefusal,
     EmittedDrop, ExprId, IndirectRefWrite, Lower, OriginEdge, OriginRegion, RefTarget, Target, WRONG_ALLOC_DROP,
-    WrongAllocatorDrop, ix, malformed, scratch,
+    WrongAllocatorDrop, ix, malformed,
 };
 
-impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A> {
+impl<'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'b, 'v, 'c, 'g, 's, 't, A> {
     // Projected drops share the epoch of the root that a whole move consumes.
     fn current_epoch(&self, place: PlaceId) -> Result<u32, BuildError> {
         let root = self.root_place(self.place_row(place)?.local)?;
-        Ok(self.work.0.place_epochs.get(root.index()).copied().unwrap_or(0))
+        Ok(self.work.place_epochs.get(root.index()).copied().unwrap_or(0))
     }
 
     pub(super) fn record_emitted_drop(&mut self, kind: StmtKind, at: u32) -> Result<(), BuildError> {
         let StmtKind::DropWith { place, ctx, .. } = kind else { return Ok(()) };
         let mut binding = None;
-        for scope in self.work.0.alloc_scopes.iter().rev() {
+        for scope in self.work.alloc_scopes.iter().rev() {
             if self.place_row(scope.place)?.local == ctx {
                 binding = Some(scope.region);
                 break;
@@ -38,9 +37,9 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         // Explicit providers also pin a binding, even without a lexical region.
         let local = self.place_row(place)?.local;
         let owner_local = self.place_row(owner)?.local;
-        let pinned = &mut self.work.0.emitted_drop_locals;
-        if pinned.len() < self.air.0.locals.len() {
-            {  pinned.resize(self.air.0.locals.len(), false); }
+        let pinned = &mut self.work.emitted_drop_locals;
+        if pinned.len() < self.air.locals.len() {
+            {  pinned.resize(self.air.locals.len(), false); }
         }
         *pinned.get_mut(local.index()).ok_or(malformed("an AIR drop local"))? = true;
         *pinned.get_mut(owner_local.index()).ok_or(malformed("an AIR drop owner"))? = true;
@@ -52,14 +51,14 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             stmt_index: at, place: owner, region, epoch: self.current_epoch(owner)?,
         };
         { 
-            self.work.0.emitted_drops.push(emitted);
+            self.work.emitted_drops.push(emitted);
         }
         Ok(())
     }
 
     pub(super) fn verify_emitted_drops(&mut self) -> Result<(), BuildError> {
-        for i in 0..self.work.0.emitted_drops.len() {
-            let emitted = *self.work.0.emitted_drops.get(i).ok_or(malformed("an AIR emitted drop"))?;
+        for i in 0..self.work.emitted_drops.len() {
+            let emitted = *self.work.emitted_drops.get(i).ok_or(malformed("an AIR emitted drop"))?;
             if emitted.epoch == self.current_epoch(emitted.place)? {
                 self.verify_drop_epoch(emitted)?;
             }
@@ -84,7 +83,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             let Some(parent) = self.enclosing_contextual_ancestor(owner) else { return Ok(()) };
             owner = parent;
         };
-        let stmt = self.air.0.statements.get_mut((emitted.stmt_index as usize))
+        let stmt = self.air.statements.get_mut((emitted.stmt_index as usize))
             .ok_or(malformed("an AIR emitted drop statement"))?;
         let StmtKind::DropWith { place, next, .. } = stmt.kind else {
             return Err(malformed("a recorded allocator drop without DropWith"));
@@ -101,7 +100,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             return Ok(());
         }
         // Cleanup lowering can duplicate a move from the normal continuation.
-        if self.current.and_then(|block| self.work.0.blocks.get(block.index()))
+        if self.current.and_then(|block| self.work.blocks.get(block.index()))
             .is_some_and(|block| block.kind != BlockKind::Normal)
         {
             return Ok(());
@@ -156,14 +155,14 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
 
     fn reset_operands(&mut self, range: Range, dest: Option<PlaceId>) -> Result<(), BuildError> {
         for i in range.range() {
-            let op = *self.air.0.operands.get(i).ok_or(malformed("an AIR moved operand"))?;
+            let op = *self.air.operands.get(i).ok_or(malformed("an AIR moved operand"))?;
             self.reset_operand(op, dest)?;
         }
         Ok(())
     }
 
     fn has_emitted_drop_for_local(&self, local: super::Local) -> bool {
-        self.work.0.emitted_drop_locals.get(local.index()).copied().unwrap_or(false)
+        self.work.emitted_drop_locals.get(local.index()).copied().unwrap_or(false)
     }
 
     fn reset_operand(&mut self, op: Operand, dest: Option<PlaceId>) -> Result<(), BuildError> {
@@ -172,24 +171,24 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         if Some(place) == dest || row.parent.is_some() || self.has_emitted_drop_for_local(row.local) {
             return Ok(());
         }
-        let fields = self.work.0.scheduled.get(place.index()).copied().flatten();
+        let fields = self.work.scheduled.get(place.index()).copied().flatten();
         let origin = self.origin_region(place);
         let epoch = self.current_epoch(place)?;
-        let epochs = &mut self.work.0.place_epochs;
+        let epochs = &mut self.work.place_epochs;
         if epochs.len() <= place.index() {
             let len = place.index().checked_add(1).ok_or(malformed("an AIR epoch index overflow"))?;
             {  epochs.resize(len, 0); }
         }
         *epochs.get_mut(place.index()).ok_or(malformed("a missing AIR epoch"))? =
             epoch.checked_add(1).ok_or(malformed("an AIR move epoch past u32"))?;
-        self.air.0.locals.get_mut(row.local.index()).ok_or(malformed("an AIR moved local"))?.drop_context = None;
-        if let Some(slot) = self.work.0.origin_regions.get_mut(place.index()) {
+        self.air.locals.get_mut(row.local.index()).ok_or(malformed("an AIR moved local"))?.drop_context = None;
+        if let Some(slot) = self.work.origin_regions.get_mut(place.index()) {
             *slot = OriginRegion::Unwritten;
         }
         if let Some(DropAction::Fields { start, end }) = fields {
             for i in start..end {
-                let &(child, _) = self.work.0.drop_fields.get(i).ok_or(malformed("an AIR moved field"))?;
-                if let Some(slot) = self.work.0.origin_regions.get_mut(child.index()) {
+                let &(child, _) = self.work.drop_fields.get(i).ok_or(malformed("an AIR moved field"))?;
+                if let Some(slot) = self.work.origin_regions.get_mut(child.index()) {
                     *slot = OriginRegion::Unwritten;
                 }
             }
@@ -217,7 +216,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             return Ok(());
         }
         let edge = self.edge(src, dest)?;
-        {  self.work.0.reference_edges.push((edge, borrow)); }
+        {  self.work.reference_edges.push((edge, borrow)); }
         Ok(())
     }
 
@@ -239,17 +238,17 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             Some(RefTarget::Ambiguous | RefTarget::External(_)) | None => src,
         };
         let edge = self.edge(src, dest)?;
-        {  self.work.0.origin_edges.push(edge); }
+        {  self.work.origin_edges.push(edge); }
         if let Some(RefTarget::Place(owner)) = self.deref_target(dest)? {
             self.record_loop_write(owner);
             let edge = self.edge(src, owner)?;
-            {  self.work.0.origin_edges.push(edge); }
+            {  self.work.origin_edges.push(edge); }
         }
         Ok(())
     }
 
     pub(super) fn active_loop(&self) -> Option<Target> {
-        self.work.0.targets.iter().rev().find(|t| t.head.is_some()).copied()
+        self.work.targets.iter().rev().find(|t| t.head.is_some()).copied()
     }
 
     pub(super) fn record_checked_provider(
@@ -276,11 +275,11 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 } else {
                     self.referent(place)?
                 };
-                let live = self.work.0.live.get(target.mark..).ok_or(malformed("an AIR loop scope"))?;
+                let live = self.work.live.get(target.mark..).ok_or(malformed("an AIR loop scope"))?;
                 let fresh = |p| live.iter().any(|entry| entry.storage && entry.place == p);
                 if let Some(RefTarget::Place(slot)) = slot
                     && fresh(place) && (slot == place || fresh(slot))
-                    && !self.work.0.reference_edges.iter().any(|(edge, _)| edge.dest == place || edge.dest == slot)
+                    && !self.work.reference_edges.iter().any(|(edge, _)| edge.dest == place || edge.dest == slot)
                     && let Some(RefTarget::Place(owner)) = self.referent(slot)?
                 {
                     // Snapshot the owner before the call invalidates the slot.
@@ -291,7 +290,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             let check = CheckedCall {
                 loop_id: target.loop_id, place, epoch: self.current_epoch(place)?, requirement,
             };
-            {  self.work.0.checked_calls.push(check); }
+            {  self.work.checked_calls.push(check); }
         }
         Ok(())
     }
@@ -303,7 +302,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             let check = CheckedCapture {
                 loop_id: target.loop_id, expr, place, epoch: self.current_epoch(place)?, expected_region, is_ref,
             };
-            {  self.work.0.checked_captures.push(check); }
+            {  self.work.checked_captures.push(check); }
         }
         Ok(())
     }
@@ -325,7 +324,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             let check = CheckedReturn {
                 loop_id: target.loop_id, place, epoch: self.current_epoch(place)?, entry_region,
             };
-            {  self.work.0.checked_returns.push(check); }
+            {  self.work.checked_returns.push(check); }
         }
         Ok(())
     }
@@ -333,17 +332,17 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
     pub(super) fn record_indirect_ref_write(&mut self, base: PlaceId) -> Result<(), BuildError> {
         if let (Some(target), Some(block)) = (self.active_loop(), self.current) {
             let write = IndirectRefWrite { base, block, epoch: self.current_epoch(base)?, loop_id: target.loop_id };
-            {  self.work.0.indirect_ref_writes.push(write); }
+            {  self.work.indirect_ref_writes.push(write); }
         }
         Ok(())
     }
 
     fn propagate_references(&mut self) -> Result<(), BuildError> {
         // Each initialized target can become ambiguous only once.
-        for _ in 0..=self.air.0.places.len() {
+        for _ in 0..=self.air.places.len() {
             let mut changed = false;
-            for i in 0..self.work.0.reference_edges.len() {
-                let &(edge, borrow) = self.work.0.reference_edges.get(i)
+            for i in 0..self.work.reference_edges.len() {
+                let &(edge, borrow) = self.work.reference_edges.get(i)
                     .ok_or(malformed("an AIR reference edge"))?;
                 if self.current_edge(edge)? {
                     let target = if borrow {
@@ -359,7 +358,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 }
             }
             // A later rebind can redirect an earlier store on the next iteration.
-            for entry in self.work.0.indirect_ref_writes.iter() {
+            for entry in self.work.indirect_ref_writes.iter() {
                 if entry.epoch == self.current_epoch(entry.base)?
                     && matches!(self.referent(entry.base)?, None | Some(RefTarget::External(_) | RefTarget::Ambiguous))
                 {
@@ -377,11 +376,11 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
 
     fn propagate_origins(&mut self) -> Result<(), BuildError> {
         // Each place ascends Unwritten -> Exact -> Conflict at most once.
-        let bound = self.air.0.places.len().checked_mul(2).ok_or(malformed("AIR flow bound overflow"))?;
+        let bound = self.air.places.len().checked_mul(2).ok_or(malformed("AIR flow bound overflow"))?;
         for _ in 0..=bound {
             let mut changed = false;
-            for i in 0..self.work.0.origin_edges.len() {
-                let edge = *self.work.0.origin_edges.get(i).ok_or(malformed("an AIR origin edge"))?;
+            for i in 0..self.work.origin_edges.len() {
+                let edge = *self.work.origin_edges.get(i).ok_or(malformed("an AIR origin edge"))?;
                 if self.current_edge(edge)? {
                     let incoming = self.contextual_origin(edge.src)?;
                     if incoming != OriginRegion::Unwritten {
@@ -416,9 +415,9 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
     fn mark_backedge_writes(&self, target: Target, head: Block, written: &mut [bool]) -> Result<(), BuildError> {
         // Block ranges are packed only after lowering. The pending tail is
         // the terminator, whose targets record_statement already validated.
-        let blocks = self.work.0.blocks.get(head.index()..).ok_or(malformed("an AIR loop head"))?;
+        let blocks = self.work.blocks.get(head.index()..).ok_or(malformed("an AIR loop head"))?;
         let exit = target.exit.index().checked_sub(head.index());
-        let mut reaches_head = scratch(CapVec::new(), self.air.1);
+        let mut reaches_head = CapVec::new();
         {  reaches_head.resize(blocks.len(), false); }
         let reaches = |block: Block, flags: &[bool]| {
             block.index().checked_sub(head.index()).and_then(|i| flags.get(i)) == Some(&true)
@@ -430,9 +429,9 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                     continue;
                 }
                 let Some(last) = block.last else { continue };
-                let stmt = self.air.0.statements.get((last as usize)).ok_or(malformed("an AIR loop terminator"))?;
+                let stmt = self.air.statements.get((last as usize)).ok_or(malformed("an AIR loop terminator"))?;
                 let mut found = false;
-                air_stmt_succs(&self.air.0.cases, stmt.kind, |next, _| {
+                air_stmt_succs(&self.air.cases, stmt.kind, |next, _| {
                     found |= next == head.0 || reaches(Block(next), &reaches_head);
                 });
                 if found {
@@ -444,14 +443,14 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 break;
             }
         }
-        for entry in self.work.0.loop_writes.iter() {
+        for entry in self.work.loop_writes.iter() {
             if entry.loop_id == target.loop_id && reaches(entry.block, &reaches_head) {
                 *written.get_mut(entry.place.index()).ok_or(malformed("an AIR loop write"))? = true;
             }
         }
         // Resolve stores after reference propagation, before invalidating
         // any targets. A store can affect both an owner and its projections.
-        for entry in self.work.0.indirect_ref_writes.iter() {
+        for entry in self.work.indirect_ref_writes.iter() {
             if entry.loop_id == target.loop_id && reaches(entry.block, &reaches_head)
                 && let Some(RefTarget::Place(owner)) = self.referent(entry.base)?
                 && self.place_row(owner)?.local.index() < target.local_mark
@@ -468,16 +467,16 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
 
     pub(super) fn propagate_loop_backedge(&mut self, target: Target) -> Result<(), BuildError> {
         self.propagate_origin_flows()?;
-        if self.work.0.scoped_regions.len() == target.alloc_scope_mark {
+        if self.work.scoped_regions.len() == target.alloc_scope_mark {
             return Ok(());
         }
         let Some(head) = target.head else { return Ok(()) };
-        let mut written = scratch(CapVec::new(), self.air.1);
-        {  written.resize(self.air.0.places.len(), false); }
+        let mut written = CapVec::new();
+        {  written.resize(self.air.places.len(), false); }
         self.mark_backedge_writes(target, head, &mut written)?;
         // Opaque result IDs share the counter but can never identify a live scope.
         let carried = |this: &Self, region: AllocRegionId| -> Result<bool, BuildError> {
-            let scopes = this.work.0.scoped_regions.get(target.alloc_scope_mark..)
+            let scopes = this.work.scoped_regions.get(target.alloc_scope_mark..)
                 .ok_or(malformed("an AIR loop allocator scope mark"))?;
             Ok(scopes.binary_search_by_key(&region.0, |id| id.0).is_ok())
         };
@@ -499,13 +498,13 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                     }))?;
                     changed = true;
                 }
-                if let Some(Some(RefTarget::External(Some(region)))) = self.work.0.referents.get(i)
+                if let Some(Some(RefTarget::External(Some(region)))) = self.work.referents.get(i)
                     && carried(self, *region)?
                 {
                     self.set_referent(place, RefTarget::Ambiguous)?;
                     changed = true;
                 }
-                if let Some(Some(region)) = self.work.0.provider_regions.get(i)
+                if let Some(Some(region)) = self.work.provider_regions.get(i)
                     && carried(self, *region)?
                 {
                     self.set_provider_region(place, None)?;
@@ -520,8 +519,8 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
     }
 
     pub(super) fn validate_loop_checks(&mut self, loop_id: u32) -> Result<(), BuildError> {
-        for i in 0..self.work.0.checked_calls.len() {
-            let check = *self.work.0.checked_calls.get(i).ok_or(malformed("an AIR call check"))?;
+        for i in 0..self.work.checked_calls.len() {
+            let check = *self.work.checked_calls.get(i).ok_or(malformed("an AIR call check"))?;
             if check.loop_id == loop_id && check.epoch == self.current_epoch(check.place)? {
                 let valid = match check.requirement {
                     CallRequirement::Region(CallCheckKind::Owner, region) => {
@@ -546,14 +545,14 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 }
             }
         }
-        for i in 0..self.work.0.checked_captures.len() {
-            let check = *self.work.0.checked_captures.get(i).ok_or(malformed("an AIR capture check"))?;
+        for i in 0..self.work.checked_captures.len() {
+            let check = *self.work.checked_captures.get(i).ok_or(malformed("an AIR capture check"))?;
             if check.loop_id == loop_id && check.epoch == self.current_epoch(check.place)? {
                 self.validate_capture(check.expr, check.place, check.expected_region, check.is_ref)?;
             }
         }
-        for i in 0..self.work.0.checked_returns.len() {
-            let check = *self.work.0.checked_returns.get(i).ok_or(malformed("an AIR return check"))?;
+        for i in 0..self.work.checked_returns.len() {
+            let check = *self.work.checked_returns.get(i).ok_or(malformed("an AIR return check"))?;
             if check.loop_id == loop_id && check.epoch == self.current_epoch(check.place)? {
                 self.validate_return_origin(check.place, check.entry_region)?;
             }
@@ -563,9 +562,9 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
 
     pub(super) fn finish_origin_flows(&mut self) -> Result<(), BuildError> {
         self.propagate_origin_flows()?;
-        self.work.0.reference_edges.clear();
-        self.work.0.indirect_ref_writes.clear();
-        self.work.0.origin_edges.clear();
+        self.work.reference_edges.clear();
+        self.work.indirect_ref_writes.clear();
+        self.work.origin_edges.clear();
         Ok(())
     }
 }

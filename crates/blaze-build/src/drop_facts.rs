@@ -23,9 +23,7 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
 use alloc::vec::Vec as CapVec;
-use crate::guarded::scratch as scratch_vec;
 use blaze_typeck::{AdtKind, CheckError, ItemKey, PNode, PTy, PortableTys, UintTy};
 
 use crate::BuildError;
@@ -98,12 +96,12 @@ pub fn needs_drop<'g, E>(
     facts: &dyn LayoutFacts,
     manually_drop: Option<ItemKey>,
     drop_impl: &mut dyn FnMut(PTy, &mut PortableTys<'g>) -> Result<Option<ItemKey>, E>,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Result<bool, NeedsDropError<E>> {
     let malformed = |what: &'static str| move |_: CheckError| NeedsDropError::Malformed { what };
-    let mut todo = scratch_vec(CapVec::<PTy>::new(), scratch);
-    let mut seen: crate::instance::PtyMap<(), Alloc<'_>> = crate::instance::PtyMap::new_in(scratch);
-    let mut args = scratch_vec(CapVec::<PTy>::new(), scratch);
+    let mut todo = CapVec::<PTy>::new();
+    let mut seen: crate::instance::PtyMap<(), alloc::alloc::Global> = crate::instance::PtyMap::new_in(scratch);
+    let mut args = CapVec::<PTy>::new();
     {  todo.push(ty); }
     while let Some(t) = todo.pop() {
         if seen.get(t).is_some() {

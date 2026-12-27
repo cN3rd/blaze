@@ -9,7 +9,7 @@
 //! - a match guard with `let` links (core's `dec2flt`: `None if let Some(v) = .. =>`).
 
 use super::{
-    Alloc, Arm, BinOp, BindAnn, BodyBuf, Expr, ExprId, IntSuffix, Intrinsic, ItemKey, List, Lit, Mutbl, Name,
+    Arm, BinOp, BindAnn, BodyBuf, Expr, ExprId, IntSuffix, Intrinsic, ItemKey, List, Lit, Mutbl, Name,
     PNode, Pat, PatId, PortableTys, SU32, Stmt, TestWorld, U32, U8, USIZE, UintTy, build, build_instance, one,
 };
 #[cfg(target_arch = "aarch64")]
@@ -215,7 +215,7 @@ fn an_overloaded_dereference_of_an_unsized_self_passes_the_wide_pointer() {
     let p_e = c.local(p);
     let body = c.call("transmute", &[p_e]);
     let croot = c.block(&[], Some(body));
-    let mut g = PortableTys::new_in(Alloc::global());
+    let mut g = PortableTys::new_in();
     let deref_built = build_instance(&w, &c, BYTES_DEREF, croot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
 
     let mut b = BodyBuf::new();

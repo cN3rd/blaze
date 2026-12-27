@@ -40,7 +40,6 @@ use std::{println, thread_local};
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv, RefKind, SlotKind};
 use blaze_lir::{Builder, Flags, Full, Ty};
-use blaze_own::Alloc;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
     BinOp, BodyView, Capture, Def, Expr, ExprId, InferCtx, ItemKey, LangItem, List, Mutbl, Name, Needs, Outcome, PNode, PTy, PTys, PatId,
@@ -621,8 +620,8 @@ fn run(w: &World, progs: &[Prog<'_>], script: Script) -> Ran {
 /// (coroutines_emit/state_names.rs); a build refused is the error.
 fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_names::Laid>) -> Result<Ran, BuildError> {
     let check = |view: &BodyView<'_>| {
-        let mut ty = InferCtx::new_in(Alloc::global());
-        let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(Alloc::global()), Alloc::global()) {
+        let mut ty = InferCtx::new_in(alloc::alloc::Global);
+        let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),
             Err(error) => panic!("the check failed: {error:?}"),
@@ -634,9 +633,9 @@ fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_n
     let checked: StdVec<_> = views.iter().map(|view| check(view)).collect();
     let mut execs: StdVec<blaze_typeck::CheckedExecBody<'_>> = StdVec::with_capacity(views.len());
     for (view, facts) in views.iter().zip(checked.iter()) {
-        execs.push(crate::exec_body(view, facts, Alloc::global())?);
+        execs.push(crate::exec_body(view, facts, alloc::alloc::Global)?);
     }
-    let mut table = PortableTys::new_in(Alloc::global());
+    let mut table = PortableTys::new_in();
     let mut rows = StdVec::new();
     for (i, p) in progs.iter().enumerate() {
         let Some(s) = w.fx.sig_of(p.item) else {
@@ -651,7 +650,7 @@ fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_n
         let root = blocks.remove(root_at);
         blocks.insert(0, root);
         for &(ordinal, _) in blocks.iter() {
-            let (env, output) = crate::coroutine_facts(&execs[i], ordinal, s.parent_count + s.own_count, &mut table, Alloc::global())
+            let (env, output) = crate::coroutine_facts(&execs[i], ordinal, s.parent_count + s.own_count, &mut table, alloc::alloc::Global)
                 .unwrap_or_else(|e| panic!("coroutine {ordinal}'s facts: {e}"));
             rows.push((p.item, ordinal, env, output));
         }
@@ -661,7 +660,7 @@ fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_n
         w, progs, rows: &rows, table: table.view(), states: &states,
         panic: crate::Panic::Abort, extra_lang_fn: &|_| None,
     });
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let none = fixture_ok(ground.intern_list(&[]), "the empty list");
     let u64g = fixture_ok(ground.intern(PNode::Uint(UintTy::U64)), "u64");
 
@@ -670,7 +669,7 @@ fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_n
     let poll_u64 = fixture_ok(ground.intern(PNode::Adt(w.poll, poll_args)), "`Poll<u64>`");
     let mut ls = Layouts::new_in(Global);
     let id = ls
-        .of(poll_u64, &mut LayoutCx { ground: &mut ground, facts: &adts, scratch: Alloc::global() })
+        .of(poll_u64, &mut LayoutCx { ground: &mut ground, facts: &adts, scratch: alloc::alloc::Global })
         .unwrap_or_else(|e| panic!("`Poll<u64>` has no layout: {e}"));
     let Some(ready) = ls.tag_write(id, 0) else {
         panic!("`Poll<u64>` stores a tag for `Ready`");
@@ -705,7 +704,7 @@ fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_n
         let mut nested: StdVec<(u32, ExprId)> = crate::coroutines_in(&execs[i]).filter(|c| c.1 != p.root).collect();
         nested.sort_by_key(|c| c.1.0);
         for &(inner, _) in nested.iter() {
-            let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+            let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
             let co = crate::build_coroutine(&views[i], &checked[i], inner, &mut subst, &adts, None, Global)?;
             states.borrow_mut().push((p.item, inner, co.state));
             let ty = crate::coroutine_identity(&mut ground, p.item, inner, none).unwrap_or_else(|e| panic!("the nested coroutine's type: {e}"));
@@ -714,13 +713,13 @@ fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_n
             bodies.push((w.poll_fn, at, co.poll));
             bodies.push((w.dip, at, co.drop));
         }
-        let mut reference_ground = fixture_ok(ground.fork_in(Alloc::global()), "coroutine ground");
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+        let mut reference_ground = fixture_ok(ground.fork_in(alloc::alloc::Global), "coroutine ground");
+        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
         let plan = laid.filter(|_| i + 1 == progs.len()).map(state_names::Laid::plan);
         crate::lowering_counts::reset();
         let co = crate::build_coroutine(&views[i], &checked[i], ordinal, &mut subst, &adts, plan, Global)?;
         super::direct_lir::assert_direct();
-        let mut subst = Subst { args: &[], ground: &mut reference_ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[], ground: &mut reference_ground, scratch: alloc::alloc::Global };
         let reference = fixture_ok(
             crate::coroutine::build_ready(
                 &execs[i], p.root, ordinal, &mut subst, &adts, plan, Global,
@@ -741,7 +740,7 @@ fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_n
         let Some(sig) = w.fx.sig_of(p.item) else {
             panic!("the fn's signature");
         };
-        let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
         let made = crate::build(&views[i], &checked[i], &sig, &mut subst, &adts, Global).unwrap_or_else(|e| panic!("the build of {:?} failed: {e}", p.item));
         driven = Some((p.item, at, co.state));
         bodies.push((w.resume, at, co.resume));
@@ -782,13 +781,13 @@ fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_n
             let Some(sig) = w.fx.sig_of(w.dip) else {
                 panic!("`drop_in_place`'s signature");
             };
-            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: Alloc::global() };
+            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: alloc::alloc::Global };
             crate::build_drop_glue(&gview, &gchecked, &sig, &mut subst, &adts, Global).unwrap_or_else(|e| panic!("the glue at {gargs:?} failed: {e}"))
         } else if item == w.into_future_fn {
             let Some(sig) = w.fx.sig_of(w.identity) else {
                 panic!("`identity`'s signature");
             };
-            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: Alloc::global() };
+            let mut subst = Subst { args: &gargs, ground: &mut ground, scratch: alloc::alloc::Global };
             crate::build(&iview, &ichecked, &sig, &mut subst, &adts, Global).unwrap_or_else(|e| panic!("`into_future` at {gargs:?} failed: {e}"))
         } else {
             // A host fn.

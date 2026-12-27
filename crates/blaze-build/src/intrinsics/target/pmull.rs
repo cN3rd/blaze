@@ -95,7 +95,6 @@ pub fn build_pmull8<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>, lhs
 #[cfg(test)]
 mod tests {
     use blaze_lir::builder::{Param, Variadic};
-    use blaze_own::testing::TestHeap;
     use blaze_lir::eval::{Outcome, Val, run_in};
     use blaze_lir::func::{BlockKind, Conv, Func};
     use blaze_lir::{Builder, Full, Ty};
@@ -126,7 +125,7 @@ mod tests {
     }
 
     fn run_pmull64_lir(a: u64, b_val: u64) -> u128 {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64), Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -135,11 +134,11 @@ mod tests {
         let vb = b.iconst(Ty::I64, u128::from(b_val));
         let (lo, hi) = build_pmull64(&mut b, va, vb);
         b.ret(&[lo, hi]);
-        let func: Func<TestHeap> = match b.finish_checked() {
+        let func: Func<alloc::alloc::Global> = match b.finish_checked() {
             Ok(value) => value,
             Err(err) => panic!("{}: {err:?}", "valid pmull64 LIR"),
         };
-        let outcome = match run_in(func.view(), &[], 1_000_000, TestHeap) {
+        let outcome = match run_in(func.view(), &[], 1_000_000, alloc::alloc::Global) {
             Ok(outcome) => outcome,
             Err(err) => panic!("{}: {err:?}", "LIR eval"),
         };
@@ -161,7 +160,7 @@ mod tests {
     }
 
     fn run_pmull8_lir(a: u8, b_val: u8) -> u16 {
-        let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);
+        let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I16)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -170,11 +169,11 @@ mod tests {
         let vb = b.iconst(Ty::I8, u128::from(b_val));
         let res = build_pmull8(&mut b, va, vb);
         b.ret(&[res]);
-        let func: Func<TestHeap> = match b.finish_checked() {
+        let func: Func<alloc::alloc::Global> = match b.finish_checked() {
             Ok(value) => value,
             Err(err) => panic!("{}: {err:?}", "valid pmull8 LIR"),
         };
-        let outcome = match run_in(func.view(), &[], 1_000_000, TestHeap) {
+        let outcome = match run_in(func.view(), &[], 1_000_000, alloc::alloc::Global) {
             Ok(outcome) => outcome,
             Err(err) => panic!("{}: {err:?}", "LIR eval"),
         };

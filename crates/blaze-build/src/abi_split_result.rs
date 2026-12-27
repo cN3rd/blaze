@@ -14,13 +14,11 @@
 //! discriminants or a reserved value inside the payload. Copying it installs its own
 //! niche scalar. Never overwrite that scalar with the wire tag.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_lir::builder::{MemAttrs, Param, Sink};
 use blaze_lir::func::SlotKind;
 use blaze_lir::{BlockKind, Builder, Flags, IntCond, Op, Ty, Value};
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec as CapVec;
 use blaze_typeck::{AdtKind, CtorKind, Name, PNode, PTy, Variant};
 
@@ -140,7 +138,7 @@ fn hot_field<A: Allocator + Copy>(
         if !plain {
             return Ok(false);
         }
-        let mut children = crate::guarded::scratch(CapVec::new(), cx.scratch);
+        let mut children = CapVec::new();
         ({  layouts.field_types(ty, cx, &mut children) }).map_err(crate::shims::layout_error)?;
         if children.len() != (len as usize) {
             return Ok(false);
@@ -210,17 +208,16 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
         };
         let malformed = || BuildError::Malformed { what: "invalid split enum layout" };
         let tag_offset = i32::try_from(tag_offset).map_err(|_| malformed())?;
-        let mut types = crate::guarded::scratch(CapVec::new(), cx.scratch);
+        let mut types = CapVec::new();
         ({  layouts.field_types(result, cx, &mut types) }).map_err(crate::shims::layout_error)?;
         let owner = layouts.alloc();
-        let erased = blaze_own::Erased::new(&owner);
-        let arena = erased.handle();
+        let arena = alloc::alloc::Global;
         let mut arms = { 
-            crate::guarded::scratch(CapVec::with_capacity(adt.variants.len()), arena)
+            CapVec::with_capacity(adt.variants.len())
         };
         let mut lanes = [None; 2];
         // The byte budget does not bound the depth of nested one-field wrappers.
-        let mut pending = crate::guarded::scratch(CapVec::new(), cx.scratch);
+        let mut pending = CapVec::new();
         let mut max_hot = 0;
         let mut cold_size = 0;
         let mut cold_align = 0;
@@ -501,7 +498,6 @@ impl<P: Allocator> SplitColdVariantPlan<P> {
 // leaving the original statement and place numbers intact for DropAnalysis.
 // Only the verified overlay is fed to the normal Stage B emitter.
 use blaze_lir::func::Ext;
-use blaze_own::Alloc;
 use blaze_typeck::typed_body::{
     AirTy, Block, BlockDecl, Callee, CalleeId, Local, LocalDecl, LocalKind, LoweringView,
     Operand, Place, PlaceId, PortableTy, PortableTys, Proj, Range, Statement, StmtKind,
@@ -718,7 +714,7 @@ fn extend_types<P: Allocator>(
 }
 
 pub(crate) fn lower<R, P: Allocator>(
-    body: VerifiedLowering<'_>, plan: SplitColdVariantPlan<P>, boundary: Boundary, scratch: Alloc<'_>,
+    body: VerifiedLowering<'_>, plan: SplitColdVariantPlan<P>, boundary: Boundary, scratch: alloc::alloc::Global,
     emit: impl FnOnce(VerifiedLowering<'_>, Transport<P>, Option<(PlaceId, PlaceId)>) -> Result<R, BuildError>,
 ) -> Result<R, BuildError> {
     if plan.returns().len() > 2 {
@@ -729,15 +725,15 @@ pub(crate) fn lower<R, P: Allocator>(
     let original_locals = air_column_start(view.locals.len(), if call { 4 } else { 2 })?;
     let original_places = air_column_start(view.places.len(), if call { 5 } else { 3 })?;
     let original_operands = air_column_start(view.operands.len(), 2)?;
-    let mut tys = crate::guarded::guard(PortableTys::new(), scratch);
-    let transport = {  extend_types(view, &mut tys.0, plan, boundary) }?;
+    let mut tys = PortableTys::new();
+    let transport = {  extend_types(view, &mut tys, plan, boundary) }?;
     let Transport { pointer, wire, operation, .. } = transport;
-    let mut locals = crate::guarded::scratch(CapVec::new(), scratch);
-    let mut places = crate::guarded::scratch(CapVec::new(), scratch);
-    let mut blocks = crate::guarded::scratch(CapVec::new(), scratch);
-    let mut statements = crate::guarded::scratch(CapVec::new(), scratch);
-    let mut operands = crate::guarded::scratch(CapVec::new(), scratch);
-    let mut callees = crate::guarded::scratch(CapVec::new(), scratch);
+    let mut locals = CapVec::new();
+    let mut places = CapVec::new();
+    let mut blocks = CapVec::new();
+    let mut statements = CapVec::new();
+    let mut operands = CapVec::new();
+    let mut callees = CapVec::new();
     { 
         places.extend_from_slice(view.places);
         blocks.extend_from_slice(view.blocks);
@@ -883,7 +879,7 @@ pub(crate) fn lower<R, P: Allocator>(
     // index. Its type reference never enters the function reference table.
     {  callees.push(Callee::Intrinsic { item, args }); }
     let overlay = LoweringView {
-        tys: tys.0.view(), locals: &locals, places: &places, blocks: &blocks,
+        tys: tys.view(), locals: &locals, places: &places, blocks: &blocks,
         statements: &statements, stmt_order: None, operands: &operands, callees: &callees, ..view
     };
     let verified = verify_lowering_in(overlay).map_err(BuildError::AirBody)?;
@@ -893,7 +889,7 @@ pub(crate) fn lower<R, P: Allocator>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Abi, AdtKind, Alloc, Block, BlockDecl, BlockKind, Builder, Callee, CalleeId,
+        Abi, AdtKind, Block, BlockDecl, BlockKind, Builder, Callee, CalleeId,
         ColdVariantReason, Flags, Instance, IntCond, LayoutArch, LayoutCx, Layouts, Local, LocalKind,
         MONO_OUTLINE_ITEM, MemAttrs, Name, Op, Operand, PNode, PTy, Param, PlaceId, PortableTy,
         PortableTys, Range, SlotKind, SplitColdVariantAbi, SplitColdVariantPlan, Statement, StmtKind,
@@ -949,9 +945,9 @@ mod tests {
 
     fn plan(
         abi: SplitColdVariantAbi, world: &World, g: &mut G, result: PTy,
-    ) -> Option<SplitColdVariantPlan<Alloc<'static>>> {
+    ) -> Option<SplitColdVariantPlan<alloc::alloc::Global>> {
         let entry = outline(g);
-        let scratch = Alloc::global();
+        let scratch = alloc::alloc::Global;
         let mut cx = LayoutCx { ground: &mut g.t, facts: world, scratch };
         let arch = match abi {
             SplitColdVariantAbi::NativePair => LayoutArch::Other,
@@ -974,7 +970,7 @@ mod tests {
         let result = g.adt(key, &[byte, large]);
         let entry = outline(&mut g);
         let native = SplitColdVariantAbi::NativePair;
-        let scratch = Alloc::global();
+        let scratch = alloc::alloc::Global;
         let mut layouts = Layouts::new_in(scratch);
         let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch };
         assert_eq!(Abi::from_typeck(blaze_typeck::Abi::System), Some((Abi::C, true)));
@@ -1122,8 +1118,8 @@ mod tests {
         round_trip(&niche, 1);
     }
 
-    fn verify_leaf(p: &SplitColdVariantPlan<Alloc<'static>>, copies: usize) {
-        let mut b: Builder<Alloc<'_>> = Builder::new_in(64, Alloc::global());
+    fn verify_leaf(p: &SplitColdVariantPlan<alloc::alloc::Global>, copies: usize) {
+        let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc::alloc::Global);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR); 2], p.returns());
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1196,10 +1192,10 @@ mod tests {
         }
     }
 
-    fn round_trip(p: &SplitColdVariantPlan<Alloc<'static>>, copies: usize) {
-        let alloc = Alloc::global();
+    fn round_trip(p: &SplitColdVariantPlan<alloc::alloc::Global>, copies: usize) {
+        let alloc = alloc::alloc::Global;
         let params = [Param::of(Ty::PTR), Param::of(Ty::PTR)];
-        let mut b: Builder<Alloc<'_>> = Builder::new_in(64, alloc);
+        let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &params, p.returns());
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1215,7 +1211,7 @@ mod tests {
 
         for arm in p.arms.iter() {
             let cold = arm.coldness != VariantColdness::Hot;
-            let mut b: Builder<Alloc<'_>> = Builder::new_in(64, alloc);
+            let mut b: Builder<alloc::alloc::Global> = Builder::new_in(64, alloc);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I8)]);
             b.set_signature(sig);
             let call_sig = b.sig(Conv::C, Variadic::No, &params, p.returns());
@@ -1308,8 +1304,8 @@ mod tests {
     fn stage(
         facts: &World, g: &mut G, key: ItemKey, entry: Instance, caller: bool, zst: bool,
         hot_index: u32,
-    ) -> VerifiedFunc<Alloc<'static>> {
-        let alloc = Alloc::global();
+    ) -> VerifiedFunc<alloc::alloc::Global> {
+        let alloc = alloc::alloc::Global;
         {
             let mut tys = PortableTys::new();
             let byte = tys.push(PortableTy::U8);
@@ -1377,12 +1373,12 @@ mod tests {
                 });
             }
             let owner = Instance { item: OWNER, args: List::EMPTY };
-            let air = crate::guarded::guard(LoweredAir {
+            let air = LoweredAir {
                 body: body.finish(), owner: OWNER, entry: Some(if caller { owner } else { entry }),
                 using_caps: UsingCapList::EMPTY, refs, callees, ground_types,
-            }, alloc);
+            };
             let mut subst = Subst { args: &[], ground: &mut g.t, scratch: alloc };
-            let stage = match crate::build_air_stage_b(&air.0, &mut subst, facts, None, alloc, alloc) {
+            let stage = match crate::build_air_stage_b(&air, &mut subst, facts, None, alloc, alloc) {
                 Ok(stage) => stage,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };

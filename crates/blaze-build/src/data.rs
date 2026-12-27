@@ -28,13 +28,11 @@
 //! The image is one writable block: immutable statics in read-only pages is a later hardening,
 //! not a meaning (writing an immutable static is UB already).
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::AllocFailure;
-use blaze_own::Erased;
+use alloc::collections::TryReserveError;
 use alloc::vec::Vec as CapVec;
 use blaze_typeck::ItemKey;
 
@@ -80,7 +78,7 @@ pub struct DataRecord<A: Allocator> {
 }
 
 /// A record or an image that breaks the form, named.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DataError {
     /// A record with no allocation.
     Empty,
@@ -97,7 +95,7 @@ pub enum DataError {
     Twice { static_: ItemKey },
     /// The image passed 4 GiB.
     TooLarge,
-    Memory(AllocFailure),
+    Memory(TryReserveError),
     /// Placement found no address for a fn instance a static points to.
     NoFn { key: InstanceKey },
     /// Invalid placement, address range or relocation metadata.
@@ -208,7 +206,7 @@ pub trait DataRead {
             if alloc.align > MOST_ALIGN {
                 return Err(DataError::Align { alloc: a });
             }
-            let len = blaze_own::blaze_int::Cast::<usize, u64>::widen(alloc.bytes.len());
+            let len = (alloc.bytes.len() as u64);
             let mut next = 0u64;
             for (r, reloc) in alloc.relocs.iter().enumerate() {
                 let at = u64::from(reloc.offset);
@@ -271,11 +269,10 @@ pub struct StaticImage<A: Allocator> {
 impl<A: Allocator + Copy> StaticImage<A> {
     /// Lays out `statics` (each a static item and its checked record).
     pub fn new<B: Allocator>(statics: &[(ItemKey, &DataRecord<B>)], alloc: A) -> Result<StaticImage<A>, DataError> {
-        let erased = Erased::new(alloc);
-        let scratch = erased.handle();
-        let mut order = crate::guarded::scratch(CapVec::new(), scratch);
+        let scratch = alloc::alloc::Global;
+        let mut order = CapVec::new();
         { 
-            order.try_reserve_exact(statics.len()).map_err(blaze_own::AllocFailure::from).map_err(DataError::Memory)?;
+            order.try_reserve_exact(statics.len()).map_err(DataError::Memory)?;
             for row in statics {
                 order.push(row);
             }
@@ -288,7 +285,7 @@ impl<A: Allocator + Copy> StaticImage<A> {
         }
         // Pass 1: every allocation's offset; the statics' roots.
         // Keep offsets contiguous in record order. Pass 2 consumes one slice per record.
-        let mut at_of = crate::guarded::scratch(CapVec::new(), scratch);
+        let mut at_of = CapVec::new();
         let mut roots: Vec<(ItemKey, u32), A> = Vec::with_capacity_in(statics.len(), alloc);
         let mut end = 0u64;
         let mut align = 0u8;
@@ -314,17 +311,15 @@ impl<A: Allocator + Copy> StaticImage<A> {
             roots.push((key, *at_of.get(first).ok_or(DataError::Empty)?));
         }
         let root_of = |key: ItemKey| {
-            let missing = DataError::NoStatic { static_: key };
-            let k = roots.binary_search_by_key(&key, |r| r.0).map_err(|_| missing)?;
-            roots.get(k).map(|r| r.1).ok_or(missing)
+            let missing = || DataError::NoStatic { static_: key };
+            let k = roots.binary_search_by_key(&key, |r| r.0).map_err(|_| missing())?;
+            roots.get(k).map(|r| r.1).ok_or_else(missing)
         };
         // Pass 2: the bytes and the relocations.
         let len = usize::try_from(end).map_err(|_| DataError::TooLarge)?;
         let mut bytes = Vec::new_in(alloc);
-        let layout = core::alloc::Layout::array::<u8>(len).map_err(|_| DataError::TooLarge)?;
-        bytes.try_reserve_exact(len).map_err(|_| DataError::Memory(AllocFailure::Refused {
-            what: "static image bytes", layout,
-        }))?;
+        core::alloc::Layout::array::<u8>(len).map_err(|_| DataError::TooLarge)?;
+        bytes.try_reserve_exact(len).map_err(DataError::Memory)?;
         bytes.resize(len, 0);
         let mut relocs = Vec::new_in(alloc);
         let mut remaining = at_of.as_slice();
@@ -417,17 +412,16 @@ impl<A: Allocator + Copy> StaticImage<A> {
 #[cfg(test)]
 mod tests {
     use blaze_ids::ContentId;
-    use blaze_own::testing::TestHeap;
     use blaze_typeck::ItemKey;
 
     use super::{DataAlloc, DataError, DataRead, DataRecord, DataReloc, DataTarget, StaticImage};
     use crate::InstanceKey;
 
-    fn alloc(bytes: &[u8], align: u8, relocs: &[DataReloc]) -> DataAlloc<TestHeap> {
+    fn alloc(bytes: &[u8], align: u8, relocs: &[DataReloc]) -> DataAlloc<alloc::alloc::Global> {
         DataAlloc { bytes: bytes.to_vec(), align, mutable: false, relocs: relocs.to_vec() }
     }
 
-    fn record(allocs: Vec<DataAlloc<TestHeap>>) -> DataRecord<TestHeap> {
+    fn record(allocs: Vec<DataAlloc<alloc::alloc::Global>>) -> DataRecord<alloc::alloc::Global> {
         let mut v = Vec::new();
         v.extend(allocs);
         DataRecord { allocs: v }
@@ -449,7 +443,7 @@ mod tests {
         let rf = record(vec![alloc(&[0; 8], 3, &[DataReloc { offset: 0, target: DataTarget::Fn(key) }])]);
         let vkey = crate::vtable::VtableKey(ContentId::of("test vtable", b"v"));
         let rd = record(vec![alloc(&[0; 16], 3, &[DataReloc { offset: 0, target: DataTarget::Static(a) }, DataReloc { offset: 8, target: DataTarget::Vtable(vkey) }])]);
-        let image = match StaticImage::new(&[(a, &ra), (b, &rb), (f, &rf), (d, &rd)], TestHeap) {
+        let image = match StaticImage::new(&[(a, &ra), (b, &rb), (f, &rf), (d, &rd)], alloc::alloc::Global) {
             Ok(image) => image,
             Err(err) => panic!("lays out: {err:?}"),
         };
@@ -481,7 +475,7 @@ mod tests {
             alloc(&[0; 8], 0, &[DataReloc { offset: 0, target: DataTarget::Local(1) }]),
             alloc(&[], 0, &[]),
         ]);
-        let mut image = match StaticImage::new(&[(ItemKey(1), &r)], TestHeap) {
+        let mut image = match StaticImage::new(&[(ItemKey(1), &r)], alloc::alloc::Global) {
             Ok(image) => image,
             Err(err) => panic!("static image layout failed: {err:?}"),
         };
@@ -489,7 +483,7 @@ mod tests {
         let base = u64::MAX - 8;
         assert_eq!(image.fill(base, &mut out, |_| None, |_| None), Ok(()));
         assert_eq!(out, u64::MAX.to_le_bytes());
-        let refused = |image: &StaticImage<TestHeap>, base| {
+        let refused = |image: &StaticImage<alloc::alloc::Global>, base| {
             let mut out = [42; 8];
             assert_eq!(image.fill(base, &mut out, |_| None, |_| None), Err(DataError::Placement));
             assert_eq!(out, [42; 8]);
@@ -518,9 +512,9 @@ mod tests {
         let r = record(vec![alloc(&[0; 8], 0, &[DataReloc { offset: 0, target: DataTarget::Local(5) }])]);
         assert_eq!(r.check(), Err(DataError::Local { alloc: 0, target: 5 }));
         let r = record(vec![alloc(&[0; 8], 0, &[DataReloc { offset: 0, target: DataTarget::Static(ItemKey(9)) }])]);
-        assert!(matches!(StaticImage::new(&[(ItemKey(1), &r)], TestHeap), Err(DataError::NoStatic { .. })));
-        let lit = DataRecord::literal(b"x", TestHeap);
-        assert!(matches!(StaticImage::new(&[(ItemKey(1), &lit), (ItemKey(1), &lit)], TestHeap), Err(DataError::Twice { .. })));
+        assert!(matches!(StaticImage::new(&[(ItemKey(1), &r)], alloc::alloc::Global), Err(DataError::NoStatic { .. })));
+        let lit = DataRecord::literal(b"x", alloc::alloc::Global);
+        assert!(matches!(StaticImage::new(&[(ItemKey(1), &lit), (ItemKey(1), &lit)], alloc::alloc::Global), Err(DataError::Twice { .. })));
     }
 
     #[test]

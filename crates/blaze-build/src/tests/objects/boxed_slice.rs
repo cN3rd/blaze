@@ -27,7 +27,6 @@
 use alloc::alloc::Global;
 use alloc::vec::Vec as StdVec;
 
-use blaze_own::Alloc;
 use blaze_typeck::fixture::Bb;
 use blaze_typeck::{ItemKey, List, PNode, PTy, PortableTys};
 
@@ -49,9 +48,9 @@ extern "C" fn host_mk_as(out: *mut [u64; 2]) {
         p.write(4);
         p.add(1).write(5);
         p.add(2).write(6);
-        out.write([blaze_own::blaze_int::Cast::<usize, u64>::widen(p.expose_provenance()), 3]);
+        out.write([(p.expose_provenance() as u64), 3]);
     }
-    LIVE.with(|l| l.borrow_mut().push((blaze_own::blaze_int::Cast::<usize, u64>::widen(p.expose_provenance()), 24)));
+    LIVE.with(|l| l.borrow_mut().push(((p.expose_provenance() as u64), 24)));
 }
 
 /// `fn mk_s() -> Box<str>`: "abc" in one 8-byte host allocation, length 3.
@@ -59,7 +58,7 @@ extern "C" fn host_mk_as(out: *mut [u64; 2]) {
 extern "C" fn host_mk_s(out: *mut [u64; 2]) {
     let data = super::host_alloc(u64::from_le_bytes(*b"abc\0\0\0\0\0"));
     // SAFETY: `out` is the caller's result slot of two words.
-    unsafe { out.write([blaze_own::blaze_int::Cast::<usize, u64>::widen(data.expose_provenance()), 3]) };
+    unsafe { out.write([(data.expose_provenance() as u64), 3]) };
 }
 
 /// objects.rs's world with `mk_as` and `mk_s` (the module doc), and A's ground key.
@@ -91,7 +90,7 @@ fn world_slices() -> (World, PTy) {
 fn a_boxed_slice_drops_its_elements_then_frees() {
     let (w, a) = world_slices();
     let bx = &w.boxes;
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let full = "the ground table is full";
     let ga = ground_of(&w.fx, &mut ground, a);
     let Ok(slice_a) = ground.intern(PNode::Slice(ga)) else { panic!("{full}") };

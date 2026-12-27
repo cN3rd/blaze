@@ -4,7 +4,7 @@ use core::alloc::Allocator;
 
 use super::{
     BuildError, CallCheckKind, CapVec, DropAction, DropRefusal, Lower, Mutbl, Operand, OriginRegion, PNode, PTy, PlaceId,
-    Proj, PtyMap, RefTarget, WRONG_ALLOC_DROP, WrongAllocatorDrop, ix, malformed, scratch,
+    Proj, PtyMap, RefTarget, WRONG_ALLOC_DROP, WrongAllocatorDrop, ix, malformed,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,7 +27,7 @@ fn is_deref(proj: Proj) -> bool {
     }
 }
 
-impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
     pub(super) fn is_reference(&self, place: PlaceId) -> Result<bool, BuildError> {
         Ok(matches!(self.node(self.place_row(place)?.ty)?, PNode::Ref(..) | PNode::Ptr(..)))
     }
@@ -52,7 +52,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         if self.is_reference(place)? && self.invalidation_root(place)? != place {
             return Ok(Some(RefTarget::Ambiguous));
         }
-        Ok(self.work.0.referents.get(place.index()).copied().flatten())
+        Ok(self.work.referents.get(place.index()).copied().flatten())
     }
 
     pub(super) fn set_referent(&mut self, place: PlaceId, target: RefTarget) -> Result<(), BuildError> {
@@ -64,9 +64,9 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         } else if self.control_depth == 0 {
             target
         } else {
-            self.work.0.referents.get(place.index()).copied().flatten().map_or(target, |old| old.join(target))
+            self.work.referents.get(place.index()).copied().flatten().map_or(target, |old| old.join(target))
         };
-        let refs = &mut self.work.0.referents;
+        let refs = &mut self.work.referents;
         if refs.len() <= place.index() {
             let len = place.index().checked_add(1).ok_or(malformed("an AIR referent index overflow"))?;
             { 
@@ -117,7 +117,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         &mut self, ty: PTy, query: TypeQuery,
         mut check_leaf: impl FnMut(&mut Self, PTy) -> Result<bool, BuildError>,
     ) -> Result<bool, BuildError> {
-        let mut pending = scratch(CapVec::new(), self.air.1);
+        let mut pending = CapVec::new();
         let mut seen = PtyMap::new_in(self.backing);
         let mut current = Some((ty, query, 0u32));
         let mut remaining = crate::drop_facts::SEEN_CAP;
@@ -234,7 +234,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
 
     pub(super) fn invalidate_all_referents(&mut self) -> bool {
         let mut changed = false;
-        for target in self.work.0.referents.as_mut_slice().iter_mut().flatten() {
+        for target in self.work.referents.as_mut_slice().iter_mut().flatten() {
             changed |= *target != RefTarget::Ambiguous;
             *target = RefTarget::Ambiguous;
         }
@@ -244,15 +244,15 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     fn invalidate_reference_fields(&mut self, owner: PlaceId) -> Result<(), BuildError> {
         let owner = self.invalidation_root(owner)?;
         let root = self.root_place(self.place_row(owner)?.local)?;
-        let mut next = self.work.0.reference_fields.get(root.index()).copied().flatten();
+        let mut next = self.work.reference_fields.get(root.index()).copied().flatten();
         while let Some(field) = next {
-            next = *self.work.0.reference_fields.get(field.index()).ok_or(malformed("an AIR reference field"))?;
+            next = *self.work.reference_fields.get(field.index()).ok_or(malformed("an AIR reference field"))?;
             let mut parent = self.place_row(field)?.parent;
             while let Some(base) = parent {
                 if base == owner {
                     // Every reference projection is registered when interned.
                     // Clear directly so an indexed field cannot restart this walk.
-                    let slot = self.work.0.referents.get_mut(field.index())
+                    let slot = self.work.referents.get_mut(field.index())
                         .ok_or(malformed("a missing AIR reference field target"))?;
                     *slot = Some(RefTarget::Ambiguous);
                     break;
@@ -283,7 +283,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     fn invalidate_writable_provider(
         &mut self, arg: Operand, ty: super::AirTy, verified_receiver: bool,
     ) -> Result<(), BuildError> {
-        if self.work.0.provider_regions.is_empty() {
+        if self.work.provider_regions.is_empty() {
             return Ok(());
         }
         let mut root = self.ground_row(ty)?;
@@ -313,10 +313,10 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         self.walk_types(root, TypeQuery::ProviderRef, |this, field| {
             if this.is_alloc_provider(field)? {
                 writable = true;
-                if this.work.0.alloc_scopes.is_empty() {
+                if this.work.alloc_scopes.is_empty() {
                     return Ok(true);
                 }
-                for scope in this.work.0.alloc_scopes.iter() {
+                for scope in this.work.alloc_scopes.iter() {
                     if field == this.ground_row(this.place_row(scope.source)?.ty)?
                         || field == this.ground_row(this.place_row(scope.place)?.ty)?
                     {
@@ -333,7 +333,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     }
 
     pub(super) fn clear_all_non_active_providers(&mut self) -> bool {
-        let work = &mut self.work.0;
+        let work = &mut self.work;
         let mut changed = false;
         for (i, region) in work.provider_regions.iter_mut().enumerate() {
             if !work.alloc_scopes.iter().any(|s| s.source.index() == i || s.place.index() == i) {
@@ -442,7 +442,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         let Some(Proj::Field(index)) = row.projection else { return Ok(owner) };
         let parent = row.parent.ok_or(malformed("a projected AIR field without a parent"))?;
         let base = self.projected_owner(parent, owner, depth + 1)?;
-        if matches!(self.work.0.scheduled.get(base.index()), Some(Some(DropAction::Fields { .. }))) {
+        if matches!(self.work.scheduled.get(base.index()), Some(Some(DropAction::Fields { .. }))) {
             return self.find_projection(base, Proj::Field(index), row.ty)
                 .ok_or(malformed("a contextual referent without its projected field"));
         }
@@ -477,12 +477,12 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
 
     pub(super) fn enclosing_contextual_ancestor(&self, mut place: PlaceId) -> Option<PlaceId> {
         loop {
-            let row = self.air.0.places.get(place.index())?;
+            let row = self.air.places.get(place.index())?;
             if is_deref(row.projection?) {
                 return None;
             }
             place = row.parent?;
-            if matches!(self.work.0.scheduled.get(place.index()),
+            if matches!(self.work.scheduled.get(place.index()),
                 Some(Some(DropAction::Context { region: Some(_), .. } | DropAction::Unresolved)))
                 || self.origin_region(place) != OriginRegion::Unwritten
             {
@@ -494,8 +494,8 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     pub(super) fn owner_origin(&self, owner: PlaceId) -> Result<OriginRegion, BuildError> {
         let local = self.place_row(owner)?.local;
         let mut origin = OriginRegion::Unwritten;
-        if let Some(Some(DropAction::Fields { start, end })) = self.work.0.scheduled.get(owner.index()) {
-            let fields = self.work.0.drop_fields.get(*start..*end)
+        if let Some(Some(DropAction::Fields { start, end })) = self.work.scheduled.get(owner.index()) {
+            let fields = self.work.drop_fields.get(*start..*end)
                 .ok_or(malformed("an AIR referent field plan"))?;
             for &(field, _) in fields {
                 origin = origin.join(self.origin_region(field), local);
@@ -506,7 +506,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         while let Some(place) = current {
             origin = origin.join(self.origin_region(place), local);
             if let Some(Some(DropAction::Context { region: Some(region), .. })) =
-                self.work.0.scheduled.get(place.index())
+                self.work.scheduled.get(place.index())
             {
                 declared = Some(*region);
             }

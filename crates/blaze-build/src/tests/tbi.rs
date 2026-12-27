@@ -6,7 +6,6 @@ use super::{
 };
 use blaze_emit::{EmitProfile, Isa, emit_opt_record_with_profile, emit_record};
 use blaze_launch_rt::exec::Executable;
-use blaze_own::Alloc;
 use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RoutinePlaces};
 use blaze_typeck::UnOp;
 
@@ -32,7 +31,7 @@ impl Names for LeafNames {
 
 fn match_arms(body: &mut BodyBuf, scrutinee: ExprId, arms: &[(PatId, ExprId)]) -> ExprId {
     let Ok(start) = u32::try_from(body.arms.0.len()) else { panic!("fixture index") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         for &(pat, value) in arms {
             body.arms.0.push(Arm { pat, guard: None, body: value });
         }
@@ -73,14 +72,14 @@ fn build_constructor(left: &str, right: &str, empty: bool) -> Built<Global> {
     let (mut world, a, b, _) = make_enum(left, right, empty);
     world.func(MAIN.0, "main", &[U64, a, b], U64);
     world.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         world.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let mut body = BodyBuf::new();
     let pick = body.bind("pick");
     let first = body.bind("first");
     let second = body.bind("second");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         body.params.0.extend_from_slice(&[pick, first, second]);
     }
     let scrutinee = body.local(pick);
@@ -111,7 +110,7 @@ fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built<Glo
     world.func(MAIN.0, "main", &[PNode::Ref(Mutbl::Not, enum_ty), ref_u32], U64);
     if compare {
         world.generic_func(6, "ptr_cmp", 1, &[PNode::Param(0), PNode::Param(0)], U8);
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             world.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::PtrGuaranteedCmp)));
         }
     }
@@ -119,7 +118,7 @@ fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built<Glo
     let mut body = BodyBuf::new();
     let result = body.bind("result");
     let expected = body.bind("expected");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         body.params.0.extend_from_slice(&[result, expected]);
     }
     let result = body.local(result);
@@ -170,7 +169,7 @@ fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built<Glo
 fn native(built: &Built<Global>, profile: Option<EmitProfile>, check: impl FnOnce(&[u8])) -> Executable {
     assert!(built.refs.is_empty());
     let func = built.func.verified();
-    let alloc = Alloc::global();
+    let alloc = alloc::alloc::Global;
     let record = match profile {
         Some(profile) => emit_opt_record_with_profile(
             func, &LeafNames, &RoutinePlaces::NONE, MACHINE, profile, &[], alloc,
@@ -231,8 +230,8 @@ fn tbi_aarch64_native_construct_match_deref_and_compare() {
             let narrow_ptr = &raw const narrow;
             let a = make(0, wide_ptr, narrow_ptr);
             let b = make(1, wide_ptr, narrow_ptr);
-            assert_eq!(a, blaze_own::blaze_int::Cast::<usize, u64>::widen(wide_ptr.addr()) & crate::layout::TBI_ADDR_MASK);
-            assert_eq!(b, (blaze_own::blaze_int::Cast::<usize, u64>::widen(narrow_ptr.addr()) & crate::layout::TBI_ADDR_MASK) | (1 << 56));
+            assert_eq!(a, (wide_ptr.addr() as u64) & crate::layout::TBI_ADDR_MASK);
+            assert_eq!(b, ((narrow_ptr.addr() as u64) & crate::layout::TBI_ADDR_MASK) | (1 << 56));
             assert_eq!(get(&raw const a, narrow_ptr), wide);
             assert_eq!(get(&raw const b, narrow_ptr), u64::from(narrow));
             assert_eq!(equal(&raw const b, narrow_ptr), 1);

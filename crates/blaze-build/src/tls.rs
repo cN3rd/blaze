@@ -49,7 +49,7 @@ pub struct SelfPointer {
 }
 
 /// Why no template.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum TlsError {
     Data(DataError),
     SelfPointer(SelfPointer),

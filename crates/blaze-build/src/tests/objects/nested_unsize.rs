@@ -29,7 +29,6 @@
 use alloc::alloc::Global;
 use alloc::vec::Vec as StdVec;
 
-use blaze_own::Alloc;
 use blaze_typeck::fixture::Bb;
 use blaze_typeck::{BinOp, CtorKind, Def, Expr, ExprId, ItemKey, PNode, PTy, PortableTys, UintTy};
 
@@ -158,14 +157,14 @@ fn run_nested(w: &World, n: &Nested, body: impl FnOnce(&mut Bb) -> (ExprId, StdV
 fn a_wrapped_box_unsizes_keeping_its_other_field() {
     let (w, n) = world_nested();
     {
-        let mut ground = PortableTys::new_in(Alloc::global());
+        let mut ground = PortableTys::new_in();
         let a = ground_of(&w.fx, &mut ground, w.boxes.concrete[0].1);
         let Ok(ex) = ground.intern(PNode::ExTrait(w.boxes.ob, blaze_typeck::List::EMPTY)) else { panic!("full") };
         let Ok(dyn_ob) = ground.dynamic(&[ex]) else { panic!("full") };
         let (wa, wd) = (g_adt(&mut ground, n.wrap, a), g_adt(&mut ground, n.wrap, dyn_ob));
         let mut ls = Layouts::new_in(Global);
         let facts = object_adts(&w, &[]);
-        let mut cx = LayoutCx { ground: &mut ground, facts: &facts, scratch: Alloc::global() };
+        let mut cx = LayoutCx { ground: &mut ground, facts: &facts, scratch: alloc::alloc::Global };
         let la = match ls.of(wa, &mut cx) {
             Ok(value) => value,
             Err(err) => panic!("Wrap<A>'s layout: {err:?}"),
@@ -249,7 +248,7 @@ fn an_outer_struct_unsizes_through_two_levels() {
 #[test]
 fn two_differing_fields_are_refused_by_name() {
     let (w, n) = world_nested();
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let mut b = Bb::new();
     let y = b.bind("y");
     // Both boxes of A: `Two(mk_a(), mk_b())` is a mismatch (`T` cannot be both A and B).

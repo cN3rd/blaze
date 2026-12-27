@@ -15,7 +15,7 @@
 //! Nothing there reads the type's size: `struct Z1;` has no bytes and has a destructor.
 
 use super::{
-    Alloc, BinOp, BodyBuf, Built, DROPPED, DROP_IN_PLACE, Expr, ExprId, FieldInit, Global, I32, ItemKey,
+    BinOp, BodyBuf, Built, DROPPED, DROP_IN_PLACE, Expr, ExprId, FieldInit, Global, I32, ItemKey,
     List, MAIN, Mutbl, Name, PNode, Pat, PortableTys, Stmt, Subst, T, test_adts, TestWorld, UNIT,
     build_instance, host_address, run_native_with,
 };
@@ -52,7 +52,7 @@ fn z_world(w: &mut TestWorld) -> [PNode; 3] {
     w.strukt(91, "Z1", &[]);
     w.strukt(92, "Z2", &[]);
     w.strukt(93, "Z3", &[]);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         w.drops.0.push((Z1, Z1_DROP));
         w.drops.0.push((Z2, Z2_DROP));
         w.drops.0.push((Z3, Z3_DROP));
@@ -73,16 +73,16 @@ fn z_lit(b: &mut BodyBuf, name: &str) -> ExprId {
 fn glue_of(w: &TestWorld, ground: &mut PortableTys<'_>, t: PNode) -> (List, Built<Global>) {
     let mut gb = BodyBuf::new();
     let p = gb.bind("to_drop");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         gb.params.0.push(p);
     }
     let groot = gb.block(&[], None);
     let view = gb.view(DROP_IN_PLACE, groot);
-    let checked = crate::tests::checked_fixture(&view, w, Alloc::global());
+    let checked = crate::tests::checked_fixture(&view, w, alloc::alloc::Global);
     let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
     let Ok(ty) = ground.intern(t) else { panic!("intern") };
     let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-    let mut subst = Subst { args: &[ty], ground: &mut *ground, scratch: Alloc::global() };
+    let mut subst = Subst { args: &[ty], ground: &mut *ground, scratch: alloc::alloc::Global };
     let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
         .unwrap_or_else(|e| panic!("{e}"));
     (args, built)
@@ -133,7 +133,7 @@ fn zero_sized_temporaries_drop_at_their_statements_end() {
         ],
         None,
     );
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let (a1, g1) = glue_of(&w, &mut ground, z1);
     let (a2, g2) = glue_of(&w, &mut ground, z2);
@@ -169,7 +169,7 @@ fn zero_sized_locals_fields_and_elements_drop_in_reverse_order() {
     let z = z_lit(&mut b, "Z3");
     let w_path = b.path("W");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: seven });
         b.field_inits.0.push(FieldInit { name: Name::of("z"), expr: z });
     }
@@ -188,7 +188,7 @@ fn zero_sized_locals_fields_and_elements_drop_in_reverse_order() {
         ],
         None,
     );
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let (a1, g1) = glue_of(&w, &mut ground, z1);
     let (a2, g2) = glue_of(&w, &mut ground, z2);

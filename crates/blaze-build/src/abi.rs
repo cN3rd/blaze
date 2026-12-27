@@ -120,7 +120,7 @@ pub(crate) fn sig_scratch<'a>(
     inputs: &[Pass],
     ptr_facts: &[u8],
     ret: Pass,
-    _alloc: blaze_own::Alloc<'a>,
+    _alloc: alloc::alloc::Global,
 ) -> (
     alloc::vec::Vec<Param>,
     alloc::vec::Vec<Param>,
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn ptr_facts_attach_to_wide_data_and_scalar_ptrs_only() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let ro_slice = ParamFactsRec::NOALIAS | ParamFactsRec::NONNULL | ParamFactsRec::READONLY;
         let mut_ref = ParamFactsRec::NOALIAS | ParamFactsRec::NONNULL;
         let inputs = [
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn hfa_sig_expands_lanes_and_guards_v7_straddle() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let rect = Pass::Hfa { ty: Ty::F64, count: 4 };
         let v3 = Pass::Hfa { ty: Ty::F32, count: 3 };
         let d = Pass::Scalar { ty: Ty::F64, ext: Ext::None, agg: false };

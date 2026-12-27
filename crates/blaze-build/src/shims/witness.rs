@@ -1,11 +1,10 @@
 //! Concrete ABI entry for a function compiled with erased value witnesses.
 
-use blaze_own::cap::VecCompat;
 use super::{
     Abi, AdtKind, Adts, Allocator, BlockKind, BuildError, Built, CapVec, Conv, Ext, Flags, FnSig,
     Instance, IntCond, ItemKey, LayoutId, MemAttrs, Op, PNode, PTy, Pass, RefKind, ShimCx, SlotKind,
     Subst, Tail, TrapKind, Ty, Value, Variadic, VtableRef, abi, ground, read_discriminant,
-    scratch_vec, shim_scratch,
+    shim_scratch,
 };
 use crate::layout::ReprAttrs;
 use blaze_lir::func::{FnAttrs, ParamKind};
@@ -78,7 +77,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
         if adt.kind != AdtKind::Enum {
             return self.witness_same_layout(concrete, erased);
         }
-        let mut erased_args = scratch_vec(CapVec::new(), self.subst.scratch);
+        let mut erased_args = CapVec::new();
         { 
             erased_args.extend_from_slice(
                 self.subst
@@ -152,7 +151,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
         let PNode::Adt(_, args) = self.node(concrete)? else {
             return Err(self.malformed("a witness enum without a concrete ADT"));
         };
-        let mut concrete_args = scratch_vec(CapVec::new(), self.subst.scratch);
+        let mut concrete_args = CapVec::new();
         { 
             concrete_args.extend_from_slice(
                 self.subst
@@ -326,7 +325,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                 what: "a non-Rust or variadic witness trampoline",
             });
         }
-        let mut erased_args = scratch_vec(CapVec::new(), self.subst.scratch);
+        let mut erased_args = CapVec::new();
         { 
             erased_args.extend_from_slice(
                 self.subst

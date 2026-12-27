@@ -37,10 +37,10 @@ impl QuadRoutines for NoRoutines {
 
 #[test]
 fn reduce_and_saturate() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let mut w = World::default();
     let vector = w.strukt(1, &[F::P(0)], SIMD);
-    let alloc = heap.alloc();
+    let alloc = alloc::alloc::Global;
     let mut g = G::new();
     let mut ls = Layouts::new_in(alloc);
     let u8_ = g.n(U8);
@@ -68,7 +68,7 @@ fn reduce_and_saturate() {
         addrs[k] = addr;
     }
     let max = {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
         let needs_drop = |_: PTy| false;
         let mut icx = IntrinsicCx { layouts: &mut ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: VaListKind::Ptr };
         // `vqsubq_u8(x, y)`
@@ -134,10 +134,10 @@ fn reduce_and_saturate() {
 /// sum `start + sum(1..=32) = 100 + 528 = 628`.
 #[test]
 fn wide_cast_and_reduce_sum() {
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let mut w = World::default();
     let vector = w.strukt(1, &[F::P(0)], SIMD);
-    let alloc = heap.alloc();
+    let alloc = alloc::alloc::Global;
     let mut g = G::new();
     let mut ls = Layouts::new_in(alloc);
     let u16_ = g.n(PNode::Uint(UintTy::U16));
@@ -161,7 +161,7 @@ fn wide_cast_and_reduce_sum() {
     }
     let init = b.iconst(Ty::I32, 100);
     let sum = {
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
         let needs_drop = |_: PTy| false;
         let mut icx = IntrinsicCx { layouts: &mut ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: VaListKind::Ptr };
         let cast_generics = [GenericArg::Ty(u16x32), GenericArg::Ty(u32x32)];

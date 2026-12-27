@@ -1,6 +1,5 @@
 //! The one-shot .do ABI over the same checked AIR as a regular body.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use crate::abi::air_column_start;
@@ -10,10 +9,6 @@ use blaze_typeck::typed_body::{
     Operand, Place, PlaceId, PortableTy, Proj, Range, Span, Statement, StmtKind, Unwind, Value,
 };
 use blaze_lir::coroutine_machine::MachineShape;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::Erased;
-use blaze_own::LinearGuard;
 use alloc::vec::Vec as CapVec;
 #[cfg(test)]
 use alloc::vec::Vec;
@@ -35,8 +30,7 @@ pub fn build_do_machine_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
     grace_max_steps: u32,
     alloc: A,
 ) -> Result<(blaze_lir::Func<A>, MachineShape), BuildError> {
-    let erased = Erased::new(alloc);
-    let arena = erased.handle();
+    let arena = alloc::alloc::Global;
     let exec = crate::exec_body(body, checked, subst.scratch)?;
     let air = lower_checked_direct(
         &exec, sig, subst, adts, alloc, LowerEntry::Owned { source_entry: true },
@@ -67,7 +61,7 @@ pub(crate) fn prepare<A: Allocator + Copy>(
     adts: &dyn Adts,
     grace_max_steps: u32,
     backing: A,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<AirCoroutine, BuildError>
 {
     let view = air.view();
@@ -84,8 +78,8 @@ pub(crate) fn prepare<A: Allocator + Copy>(
     if view.blocks.is_empty() {
         return Err(invalid_entry());
     }
-    let mut args = crate::guarded::scratch(CapVec::new(), alloc);
-    let mut arg_types = crate::guarded::scratch(CapVec::new(), alloc);
+    let mut args = CapVec::new();
+    let mut arg_types = CapVec::new();
     for row in view.locals.get(1..).ok_or_else(invalid_entry)? {
         if !matches!(row.kind, LocalKind::Param(_)) {
             break;
@@ -452,8 +446,8 @@ fn append(
 #[cfg(test)]
 mod tests {
     use super::{
-        AirBodyBuilder, AirTy, Alloc, BlockDecl, BlockKind, BuildError, Callee, CapVec,
-        DirectAirLowering, DropWith, Instance, LinearGuard, Local, LocalKind, Mutbl, Operand,
+        AirBodyBuilder, AirTy, BlockDecl, BlockKind, BuildError, Callee, CapVec,
+        DirectAirLowering, Instance, Local, LocalKind, Mutbl, Operand,
         Place, PlaceId, PolyWitnessBound, PortableTy, Range, Span, Statement, StmtKind, Subst,
         Vec, add_witness_params, append, prepare, push_place,
     };
@@ -493,8 +487,8 @@ mod tests {
     }
 
     fn test_air(
-        unit: PTy, param: PTy, ty: PortableTy, alloc: Alloc<'_>,
-    ) -> DirectAirLowering<Alloc<'_>> {
+        unit: PTy, param: PTy, ty: PortableTy, alloc: alloc::alloc::Global,
+    ) -> DirectAirLowering<alloc::alloc::Global> {
         let mut body = AirBodyBuilder::new(blaze_typeck::typed_body::PortableTys::new());
         let mut root_places = CapVec::new();
         let mut ground_types = Vec::new();
@@ -545,8 +539,8 @@ mod tests {
         instance_args: List,
         unit: PTy,
         receiver: PTy,
-        alloc: Alloc<'_>,
-    ) -> DirectAirLowering<Alloc<'_>> {
+        alloc: alloc::alloc::Global,
+    ) -> DirectAirLowering<alloc::alloc::Global> {
         let mut air = test_air(unit, receiver, PortableTy::RawMut(AirTy(0)), alloc);
         let body = &mut air.builder;
         {
@@ -579,9 +573,9 @@ mod tests {
     fn machine_prefix_preserves_physical_rows_and_shifts_logical_facts() {
         use blaze_typeck::typed_body::{BorrowKind, LoanDecl, Subset};
 
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let mut ground = PortableTys::new_in(alloc);
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
+        let mut ground = PortableTys::new_in();
         let unit = match ground.intern(PNode::Tuple(List::EMPTY)) {
             Ok(ty) => ty,
             Err(err) => panic!("unit: {err:?}"),
@@ -634,15 +628,15 @@ mod tests {
         assert_eq!(view.places[place.index()].local, Local(4));
         assert!(air.facts.has_drop && air.facts.has_suspend && !air.facts.has_landing);
         assert_eq!(air.facts.first_suspend_span, Some(span));
-        let mut expected = crate::guarded::scratch(CapVec::new(), alloc);
+        let mut expected = CapVec::new();
         for index in 0..view.stmt_len() {
             expected.push(*view.statement_at(index));
         }
         let owned = match air.into_owned(alloc) {
-            Ok(body) => crate::guarded::guard(body, alloc),
+            Ok(body) => body,
             Err(err) => panic!("materializing AIR failed: {err:?}"),
         };
-        let verified = match owned.0.body.verify() {
+        let verified = match owned.body.verify() {
             Ok(verified) => verified,
             Err(err) => panic!("invalid owned AIR: {err:?}"),
         };
@@ -651,11 +645,11 @@ mod tests {
 
     #[test]
     fn witness_params_use_item_track_caller_without_solving_erased_receiver() {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
+        let heap = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
         let trait_key = ItemKey(101);
         let method_key = ItemKey(102);
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let unit = match ground.intern(PNode::Tuple(List::EMPTY)) {
             Ok(ty) => ty,
             Err(err) => panic!("unit: {err:?}"),
@@ -693,7 +687,7 @@ mod tests {
         assert_eq!(lowered.using_caps.witness_count(), 1);
         assert_eq!(lowered.callees[0], crate::CalleeTarget::WitnessSlot { table: 0, slot: 0 });
         assert_eq!(lowered.facts.root_places[2], Some(PlaceId(2)));
-        let mut reference_ground = match subst.ground.fork_in(alloc) {
+        let mut reference_ground = match subst.ground.fork_in() {
             Ok(ground) => ground,
             Err(err) => panic!("forking ground types failed: {err:?}"),
         };
@@ -711,11 +705,11 @@ mod tests {
         assert_eq!((counts.checked_body_lowering_visits, counts.direct_stage_b_runs), (0, 1));
         assert_eq!((counts.owned_air_materializations, counts.copied_statement_rows), (0, 0));
         let owned = match lowered.into_owned(alloc) {
-            Ok(body) => crate::guarded::guard(body, alloc),
+            Ok(body) => body,
             Err(err) => panic!("materializing AIR failed: {err:?}"),
         };
         let mut inputs = Subst { args: &subst_args, ground: &mut reference_ground, scratch: alloc };
-        let reference = match crate::build_air_stage_b(&owned.0, &mut inputs, &adts, None, alloc, alloc) {
+        let reference = match crate::build_air_stage_b(&owned, &mut inputs, &adts, None, alloc, alloc) {
             Ok(reference) => reference,
             Err(err) => panic!("reference build failed: {err:?}"),
         };

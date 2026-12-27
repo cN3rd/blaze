@@ -11,7 +11,7 @@
 //! the unwind drops them.
 
 use super::{
-    Alloc, BodyBuf, DROP_IN_PLACE, Global, H_DROP, ItemKey, List, MAIN, PNode,
+    BodyBuf, DROP_IN_PLACE, Global, H_DROP, ItemKey, List, MAIN, PNode,
     PortableTys, Stmt, String, Subst, test_adts, TestWorld, UNIT, format, g_lit, g_world,
 };
 
@@ -85,11 +85,11 @@ fn two_locals(panic: crate::Panic) -> String {
     stmts.push(Stmt::Let { pat: second, ty: None, init: Some(g2), else_: None });
     let root = b.block(&stmts, None);
     let view = b.view(MAIN, root);
-    let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
+    let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
-    let mut ground = PortableTys::new_in(Alloc::global());
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+    let mut ground = PortableTys::new_in();
+    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
     let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
         .unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
@@ -150,11 +150,11 @@ fn glue_of_p(panic: crate::Panic, own_drop: bool) -> String {
     }
     let root = b.block(&[], None);
     let view = b.view(DROP_IN_PLACE, root);
-    let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+    let mut ground = PortableTys::new_in();
     let Ok(pt) = ground.intern(PNode::Adt(ItemKey(10), List::EMPTY)) else { panic!("intern") };
     let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
-    let mut subst = Subst { args: &[pt], ground: &mut ground, scratch: Alloc::global() };
+    let mut subst = Subst { args: &[pt], ground: &mut ground, scratch: alloc::alloc::Global };
     let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &b), Global)
         .unwrap_or_else(|e| panic!("{e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));

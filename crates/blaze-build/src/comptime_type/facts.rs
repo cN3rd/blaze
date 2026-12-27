@@ -3,7 +3,7 @@
 use alloc::alloc::Global;
 use core::fmt::Write;
 
-use blaze_own::FixedString;
+use arrayvec::ArrayString;
 use blaze_typeck::{
     Adt, AdtKind, ExprId, FmtTrait, ItemKey, LangItem, Mutbl, Name,
     PNode, PTy, PTys, PatId, PortableTys, RecordSchema,
@@ -479,7 +479,7 @@ impl<S: SchemaFacts + ?Sized> SchemaFacts for ComptimeSchemaFacts<'_, S> {
         let Some(entry) = self.types.get(adt) else {
             return self.inner.item_path(adt, out);
         };
-        let mut hex = FixedString::<64>::new();
+        let mut hex = ArrayString::<64>::new();
         write!(&mut hex, "{:x}", entry.digest).map_err(|_| {
             SchemaHashError::FactsFailed { what: "formatting the comptime type digest" }
         })?;

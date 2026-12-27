@@ -56,7 +56,6 @@ use alloc::vec::Vec;
 use blaze_typeck::{Adt, AdtKind, List, PNode, PTy};
 
 use super::Check;
-use crate::guarded::scratch;
 use crate::layout::{Fields, Layout, LayoutCx, LayoutError, Layouts, Refusal, Tail, Variants};
 
 /// Whether `ty` (ground) passes `check`: `true` builds nothing, `false` builds the panic.
@@ -89,8 +88,8 @@ fn filled<A: Allocator + Clone>(check: Check, ty: PTy, layouts: &mut Layouts<A>,
     let facts = cx.facts;
     let ptr_bytes = layouts.ptr_bytes();
     let alloc = cx.scratch;
-    let mut todo = scratch(Vec::new(), alloc);
-    let mut parts = scratch(Vec::new(), alloc);
+    let mut todo = Vec::new();
+    let mut parts = Vec::new();
     todo.push(ty);
     while let Some(t) = todo.pop() {
         let id = layouts.of(t, cx)?;
@@ -223,8 +222,8 @@ fn inhabited<A: Allocator + Clone>(ty: PTy, layouts: &mut Layouts<A>, cx: &mut L
     let facts = cx.facts;
     let mut state: crate::instance::PtyMap<u8, A> = crate::instance::PtyMap::new_in(layouts.alloc());
     let alloc = cx.scratch;
-    let mut stack = scratch(Vec::new(), alloc);
-    let mut parts = scratch(Vec::new(), alloc);
+    let mut stack = Vec::new();
+    let mut parts = Vec::new();
     stack.push(ty);
     while let Some(&t) = stack.last() {
         let cur = state.get(t).unwrap_or(UNSEEN);

@@ -21,7 +21,7 @@
 //! `c(p, ..rest) | c(q, ..rest)`."
 
 use super::{
-    Alloc, Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldInit, Global, ItemKey, List, Lit, MAIN, Name,
+    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldInit, Global, ItemKey, List, Lit, MAIN, Name,
     PNode, Pat, PatId, PortableTys, SU32, Stmt, TestWorld, U32, build, build_instance, g_lit, g_world, one,
     variant_pat,
 };
@@ -311,7 +311,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         }
         let root = b.e(Expr::Match { scrutinee: scrut, arms: List { start: outer_start, len: 3 } });
 
-        let mut ground = PortableTys::new_in(Alloc::global());
+        let mut ground = PortableTys::new_in();
         let main = build_instance(&w, &b, MAIN, root, &[], &mut ground)
             .unwrap_or_else(|e| panic!("guarded matches!(e.kind, ..) failed: {e}"));
 
@@ -320,15 +320,15 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
             let glue = |ground: &mut PortableTys<'static>, ty: PTy| -> (List, Built<Global>) {
                 let mut gb = BodyBuf::new();
                 let gp = gb.bind("to_drop");
-                { let alloc = blaze_own::testing::heap().alloc();
+                { let alloc = alloc::alloc::Global;
                     gb.params.0.push(gp);
                 }
                 let groot = gb.block(&[], None);
                 let view = gb.view(DROP_IN_PLACE, groot);
-                let checked = crate::tests::checked_fixture(&view, &w, Alloc::global());
+                let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
                 let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("sig") };
                 let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
-                let mut subst = Subst { args: &[ty], ground: &mut *ground, scratch: Alloc::global() };
+                let mut subst = Subst { args: &[ty], ground: &mut *ground, scratch: alloc::alloc::Global };
                 let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb), Global)
                     .unwrap_or_else(|e| panic!("glue: {e}"));
                 (args, built)

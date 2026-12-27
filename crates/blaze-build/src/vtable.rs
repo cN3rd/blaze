@@ -21,8 +21,6 @@
 //! method after it, in that trait and in every trait below it (the order is the text's, by
 //! design: no table is renumbered by anything but its own traits' text).
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 use core::fmt;
@@ -31,10 +29,8 @@ use blaze_ids::{ContentId, Hasher};
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::Conv;
 use blaze_lir::{BlockKind, Builder, Flags, Full, IntCond, Op, Ty, Value};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use alloc::collections::TryReserveError;
 use alloc::vec::Vec as CapVec;
-use blaze_own::blaze_int::{Cast, idx};
 use blaze_typeck::{CheckError, ItemKey, List, PNode, PTy, PTys, PortableTys, UintTy};
 pub use crate::synthetic_item::{
     AUTO_ONLY_PRINCIPAL, VWT_ENUM_TAG_ITEM, WITNESS_LAYOUT_PRINCIPAL,
@@ -140,10 +136,10 @@ pub enum Upcast {
 }
 
 /// Why a table was not made, named.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum VtableError {
     /// The allocator refused a shape column.
-    Allocation(AllocFailure),
+    Allocation(TryReserveError),
     /// The world gave no [`ObjectTrait`] for this trait.
     NoTrait(ItemKey),
     /// A table past the byte offset limit (or its type table is full).
@@ -208,8 +204,8 @@ impl<'a> Shape<'a> {
     /// its arguments). A supertrait's arguments are substituted through its trait's own
     /// composed arguments: `trait A: B<[u8]>` with `trait B<X>: C<Option<X>>` lays `C` out at
     /// `[Option<[u8]>]`.
-    pub fn of<'f>(principal: ItemKey, facts: impl Fn(ItemKey) -> Option<ObjectTrait<'f>>, alloc: Alloc<'a>) -> Result<Shape<'a>, VtableError> {
-        let mut shape = Shape { principal, words: CapVec::new(), prefix: CapVec::new(), tys: PortableTys::new_in(alloc) };
+    pub fn of<'f>(principal: ItemKey, facts: impl Fn(ItemKey) -> Option<ObjectTrait<'f>>, alloc: alloc::alloc::Global) -> Result<Shape<'a>, VtableError> {
+        let mut shape = Shape { principal, words: CapVec::new(), prefix: CapVec::new(), tys: PortableTys::new_in() };
         // A trait object of auto traits alone (`dyn Send + Sync`, no principal trait) has no
         // methods and no supertrait pointers: its vtable is only the 3-word `[drop, size, align]`
         // header (the Reference, "Auto traits").
@@ -248,7 +244,8 @@ impl<'a> Shape<'a> {
                             let self_ty = tys.intern(PNode::Param(0)).map_err(type_error)?;
                             parent_with_self.push(self_ty);
                             let own = tys.view().list(parent_list).map_err(type_error)?;
-                            parent_with_self.try_extend_from_slice(own).map_err(VtableError::Allocation)?;
+                            parent_with_self.try_reserve_exact(own.len()).map_err(VtableError::Allocation)?;
+                            parent_with_self.extend_from_slice(own);
                             for &a in written {
                                 let c = tys.copy_from(o.tys, a, Some(&parent_with_self)).map_err(type_error)?;
                                 copied.push(c);
@@ -345,15 +342,15 @@ const VTABLE_DOMAIN: &str = "blaze-build vtable key 1";
 /// The key of `(concrete, principal<args>)`'s table, `shape` the principal's
 /// [`ObjectTrait::shape`]: the types written as trees ([`instance_key`]'s form), never as
 /// table indices.
-pub fn vtable_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<VtableKey, BuildError> {
+pub fn vtable_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global) -> Result<VtableKey, BuildError> {
     table_key(concrete, principal, args, shape, None, ground, scratch)
 }
 
-fn allocation(cause: AllocFailure) -> BuildError {
+fn allocation(cause: TryReserveError) -> BuildError {
     BuildError::Vtable { at: None, error: VtableError::Allocation(cause) }
 }
 
-fn principal_types<'a>(concrete: PTy, args: &[PTy], scratch: Alloc<'a>)
+fn principal_types<'a>(concrete: PTy, args: &[PTy], scratch: alloc::alloc::Global)
     -> Result<CapVec<PTy>, BuildError>
 {
     let mut types = CapVec::new();
@@ -361,7 +358,7 @@ fn principal_types<'a>(concrete: PTy, args: &[PTy], scratch: Alloc<'a>)
     Ok(types)
 }
 
-fn table_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, mask: Option<u64>, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<VtableKey, BuildError> {
+fn table_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, mask: Option<u64>, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global) -> Result<VtableKey, BuildError> {
     let mut code = Hasher::new(if mask.is_some() { "blaze-build poly witness table 2" } else { VTABLE_DOMAIN });
     code.id(&shape).update(&principal.0.to_le_bytes());
     if let Some(mask) = mask {
@@ -451,7 +448,7 @@ impl<A: Allocator + Copy> Vtable<A> {
         witness: Option<(u64, Layout)>,
         ground: &mut PortableTys<'_>,
         facts: &dyn LayoutFacts,
-        scratch: Alloc<'_>,
+        scratch: alloc::alloc::Global,
         alloc: A,
     ) -> Result<Vtable<A>, BuildError> {
         // DST projection rounds with `align - 1` and assumes the payload is padded.
@@ -926,7 +923,7 @@ pub fn poly_witness_key(
     shape: ContentId,
     slot_mask: u64,
     ground: &mut PortableTys<'_>,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Result<VtableKey, BuildError> {
     table_key(concrete, principal, args, shape, Some(slot_mask), ground, scratch)
 }

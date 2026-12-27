@@ -20,12 +20,9 @@
 //! - [`build_builtin_fn_ptr`]: pointer and address projections for the `FnPtr` trait.
 //! - [`build_witness_trampoline`]: concrete entry to a body compiled with witness tables.
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
-use blaze_own::Alloc;
 use alloc::vec::Vec as CapVec;
-use crate::guarded::scratch as scratch_vec;
 
 use crate::cabi;
 use crate::drop_facts::needs_drop;
@@ -49,9 +46,9 @@ use blaze_code::record::{TrapKind, TrapSource};
 
 fn shim_scratch<'a, T>(
     capacity: usize,
-    arena: Alloc<'a>,
+    arena: alloc::alloc::Global,
 ) -> CapVec<T> {
-    {  scratch_vec(CapVec::with_capacity(capacity), arena) }
+    {  CapVec::with_capacity(capacity) }
 }
 
 mod witness;
@@ -59,7 +56,7 @@ pub(crate) use witness::build_witness_trampoline;
 
 // A sub-union conversion needs a destination for every possible source tag.
 // Resolve the whole mapping before emitting even a single switch arm.
-fn union_remap<'a>(src: &[PTy], dst: &[PTy], alloc: Alloc<'a>) -> Result<CapVec<u32>, BuildError> {
+fn union_remap<'a>(src: &[PTy], dst: &[PTy], alloc: alloc::alloc::Global) -> Result<CapVec<u32>, BuildError> {
     let mut index = crate::instance::PtyMap::new_in(alloc);
     for (i, &ty) in dst.iter().enumerate() {
         let tag = u32::try_from(i).map_err(|_| BuildError::Malformed { what: "a union variant index past u32" })?;
@@ -95,7 +92,7 @@ mod shim_plan_tests {
     fn shim_builder_and_wide_pointer_offsets_follow_target() -> Result<(), BuildError> {
         use crate::layout::{PtrBytes, TargetLayout, tests::{G, World}};
 
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = alloc::alloc::Global;
         let mut g = G::new();
         let mut subst = Subst { args: &[], ground: &mut g.t, scratch: alloc };
         for width in [PtrBytes::B4, PtrBytes::B8] {
@@ -121,7 +118,7 @@ mod shim_plan_tests {
 
     #[test]
     fn union_remap_is_total_and_keeps_source_order() -> Result<(), BuildError> {
-        let a = blaze_own::testing::heap().alloc();
+        let a = alloc::alloc::Global;
         let dst = [PTy(9), PTy(2), PTy(8), PTy(3), PTy(7), PTy(4), PTy(6), PTy(5), PTy(1)];
         let tags = union_remap(&[PTy(1), PTy(9), PTy(3)], &dst, a)?;
         assert_eq!(tags.as_slice(), &[8, 0, 3]);
@@ -1205,7 +1202,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         lay: LayoutId,
         variant: u32,
     ) -> Result<CapVec<(i32, PTy)>, BuildError> {
-        let mut field_tys = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut field_tys = CapVec::<PTy>::new();
         let mut union_member: Option<PTy> = None;
         let mut closure_env: Option<(i32, LayoutId)> = None;
         let node = self.node(ty)?;
@@ -1228,7 +1225,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             let c = facts
                 .closure(owner, ordinal)
                 .ok_or(self.malformed("a closure without facts in drop glue"))?;
-            let mut argv = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+            let mut argv = CapVec::<PTy>::new();
             { 
                 argv.extend_from_slice(
                     self.subst
@@ -1266,7 +1263,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             let v_idx = usize::try_from(variant)
                 .map_err(|_| self.malformed("a variant past its ADT"))?;
             let v = adt.variants.get(v_idx).ok_or(self.malformed("a variant past its ADT"))?;
-            let mut argv = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+            let mut argv = CapVec::<PTy>::new();
             { 
                 argv.extend_from_slice(
                     self.subst
@@ -1375,7 +1372,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                     _ => Ty::I64,
                 };
                 let dmask = mask(rty.bits(self.b.ptr_bits()));
-                let mut arms = scratch_vec(CapVec::<(u128, blaze_lir::Block, u32, CapVec<(i32, PTy)>)>::new(), self.subst.scratch);
+                let mut arms = CapVec::<(u128, blaze_lir::Block, u32, CapVec<(i32, PTy)>)>::new();
                 for v in 0..count {
                     let fields = self.collect_variant_drop_fields(ty, lay, v)?;
                     if fields.is_empty() {
@@ -1518,7 +1515,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         steps: &[DropStep],
         unwinding: bool,
     ) -> Result<(), BuildError> {
-        let mut pads = scratch_vec(CapVec::<(usize, blaze_lir::Block)>::new(), self.subst.scratch);
+        let mut pads = CapVec::<(usize, blaze_lir::Block)>::new();
         for (i, &step) in steps.iter().enumerate() {
             if let Some(pad) = self.emit_one_step(step, unwinding)? {
                 {  pads.push((steps.len() - i - 1, pad)); }
@@ -1577,7 +1574,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         meta: Value,
         meta_ty: Ty,
     ) -> Result<(), BuildError> {
-        let mut field_tys = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut field_tys = CapVec::<PTy>::new();
         let node = self.node(g)?;
         if let PNode::Tuple(l) | PNode::Record(_, l) = node {
             let slice =
@@ -1595,7 +1592,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 .variants
                 .first()
                 .ok_or(self.malformed("a DST struct without its variant"))?;
-            let mut argv = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+            let mut argv = CapVec::<PTy>::new();
             { 
                 argv.extend_from_slice(
                     self.subst
@@ -1755,7 +1752,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             None
         };
         if let Some(list) = box_args {
-            let mut fields = scratch_vec(CapVec::new(), self.subst.scratch);
+            let mut fields = CapVec::new();
             let mut cx = LayoutCx {
                 ground: self.subst.ground,
                 facts: self.adts.facts(),
@@ -1826,7 +1823,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 what: "a closure shim whose requested trait is not weaker than its closure's trait",
             });
         }
-        let mut owner_args = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut owner_args = CapVec::<PTy>::new();
         { 
             owner_args.extend_from_slice(
                 self.subst
@@ -1841,7 +1838,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let PNode::FnPtr(fl, _) = self.node(sig_ty)? else {
             return Err(self.malformed("a closure's signature is not a fn pointer"));
         };
-        let mut all_sig = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut all_sig = CapVec::<PTy>::new();
         { 
             all_sig.extend_from_slice(
                 self.subst
@@ -2032,7 +2029,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let PNode::Tuple(tl) = self.node(tuple)? else {
             return Err(self.malformed("a fn shim's arguments not a tuple"));
         };
-        let mut inputs = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut inputs = CapVec::<PTy>::new();
         { 
             inputs.extend_from_slice(
                 self.subst
@@ -2400,7 +2397,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         sig: Option<&FnSig<'_>>,
     ) -> Result<(), BuildError> {
         let is_fn_once = self.adts.fn_trait_method(FnTrait::FnOnce) == Some(target.item);
-        let mut target_args = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut target_args = CapVec::<PTy>::new();
         { 
             target_args.extend_from_slice(
                 self.subst
@@ -2417,7 +2414,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             None
         };
 
-        let mut arg_tys = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut arg_tys = CapVec::<PTy>::new();
         let (self_ty, output, callee_abi, has_site) = if let Some((callee_ty, tuple_ty)) =
             builtin_fn_once
         {
@@ -2439,7 +2436,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 let c = facts
                     .closure(owner, ordinal)
                     .ok_or(self.malformed("a closure without facts in vtable shim"))?;
-                let mut oa = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+                let mut oa = CapVec::<PTy>::new();
                 { 
                     oa.extend_from_slice(
                         self.subst
@@ -2726,7 +2723,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let &[me] = self.subst.args else {
             return Err(self.malformed("a builtin `clone` whose instance is not `[Self]`"));
         };
-        let mut fields = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut fields = CapVec::<PTy>::new();
         let mut base = 0u64;
         let mut is_union = false;
         let node = self.node(me)?;
@@ -2756,7 +2753,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             let c = facts
                 .closure(owner, ordinal)
                 .ok_or(self.malformed("a closure without facts in builtin `clone`"))?;
-            let mut oa = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+            let mut oa = CapVec::<PTy>::new();
             { 
                 oa.extend_from_slice(
                     self.subst
@@ -2793,7 +2790,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             if adt.kind != AdtKind::Struct || adt.variants.len() != 1 {
                 return Err(self.malformed("a builtin `clone` of an ADT that is not a struct"));
             }
-            let mut argv = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+            let mut argv = CapVec::<PTy>::new();
             { 
                 argv.extend_from_slice(
                     self.subst
@@ -2971,8 +2968,8 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 self.b.slot_addr(slot)
             }
         };
-        let mut drops = scratch_vec(CapVec::new(), self.subst.scratch);
-        let mut pads = scratch_vec(CapVec::<(usize, blaze_lir::Block)>::new(), self.subst.scratch);
+        let mut drops = CapVec::new();
+        let mut pads = CapVec::<(usize, blaze_lir::Block)>::new();
         for (j, &ft) in fields.iter().enumerate() {
             let idx = u32::try_from(j).map_err(|_| self.malformed("a field index past u32"))?;
             let foff = self
@@ -3022,7 +3019,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let PNode::Union(dst_l_list) = self.node(dst)? else {
             return Err(self.malformed("a builtin `from` whose `Self` is not a structural union"));
         };
-        let mut dst_members = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut dst_members = CapVec::<PTy>::new();
         { 
             dst_members.extend_from_slice(
                 self.subst
@@ -3047,7 +3044,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let v = self.take_param(src_lay, src_pass, &mut next)?;
 
         let mut inject_member: Option<u32> = None;
-        let mut src_members = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
+        let mut src_members = CapVec::<PTy>::new();
         let node = self.node(src)?;
         if let PNode::Union(src_l_list) = node {
             { 

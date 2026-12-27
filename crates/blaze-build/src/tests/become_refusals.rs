@@ -2,7 +2,6 @@
 //! call of emits `tail_call`; any other is refused by name as `BuildError::Become`, never built
 //! as a call and a return (which keeps the caller's frame across the call).
 
-use blaze_own::cap::VecCompat;
 use super::{
     BodyBuf, BuildError, Built, Expr, ExprId, Global, I32, ItemKey, MAIN, PNode,
     PortableTys, Subst, test_adts, TestWorld, U32, UintTy, fixture_ok,
@@ -11,7 +10,7 @@ use crate::BecomeRefusal;
 
 /// Checks and builds `body` of `MAIN`, returning the build's own error (not its text).
 fn built_or_refused(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built<Global>, BuildError> {
-    let heap = blaze_own::testing::heap().alloc();
+    let heap = alloc::alloc::Global;
     let view = b.view(MAIN, root);
     let mut checked = crate::tests::checked_fixture(&view, w, heap);
     let unexpected: alloc::vec::Vec<_> = checked
@@ -32,7 +31,7 @@ fn built_or_refused(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built<Gl
     // shapes; clear RFC 3407 front-end become findings so `crate::build` reaches `walk/tail_call`.
     checked.diags.clear();
     let Some(sig) = w.sig(MAIN) else { panic!("a signature for main") };
-    let mut ground = PortableTys::new_in(heap);
+    let mut ground = PortableTys::new_in();
     let mut subst = Subst { args: &[], ground: &mut ground, scratch: heap };
     crate::build(&view, &checked, &sig, &mut subst, &test_adts(w, b), Global)
 }
@@ -138,8 +137,8 @@ fn emit_x86_64(built: &Built<Global>) -> Result<(), blaze_tier::TierError> {
         }
     }
     let machine = blaze_emit::Machine { arch: blaze_tier::Arch::X86_64, os: blaze_tier::Os::Linux, features: 0 };
-    let alloc = blaze_own::testing::heap().alloc();
-    blaze_emit::Optimizer::fast().emit(built.func.verified(), &NoNames, machine, alloc).map(|_| ())
+    let alloc = alloc::alloc::Global;
+    blaze_emit::Optimizer::fast().emit(built.func.verified(), &NoNames, machine).map(|_| ())
 }
 
 /// The same `become` with seven integer arguments, built once on whatever host runs the test,

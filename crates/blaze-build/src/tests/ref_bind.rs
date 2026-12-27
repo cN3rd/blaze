@@ -33,7 +33,7 @@ fn match_a_ref(b: &mut BodyBuf, scrutinee: ExprId, name: &str) -> ExprId {
     let b_pat = b.pat(Pat::Path(b_path));
     let zero = b.int(0, None);
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.arms.0.push(Arm { pat: a_pat, guard: None, body: s_x });
         b.arms.0.push(Arm { pat: b_pat, guard: None, body: zero });
     }
@@ -49,30 +49,30 @@ fn run_with_g_glues(
     glue_tys: &[PNode],
     expected_dropped: &[i32],
 ) -> u64 {
-    let heap = blaze_own::testing::heap().alloc();
+    let heap = alloc::alloc::Global;
     let mut gb = BodyBuf::new();
     let to_drop = gb.bind("to_drop");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         gb.params.0.push(to_drop);
     }
     let groot = gb.block(&[], None);
     let view = gb.view(DROP_IN_PLACE, groot);
     let checked = crate::tests::checked_fixture(&view, w, heap);
     let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
-    let mut built_glues = blaze_own::FixedVec::<_, 4>::new();
+    let mut built_glues = arrayvec::ArrayVec::<_, 4>::new();
     for &t in glue_tys {
         let Ok(ty) = ground.intern(t) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
         let mut subst = Subst { args: &[ty], ground, scratch: heap };
         let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
             .unwrap_or_else(|e| panic!("{e}"));
-        assert!(built_glues.push((args, built)).is_ok(), "drop glue fixture exceeds four types");
+        assert!(built_glues.try_push((args, built)).is_ok(), "drop glue fixture exceeds four types");
     }
-    let mut funcs = blaze_own::FixedVec::<_, 5>::new();
+    let mut funcs = arrayvec::ArrayVec::<_, 5>::new();
     for (args, built) in built_glues.as_slice() {
-        assert!(funcs.push((DROP_IN_PLACE, Some(*args), built)).is_ok(), "missing room for drop glue");
+        assert!(funcs.try_push((DROP_IN_PLACE, Some(*args), built)).is_ok(), "missing room for drop glue");
     }
-    assert!(funcs.push((MAIN, None, main)).is_ok(), "missing room for main");
+    assert!(funcs.try_push((MAIN, None, main)).is_ok(), "missing room for main");
     DROPPED.with(|d| d.borrow_mut().clear());
     let ret = run_native_with(&[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop))], funcs.as_slice());
     DROPPED.with(|d| assert_eq!(d.borrow().as_slice(), expected_dropped));
@@ -172,14 +172,14 @@ fn match_on_deref_with_ref_binding() {
     let sum = b.bin(BinOp::Add, s2, m_e);
     let root = b.block(&stmts, Some(sum));
 
-    let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut ground = PortableTys::new_in();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let Ok(g_ty) = ground.intern(g) else { panic!("intern") };
     let Ok(i32_ty) = ground.intern(I32) else { panic!("intern") };
     let Ok(elems) = ground.intern_list(&[g_ty, i32_ty]) else { panic!("intern") };
     let pair = PNode::Tuple(elems);
     let ret = run_with_g_glues(&w, &mut ground, &main, &[g, e_ty, pair], &[5, 4]);
-    assert_eq!(blaze_own::blaze_int::Cast::<u64, u32>::truncate(ret), 4564);
+    assert_eq!((ret as u32), 4564);
 }
 
 /// `let ref` and `let ref mut` over VALUE initializers (block expression as in Linux `std`'s
@@ -243,7 +243,7 @@ fn let_ref_and_ref_mut_over_value_initializers_extend_temporaries() {
     let h_use = b.local(h_pat);
     let h_x = b.field(h_use, "x");
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("arms fit u32") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { let alloc = alloc::alloc::Global;
         b.arms.0.push(Arm { pat: h_pat, guard: None, body: h_x });
     }
     let m_expr = b.e(Expr::Match { scrutinee: star_g, arms: List { start, len: 1 } });
@@ -270,7 +270,7 @@ fn let_ref_and_ref_mut_over_value_initializers_extend_temporaries() {
     let sum = b.bin(BinOp::Add, s3, k_use);
     let root = b.block(&[s_b, s_m, s_assign, s_g, s_ak, s_r], Some(sum));
 
-    let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut ground = PortableTys::new_in();
     let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let Ok(g_ty) = ground.intern(g) else { panic!("intern") };
     let Ok(i32_ty) = ground.intern(I32) else { panic!("intern") };

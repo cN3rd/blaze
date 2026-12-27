@@ -3,7 +3,6 @@ use core::alloc::Allocator;
 use blaze_typeck::typed_body::{
     AirTy, Callee, ConstKind, ItemId, PortableTy, Range, RefEntry, ref_kind,
 };
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_typeck::infer::assoc_def;
 use blaze_typeck::{FloatTy, IntTy, ItemKey, List, Mutbl, PNode, PTy, UintTy};
@@ -17,13 +16,13 @@ pub(super) enum PendingType {
     Const { ty: AirTy, ground: PTy },
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
-    pub(super) fn air_type(&mut self, ground: PTy, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
+impl<A: Allocator + Copy> Lower<'_, '_, '_, '_, '_, '_, A> {
+    pub(super) fn air_type(&mut self, ground: PTy, alloc: alloc::alloc::Global) -> Result<AirTy, BuildError>
     {
         self.convert_type(ground, 0, alloc)
     }
 
-    fn convert_type(&mut self, ground: PTy, depth: u32, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
+    fn convert_type(&mut self, ground: PTy, depth: u32, alloc: alloc::alloc::Global) -> Result<AirTy, BuildError>
 {
         if let Some(air) = self.air_types.get(ground) {
             return Ok(air);
@@ -132,10 +131,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             PNode::ConstParam(index) => PortableTy::ConstParam(index),
             PNode::ConstValue { ty, bits } => {
                 let ty = self.convert_type(ty, depth, alloc)?;
-                let id = if self.work.0.pending_types.is_empty() {
-                    self.air.0.tys.push_const(ty, bits)
+                let id = if self.work.pending_types.is_empty() {
+                    self.air.tys.push_const(ty, bits)
                 } else {
-                    self.work.0.pending_types.push(PendingType::Const { ty, ground });
+                    self.work.pending_types.push(PendingType::Const { ty, ground });
                     AirTy(ix(self.ground_types.len())?)
                 };
                 self.ground_types.push(ground);
@@ -170,10 +169,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 });
             }
         };
-        let air = if self.work.0.pending_types.is_empty() && type_items(&mut ty).is_none() {
-            self.air.0.tys.push(ty)
+        let air = if self.work.pending_types.is_empty() && type_items(&mut ty).is_none() {
+            self.air.tys.push(ty)
         } else {
-            self.work.0.pending_types.push(PendingType::Node(ty));
+            self.work.pending_types.push(PendingType::Node(ty));
             AirTy(ix(self.ground_types.len())?)
         };
         self.ground_types.push(ground);
@@ -181,19 +180,19 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         Ok(air)
     }
 
-    pub(super) fn type_list(&mut self, list: List, depth: u32, alloc: Alloc<'a>) -> Result<Range, BuildError>
+    pub(super) fn type_list(&mut self, list: List, depth: u32, alloc: alloc::alloc::Global) -> Result<Range, BuildError>
 {
         // Recursive conversions can append their own lists before this range starts.
         // Read one ground handle at a time so no borrow crosses the conversion.
-        let mark = self.work.0.type_children.len();
+        let mark = self.work.type_children.len();
         for index in 0..self.ground_list(list)?.len() {
             let ty = *self.ground_list(list)?.get(index).ok_or(malformed("a ground AIR type list element"))?;
             let child = self.convert_type(ty, depth, alloc)?;
-            self.work.0.type_children.push(child);
+            self.work.type_children.push(child);
         }
-        let children = self.work.0.type_children.get(mark..).ok_or(malformed("a nested AIR type list"))?;
-        let range = self.air.0.tys.push_list(children);
-        self.work.0.type_children.truncate(mark);
+        let children = self.work.type_children.get(mark..).ok_or(malformed("a nested AIR type list"))?;
+        let range = self.air.tys.push_list(children);
+        self.work.type_children.truncate(mark);
         Ok(range)
     }
 
@@ -220,7 +219,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.ref_slots.record_push(&self.refs, idx, hash, |&item| {
             hash_item_key(item)
         });
-        self.air.0.refs.push(RefEntry::new(
+        self.air.refs.push(RefEntry::new(
             blaze_ids::Fingerprint(key.0),
             Range::EMPTY,
             0,
@@ -230,35 +229,35 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         Ok(id)
     }
 
-    pub(super) fn finish_refs(&mut self, alloc: Alloc<'a>) -> Result<(), BuildError>
+    pub(super) fn finish_refs(&mut self, alloc: alloc::alloc::Global) -> Result<(), BuildError>
     {
         if !self.refs.windows(2).all(|pair| matches!(pair, [a, b] if a.0 < b.0)) {
             self.canonicalize_refs(alloc)?;
         }
         // Append in discovery order so both type handles and const payload indices
         // agree with the already encoded prefix and the final type lists.
-        for pending in self.work.0.pending_types.iter() {
+        for pending in self.work.pending_types.iter() {
             match pending {
                 PendingType::Node(ty) => {
-                    self.air.0.tys.push(*ty);
+                    self.air.tys.push(*ty);
                 }
                 PendingType::Const { ty, ground } => {
                     let PNode::ConstValue { bits, .. } =
                         self.subst.ground.view().node(*ground).map_err(BuildError::Erasure)? else {
                         return Err(malformed("AIR const bits"));
                     };
-                    self.air.0.tys.push_const(*ty, bits);
+                    self.air.tys.push_const(*ty, bits);
                 }
             }
         }
         Ok(())
     }
 
-    fn canonicalize_refs(&mut self, alloc: Alloc<'a>) -> Result<(), BuildError> {
-        self.air.0.refs.sort_unstable_by_key(|row| row.fingerprint().0);
-        let mut remap = super::scratch(Vec::new(), alloc);
+    fn canonicalize_refs(&mut self, alloc: alloc::alloc::Global) -> Result<(), BuildError> {
+        self.air.refs.sort_unstable_by_key(|row| row.fingerprint().0);
+        let mut remap = Vec::new();
         remap.resize(self.refs.len(), ItemId(0));
-        for (now, row) in self.air.0.refs.iter().enumerate() {
+        for (now, row) in self.air.refs.iter().enumerate() {
             let key = ItemKey(row.fingerprint().0);
             let old = self
                 .ref_slots
@@ -266,12 +265,12 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 .ok_or(malformed("a missing AIR reference"))?;
             *remap.get_mut(old).ok_or(malformed("an AIR reference remap index"))? = ItemId(ix(now)?);
         }
-        for (now, row) in self.air.0.refs.iter().enumerate() {
+        for (now, row) in self.air.refs.iter().enumerate() {
             *self.refs.get_mut(now).ok_or(malformed("an AIR reference index"))? = ItemKey(row.fingerprint().0);
         }
         self.ref_slots.clear();
         let item = |id: ItemId| remap.get(id.index()).copied().ok_or(malformed("an unmapped AIR item"));
-        for pending in self.work.0.pending_types.iter_mut() {
+        for pending in self.work.pending_types.iter_mut() {
             if let PendingType::Node(ty) = pending {
                 if let Some((id, member)) = type_items(ty) {
                     *id = item(*id)?;
@@ -281,7 +280,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 }
             }
         }
-        for callee in self.air.0.callees.iter_mut() {
+        for callee in self.air.callees.iter_mut() {
             *callee = match *callee {
                 Callee::FnItem { item: id, args } => Callee::FnItem { item: item(id)?, args },
                 Callee::Method { item: id, args } => Callee::Method { item: item(id)?, args },
@@ -289,7 +288,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 row @ (Callee::Value(_) | Callee::WitnessMethod { .. }) => row,
             };
         }
-        for constant in self.air.0.consts.iter_mut() {
+        for constant in self.air.consts.iter_mut() {
             constant.kind = match constant.kind {
                 ConstKind::Item { item: id, args } => ConstKind::Item { item: item(id)?, args },
                 ConstKind::FnItem { item: id, args } => ConstKind::FnItem { item: item(id)?, args },
@@ -302,7 +301,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 | ConstKind::CStr(_)) => kind,
             };
         }
-        for reference in self.air.0.lir.refs.iter_mut() {
+        for reference in self.air.lir.refs.iter_mut() {
             if blaze_lir::func::RefKind::from_word(reference.kind) == Some(blaze_lir::func::RefKind::Static) {
                 reference.place = item(ItemId(reference.place))?.0;
             }

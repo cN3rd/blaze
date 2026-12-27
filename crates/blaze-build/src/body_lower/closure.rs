@@ -1,7 +1,6 @@
 use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{AirTy, BlockKind, CalleeId, Local, Operand, PlaceId, Proj, Value};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_typeck::env_fields::{Cover, PathError, Step, cover, use_path};
 use blaze_typeck::{CaptureKind, Expr, ExprId, Mutbl, PNode, Pat, PatId, Stmt, UsingParam};
@@ -30,8 +29,8 @@ pub(super) enum CaptureReceiver {
     Coroutine,
 }
 
-impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
-    pub(super) fn closure(&mut self, expr: ExprId, which: FnTrait, owner_alloc: OwnerAlloc, alloc: Alloc<'a>) -> Result<(), BuildError>
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
+    pub(super) fn closure(&mut self, expr: ExprId, which: FnTrait, owner_alloc: OwnerAlloc, alloc: alloc::alloc::Global) -> Result<(), BuildError>
 {
         let Expr::Closure { body, params, is_async, .. } = self.expr(expr)? else {
             return Err(malformed("an AIR closure entry with a non-closure expression"));
@@ -47,8 +46,8 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
 
         let closure = self.check_type(self.raw_ty(expr)?, alloc)?;
         let closure_pty = self.ground_row(closure)?;
-        let mut stored = super::scratch(Vec::new(), alloc);
-        let mut referents = super::scratch(Vec::new(), alloc);
+        let mut stored = Vec::new();
+        let mut referents = Vec::new();
         for field in self.checked.env_fields_by::<blaze_typeck::Places>(expr) {
             let ty =
                 field.place_ty(self.checked).ok_or(malformed("a closure's captured place type"))?;
@@ -87,7 +86,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         let PNode::FnPtr(sig_items, _) = self.node(sig)? else {
             return Err(malformed("a closure's checked signature is not a function pointer"));
         };
-        let mut param_tys = super::scratch(Vec::with_capacity(pats.len()), alloc);
+        let mut param_tys = Vec::with_capacity(pats.len());
         {
             let list = self
                 .subst
@@ -121,13 +120,13 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             if capture.is_whole() {
                 // Explicit reads, implicit using arguments and nested closure construction
                 // all look up this same PatId. Never overwrite an earlier environment field.
-                if self.work.0.bindings.get(capture.base.ix()).copied().flatten().is_some() {
+                if self.work.bindings.get(capture.base.ix()).copied().flatten().is_some() {
                     return Err(malformed("a duplicate whole binding in a closure environment"));
                 }
                 self.bind(capture.base, referent)?;
             }
-            self.work.0.capture_fields.push(capture);
-            self.work.0.captures.push(CapturePlace { field, referent });
+            self.work.capture_fields.push(capture);
+            self.work.captures.push(CapturePlace { field, referent });
         }
         self.prepare_captures(expr, CaptureReceiver::Closure(which), owner_alloc)?;
         for (i, &pat) in pats.iter().enumerate() {
@@ -176,7 +175,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         // fields for nested closures. A declaration region only tells us
         // where a local was introduced, never whether it is the provider.
         self.captured_allocator(expr, |_, source| {
-            Ok(self.work.0.alloc_scopes.iter().rev().find(|s| s.source == source)
+            Ok(self.work.alloc_scopes.iter().rev().find(|s| s.source == source)
                 .map(|scope| (source, scope.region)))
         })
     }
@@ -257,10 +256,10 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         }
         let owned = matches!(receiver, CaptureReceiver::Closure(FnTrait::FnOnce) | CaptureReceiver::Coroutine);
         // The live stack unwinds in reverse. Match tuple field order.
-        for index in (0..self.work.0.capture_fields.len()).rev() {
-            let capture = self.work.0.capture_fields.get(index).ok_or(malformed("a capture field"))?;
+        for index in (0..self.work.capture_fields.len()).rev() {
+            let capture = self.work.capture_fields.get(index).ok_or(malformed("a capture field"))?;
             let CapturePlace { field, referent } =
-                *self.work.0.captures.get(index).ok_or(malformed("a captured place"))?;
+                *self.work.captures.get(index).ok_or(malformed("a captured place"))?;
             if owned && capture.how == CaptureKind::ByValue {
                 self.schedule(field, false, self.span(expr))?;
             }
@@ -293,7 +292,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                 }
                 CaptureReceiver::Coroutine => {
                     let local = self.place_row(dest)?.local;
-                    self.work.0.coroutine_provider = Some((local, source));
+                    self.work.coroutine_provider = Some((local, source));
                 }
             }
             Ok(dest)
@@ -306,7 +305,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         &mut self,
         capture: blaze_typeck::EnvField,
         referent: AirTy,
-        alloc: Alloc<'a>,
+        alloc: alloc::alloc::Global,
     ) -> Result<AirTy, BuildError> {
         if let Some(ty) = capture.stored {
             return self.check_type(ty, alloc);
@@ -342,7 +341,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         adjusted: u32,
         field: Option<Step>,
     ) -> Result<Option<PlaceId>, BuildError> {
-        if self.work.0.capture_fields.is_empty() {
+        if self.work.capture_fields.is_empty() {
             return Ok(None);
         }
         let projection_error = |error| match error {
@@ -357,8 +356,8 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             Some(step) => path.with_step(step).map_err(projection_error)?,
             None => path,
         };
-        let capture = |index: usize| self.work.0.captures.get(index).ok_or(malformed("an AIR closure capture index"));
-        Ok(match cover(self.checked, &self.work.0.capture_fields, &path) {
+        let capture = |index: usize| self.work.captures.get(index).ok_or(malformed("an AIR closure capture index"));
+        Ok(match cover(self.checked, &self.work.capture_fields, &path) {
             Cover::Exact(index) => Some(capture(index)?.referent),
             Cover::RefOf(index) => Some(capture(index)?.field),
             Cover::Under { .. } | Cover::Above | Cover::NotCaptured => None,
@@ -369,7 +368,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         &mut self,
         expr: ExprId,
         ty: AirTy,
-        alloc: Alloc<'a>,
+        alloc: alloc::alloc::Global,
     ) -> Result<(CalleeId, Operand), BuildError>
 {
         let PNode::Closure { owner, ordinal, .. } = self.node(ty)? else {

@@ -12,6 +12,17 @@ use crate::{
     UbChecks, data, type_name, vtable,
 };
 
+pub(crate) fn assert_oracle_failure<O: blaze_sim::Outcome>(
+    config: blaze_sim::Config,
+    expected: &str,
+    case: impl FnMut(&blaze_sim::Tape) -> O,
+) {
+    let verdict = blaze_sim::search(config, case);
+    assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failure)
+        if failure.failure.origin == blaze_sim::Origin::Oracle && failure.failure.text.contains(expected)),
+        "expected oracle failure {expected:?}, got {verdict:?}");
+}
+
 pub(crate) struct Fixture<T = ()> {
     pub(crate) data: T,
     pub(crate) target_layout: crate::layout::TargetLayout,

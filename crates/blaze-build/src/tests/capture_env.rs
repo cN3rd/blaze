@@ -7,7 +7,6 @@
 //!
 //! NOT YET RUN (written 2026-11-21 by a write-only lane).
 
-use blaze_own::Alloc;
 use blaze_typeck::{
     BodyView, CaptureKind, Checked, ExprId, ItemKey, Mutbl, PNode, PTy, PatId, Places, PortableTys,
     UintTy, WholeBindings,
@@ -16,37 +15,37 @@ use blaze_typeck::{
 use super::BodyBuf;
 use crate::layout::environment_by;
 
-fn empty_record(a: Alloc<'_>) -> Checked<'_> {
+fn empty_record(a: alloc::alloc::Global) -> Checked<'static> {
     Checked {
-        types: PortableTys::new_in(a),
+        types: PortableTys::new_in(),
         expr_ty: std::vec::Vec::new(),
         pat_ty: std::vec::Vec::new(),
         local_ty: std::vec::Vec::new(),
-        adjusts: blaze_own::Soa::new_in(a),
-        callees: blaze_own::Soa::new_in(a),
-        expr_defs: blaze_own::Soa::new_in(a),
-        const_args: blaze_own::Soa::new_in(a),
-        pat_const_args: blaze_own::Soa::new_in(a),
-        pat_defs: blaze_own::Soa::new_in(a),
-        union_pats: blaze_own::Soa::new_in(a),
-        fields: blaze_own::Soa::new_in(a),
-        captures: blaze_own::Soa::new_in(a),
-        capture_places: blaze_own::Soa::new_in(a),
-        capture_projs: blaze_own::Soa::new_in(a),
-        closures: blaze_own::Soa::new_in(a),
+        adjusts: Default::default(),
+        callees: Default::default(),
+        expr_defs: Default::default(),
+        const_args: Default::default(),
+        pat_const_args: Default::default(),
+        pat_defs: Default::default(),
+        union_pats: Default::default(),
+        fields: Default::default(),
+        captures: Default::default(),
+        capture_places: Default::default(),
+        capture_projs: Default::default(),
+        closures: Default::default(),
         diags: std::vec::Vec::new(),
         why: std::vec::Vec::new(),
-        reads: blaze_typeck::ReadList { rows: blaze_own::Soa::new_in(a) },
-        needs: blaze_typeck::Needs::new_in(a),
-        suggests: blaze_typeck::suggest::Suggests::new_in(a),
+        reads: blaze_typeck::ReadList { rows: Default::default() },
+        needs: blaze_typeck::Needs::new_in(),
+        suggests: blaze_typeck::suggest::Suggests::new_in(),
         hidden: std::vec::Vec::new(),
         promoted: std::vec::Vec::new(),
         stalled: std::vec::Vec::new(),
         coroutine_witnesses: std::vec::Vec::new(),
         awaited: std::vec::Vec::new(),
         selected: std::vec::Vec::new(),
-        fru_fields: blaze_own::Soa::new_in(a),
-        default_fields: blaze_own::Soa::new_in(a),
+        fru_fields: Default::default(),
+        default_fields: Default::default(),
         index_mut: std::vec::Vec::new(),
         bounds_elided: std::vec::Vec::new(),
         findings: std::vec::Vec::new(),
@@ -58,8 +57,8 @@ fn empty_record(a: Alloc<'_>) -> Checked<'_> {
     }
 }
 
-fn alloc() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
+fn alloc() -> alloc::alloc::Global {
+    alloc::alloc::Global
 }
 
 fn ty(t: &mut PortableTys<'_>, n: PNode) -> PTy {
@@ -103,7 +102,7 @@ fn one_field_per_place_in_analysis_order() {
     c.capture_projs.push((1, 0, 1, u32t));
     c.capture_places.push((e, x, 0, 1, CaptureKind::ByRef, ref_u64));
     c.capture_places.push((e, x, 1, 1, CaptureKind::ByValue, u32t));
-    let mut out = PortableTys::new_in(a);
+    let mut out = PortableTys::new_in();
     let (whole, places) = both(&c, e, &mut out);
     let o_u64 = ty(&mut out, PNode::Uint(UintTy::U64));
     let o_u32 = ty(&mut out, PNode::Uint(UintTy::U32));
@@ -143,7 +142,7 @@ fn a_by_reference_field_points_at_the_place() {
     c.capture_projs.push((0, 0, 0, pair));
     c.capture_projs.push((1, 0, 0, u64t));
     c.capture_places.push((e, r, 0, 2, CaptureKind::ByRef, ref_u64));
-    let mut out = PortableTys::new_in(a);
+    let mut out = PortableTys::new_in();
     let (whole, places) = both(&c, e, &mut out);
     let o_u64 = ty(&mut out, PNode::Uint(UintTy::U64));
     let o_u32 = ty(&mut out, PNode::Uint(UintTy::U32));
@@ -180,7 +179,7 @@ fn an_undecided_owner_keeps_its_whole_bindings() {
     c.captures.push((decided, PatId(0), CaptureKind::ByRef));
     c.captures.push((undecided, PatId(1), CaptureKind::ByMutRef));
     c.capture_places.push((decided, PatId(0), 0, 0, CaptureKind::ByRef, ref_u64));
-    let mut out = PortableTys::new_in(a);
+    let mut out = PortableTys::new_in();
     let (whole, places) = both(&c, undecided, &mut out);
     assert_eq!(whole, places, "an undecided owner lays the same environment under both strategies");
     let o_u64 = ty(&mut out, PNode::Uint(UintTy::U64));

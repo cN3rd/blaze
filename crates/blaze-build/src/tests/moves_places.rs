@@ -7,7 +7,7 @@
 //! were refused as moves; both scrutinees are places, matched where they are.
 
 use super::{
-    Alloc, Arm, BinOp, BindAnn, BodyBuf, Expr, ExprId, FieldInit, Global, ItemKey, List, MAIN, Mutbl, Name,
+    Arm, BinOp, BindAnn, BodyBuf, Expr, ExprId, FieldInit, Global, ItemKey, List, MAIN, Mutbl, Name,
     PNode, Pat, PatId, PortableTys, Stmt, String, TestWorld, UNIT, build_instance, g_lit, g_world,
 };
 #[cfg(target_arch = "aarch64")]
@@ -56,7 +56,7 @@ fn drops_of(
     g: PNode,
     extra: Option<(ItemKey, &BodyBuf, ExprId)>,
 ) -> Result<Vec<i32, Global>, String> {
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let Ok(g_ty) = ground.intern(g) else { panic!("intern") };
     let extra_built = match extra {
         Some((item, eb, eroot)) => Some((item, build_instance(w, eb, item, eroot, &[g_ty], &mut ground)?)),
@@ -69,12 +69,12 @@ fn drops_of(
     let seen = {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { let alloc = alloc::alloc::Global;
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, groot);
-        let checked = crate::tests::checked_fixture(&view, w, Alloc::global());
+        let checked = crate::tests::checked_fixture(&view, w, alloc::alloc::Global);
         let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };
         let Ok(args) = ground.intern_list(&[g_ty]) else { panic!("intern") };
         // A local dropped whole (no field flags: `t` below, only borrowed) drops by
@@ -83,10 +83,10 @@ fn drops_of(
         let Ok(elems) = ground.intern_list(&[i32_ty, g_ty, g_ty]) else { panic!("intern") };
         let Ok(tuple_ty) = ground.intern(PNode::Tuple(elems)) else { panic!("intern") };
         let Ok(tuple_args) = ground.intern_list(&[tuple_ty]) else { panic!("intern") };
-        let mut subst = Subst { args: &[g_ty], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[g_ty], ground: &mut ground, scratch: alloc::alloc::Global };
         let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
             .unwrap_or_else(|e| panic!("{e}"));
-        let mut subst = Subst { args: &[tuple_ty], ground: &mut ground, scratch: Alloc::global() };
+        let mut subst = Subst { args: &[tuple_ty], ground: &mut ground, scratch: alloc::alloc::Global };
         let tuple_glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb), Global)
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());

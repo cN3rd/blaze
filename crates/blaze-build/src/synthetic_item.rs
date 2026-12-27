@@ -4,7 +4,6 @@
 //! Only the registering [`crate::ComptimeTypes`] can identify them. Treating
 //! arbitrary fingerprints as crate-less here would hide ordinary user items.
 
-use blaze_own::blaze_int::Cast;
 use blaze_typeck::ItemKey;
 
 /// Opaque thin pointee used during polymorphization.

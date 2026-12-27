@@ -11,9 +11,7 @@
 //! (`type Item = <I as Iterator>::Item`), which is normalized again. That is a work list over
 //! rounds of the ground table, never a recursion, bounded by [`ROUNDS`].
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use crate::guarded::scratch as scratch_vec;
 use blaze_typeck::{List, PNode, PTy, PortableTys};
 
 use crate::BuildError;
@@ -64,7 +62,7 @@ pub(crate) fn normalize_ground(
     ground: &mut PortableTys<'_>,
     top: PTy,
     facts: &dyn LayoutFacts,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Result<PTy, BuildError> {
     normalize_ground_steps(ground, top, facts, scratch).map(|(ty, _)| ty)
 }
@@ -75,7 +73,7 @@ fn normalize_ground_steps(
     ground: &mut PortableTys<'_>,
     top: PTy,
     facts: &dyn LayoutFacts,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Result<(PTy, u32), BuildError> {
     { let alloc = scratch;
         normalize_rounds(ground, top, facts, alloc)
@@ -86,20 +84,20 @@ fn normalize_rounds(
     ground: &mut PortableTys<'_>,
     mut top: PTy,
     facts: &dyn LayoutFacts,
-    alloc: Alloc<'_>,
+    alloc: alloc::alloc::Global,
 ) -> Result<(PTy, u32), BuildError> {
-    let mut reached = scratch_vec(Vec::<u32>::new(), alloc);
+    let mut reached = Vec::<u32>::new();
     let mut walk = crate::instance::SparseReach::new_in(alloc);
-    let mut mapped = scratch_vec(Vec::<PTy>::new(), alloc);
+    let mut mapped = Vec::<PTy>::new();
     // Whether each mapped type may still hold a projection (a solver's answer, or a node over one):
     // a projection whose arguments are dirty waits for the next round, so the solver is only
     // ever asked with concrete arguments.
-    let mut dirty = scratch_vec(Vec::<bool>::new(), alloc);
-    let mut children = scratch_vec(Vec::<PTy>::new(), alloc);
-    let mut list = scratch_vec(Vec::<PTy>::new(), alloc);
+    let mut dirty = Vec::<bool>::new();
+    let mut children = Vec::<PTy>::new();
+    let mut list = Vec::<PTy>::new();
     // Ground aliases already proven `NormStep::Irreducible` in an earlier round of this call:
     // skip re-querying them in O(1) when a sibling projection drives additional rounds.
-    let mut irreducible: crate::instance::PtyMap<(), Alloc<'_>> =
+    let mut irreducible: crate::instance::PtyMap<(), alloc::alloc::Global> =
         crate::instance::PtyMap::new_in(alloc);
     let mut last = None;
     for round in 0..ROUNDS {
@@ -267,8 +265,8 @@ mod tests {
 
     #[test]
     fn normalization_rewrites_pattern_bounds_with_the_base() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut g = PortableTys::new_in(alloc);
+        let alloc = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let facts = symbolic_facts(ItemKey(10), ItemKey(11), ItemKey(12));
         let base = require_success(g.intern(PNode::Uint(UintTy::U64)), "intern type");
         let args = require_success(g.intern_list(&[base]), "intern list");
@@ -293,8 +291,8 @@ mod tests {
 
     #[test]
     fn irreducible_symbolic_alias_halts_in_one_step() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut ground = PortableTys::new_in(alloc);
+        let alloc = alloc::alloc::Global;
+        let mut ground = PortableTys::new_in();
         let param0 = require_success(ground.intern(PNode::Param(0)), "param0");
         let args = require_success(ground.intern_list(&[param0]), "args");
         let symbolic_trait = ItemKey(101);
@@ -327,8 +325,8 @@ mod tests {
 
     #[test]
     fn reduced_alias_chain_continues_until_concrete_and_halts_with_symbolic_sibling() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut ground = PortableTys::new_in(alloc);
+        let alloc = alloc::alloc::Global;
+        let mut ground = PortableTys::new_in();
         let param0 = require_success(ground.intern(PNode::Param(0)), "param0");
         let u64_ty = require_success(ground.intern(PNode::Uint(UintTy::U64)), "u64");
         let args = require_success(ground.intern_list(&[param0]), "args");
@@ -368,8 +366,8 @@ mod tests {
 
     #[test]
     fn self_returning_reduced_alias_still_trips_round_limit() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut ground = PortableTys::new_in(alloc);
+        let alloc = alloc::alloc::Global;
+        let mut ground = PortableTys::new_in();
         let param0 = require_success(ground.intern(PNode::Param(0)), "param0");
         let args = require_success(ground.intern_list(&[param0]), "args");
         let loop_trait = ItemKey(301);

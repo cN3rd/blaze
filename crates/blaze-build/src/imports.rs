@@ -9,12 +9,10 @@
 
 use core::fmt;
 
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use alloc::{string::String, vec::Vec};
+use alloc::collections::TryReserveError;
 use blaze_typeck::StableHasher;
 
-use crate::guarded::{Guarded, guard};
 use crate::instance::IndexSlots;
 
 /// An imported symbol of the program: its row in [`Imports`], in the order first named.
@@ -22,14 +20,14 @@ use crate::instance::IndexSlots;
 pub struct SymbolId(pub u32);
 
 /// A name that cannot be a symbol.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum BadName {
     Empty,
     /// A NUL byte: `dlsym` reads a C string.
     Nul,
     /// More than 4 GiB of names.
     TooMany,
-    Memory(AllocFailure),
+    Memory(TryReserveError),
 }
 
 impl fmt::Display for BadName {
@@ -64,10 +62,10 @@ impl fmt::Display for Absent<'_> {
 
 impl core::error::Error for Absent<'_> {}
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ResolveError<'i> {
     Absent(Absent<'i>),
-    Memory(AllocFailure),
+    Memory(TryReserveError),
 }
 
 impl fmt::Display for ResolveError<'_> {
@@ -97,12 +95,12 @@ impl ImportRow {
 }
 
 /// The names, each once.
-pub struct Imports<'a> {
+pub struct Imports {
     text: String,
     /// Each symbol's name in `text`.
     rows: Vec<ImportRow>,
     /// Name lookup independent of insertion order. Rows never move to maintain sorting.
-    index: IndexSlots<Alloc<'a>>,
+    index: IndexSlots<alloc::alloc::Global>,
 }
 
 /// Every symbol's address, by id.
@@ -117,8 +115,8 @@ impl Resolved {
     }
 }
 
-impl<'a> Imports<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Imports<'a> {
+impl Imports {
+    pub fn new_in(alloc: alloc::alloc::Global) -> Imports {
         Imports { text: String::new(), rows: Vec::new(), index: IndexSlots::new_in(alloc) }
     }
 
@@ -160,8 +158,8 @@ impl<'a> Imports<'a> {
         let i = self.rows.len();
         let id = SymbolId(u32::try_from(i).map_err(|_| BadName::TooMany)?);
         { 
-            self.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(BadName::Memory)?;
-            Ok::<_, blaze_own::AllocFailure>(self.text.push_str(name)).map_err(BadName::Memory)?;
+            self.rows.try_reserve(1).map_err(BadName::Memory)?;
+            Ok::<_, alloc::collections::TryReserveError>(self.text.push_str(name)).map_err(BadName::Memory)?;
             self.rows.push(ImportRow { start, end, hash });
         }
         self.index.record_push(&self.rows, i, hash, |row| row.hash);
@@ -169,9 +167,9 @@ impl<'a> Imports<'a> {
     }
 
     /// Every symbol's address, `lookup` asked once per symbol in id order; the absent named.
-    pub fn resolve<'b>(&self, mut lookup: impl FnMut(&str) -> Option<u64>, alloc: Alloc<'b>) -> Result<Resolved, ResolveError<'_>> {
+    pub fn resolve<'b>(&self, mut lookup: impl FnMut(&str) -> Option<u64>, alloc: alloc::alloc::Global) -> Result<Resolved, ResolveError<'_>> {
         let mut addrs = {
-            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.rows.len()).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Memory)?
+            crate::reserve::exact(self.rows.len()).map_err(ResolveError::Memory)?
         };
         let mut absent: Option<Absent<'_>> = None;
         for i in (0..=u32::MAX).take(self.rows.len()) {
@@ -196,14 +194,13 @@ impl<'a> Imports<'a> {
 mod tests {
     use core::cell::Cell;
 
-    use blaze_own::testing::heap;
 
     use super::{Absent, BadName, Imports, ResolveError, SymbolId};
 
     #[test]
     fn reverse_order_names_keep_their_ids_across_index_growth() {
-        let h = heap();
-        let mut i = Imports::new_in(h.alloc());
+        let h = alloc::alloc::Global;
+        let mut i = Imports::new_in(alloc::alloc::Global);
         let spelling = |n: u8| [b'a' + (n >> 4), b'a' + (n & 15)];
         for n in (0..=255u8).rev() {
             let bytes = spelling(n);
@@ -218,14 +215,14 @@ mod tests {
             assert_eq!(i.intern(name), Ok(id));
         }
         assert_eq!(i.len(), 256);
-        let Err(ResolveError::Absent(e)) = i.resolve(|_| Some(0), h.alloc()) else { panic!("resolved null") };
+        let Err(ResolveError::Absent(e)) = i.resolve(|_| Some(0), alloc::alloc::Global) else { panic!("resolved null") };
         assert_eq!(e, Absent { name: "pp", others: 255 });
     }
 
     #[test]
     fn each_name_is_one_symbol_resolved_once() {
-        let h = heap();
-        let mut i = Imports::new_in(h.alloc());
+        let h = alloc::alloc::Global;
+        let mut i = Imports::new_in(alloc::alloc::Global);
         let Ok(write) = i.intern("write") else { panic!("failed to intern write") };
         let Ok(exit) = i.intern("exit") else { panic!("failed to intern exit") };
         assert_eq!(i.intern("write"), Ok(write), "a name named twice is one symbol");
@@ -241,7 +238,7 @@ mod tests {
                         _ => None,
                     }
                 },
-                h.alloc(),
+                alloc::alloc::Global,
             )
         {
             Ok(resolved) => resolved,
@@ -257,14 +254,14 @@ mod tests {
 
     #[test]
     fn an_absent_symbol_is_refused_by_name() {
-        let h = heap();
-        let mut i = Imports::new_in(h.alloc());
+        let h = alloc::alloc::Global;
+        let mut i = Imports::new_in(alloc::alloc::Global);
         for n in ["write", "blaze_absent_one", "blaze_absent_two"] {
             if let Err(err) = i.intern(n) {
                 panic!("failed to intern {n}: {err:?}");
             }
         }
-        let Err(ResolveError::Absent(e)) = i.resolve(|n| (n == "write").then_some(8), h.alloc()) else { panic!("resolved") };
+        let Err(ResolveError::Absent(e)) = i.resolve(|n| (n == "write").then_some(8), alloc::alloc::Global) else { panic!("resolved") };
         assert_eq!(e, Absent { name: "blaze_absent_one", others: 1 });
         assert_eq!(e.to_string(), "the program imports `blaze_absent_one`, which no loaded library defines (1 more imported symbols are absent)");
     }

@@ -28,7 +28,6 @@
 //! value is laid out; a state not made yet is `Missing`, which caches nothing, and the build is
 //! asked again once the record exists (as an enum's explicit discriminant is).
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use crate::lower_lir::{CoroutinePlan, CoroutineRegionPlan, StageBError};
@@ -38,9 +37,7 @@ use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::coroutine::{CoroutineError, StateLayout};
 use blaze_lir::func::{Conv, RefKind, SlotKind};
 use blaze_lir::{BlockKind, Builder, Flags, Op, Ty};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::Erased;
+use alloc::collections::{TryReserveError, TryReserveErrorKind};
 use alloc::vec::Vec as CapVec;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
 use blaze_typeck::{
@@ -51,7 +48,6 @@ use crate::abi::{self, Pass};
 use crate::body_lower::{ReadyCoroutine, lower_ready_coroutine};
 use crate::body_layout::{CoroutineSlotMap, DirectStage, build_from_stage_b};
 use crate::coroutine_state::{StatePlan, StatePlant, UNNAMED_ACROSS};
-use crate::guarded::{guard, scratch as scratch_vec};
 use crate::layout::{LayoutCx, LayoutError, Layouts};
 use crate::{
     Adts, AirCoroutine, AsyncItems, BuildError, Built, BuiltCoroutine, Instance, Subst,
@@ -234,13 +230,12 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
         adts,
         alloc,
     )?;
-    let erased = Erased::new(alloc);
-    let scratch = erased.handle();
-    let local_identities = scratch_vec(local_identities, scratch);
-    let local_exprs = scratch_vec(local_exprs, scratch);
-    let upvar_identities = scratch_vec(upvar_identities, scratch);
-    let mut air = guard(air, scratch);
-    let direct = DirectStage::verify(&mut air.0, None, scratch, alloc)?;
+    let scratch = alloc::alloc::Global;
+    let local_identities = local_identities;
+    let local_exprs = local_exprs;
+    let upvar_identities = upvar_identities;
+    let mut air = air;
+    let direct = DirectStage::verify(&mut air, None, scratch, alloc)?;
     let air_view = direct.body.view();
     let (prefix_size, prefix_align, local_offsets, flag_offsets, rest_bases) = {
         let mut layouts = Layouts::with_target_layout_in(adts.target_layout(), alloc);
@@ -252,25 +247,25 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
         })?;
         let prefix_align = env_layout.align;
 
-        let mut local_offsets = scratch_vec(CapVec::<Option<u32>>::new(), scratch);
-        let mut flag_offsets = scratch_vec(CapVec::<Option<u32>>::new(), scratch);
-        let mut rest_bases = scratch_vec(CapVec::<Option<u32>>::new(), scratch);
+        let mut local_offsets = CapVec::<Option<u32>>::new();
+        let mut flag_offsets = CapVec::<Option<u32>>::new();
+        let mut rest_bases = CapVec::<Option<u32>>::new();
         if let Some(plan) = planned {
             let ty = air_view.locals.first().ok_or(BuildError::Malformed {
                 what: "a coroutine without a return local",
             })?.ty;
             let refused = |cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty, cause });
             { 
-                local_offsets.try_resize(air_view.locals.len(), None).map_err(refused)?;
-                flag_offsets.try_resize(air_view.places.len(), None).map_err(refused)?;
-                rest_bases.try_resize(air_view.places.len(), None).map_err(refused)?;
+                { let length = air_view.locals.len(); let values = &mut local_offsets; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, None)) }.map_err(refused)?;
+                { let length = air_view.places.len(); let values = &mut flag_offsets; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, None)) }.map_err(refused)?;
+                { let length = air_view.places.len(); let values = &mut rest_bases; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, None)) }.map_err(refused)?;
             }
             // local_gate creates one root per local. All projections have a parent.
             let root_places = &direct.air.facts.root_places;
             // Distinct flow locals may share storage. Claim each identity once and
             // leave byte overlap validation to the LIR split's lifetime check.
             let mut claimed = { 
-                scratch_vec(blaze_own::cap::try_from_elem(false, plan.names.len()).map_err(refused)?, scratch)
+                crate::reserve::filled(false, plan.names.len()).map_err(refused)?
             };
             for (i, local) in air_view.locals.iter().enumerate() {
                 let Some(id) = local_identities.get(i).copied().flatten() else {
@@ -371,7 +366,7 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
         flag_offsets: &flag_offsets,
         rest_bases: &rest_bases,
     });
-    let mut slot_locals = scratch_vec(CapVec::<(u32, Local)>::new(), scratch);
+    let mut slot_locals = CapVec::<(u32, Local)>::new();
     let coroutine = AirCoroutine { ty: state_pointer, plan };
     let result = match stage {
         Stage::Direct => direct.build(
@@ -381,9 +376,9 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
         Stage::Owned => {
             core::mem::drop(direct);
             let (air, _) = air;
-            let owned = guard(air.into_owned(scratch)?, scratch);
+            let owned = air.into_owned(scratch)?;
             crate::body_layout::build_owned_coroutine(
-                &owned.0, subst, adts, coroutine, slot_map, &mut slot_locals, scratch, alloc,
+                &owned, subst, adts, coroutine, slot_map, &mut slot_locals, scratch, alloc,
             )
         }
     };
@@ -584,7 +579,7 @@ pub fn coroutine_facts(
     ordinal: u32,
     generics: u32,
     out: &mut PortableTys<'_>,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Result<(PTy, PTy), BuildError> {
     let body = &exec.body();
     let checked = exec.checked();
@@ -594,11 +589,11 @@ pub fn coroutine_facts(
     let count = usize::try_from(generics).map_err(|_| BuildError::Malformed {
         what: "a coroutine generic count outside the address space",
     })?;
-    let mut params = scratch_vec(CapVec::<PTy>::new(), scratch);
-    ({  params.try_reserve_exact(count) }).map_err(|cause| BuildError::Malformed {
-        what: match blaze_own::AllocFailure::from(cause) {
-            AllocFailure::CapacityOverflow { .. } => "a coroutine generic table exceeding host capacity",
-            AllocFailure::Refused { .. } => "allocation refused for the coroutine generic table",
+    let mut params = CapVec::<PTy>::new();
+    params.try_reserve_exact(count).map_err(|cause| BuildError::Malformed {
+        what: match cause.kind() {
+            TryReserveErrorKind::CapacityOverflow => "a coroutine generic table exceeding host capacity",
+            TryReserveErrorKind::AllocError { .. } => "allocation refused for the coroutine generic table",
         },
     })?;
     for i in 0..generics {
@@ -646,11 +641,11 @@ pub fn coroutine_facts(
             let count = cap_elems.len().checked_add(inputs.len()).ok_or(BuildError::Malformed {
                 what: "a coroutine environment field count outside the address space",
             })?;
-            let mut fields = scratch_vec(CapVec::<PTy>::new(), scratch);
-            ({  fields.try_reserve_exact(count) }).map_err(|cause| BuildError::Malformed {
-                what: match blaze_own::AllocFailure::from(cause) {
-                    AllocFailure::CapacityOverflow { .. } => "a coroutine environment exceeding host capacity",
-                    AllocFailure::Refused { .. } => "allocation refused for the coroutine environment",
+            let mut fields = CapVec::<PTy>::new();
+            fields.try_reserve_exact(count).map_err(|cause| BuildError::Malformed {
+                what: match cause.kind() {
+                    TryReserveErrorKind::CapacityOverflow => "a coroutine environment exceeding host capacity",
+                    TryReserveErrorKind::AllocError { .. } => "allocation refused for the coroutine environment",
                 },
             })?;
             {  fields.extend_from_slice(cap_elems); }

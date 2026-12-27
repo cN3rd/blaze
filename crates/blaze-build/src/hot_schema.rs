@@ -19,20 +19,14 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
+use alloc::collections::TryReserveError;
 use alloc::string::String;
 use alloc::vec::Vec as CapVec;
-use blaze_own::replace_linear;
 use blaze_typeck::{AdtKind, ItemKey, PNode, PTy, PTys};
 
-use crate::guarded::{Guarded, guard};
 use crate::schema_hash::{SchemaFacts, SchemaHashError, hash_type_schema};
 
 /// BLAKE3 derive-key domain for canonical module-qualified type path hashes.
@@ -137,8 +131,8 @@ impl Eq for HotFieldSchema {}
 /// Complete deterministic hot-reload schema record lowered for a `#[blaze::hot_state]` struct
 /// (or a reflected GPU uniform/storage buffer struct).
 #[derive(Debug)]
-pub struct HotTypeSchema<'a> {
-    alloc: Alloc<'a>,
+pub struct HotTypeSchema {
+    alloc: alloc::alloc::Global,
     /// Canonical module-qualified item path (machine-free, span-free).
     type_path: String,
     /// Deterministic 128-bit hash of `type_path` ([`hash_type_path`]).
@@ -160,7 +154,7 @@ pub struct HotTypeSchema<'a> {
     fields: CapVec<HotFieldSchema>,
 }
 
-impl HotTypeSchema<'_> {
+impl HotTypeSchema {
     pub fn type_path(&self) -> &str {
         self.type_path.as_str()
     }
@@ -170,17 +164,8 @@ impl HotTypeSchema<'_> {
     }
 }
 
-impl Drop for HotTypeSchema<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.type_path, String::new()));
-        while let Some(field) = self.fields.pop() {
-            drop(field.name);
-        }
-        {  self.fields.clear(); self.fields.shrink_to_fit(); }
-    }
-}
 
-impl PartialEq for HotTypeSchema<'_> {
+impl PartialEq for HotTypeSchema {
     fn eq(&self, other: &Self) -> bool {
         self.type_path.as_str() == other.type_path.as_str()
             && self.type_path_hash == other.type_path_hash
@@ -193,10 +178,10 @@ impl PartialEq for HotTypeSchema<'_> {
     }
 }
 
-impl Eq for HotTypeSchema<'_> {}
+impl Eq for HotTypeSchema {}
 
 /// Typed error returned while building or diffing a [`HotTypeSchema`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum HotSchemaError {
     /// Target type is not a named ADT struct (e.g. primitive, enum, union, reference).
     NotAStruct { what: &'static str },
@@ -211,12 +196,12 @@ pub enum HotSchemaError {
     /// Underlying structural schema hash failed.
     Schema(SchemaHashError),
     /// Allocator refused a buffer.
-    Alloc(AllocFailure),
+    Alloc(TryReserveError),
 }
 
 impl fmt::Display for HotSchemaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             HotSchemaError::NotAStruct { what } => {
                 write!(f, "hot_state schema: expected a struct type, got {what}")
             }
@@ -281,8 +266,8 @@ pub fn build_hot_type_schema<'a, F: HotSchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: Alloc<'a>,
-) -> Result<HotTypeSchema<'a>, HotSchemaError> {
+    alloc: alloc::alloc::Global,
+) -> Result<HotTypeSchema, HotSchemaError> {
     build_struct_schema_inner(facts, tys, root, true, alloc)
 }
 
@@ -292,8 +277,8 @@ pub fn build_reflected_struct_schema<'a, F: HotSchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: Alloc<'a>,
-) -> Result<HotTypeSchema<'a>, HotSchemaError> {
+    alloc: alloc::alloc::Global,
+) -> Result<HotTypeSchema, HotSchemaError> {
     build_struct_schema_inner(facts, tys, root, false, alloc)
 }
 
@@ -302,8 +287,8 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
     tys: PTys<'_>,
     root: PTy,
     require_hot_state_attr: bool,
-    alloc: Alloc<'a>,
-) -> Result<HotTypeSchema<'a>, HotSchemaError> {
+    alloc: alloc::alloc::Global,
+) -> Result<HotTypeSchema, HotSchemaError> {
     let node = tys.get(root).copied().ok_or(SchemaHashError::FactsFailed {
         what: "root type handle past type table",
     })?;
@@ -341,7 +326,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
     let mut path_status = Ok(());
     facts.item_path(adt, &mut |piece| {
         if path_status.is_ok() {
-            path_status = Ok::<_, blaze_own::AllocFailure>(type_path.push_str(piece));
+            path_status = Ok::<_, alloc::collections::TryReserveError>(type_path.push_str(piece));
         }
     })?;
     path_status.map_err(HotSchemaError::Alloc)?;
@@ -358,7 +343,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
     }
 
     let fields = {
-        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(field_count_usize).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?
+        crate::reserve::exact(field_count_usize).map_err(HotSchemaError::Alloc)?
     };
     let mut schema = HotTypeSchema {
         alloc,
@@ -387,7 +372,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
         let mut name_status = Ok(());
         facts.field_name_str(adt, f_idx, &mut |piece| {
             if name_status.is_ok() {
-                name_status = Ok::<_, blaze_own::AllocFailure>(fname.push_str(piece));
+                name_status = Ok::<_, alloc::collections::TryReserveError>(fname.push_str(piece));
             }
         })?;
         name_status.map_err(HotSchemaError::Alloc)?;
@@ -472,8 +457,8 @@ pub enum HotMigrationVerdict {
 
 /// Complete structural diff between two versions of a [`HotTypeSchema`].
 #[derive(Debug)]
-pub struct HotSchemaDiff<'a, 's> {
-    alloc: Alloc<'a>,
+pub struct HotSchemaDiff<'s> {
+    alloc: alloc::alloc::Global,
     pub old_schema_hash: u128,
     pub new_schema_hash: u128,
     pub old_size: u32,
@@ -484,26 +469,21 @@ pub struct HotSchemaDiff<'a, 's> {
     deltas: CapVec<HotFieldDelta<'s>>,
 }
 
-impl<'s> HotSchemaDiff<'_, 's> {
+impl<'s> HotSchemaDiff<'s> {
     pub fn deltas(&self) -> &[HotFieldDelta<'s>] {
         self.deltas.as_slice()
     }
 }
 
-impl Drop for HotSchemaDiff<'_, '_> {
-    fn drop(&mut self) {
-        {  self.deltas.clear(); self.deltas.shrink_to_fit(); }
-    }
-}
 
 // Index full names because field IDs can collide. Keep declaration indices
 // for output ordering and validate both sides, including newly added fields.
 fn field_index<'a, 's>(
-    schema: &'s HotTypeSchema<'_>,
-    alloc: Alloc<'a>,
+    schema: &'s HotTypeSchema,
+    alloc: alloc::alloc::Global,
 ) -> Result<CapVec<(&'s str, usize)>, HotSchemaError> {
     let mut names = CapVec::new();
-    names.try_reserve(schema.fields.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?;
+    names.try_reserve(schema.fields.len()).map_err(HotSchemaError::Alloc)?;
     for (index, field) in schema.fields.as_slice().iter().enumerate() {
         names.push((field.name(), index));
     }
@@ -517,10 +497,10 @@ fn field_index<'a, 's>(
 /// Diffs `old` and `new` [`HotTypeSchema`]s field-by-field by field name (declaration order of
 /// `new`, followed by removed fields from `old`), returning a deterministic [`HotSchemaDiff`].
 pub fn diff_hot_schemas<'a, 's>(
-    old: &'s HotTypeSchema<'_>,
-    new: &'s HotTypeSchema<'_>,
-    alloc: Alloc<'a>,
-) -> Result<HotSchemaDiff<'a, 's>, HotSchemaError> {
+    old: &'s HotTypeSchema,
+    new: &'s HotTypeSchema,
+    alloc: alloc::alloc::Global,
+) -> Result<HotSchemaDiff<'s>, HotSchemaError> {
     for count in [old.fields.len(), new.fields.len()] {
         if count > MAX_HOT_FIELDS {
             return Err(HotSchemaError::TooManyFields {
@@ -534,7 +514,7 @@ pub fn diff_hot_schemas<'a, 's>(
     // At most one delta for each new field and one per removed field.
     let capacity = old.fields.len() + new.fields.len();
     let mut deltas = {
-        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?
+        crate::reserve::exact(capacity).map_err(HotSchemaError::Alloc)?
     };
 
     let mut manual_reason: Option<&'static str> = None;
@@ -643,7 +623,6 @@ pub fn diff_hot_schemas<'a, 's>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
     use blaze_typeck::{AdtKind, CtorKind, FloatTy, ItemKey, List, Name, PNode, PTy, PTys, PortableTys, UintTy};
 
     use super::{
@@ -775,9 +754,9 @@ mod tests {
 
     #[test]
     fn hot_state_emits_deterministic_schema_and_matches_type_schema_hash() {
-        let h = heap();
-        let a = h.alloc();
-        let mut g = PortableTys::new_in(a);
+        let h = alloc::alloc::Global;
+        let a = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let [u32_ty, u64_ty, f32_ty, state_ty] = schema_types(&mut g);
 
         let fields = [
@@ -842,7 +821,7 @@ mod tests {
         assert_eq!(s1.fields[1].size, 4);
         assert_eq!(s1.fields[1].align, 4);
 
-        let verdict = |other: &super::HotTypeSchema<'_>| {
+        let verdict = |other: &super::HotTypeSchema| {
             match diff_hot_schemas(&s1, other, a) {
                 Ok(diff) => diff.verdict,
                 Err(err) => panic!("schema diff failed: {err:?}"),
@@ -862,7 +841,7 @@ mod tests {
         assert_ne!(verdict(&s2), HotMigrationVerdict::Identical);
         s2.type_path_hash ^= 1;
         { 
-            if let Err(err) = Ok::<_, blaze_own::AllocFailure>(s2.type_path.push_str("2")) {
+            if let Err(err) = Ok::<_, alloc::collections::TryReserveError>(s2.type_path.push_str("2")) {
                 panic!("extend type path: {err:?}");
             }
         }
@@ -906,7 +885,7 @@ mod tests {
 
         s2.fields[1].name.truncate(0);
         { 
-            if let Err(err) = Ok::<_, blaze_own::AllocFailure>(s2.fields[1].name.push_str("tick")) {
+            if let Err(err) = Ok::<_, alloc::collections::TryReserveError>(s2.fields[1].name.push_str("tick")) {
                 panic!("rename field: {err:?}");
             }
         }
@@ -928,9 +907,9 @@ mod tests {
 
     #[test]
     fn reordering_fields_preserves_field_type_hash_while_updating_offset_and_schema_hash() {
-        let h = heap();
-        let a = h.alloc();
-        let mut g = PortableTys::new_in(a);
+        let h = alloc::alloc::Global;
+        let a = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let [u32_ty, u64_ty, f32_ty, state_ty] = schema_types(&mut g);
 
         let fields_v1 = [
@@ -1017,9 +996,9 @@ mod tests {
 
     #[test]
     fn changing_field_type_or_moving_immovable_field_is_detected() {
-        let h = heap();
-        let a = h.alloc();
-        let mut g = PortableTys::new_in(a);
+        let h = alloc::alloc::Global;
+        let a = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let [u32_ty, u64_ty, f32_ty, state_ty] = schema_types(&mut g);
 
         let fields_v1 = [TestField {
@@ -1072,9 +1051,9 @@ mod tests {
 
     #[test]
     fn refuses_missing_hot_state_attr_and_non_structs_loudly() {
-        let h = heap();
-        let a = h.alloc();
-        let mut g = PortableTys::new_in(a);
+        let h = alloc::alloc::Global;
+        let a = alloc::alloc::Global;
+        let mut g = PortableTys::new_in();
         let [u32_ty, u64_ty, f32_ty, state_ty] = schema_types(&mut g);
         let enum_ty = match g.intern(PNode::Adt(ENUM_KEY, List::EMPTY)) {
             Ok(ty) => ty,

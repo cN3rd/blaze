@@ -4,7 +4,7 @@ use blaze_typeck::typed_body::Range;
 use blaze_typeck::{ExprId, PNode, PTy, PTys};
 
 use super::{
-    Alloc, Allocator, BuildError, FnSig, Instance, Lower, MonoOutlineTarget, MonoRegionKind, Operand,
+    Allocator, BuildError, FnSig, Instance, Lower, MonoOutlineTarget, MonoRegionKind, Operand,
     OutlineOpts, PlaceId, UsingCapList, UsingCapQuery, malformed, mono_outline_instance,
     outline_available, plan_mono_outlines,
 };
@@ -17,7 +17,7 @@ fn subst_has_symbolic_param(tys: PTys<'_>, args: &[PTy]) -> bool {
     args.iter().any(|&ty| matches!(tys.get(ty), Some(PNode::Param(_) | PNode::ConstParam(_))))
 }
 
-impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_, '_, A> {
     pub(super) fn plan_outlines(
         &mut self,
         exec: &blaze_typeck::CheckedExecBody<'_>,
@@ -51,7 +51,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             exec,
             sig,
             &OutlineOpts::for_generic(count),
-            self.work.1,
+            alloc::alloc::Global,
         )?;
         Ok(())
     }
@@ -75,7 +75,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         region_index: u32,
         dest: Option<PlaceId>,
         expr: ExprId,
-        alloc: Alloc<'a>,
+        alloc: alloc::alloc::Global,
     ) -> Result<(), BuildError> {
         let region = self
             .outline_plan
@@ -88,10 +88,10 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             region_key: region.key,
             caps: self.using_caps,
         };
-        let mark = self.expr_scratch.0.operands.len();
+        let mark = self.expr_scratch.operands.len();
         for live in region.live_ins() {
             let place = self.binding(live.pat)?;
-            self.expr_scratch.0.operands.push(if live.is_copy { Operand::Copy(place) } else { Operand::Move(place) });
+            self.expr_scratch.operands.push(if live.is_copy { Operand::Copy(place) } else { Operand::Move(place) });
         }
         let instance = mono_outline_instance(target, self.subst.ground)?;
         let callee = self.direct_callee(instance.item, instance.args, false, alloc)?;

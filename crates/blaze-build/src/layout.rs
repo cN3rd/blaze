@@ -99,16 +99,12 @@
 //!
 //! The walk over types uses a work stack: no recursion on the input.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
 pub use crate::normalize::NormStep;
 
-use blaze_own::Alloc;
-use blaze_own::Erased;
 use alloc::vec::Vec as CapVec;
-use crate::guarded::{guard, scratch as scratch_vec};
 use blaze_typeck::{Adt, AdtKind, ExprId, FloatTy, IntTy, ItemKey, Name, PNode, PTy, PortableTys, UintTy};
 
 use crate::{BuildError, ground};
@@ -400,7 +396,7 @@ pub fn closure_facts(
     ordinal: u32,
     generics: u32,
     out: &mut PortableTys<'_>,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Result<(crate::FnTrait, PTy, PTy), BuildError> {
     let row = crate::u32_to_usize(ordinal);
     let rows = &checked.closures;
@@ -425,7 +421,7 @@ pub fn closure_facts(
         return Err(malformed);
     }
     let identity = from.list(args).map_err(BuildError::Erasure)?;
-    let mut params = {  scratch_vec(CapVec::with_capacity(identity.len()), scratch) };
+    let mut params = {  CapVec::with_capacity(identity.len()) };
     for (index, &arg) in identity.iter().enumerate() {
         let node = from.node(arg).map_err(BuildError::Erasure)?;
         if !matches!(node, PNode::Param(i) | PNode::ConstParam(i) if crate::u32_to_usize(i) == index) {
@@ -476,7 +472,7 @@ pub(crate) fn environment(
     e: ExprId,
     params: &[PTy],
     out: &mut PortableTys<'_>,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Result<PTy, BuildError> {
     environment_by::<BuildEnv>(body, checked, e, params, out, scratch)
 }
@@ -491,10 +487,10 @@ pub(crate) fn environment_by<R: blaze_typeck::EnvRule>(
     e: ExprId,
     params: &[PTy],
     out: &mut PortableTys<'_>,
-    scratch: Alloc<'_>,
+    scratch: alloc::alloc::Global,
 ) -> Result<PTy, BuildError> {
     let from = checked.types.view();
-    let mut fields = scratch_vec(CapVec::new(), scratch);
+    let mut fields = CapVec::new();
     for f in checked.env_fields_by::<R>(e) {
         if let Some(stored) = f.stored {
             {  fields.push(crate::copy_written(from, stored, params, body, out, scratch)?); }
@@ -517,7 +513,7 @@ pub(crate) fn environment_by<R: blaze_typeck::EnvRule>(
 pub struct LayoutCx<'g, 't> {
     pub ground: &'g mut PortableTys<'t>,
     pub facts: &'g dyn LayoutFacts,
-    pub scratch: Alloc<'g>,
+    pub scratch: alloc::alloc::Global,
 }
 
 /// A primitive's kind and width.
@@ -1001,7 +997,7 @@ fn transparent_calls_inherit_only_the_abi_fields_convention() {
     let aggregate = g.tuple(&[u, u, u]);
     let wrapped = g.adt(wrapper, &[u]);
     let nested = g.adt(single, &[wrapped]);
-    let mut ls = Layouts::new_in(blaze_own::testing::TestHeap);
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
     let scalar = |ty| Pass::Scalar { ty, ext: Ext::None, agg: true };
     for (ty, want) in [
         (wrapped, scalar(Ty::I64)),
@@ -1059,7 +1055,7 @@ fn niche_single_scalar_enum_over_plain_newtype_matches_underlying_scalar_rust_pa
     let res_err_i32 = g.adt(result, &[unit, error_i32]);
     let res_err_u32 = g.adt(result, &[unit, error_u32]);
 
-    let mut ls = Layouts::new_in(blaze_own::testing::TestHeap);
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
     let want = Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true };
     for ty in [res_nz_i32, res_err_i32, res_err_u32] {
         let Ok(row) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected a layout for {:?}", ty) };
@@ -1099,11 +1095,11 @@ fn repr_soa_plan_and_repr_wire_declaration_order() {
     let plain_ty = g.adt(plain, &[]);
     let wire_ty = g.adt(wire_pkt, &[]);
 
-    let heap = blaze_own::testing::heap();
-    let mut ls = Layouts::new_in(blaze_own::testing::TestHeap);
-    let mut cols = scratch_vec(CapVec::new(), heap.alloc());
+    let heap = alloc::alloc::Global;
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
+    let mut cols = CapVec::new();
     let plan = { 
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
         match ls.soa_plan(particle_ty, &mut cx, &mut cols) {
             Ok(plan) => plan,
             Err(err) => panic!("repr(soa) struct must produce SoaPlan: {err:?}"),
@@ -1130,7 +1126,7 @@ fn repr_soa_plan_and_repr_wire_declaration_order() {
 
     // Non-`#[repr(soa)]` struct is refused loudly by `soa_plan`.
     let err = { 
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: heap.alloc() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
         ls.soa_plan(plain_ty, &mut cx, &mut cols)
     };
     assert!(err.is_err(), "non-repr(soa) struct must be refused by soa_plan");
@@ -1215,7 +1211,7 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
     let opt_fieldless_i8 = g.adt(option, &[fl_i8_ty]);
     let zst_niche_i32 = g.adt(zst_plus_niche, &[non_zero_i32]);
 
-    let mut ls = Layouts::new_in(blaze_own::testing::heap().alloc());
+    let mut ls = Layouts::new_in(alloc::alloc::Global);
     let cases = [
         ("Result<(), PlainNewtype(NonZeroI32)>", res_err_i32, Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true }),
         ("Option<FieldlessU8>", opt_fieldless_u8, Pass::Scalar { ty: Ty::I8, ext: Ext::Zext, agg: true }),
@@ -2941,9 +2937,9 @@ impl<A: Allocator + Clone> Layouts<A> {
     /// Fields `parts` (by declaration) placed in `order` from offset `start`, the alignment at
     /// least `min_align`, with `attrs`' packing and alignment. A sized result's size is rounded
     /// up to the alignment; an unsized one's is its tail's offset, unrounded.
-    fn univariant(&mut self, parts: &[PTy], order: Order, attrs: ReprAttrs, start: u64, min_align: u8, fix_last: bool, scratch: Alloc<'_>) -> Result<Uni, Refusal> {
+    fn univariant(&mut self, parts: &[PTy], order: Order, attrs: ReprAttrs, start: u64, min_align: u8, fix_last: bool, scratch: alloc::alloc::Global) -> Result<Uni, Refusal> {
         let (first, len) = column_span(self.offsets.len(), parts.len())?;
-        let mut place = {  scratch_vec(CapVec::with_capacity(parts.len()), scratch) };
+        let mut place = {  CapVec::with_capacity(parts.len()) };
         for (i, &p) in (0..len).zip(parts) {
             let id = self.done(p).ok_or(Refusal::Malformed("a field not laid out"))?;
             if self.get(id).tail != Tail::Sized && i + 1 != len {
@@ -3309,7 +3305,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         build(self, (discr_first, count))
     }
 
-    fn enum_(&mut self, t: PTy, key: ItemKey, adt: &Adt<'_>, attrs: ReprAttrs, facts: &dyn LayoutFacts, parts: &[PTy], scratch: Alloc<'_>) -> Result<LayoutId, Refusal> {
+    fn enum_(&mut self, t: PTy, key: ItemKey, adt: &Adt<'_>, attrs: ReprAttrs, facts: &dyn LayoutFacts, parts: &[PTy], scratch: alloc::alloc::Global) -> Result<LayoutId, Refusal> {
         let mut prev = None;
         let ptr_bytes = self.ptr_bytes_typed().ok_or(Refusal::Malformed("invalid target pointer width"))?.bytes_u64();
         self.with_discriminants(
@@ -3324,7 +3320,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         )
     }
 
-    fn enum_layout(&mut self, t: PTy, adt: &Adt<'_>, attrs: ReprAttrs, parts: &[PTy], scratch: Alloc<'_>, discrs: (u32, u32)) -> Result<LayoutId, Refusal> {
+    fn enum_layout(&mut self, t: PTy, adt: &Adt<'_>, attrs: ReprAttrs, parts: &[PTy], scratch: alloc::alloc::Global, discrs: (u32, u32)) -> Result<LayoutId, Refusal> {
         let n = adt.variants.len();
         let discr_first = discrs.0;
         let fields_of = |v: usize| {
@@ -3413,12 +3409,12 @@ impl<A: Allocator + Clone> Layouts<A> {
         fields_of: &dyn Fn(usize) -> Result<&'p [PTy], Refusal>,
         discrs: (u32, u32),
         data_enum: bool,
-        scratch: Alloc<'_>,
+        scratch: alloc::alloc::Global,
     ) -> Result<LayoutId, Refusal> {
         let discr_first = discrs.0;
         // repr(Rust): rustc's `layout_of_enum` (crates/rustc_abi/src/layout.rs, the pinned
         // toolchain's), each step named there. Each variant alone, as a struct.
-        let mut probes = {  scratch_vec(CapVec::with_capacity(n), scratch) };
+        let mut probes = {  CapVec::with_capacity(n) };
         let mark = self.mark();
         for v in 0..n {
             let fs = fields_of(v)?;
@@ -3462,7 +3458,7 @@ impl<A: Allocator + Clone> Layouts<A> {
             // uninhabited field (`necessary_discriminants`; the others are never built): the
             // smallest integer of at least 8 bits holding `min(0, ..)..=max(0, ..)` of them, signed
             // when one is negative (`discr_range_of_repr`).
-            let mut values = {  scratch_vec(CapVec::with_capacity(n), scratch) };
+            let mut values = {  CapVec::with_capacity(n) };
             let (mut lo, mut hi) = (0i128, 0i128);
             for (v, p) in probes.iter().enumerate() {
                 if !p.uninhabited {
@@ -3598,7 +3594,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         if niche_end > largest_probe.size {
             return Err(Refusal::Malformed("an enum niche outside its payload"));
         }
-        let mut shift = {  scratch_vec(CapVec::with_capacity(n), scratch) };
+        let mut shift = {  CapVec::with_capacity(n) };
         for (v, p) in probes.iter().enumerate() {
             if v == largest || p.size <= niche.offset {
                 {  shift.push(0); }
@@ -3742,10 +3738,10 @@ impl<A: Allocator + Clone> Layouts<A> {
         order: Order,
         fields_of: &dyn Fn(usize) -> Result<&'p [PTy], Refusal>,
         discrs: (u32, u32),
-        scratch: Alloc<'_>,
+        scratch: alloc::alloc::Global,
     ) -> Result<LayoutId, Refusal> {
         let tag_align = tag.prim.align();
-        let mut unis = {  scratch_vec(CapVec::with_capacity(n), scratch) };
+        let mut unis = {  CapVec::with_capacity(n) };
         let mut size = 0u64;
         let mut align = tag_align;
         let mut uninhabited = true;

@@ -15,7 +15,6 @@
 //! `quanta_cntvct` prints
 //! `asm "mrs {0}, cntvct_el0": one out(reg) output of i64, options [nomem nostack], returned via t`.
 
-use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
 use blaze_emit::{Isa, Named, Names, Os, Outside, emit_record};
 use blaze_lir::func::{AsmOperandKind, AsmPieceRec, AsmRec};
@@ -24,7 +23,7 @@ use blaze_tier::RelocKind;
 use blaze_typeck::{AsmArch, AsmKind, AsmOperand as TcOperand, AsmPiece as TcPiece, AsmReg, DiagCode};
 
 use super::{
-    Alloc, BodyBuf, Built, Expr, Global, InferCtx, IntSuffix, List, MAIN, Needs, Outcome, PNode, PortableTys, Stmt,
+    BodyBuf, Built, Expr, Global, InferCtx, IntSuffix, List, MAIN, Needs, Outcome, PNode, PortableTys, Stmt,
     TestWorld, Ty, UintTy, build_instance, build_instance_refusing, fixture_ok, format,
 };
 
@@ -78,7 +77,7 @@ fn cntvct() -> Built<Global> {
     );
     // The baseline tier refuses `asm` (INTRINSICS.md 3.3: such an instance goes to the
     // Optimized tier), so it is the one op `emits` may refuse here.
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     build_instance_refusing(&w, &b, MAIN, root, &[], &mut ground, &[Op::Asm]).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -150,7 +149,7 @@ fn x86_64_asm_builds_with_a_discarded_general_register() {
     });
     let tail = b.local(t);
     let root = b.block(&[Stmt::Let { pat: t, ty: None, init: Some(zero), else_: None }, Stmt::Expr { expr: asm, semi: true }], Some(tail));
-    let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut ground = PortableTys::new_in();
     let built = build_instance_refusing(&w, &b, MAIN, root, &[], &mut ground, &[Op::Asm]).unwrap_or_else(|e| panic!("{e}"));
     let view = built.func.view();
     let text = blaze_lir::print(view);
@@ -220,7 +219,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     // context and proves `ASM_NAKED` bypasses `E0133 RequiresUnsafe`.
     b.unsafe_blocks.clear();
 
-    let mut ground = PortableTys::new_in(Alloc::global());
+    let mut ground = PortableTys::new_in();
     let built = build_instance(&w, &b, MAIN, root, &[], &mut ground)
         .unwrap_or_else(|e| panic!("naked_asm! with params & sym failed: {e}"));
     let view = built.func.view();
@@ -232,14 +231,13 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     );
     assert!(built.traps.is_empty(), "naked fn must not emit TrapSource rows: {:?}", built.traps);
 
-    let heap = blaze_own::testing::heap();
+    let heap = alloc::alloc::Global;
     let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
     let (record, _called) = emit_record(
         built.func.verified(),
         &OneTarget,
         &blaze_emit::RoutinePlaces::NONE,
         isa,
-        heap.alloc(),
     )
     .unwrap_or_else(|e| panic!("emit_record refused naked fn: {e}"));
     assert_eq!(record.code.len(), 36, "2 + 3 (bl sym) + 4 words = 36 bytes");
@@ -271,8 +269,8 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let ctrl_root = b_ctrl.block(&[], Some(safe_asm));
     b_ctrl.unsafe_blocks.clear();
     let view_ctrl = b_ctrl.view(MAIN, ctrl_root);
-    let mut ty_ctrl = InferCtx::new_in(Alloc::global());
-    let checked_ctrl = match blaze_typeck::check(&view_ctrl, &w, &mut ty_ctrl, &Needs::new_in(Alloc::global()), Alloc::global()) {
+    let mut ty_ctrl = InferCtx::new_in();
+    let checked_ctrl = match blaze_typeck::check(&view_ctrl, &w, &mut ty_ctrl, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("control check needed {:?}", n.questions),
         Err(error) => panic!("control check failed: {error:?}"),

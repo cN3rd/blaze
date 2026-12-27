@@ -13,7 +13,6 @@
 
 use alloc::alloc::Global;
 
-use blaze_own::Alloc;
 use blaze_typeck::{FloatTy, PNode, UintTy};
 
 use crate::cabi::{CAbiError, class_of};
@@ -94,7 +93,7 @@ fn other_vectors_and_c_calls_of_vectors_are_refused_by_name() {
         let arr = g.array(elem, n);
         let t = g.adt(vector, &[arr]);
         let mut cls = Layouts::new_in(Global);
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: Alloc::global() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &w, scratch: alloc::alloc::Global };
         let class = class_of(&mut cls, t, &mut cx, Global);
         assert!(matches!(class, Err(CAbiError::Refused { why, .. }) if why.contains("repr(simd)")), "{class:?}");
     }

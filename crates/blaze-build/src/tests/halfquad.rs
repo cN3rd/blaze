@@ -4,7 +4,7 @@
 //! legalize (INTRINSICS.md P3) is the piece that rewrites `f16`/`f128` operations for it.
 
 use super::{
-    Alloc, BodyBuf, Built, Expr, ExprId, Global, InferCtx, ItemKey, Lit, MAIN, Needs, Outcome, PNode, PTy,
+    BodyBuf, Built, Expr, ExprId, Global, InferCtx, ItemKey, Lit, MAIN, Needs, Outcome, PNode, PTy,
     PortableTys, Subst, test_adts, TestWorld, Ty, own_sig, vec_of,
 };
 
@@ -20,16 +20,16 @@ const F128: PNode = PNode::Float(blaze_typeck::FloatTy::F128);
 /// `owner` and builds its one instance, verified.
 fn built_unemitted(world: &TestWorld, body: &BodyBuf, owner: ItemKey, root: ExprId) -> Built<Global> {
     let view = body.view(owner, root);
-    let mut ty = InferCtx::new_in(Alloc::global());
-    let checked = match blaze_typeck::check(&view, world, &mut ty, &Needs::new_in(Alloc::global()), Alloc::global()) {
+    let mut ty = InferCtx::new_in();
+    let checked = match blaze_typeck::check(&view, world, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),
         Err(error) => panic!("the check failed: {error:?}"),
     };
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = world.sig(owner) else { panic!("a signature for the owner") };
-    let mut ground = PortableTys::new_in(Alloc::global());
-    let mut subst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
+    let mut ground = PortableTys::new_in();
+    let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc::alloc::Global };
     let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(world, body), Global).unwrap_or_else(|error| panic!("the build failed: {error}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|error| panic!("does not verify: {error}\n{}", blaze_lir::print(built.func.view())));
     built
@@ -91,7 +91,7 @@ fn f16_f128_lits_and_abi() {
     let q4 = g.adt(quad4, &[]);
     let mut class = |t: PTy| {
         let mut ls = Layouts::new_in(Global);
-        let mut cx = LayoutCx { ground: &mut g.t, facts: &lw, scratch: Alloc::global() };
+        let mut cx = LayoutCx { ground: &mut g.t, facts: &lw, scratch: alloc::alloc::Global };
         class_of(&mut ls, t, &mut cx, Global).unwrap_or_else(|e| panic!("{t:?}: {e}"))
     };
     let (ch, cq, cq4) = (class(h), class(q), class(q4));
