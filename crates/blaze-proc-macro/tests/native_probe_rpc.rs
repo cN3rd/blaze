@@ -134,25 +134,25 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
     ];
 
     // 1. First anyhow probe: answered via ProbeChecker (exit 0, answered = true).
-    let r1 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, ANYHOW_NIGHTLY, alloc);
+    let r1 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, ANYHOW_NIGHTLY);
     assert_eq!((r1.code, r1.answered), (0, true), "stderr={}", r1.stderr.as_str());
     assert!(r1.subject.as_str().starts_with(RUSTC_PROBE_PREFIX));
     assert_eq!(checker.calls.load(Ordering::Relaxed), 1);
     assert_eq!(store.len(), 1);
 
     // 2. Identical anyhow probe: hits ProbeStore CAS (0 extra checker calls).
-    let r2 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, ANYHOW_NIGHTLY, alloc);
+    let r2 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, ANYHOW_NIGHTLY);
     assert_eq!((r2.code, r2.answered), (0, true));
     assert_eq!(r2.subject.as_str(), r1.subject.as_str());
     assert_eq!(checker.calls.load(Ordering::Relaxed), 1, "2nd probe must hit CAS");
 
     // 3. Compile-rejected probe: exit 1, answered = true, E0308 on stderr.
-    let r3 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, REJECTED_SNIPPET, alloc);
+    let r3 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, REJECTED_SNIPPET);
     assert_eq!((r3.code, r3.answered), (1, true));
     assert!(r3.stderr.as_str().contains("E0308"), "{}", r3.stderr.as_str());
 
     // 4. `--print cfg`: exit 0, answered = true, stdout matches checker.
-    let r4 = rpc_ask_rustc_probe(folder, &ready, &["--print", "cfg", "--target", HOST], b"", alloc);
+    let r4 = rpc_ask_rustc_probe(folder, &ready, &["--print", "cfg", "--target", HOST], b"");
     assert_eq!(
         (r4.code, r4.answered, r4.stdout.as_str()),
         (0, true, "target_arch=\"aarch64\"\nunix\n")
@@ -203,7 +203,7 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
     let ready2 = load_rpc_ready(folder2)
         .unwrap_or_else(|e| panic!("load ready2: {e:?}"))
         .unwrap_or_else(|| panic!("ready2"));
-    let r_unk = rpc_ask_rustc_probe(folder2, &ready2, &anyhow_args, UNKNOWN_SNIPPET, alloc);
+    let r_unk = rpc_ask_rustc_probe(folder2, &ready2, &anyhow_args, UNKNOWN_SNIPPET);
     assert_eq!((r_unk.code, r_unk.answered), (REFUSED_CODE, false));
     let report2 = server2.finish().unwrap_or_else(|e| panic!("finish server2: {e:?}"));
     assert_eq!(report2.refused.len(), 1);

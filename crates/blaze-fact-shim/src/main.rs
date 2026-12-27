@@ -8,7 +8,6 @@
 #![forbid(unsafe_code)]
 
 fn main() {
-    // The program's entry: the one place this process's heap is taken (D102).
-    let code = blaze_fact_shim::shim_main(blaze_own::Heap::process());
+    let code = blaze_fact_shim::shim_main();
     std::process::exit(code);
 }

@@ -921,14 +921,14 @@ mod rustc_probe_tests {
         // File-backed `rustc` probe snippets enforce the exact same 4 MiB bound as stdin probes.
         let ok_file = root.join("probe.rs");
         std::fs::write(&ok_file, b"#![no_std]\n").required("write ok probe");
-        let ok_bytes = blaze_fact_shim::read_file_bounded(&ok_file, alloc).required("small probe file allowed");
+        let ok_bytes = blaze_fact_shim::read_file_bounded(&ok_file).required("small probe file allowed");
         assert_eq!(ok_bytes.as_slice(), b"#![no_std]\n");
 
         let huge_file = root.join("huge.rs");
         let f = std::fs::File::create(&huge_file).required("create huge probe");
         f.set_len(blaze_fact_shim::MAX_PROBE_SNIPPET_BYTES + 1).required("set_len huge probe");
         drop(f);
-        let err = blaze_fact_shim::read_file_bounded(&huge_file, alloc).expect_err("over-4MiB probe file must be refused");
+        let err = blaze_fact_shim::read_file_bounded(&huge_file).expect_err("over-4MiB probe file must be refused");
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
 
         // `cargo metadata` is refused honestly with exit 127 and recorded in `asked.refused`.
@@ -1049,25 +1049,25 @@ mod rustc_probe_tests {
         ];
 
         // 1. First anyhow probe -> accepted (exit 0, answered = true).
-        let r1 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, NIGHTLY, alloc);
+        let r1 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, NIGHTLY);
         assert_eq!((r1.code, r1.answered), (0, true), "stderr={}", r1.stderr.as_str());
         assert!(r1.subject.as_str().starts_with(fact_shim::RUSTC_PROBE_PREFIX));
         assert_eq!(checker.calls.load(Ordering::Relaxed), 1);
         assert_eq!(store.len(), 1);
 
         // 2. Identical anyhow probe -> hits CAS (0 extra checker calls!).
-        let r2 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, NIGHTLY, alloc);
+        let r2 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, NIGHTLY);
         assert_eq!((r2.code, r2.answered), (0, true));
         assert_eq!(r2.subject.as_str(), r1.subject.as_str());
         assert_eq!(checker.calls.load(Ordering::Relaxed), 1, "second identical probe must hit CAS");
 
         // 3. Compile-rejected probe -> exit 1, answered = true, diagnostic on stderr.
-        let r3 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, REJECTED, alloc);
+        let r3 = rpc_ask_rustc_probe(folder, &ready, &anyhow_args, REJECTED);
         assert_eq!((r3.code, r3.answered), (1, true));
         assert!(r3.stderr.as_str().contains("E0308"), "{}", r3.stderr.as_str());
 
         // 4. `--print cfg` probe -> exit 0, answered = true, stdout = "unix\n".
-        let r4 = rpc_ask_rustc_probe(folder, &ready, &["--print", "cfg", "--target", HOST], b"", alloc);
+        let r4 = rpc_ask_rustc_probe(folder, &ready, &["--print", "cfg", "--target", HOST], b"");
         assert_eq!((r4.code, r4.answered, r4.stdout.as_str()), (0, true, "unix\n"));
 
         // 5. Log answered entries and verify `reads_with_rpc` admits cleanly.
@@ -1109,7 +1109,7 @@ mod rustc_probe_tests {
         let server2 = ProbeRpcServer::start(&run2, HOST, probes2, Duration::from_secs(30)).required("start server2");
         let folder2 = Path::new(&run2.folder);
         let ready2 = load_rpc_ready(folder2).required("load ready2").required("ready2");
-        let r_unk = rpc_ask_rustc_probe(folder2, &ready2, &anyhow_args, UNKNOWN, alloc);
+        let r_unk = rpc_ask_rustc_probe(folder2, &ready2, &anyhow_args, UNKNOWN);
         assert_eq!((r_unk.code, r_unk.answered), (fact_shim::REFUSED_CODE, false));
         let report2 = server2.finish().required("finish server2");
         assert_eq!(report2.refused.len(), 1);

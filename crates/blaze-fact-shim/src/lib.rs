@@ -5,16 +5,16 @@
 //! native runner prepared for the run and refuses anything else with exit 127 naming the program
 //! and its arguments; it never runs the host machine's tools.
 //!
-//! Lives in its own minimal crate so building `blaze-fact-shim` depends only on
-//! `blaze-build-script`, `const-hex`, `blaze-ids`, `blaze-own`, and `rustix`
-//! (zero `blaze-cli`, `blaze-proc-macro`, `blaze-http`, `rustls`, or `ring`).
+//! Builds without `blaze-cli`, `blaze-proc-macro`, or the networking stack.
 
 // #![blaze::host_glue]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 mod print_cfg;
 
+use arrayvec::ArrayVec;
+#[cfg(unix)]
+use core::fmt::Write as _;
 #[cfg(unix)]
 use core::time::Duration;
 #[cfg(unix)]
@@ -34,7 +34,6 @@ use blaze_build_script::{
         self, FOLDER_VAR, LOG_DIR, LOG_FILE, PINS_FILE, PROBES_FILE, REFUSED_CODE, RPC_DIR,
         RPC_READY_FILE, RpcReady, SHIM_NAME,
     },
-    guarded::{GuardedString, GuardedVec},
     probe::Table,
     probe_ask::{self, Ask, Snippet},
 };
@@ -46,11 +45,6 @@ use blaze_build_script::{
 #[cfg(unix)]
 use std::time::Instant;
 use blaze_ids::ContentId;
-use blaze_own::blaze_int::Cast;
-use std::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::FixedVec;
-use blaze_own::Heap;
 
 /// Receipt prefix for versioned pkg-config reply digests in the native fact log.
 pub const REPLY_V1: &str = "pkg-config-reply-v1\n";
@@ -128,34 +122,18 @@ fn open_fifo(path: &Path, options: &mut std::fs::OpenOptions) -> io::Result<std:
     Ok(file)
 }
 
-/// Probe input retained while the parent decodes and answers the request.
-pub struct ProbeBytes<'a>((CapVec<u8>, Alloc<'a>));
-
-impl ProbeBytes<'_> {
-    /// The exact file contents, without a terminator.
-    pub fn as_slice(&self) -> &[u8] {
-        self.0.0.as_slice()
-    }
-}
-
-impl core::fmt::Debug for ProbeBytes<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("ProbeBytes").field("len", &self.as_slice().len()).finish()
-    }
-}
-
-/// Reads a regular file up to `cap` bytes into `alloc`, refusing larger inputs with `InvalidData`.
-pub fn read_file_capped<'a>(path: &Path, cap: usize, alloc: Alloc<'a>) -> io::Result<ProbeBytes<'a>> {
+/// Reads a regular file up to `cap` bytes, refusing larger inputs with `InvalidData`.
+pub fn read_file_capped(path: &Path, cap: usize) -> io::Result<Vec<u8>> {
     let file = open_regular(path)?;
-    let mut out = ProbeBytes((CapVec::new(), alloc));
-    read_probe(file, cap, &mut out.0.0)?;
+    let mut out = Vec::new();
+    read_probe(file, cap, &mut out)?;
     Ok(out)
 }
 
-/// Reads a regular file up to [`MAX_PROBE_SNIPPET_BYTES`] into `alloc`, refusing larger inputs
+/// Reads a regular file up to [`MAX_PROBE_SNIPPET_BYTES`], refusing larger inputs
 /// with `InvalidData`.
-pub fn read_file_bounded<'a>(path: &Path, alloc: Alloc<'a>) -> io::Result<ProbeBytes<'a>> {
-    read_file_capped(path, PROBE_READ_LIMIT, alloc)
+pub fn read_file_bounded(path: &Path) -> io::Result<Vec<u8>> {
+    read_file_capped(path, PROBE_READ_LIMIT)
 }
 
 fn open_regular(path: &Path) -> io::Result<std::fs::File> {
@@ -187,10 +165,12 @@ fn read_bounded(mut reader: impl io::Read, mut remaining: usize, mut append: imp
     }
 }
 
-fn read_probe(reader: impl io::Read, cap: usize, out: &mut CapVec<u8>) -> io::Result<()> {
+fn read_probe(reader: impl io::Read, cap: usize, out: &mut Vec<u8>) -> io::Result<()> {
     read_bounded(reader, cap, |chunk| {
-        ({ out.try_extend_from_slice(chunk) })
-            .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))
+        out.try_reserve(chunk.len())
+            .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))?;
+        out.extend_from_slice(chunk);
+        Ok(())
     })
 }
 
@@ -226,11 +206,11 @@ pub fn load_rpc_ready(folder: &Path) -> Result<Option<RpcReady>, RpcReadyError> 
     let path = folder.join(RPC_DIR).join(RPC_READY_FILE);
     // The v1 readiness record is 48 bytes. Keep it inline and finish the bounded
     // read even on malformed input so I/O errors still precede decode errors.
-    let mut bytes = FixedVec::<u8, 64>::new();
+    let mut bytes = ArrayVec::<u8, 64>::new();
     let mut fits = Ok(());
     let read = open_regular(&path).and_then(|file| {
         read_bounded(file, MAX_FACT_FILE_BYTES, |chunk| {
-            if bytes.try_extend(chunk.iter().copied()).is_err() {
+            if bytes.try_extend_from_slice(chunk).is_err() {
                 fits = Err(fact_shim::ShimError::RpcReady);
             }
             Ok(())
@@ -248,10 +228,9 @@ pub fn load_rpc_ready(folder: &Path) -> Result<Option<RpcReady>, RpcReadyError> 
 #[cfg(unix)]
 fn collect_probe_env<'s>(
     snippet: &'s [u8],
-    env_pairs: &mut CapVec<(&'s str, std::string::String)>,
-    alloc: Alloc<'_>,
+    env_pairs: &mut Vec<(&'s str, std::string::String)>,
 ) -> Result<(), std::string::String> {
-    let Some(names) = ({ probe_check::needed_env_names(snippet, alloc) }) else {
+    let Some(names) = probe_check::needed_env_names(snippet) else {
         return Err(format!("probe exceeds {} quoted names", probe_check::MOST_NAMES));
     };
     let bootstrap: &'s str = "RUSTC_BOOTSTRAP";
@@ -276,42 +255,39 @@ fn collect_probe_env<'s>(
 /// Sends one `rustc` probe request from a `blaze-fact-shim` child to the parent
 /// `ProbeRpcServer` over `<folder>/rpc/` with bounded FIFO waits.
 #[cfg(unix)]
-pub fn rpc_ask_rustc_probe<'a>(
+pub fn rpc_ask_rustc_probe(
     folder: &Path,
     ready: &RpcReady,
     args: &[&str],
     snippet: &[u8],
-    alloc: Alloc<'a>,
-) -> fact_shim::Reply<'a> {
-    let raw_subject = GuardedString::from_str_in(&format_rustc_subject(args), alloc);
-    let fail = |why: &str| -> fact_shim::Reply<'a> {
-        let mut stderr = GuardedString::new_in(alloc);
-        blaze_own::format_into!(
-            &mut stderr,
+) -> fact_shim::Reply {
+    let raw_subject = format_rustc_subject(args);
+    let fail = |why: &str| -> fact_shim::Reply {
+        let stderr = format!(
             "{SHIM_NAME}: `{}` probe RPC failed (rule 3): {why}\n",
             raw_subject.as_str().replace('\n', " ")
         );
         fact_shim::Reply {
             code: REFUSED_CODE,
-            stdout: GuardedString::new_in(alloc),
+            stdout: String::new(),
             stderr,
             answered: false,
-            subject: GuardedString::from_str_in(raw_subject.as_str(), alloc),
+            subject: raw_subject.clone(),
         }
     };
 
     let rpc_dir = folder.join(RPC_DIR);
-    let mut req_bytes = GuardedVec::new_in(alloc);
+    let mut req_bytes = Vec::new();
     {
-        let mut env_owned = CapVec::new();
-        if let Err(why) = collect_probe_env(snippet, &mut env_owned, alloc) {
+        let mut env_owned = Vec::new();
+        if let Err(why) = collect_probe_env(snippet, &mut env_owned) {
             return fail(&why);
         }
         let stdout_read = match stdout_is_read() {
             Ok(read) => read,
             Err(e) => return fail(&format!("inspecting stdout: {e}")),
         };
-        let mut env_refs = CapVec::new();
+        let mut env_refs = Vec::new();
         env_refs.extend(env_owned.iter().map(|(k, v)| (*k, v.as_str())));
         if let Err(e) = fact_shim::encode_probe_rpc_request(
             &ready.token,
@@ -331,7 +307,7 @@ pub fn rpc_ask_rustc_probe<'a>(
             if let Err(e) = std::fs::remove_file(path) {
                 // The parent also removes requests after reading them.
                 if e.kind() != io::ErrorKind::NotFound {
-                    blaze_own::format_into!(&mut reply.stderr, "{SHIM_NAME}: removing {}: {e}\n", path.display());
+                    let _ = writeln!(reply.stderr, "{SHIM_NAME}: removing {}: {e}", path.display());
                 }
             }
         }
@@ -383,7 +359,7 @@ pub fn rpc_ask_rustc_probe<'a>(
         Err(e) => return fail_pending(&format!("opening reply FIFO {reply_fifo_str}: {e}")),
     };
 
-    let mut doorbell = GuardedVec::new_in(alloc);
+    let mut doorbell = Vec::new();
     if let Err(e) = fact_shim::encode_rpc_doorbell(&ready.token, &id, &mut doorbell) {
         return fail_pending(&format!("encoding doorbell: {e}"));
     }
@@ -438,7 +414,7 @@ pub fn rpc_ask_rustc_probe<'a>(
     if let Err(e) = std::fs::remove_file(&reply_fifo_path) {
         return fail_and_remove(&format!("removing reply FIFO {reply_fifo_str}: {e}"), &[&res_path]);
     }
-    let mut res_bytes = CapVec::new();
+    let mut res_bytes = Vec::new();
     let read = open_regular(&res_path).and_then(|file| {
         read_probe(file, MAX_RPC_RES_BYTES, &mut res_bytes)
     });
@@ -458,11 +434,11 @@ pub fn rpc_ask_rustc_probe<'a>(
         return fail("invalid probe RPC refusal");
     }
     let stdout = match core::str::from_utf8(resp.stdout) {
-        Ok(s) => GuardedString::from_str_in(s, alloc),
+        Ok(s) => String::from(s),
         Err(e) => return fail(&format!("decoding probe stdout: {e}")),
     };
     let stderr = match core::str::from_utf8(resp.stderr) {
-        Ok(s) => GuardedString::from_str_in(s, alloc),
+        Ok(s) => String::from(s),
         Err(e) => return fail(&format!("decoding probe stderr: {e}")),
     };
     let subject = if resp.answered {
@@ -473,9 +449,7 @@ pub fn rpc_ask_rustc_probe<'a>(
         let mut dig_hex_buf = [0u8; 64];
         let key_hex = const_hex::encode_to_str(&resp.probe_key, &mut key_hex_buf).expect("exact hex output buffer");
         let dig_hex = const_hex::encode_to_str(&resp.digest, &mut dig_hex_buf).expect("exact hex output buffer");
-        let mut subject = GuardedString::new_in(alloc);
-        blaze_own::format_into!(&mut subject, "{RUSTC_PROBE_PREFIX}{key_hex}\n{dig_hex}");
-        subject
+        format!("{RUSTC_PROBE_PREFIX}{key_hex}\n{dig_hex}")
     } else {
         raw_subject
     };
@@ -484,23 +458,20 @@ pub fn rpc_ask_rustc_probe<'a>(
 
 /// Refuses dynamic probe RPC loudly on non-Unix OSes where POSIX FIFOs are unavailable (rule 3).
 #[cfg(not(unix))]
-pub fn rpc_ask_rustc_probe<'a>(
+pub fn rpc_ask_rustc_probe(
     _folder: &Path,
     _ready: &RpcReady,
     args: &[&str],
     _snippet: &[u8],
-    alloc: Alloc<'a>,
-) -> fact_shim::Reply<'a> {
-    let raw_subject = GuardedString::from_str_in(&format_rustc_subject(args), alloc);
-    let mut stderr = GuardedString::new_in(alloc);
-    blaze_own::format_into!(
-        &mut stderr,
+) -> fact_shim::Reply {
+    let raw_subject = format_rustc_subject(args);
+    let stderr = format!(
         "{SHIM_NAME}: `{}` probe RPC failed (rule 3): POSIX FIFO probe RPC is not supported on this OS\n",
         raw_subject.as_str().replace('\n', " ")
     );
     fact_shim::Reply {
         code: REFUSED_CODE,
-        stdout: GuardedString::new_in(alloc),
+        stdout: String::new(),
         stderr,
         answered: false,
         subject: raw_subject,
@@ -511,9 +482,8 @@ pub fn rpc_ask_rustc_probe<'a>(
 /// [`FOLDER_VAR`]), probe table, or parent `ProbeRpcServer`, log the question, print, and
 /// return the exit code. Every failure is a refusal with [`REFUSED_CODE`] naming the program
 /// and why; it never runs the machine's tool.
-pub fn shim_main(heap: &Heap) -> i32 {
-    let alloc = heap.alloc();
-    let mut argv = CapVec::new();
+pub fn shim_main() -> i32 {
+    let mut argv = Vec::new();
     for arg in std::env::args_os() {
         let Ok(arg) = arg.into_string() else { return say_refused("an argument is not UTF-8") };
         {
@@ -521,7 +491,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
         }
     }
     let Some((argv0, rest)) = argv.as_slice().split_first() else { return say_refused("no argv[0]") };
-    let mut args = CapVec::new();
+    let mut args = Vec::new();
     {
         args.extend(rest.iter().map(|arg| arg.as_str()));
     }
@@ -538,7 +508,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
     };
     let say_rpc_error = |err: RpcReadyError| say_refused(format_args!("`{argv0}`: {err}"));
     let pins_path = folder.join(PINS_FILE);
-    let pins_bytes = match read_file_capped(&pins_path, MAX_FACT_FILE_BYTES, alloc) {
+    let pins_bytes = match read_file_capped(&pins_path, MAX_FACT_FILE_BYTES) {
         Ok(bytes) => bytes,
         Err(e) => return say_err(&pins_path.to_string_lossy(), &e.to_string()),
     };
@@ -551,19 +521,19 @@ pub fn shim_main(heap: &Heap) -> i32 {
         Err(e) => return say_err("", &e.to_string()),
     };
     let mut reply = if fact_shim::program_name(argv0) == "rustc" {
-        match probe_ask::classify(&args, alloc) {
+        match probe_ask::classify(&args) {
             Ok(Ask::Compile(compile)) => {
                 let probes_path = folder.join(PROBES_FILE);
-                let probes_bytes = match read_file_capped(&probes_path, MAX_FACT_FILE_BYTES, alloc) {
+                let probes_bytes = match read_file_capped(&probes_path, MAX_FACT_FILE_BYTES) {
                     Ok(bytes) => bytes,
                     Err(e) => return say_err(&probes_path.to_string_lossy(), &e.to_string()),
                 };
-                let probes = { fact_shim::decode_probes(probes_bytes.as_slice(), alloc) };
+                let probes = { fact_shim::decode_probes(probes_bytes.as_slice()) };
                 let (probe_host, probe_rows) = match probes {
                     Ok(decoded) => decoded,
                     Err(e) => return say_err("", &e.to_string()),
                 };
-                let mut snippet = CapVec::new();
+                let mut snippet = Vec::new();
                 let (label, read) = match compile.input {
                     Snippet::Stdin => ("reading probe stdin", read_probe(io::stdin().lock(), PROBE_READ_LIMIT, &mut snippet)),
                     Snippet::File(path) => (path, open_regular(Path::new(path)).and_then(|file| {
@@ -579,19 +549,18 @@ pub fn shim_main(heap: &Heap) -> i32 {
                 };
                 let bootstrap_gated = std::env::var_os("RUSTC_BOOTSTRAP").is_some_and(|v| v == "-1");
                 if let Some(ready) = rpc_ready.as_ref().filter(|_| bootstrap_gated) {
-                    rpc_ask_rustc_probe(&folder, ready, &args, snippet.as_slice(), alloc)
+                    rpc_ask_rustc_probe(&folder, ready, &args, snippet.as_slice())
                 } else {
                     let static_reply = fact_shim::ask_rustc_probe(
                         &args,
                         snippet.as_slice(),
                         probe_host,
                         &Table { rows: probe_rows.as_slice() },
-                        alloc,
                     );
                     if static_reply.answered {
                         static_reply
                     } else if let Some(ready) = rpc_ready {
-                        rpc_ask_rustc_probe(&folder, &ready, &args, snippet.as_slice(), alloc)
+                        rpc_ask_rustc_probe(&folder, &ready, &args, snippet.as_slice())
                     } else {
                         static_reply
                     }
@@ -599,16 +568,16 @@ pub fn shim_main(heap: &Heap) -> i32 {
             }
             // The parent only knows its installed targets and restricts print flags.
             // Always use the script's pinned cfg projection, even with a live checker.
-            Ok(Ask::Print { what: "cfg", target }) => print_cfg::answer(&folder, &args, target, alloc),
+            Ok(Ask::Print { what: "cfg", target }) => print_cfg::answer(&folder, &args, target),
             Ok(Ask::Print { .. }) => match load_rpc_ready(&folder) {
-                Ok(Some(ready)) => rpc_ask_rustc_probe(&folder, &ready, &args, b"", alloc),
-                Ok(None) => fact_shim::ask(argv0, &args, pins.as_ref(), alloc),
+                Ok(Some(ready)) => rpc_ask_rustc_probe(&folder, &ready, &args, b""),
+                Ok(None) => fact_shim::ask(argv0, &args, pins.as_ref()),
                 Err(err) => return say_rpc_error(err),
             },
-            Ok(Ask::Version { .. }) | Err(_) => fact_shim::ask(argv0, &args, pins.as_ref(), alloc),
+            Ok(Ask::Version { .. }) | Err(_) => fact_shim::ask(argv0, &args, pins.as_ref()),
         }
     } else {
-        fact_shim::ask(argv0, &args, pins.as_ref(), alloc)
+        fact_shim::ask(argv0, &args, pins.as_ref())
     };
     let printed = (|| -> io::Result<()> {
         let mut stdout = io::stdout().lock();
@@ -622,11 +591,9 @@ pub fn shim_main(heap: &Heap) -> i32 {
         reply.answered = false;
     } else if reply.answered && pkg_config(reply.subject.as_str()) {
         let digest = reply_digest(reply.code, reply.stdout.as_bytes(), reply.stderr.as_bytes());
-        let mut subject = GuardedString::new_in(alloc);
-        blaze_own::format_into!(&mut subject, "{REPLY_V1}{digest:x}\n{}", reply.subject.as_str());
-        reply.subject = subject;
+        reply.subject = format!("{REPLY_V1}{digest:x}\n{}", reply.subject);
     }
-    let mut entry = GuardedVec::new_in(alloc);
+    let mut entry = Vec::new();
     fact_shim::log_entry(&reply, &mut entry);
     let log = folder.join(LOG_DIR).join(LOG_FILE);
     // One write of a whole entry with O_APPEND: entries of concurrent questions never mix.
@@ -681,9 +648,9 @@ mod tests {
                 }
             }
         }
-        let mut bytes = FixedVec::<u8, 2>::new();
+        let mut bytes = ArrayVec::<u8, 2>::new();
         read_bounded(Input(0), 2, |chunk| {
-            bytes.try_extend(chunk.iter().copied()).expect("within read budget");
+            bytes.try_extend_from_slice(chunk).expect("within read budget");
             Ok(())
         }).expect("interrupted read");
         let error = read_bounded(Input(0), 2, |_| Err(io::ErrorKind::OutOfMemory.into()))
@@ -694,9 +661,8 @@ mod tests {
 
     #[test]
     fn bounded_reader_refuses_before_appending_an_over_limit_chunk() {
-        let alloc = Heap::process().alloc();
         let input = [0x5au8; 8193];
-        let mut bytes = CapVec::new();
+        let mut bytes = Vec::new();
         read_probe(input.as_slice(), input.len(), &mut bytes).expect("exact limit");
         assert_eq!(bytes.as_slice(), input.as_slice());
         bytes.clear();
@@ -708,7 +674,6 @@ mod tests {
 
     #[test]
     fn fact_shim_answers_rustc_print_target_features() {
-        let alloc = Heap::process().alloc();
         let pins = blaze_build_script::facts::Pins {
             clang_version_text: "clang version 23.1.4\nTarget: aarch64-unknown-linux-gnu\n",
             macos_product_version: "",
@@ -718,7 +683,6 @@ mod tests {
             "rustc",
             &["--print", "target-features", "--target", "aarch64-unknown-linux-gnu"],
             Some(&pins),
-            alloc,
         );
         assert!(reply.answered);
         assert_eq!(reply.code, 0);
@@ -731,7 +695,6 @@ mod tests {
             b"",
             "aarch64-unknown-linux-gnu",
             &Table::EMPTY,
-            alloc,
         );
         assert!(probe_reply.answered);
         assert_eq!(probe_reply.code, 0);
@@ -743,7 +706,6 @@ mod tests {
             "rustc",
             &["--print", "target-features", "--target", "bogusarch-unknown-none"],
             Some(&pins),
-            alloc,
         );
         assert!(!refused.answered);
         assert_eq!(refused.code, REFUSED_CODE);

@@ -628,6 +628,7 @@ dependencies = [
 name = "blaze-fact-shim"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-build-script",
  "blaze-ids",
  "const-hex",

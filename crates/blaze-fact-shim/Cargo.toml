@@ -19,6 +19,7 @@ path = "src/main.rs"
 doctest = false
 
 [dependencies]
+arrayvec.workspace = true
 blaze-build-script.workspace = true
 const-hex.workspace = true
 blaze-ids.workspace = true

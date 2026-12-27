@@ -7,23 +7,19 @@ use std::path::Path;
 
 use blaze_build_script::{
     fact_shim::{self, PROBES_FILE, REFUSED_CODE, RUSTC_PROBE_PREFIX, Reply, SHIM_NAME},
-    guarded::{GuardedString, GuardedVec},
     key::{OWN_TARGET_ANSWERS, RUSTC_ANSWERS},
 };
-use blaze_own::Alloc;
 
 use super::{MAX_FACT_FILE_BYTES, format_rustc_subject, read_file_capped, reply_digest};
 
-pub(super) fn answer<'a>(
-    folder: &Path, args: &[&str], requested: Option<&str>, alloc: Alloc<'a>,
-) -> Reply<'a> {
+pub(super) fn answer(folder: &Path, args: &[&str], requested: Option<&str>) -> Reply {
     let result = (|| {
         let path = folder.join(PROBES_FILE);
-        let bytes = read_file_capped(&path, MAX_FACT_FILE_BYTES, alloc)
+        let bytes = read_file_capped(&path, MAX_FACT_FILE_BYTES)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         // Rows are opaque try-compile hashes and verdicts. Only the host is
         // attested here. Neither TARGET nor the unit's cfg can be recovered.
-        let (host, rows) = ({ fact_shim::decode_probes(bytes.as_slice(), alloc) })
+        let (host, rows) = fact_shim::decode_probes(bytes.as_slice())
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let entries = rows.as_slice();
         for (left, right) in entries.iter().zip(entries.iter().skip(1)) {
@@ -31,7 +27,7 @@ pub(super) fn answer<'a>(
                 return Err(format!("{}: unsorted or conflicting probe answers", path.display()));
             }
         }
-        let mut env = GuardedVec::new_in(alloc);
+        let mut env = Vec::new();
         for (key, value) in std::env::vars_os() {
             if matches!(key.to_str(), Some("HOST" | "TARGET")) || key.as_encoded_bytes().starts_with(b"CARGO_CFG_") {
                 let key = String::from_utf8(key.into_encoded_bytes())
@@ -43,28 +39,26 @@ pub(super) fn answer<'a>(
         }
         project(args, requested, host, env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
     })();
-    reply(args, result, alloc)
+    reply(args, result)
 }
 
-fn reply<'a>(args: &[&str], result: Result<(String, String), String>, alloc: Alloc<'a>) -> Reply<'a> {
+fn reply(args: &[&str], result: Result<(String, String), String>) -> Reply {
     match result {
         Ok((target, text)) => {
             let digest = reply_digest(0, text.as_bytes(), b"");
             let key = blaze_ids::Hasher::new("blaze static rustc cfg 1").part(target.as_bytes()).id(&digest).finish();
-            let mut subject = GuardedString::new_in(alloc);
-            blaze_own::format_into!(&mut subject, "{RUSTC_PROBE_PREFIX}{key:x}\n{digest:x}");
+            let subject = format!("{RUSTC_PROBE_PREFIX}{key:x}\n{digest:x}");
             Reply {
-                answered: true, code: 0, subject, stdout: GuardedString::from_str_in(&text, alloc),
-                stderr: GuardedString::new_in(alloc),
+                answered: true, code: 0, subject, stdout: text,
+                stderr: String::new(),
             }
         }
         Err(why) => {
             let subject = format_rustc_subject(args);
-            let mut stderr = GuardedString::new_in(alloc);
-            blaze_own::format_into!(&mut stderr, "{SHIM_NAME}: `{}` refused: {why}\n", subject.replace('\n', " "));
+            let stderr = format!("{SHIM_NAME}: `{}` refused: {why}\n", subject.replace('\n', " "));
             Reply {
-                answered: false, code: REFUSED_CODE, subject: GuardedString::from_str_in(&subject, alloc),
-                stdout: GuardedString::new_in(alloc), stderr,
+                answered: false, code: REFUSED_CODE, subject,
+                stdout: String::new(), stderr,
             }
         }
     }
@@ -231,19 +225,17 @@ fn project<'e>(
 mod tests {
     use super::*;
     use blaze_build_script::probe_ask::{self, Ask};
-    use blaze_own::Heap;
 
     const HOST: &str = "aarch64-apple-darwin";
     const WASM: &str = "wasm32-wasip1";
 
-    fn probe(args: &[&str], env: &[(&str, &str)]) -> Reply<'static> {
-        let alloc = Heap::process().alloc();
-        let result = match probe_ask::classify(args, alloc) {
+    fn probe(args: &[&str], env: &[(&str, &str)]) -> Reply {
+        let result = match probe_ask::classify(args) {
             Ok(Ask::Print { what: "cfg", target }) => project(args, target, HOST, env.iter().copied()),
             Ok(Ask::Print { .. } | Ask::Version { .. } | Ask::Compile(_)) => panic!("expected cfg"),
-            Err(_) => return fact_shim::ask("rustc", args, None, alloc),
+            Err(_) => return fact_shim::ask("rustc", args, None),
         };
-        reply(args, result, alloc)
+        reply(args, result)
     }
 
     #[test]

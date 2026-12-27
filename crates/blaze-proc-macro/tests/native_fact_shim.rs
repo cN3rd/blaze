@@ -27,7 +27,6 @@ use blaze_build_script::{
 };
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
-use blaze_own::Heap;
 use blaze_proc_macro::{
     native_facts::{self, IMAGE_SUBJECT, ProbeRpcServer, ShimRun},
     native_script::{NativeScript, run_script},
@@ -44,7 +43,7 @@ const UNKNOWN_PROBE_SNIPPET: &[u8] = b"pub fn unknown_incomplete_probe() {}\n";
 fn main() {
     let argv0 = std::env::args().next().unwrap_or_default();
     if PROGRAMS.contains(&program_name(&argv0)) {
-        std::process::exit(native_facts::shim_main(Heap::process()));
+        std::process::exit(native_facts::shim_main());
     }
     if std::env::var_os(PROBE_CHILD).is_some() {
         probe_child();
