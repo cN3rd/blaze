@@ -301,24 +301,6 @@ static HEAP_BY_TAG: AtomicBool = AtomicBool::new(false);
 static HEAP_COMMITTED: Once<fn() -> u64> = once("blaze-mem tag: the global allocator's committed bytes");
 
 
-/// What the global allocator's pages hold for one tag's heap, read from the allocator's own
-/// page headers ([`heap_pages`]): the gap between `committed` and `used` is memory freed and
-/// kept, by whom. `empty` and `sparse` say what kind of gap: whole free pages the allocator
-/// has not given back, or pages a few live blocks pin.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct HeapPages {
-    /// The allocator's pages (mimalloc's: 64 KiB, 512 KiB or 4 MiB, each of one block size).
-    pub(crate) pages: u64,
-    /// The bytes of the blocks its pages have ever handed out or made ready (a page's capacity
-    /// times its block size): what the pages hold resident, at most.
-    pub committed: u64,
-    /// The bytes of its live blocks, each at its size class's size.
-    pub used: u64,
-    /// Of `committed`, what pages with no live block hold.
-    pub(crate) empty: u64,
-    /// Of `committed`, what pages under a quarter in use hold, `empty` ones aside.
-    pub(crate) sparse: u64,
-}
 
 
 
