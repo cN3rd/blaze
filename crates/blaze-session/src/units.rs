@@ -46,16 +46,33 @@ struct ActiveCliScope {
     manifest_path: Option<ScopeStr>,
     packages: Option<ScopeList>,
     include_tests: bool,
+    cargo_lock: Option<bool>,
 }
 
 impl ActiveCliScope {
     const fn new() -> Self {
-        Self { manifest_path: None, packages: None, include_tests: true }
+        Self { manifest_path: None, packages: None, include_tests: true, cargo_lock: None }
     }
 }
 
 std::thread_local! {
     static ACTIVE_CLI_SCOPE: core::cell::RefCell<ActiveCliScope> = const { core::cell::RefCell::new(ActiveCliScope::new()) };
+}
+
+/// Lock generation is a command-boundary effect, not part of reading a layout.
+/// In particular a layout probe may contain dependencies Cargo cannot resolve.
+pub(crate) struct CargoLockGuard(Option<bool>);
+
+impl CargoLockGuard {
+    pub(crate) fn enter(offline: bool) -> Self {
+        Self(ACTIVE_CLI_SCOPE.with(|cell| core::mem::replace(&mut cell.borrow_mut().cargo_lock, Some(offline))))
+    }
+}
+
+impl Drop for CargoLockGuard {
+    fn drop(&mut self) {
+        ACTIVE_CLI_SCOPE.with(|cell| cell.borrow_mut().cargo_lock = self.0);
+    }
 }
 
 /// RAII guard binding `--manifest-path` for the duration of a single CLI command on the current
@@ -643,10 +660,25 @@ pub fn lay_with_manifest<'f, 'l>(
                 Some(own)
             }
         },
-        Some((_, None)) => match sweep::read_manifest(root, stamps, lock_path, rows, &mut text, frame)? {
-            false => None,
-            true => Some(frame.alloc_slice_copy(text.as_slice())),
-        },
+        Some((_, None)) => {
+            if let Some(offline) = ACTIVE_CLI_SCOPE.with(|cell| cell.borrow().cargo_lock).filter(|_| !root.join(lock_path).is_file()) {
+                // Cargo owns the lockfile: resolving metadata writes it and fetches the
+                // package manifests used by the resolved package graph.
+                blaze_manifest::cargo::metadata(
+                    &root.join(lock_dir).join(MANIFEST),
+                    crate::graph::TRIPLE,
+                    &[],
+                    false,
+                    false,
+                    offline,
+                )
+                .map_err(|error| CliError::CargoMetadata(error.to_string()))?;
+            }
+            match sweep::read_manifest(root, stamps, lock_path, rows, &mut text, frame)? {
+                false => None,
+                true => Some(frame.alloc_slice_copy(text.as_slice())),
+            }
+        }
     };
     let lock = match lock_text {
         None => None,

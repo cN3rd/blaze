@@ -1,6 +1,6 @@
 [package]
 name = "blaze-manifest"
-description = "A workspace's Cargo.toml files and its Cargo.lock read sans-IO on blaze-own, as the pinned nightly's cargo reads them: the layout, the lock, the rustflags rule and the package-name rule"
+description = "Cargo workspace layout and lock readers plus optional Cargo metadata and build-unit discovery"
 publish = false
 
 version.workspace = true
@@ -19,6 +19,7 @@ doctest = false
 # (including per-crate Stage-1 `mblaze --lib --workspace` compilation) shed `blaze-c` + JSON.
 default = []
 native = ["dep:blaze-c", "dep:serde_json", "dep:blaze-json-check"]
+cargo_metadata = ["dep:cargo_metadata", "dep:serde_json"]
 
 [dependencies]
 blaze-own.workspace = true
@@ -44,6 +45,7 @@ serde_json = { workspace = true, optional = true }
 blaze-json-check = { workspace = true, optional = true }
 # The safety mode shared by package-native declarations and the C frontend.
 blaze-c = { workspace = true, optional = true }
+cargo_metadata = { version = "0.23.1", optional = true }
 
 [dev-dependencies]
 # `blaze_own::testing::heap()`, the tests' root allocator.

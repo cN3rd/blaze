@@ -56,6 +56,7 @@ impl Session {
     }
 
     pub fn check(&mut self, opts: &CheckOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+        let _cargo_lock = crate::units::CargoLockGuard::enter(opts.offline);
         let config = &mut self.config;
         let _manifest = crate::units::ActiveManifestGuard::enter(opts.manifest_path, config.heap.shared());
         let _packages = crate::units::ActivePackagesGuard::enter(opts.packages.as_slice(), config.heap.shared());
@@ -74,6 +75,7 @@ impl Session {
     }
 
     pub fn run(&mut self, opts: &RunOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+        let _cargo_lock = crate::units::CargoLockGuard::enter(opts.check.offline);
         let config = &mut self.config;
         let _manifest = crate::units::ActiveManifestGuard::enter(opts.check.manifest_path, config.heap.shared());
         let _packages = crate::units::ActivePackagesGuard::enter(opts.check.packages.as_slice(), config.heap.shared());
@@ -98,6 +100,7 @@ impl Session {
     }
 
     pub fn test(&mut self, opts: &TestOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+        let _cargo_lock = crate::units::CargoLockGuard::enter(opts.run.check.offline);
         let config = &mut self.config;
         let _manifest = crate::units::ActiveManifestGuard::enter(opts.run.check.manifest_path, config.heap.shared());
         let _packages = crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice(), config.heap.shared());
@@ -119,6 +122,7 @@ impl Session {
     }
 
     pub fn build(&mut self, opts: &BuildOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+        let _cargo_lock = crate::units::CargoLockGuard::enter(opts.run.check.offline);
         let config = &mut self.config;
         let _manifest = crate::units::ActiveManifestGuard::enter(opts.run.check.manifest_path, config.heap.shared());
         let _packages = crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice(), config.heap.shared());

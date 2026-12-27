@@ -126,7 +126,7 @@ blaze-report.workspace = true
 # `blaze run`'s live status line: the run's events (`Step`, `Watch`) and the line's sans-IO core.
 # The workspace's layout (`layout::Layout`), sans-IO: members, targets, dependencies, each on its
 # line, plus `[workspace.metadata.blaze.native.*]` pinned native inputs (`native`).
-blaze-manifest = { workspace = true, features = ["native"] }
+blaze-manifest = { workspace = true, features = ["native", "cargo_metadata"] }
 # What each crate is given with nothing in its manifest (`implicit`), the one rule.
 blaze-unit-graph.workspace = true
 # The `MacroModule` task (macros.rs): a module's identity, its key and the module store's lookup;

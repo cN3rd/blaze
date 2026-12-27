@@ -1,7 +1,6 @@
-//! A workspace's `Cargo.toml`s and its `Cargo.lock` read sans-IO, over text on blaze-own, as the
-//! pinned nightly's cargo (`pins/toolchain`) reads them, so that blaze knows a workspace without
-//! running cargo: its packages, targets, dependencies, features and profiles, and the locked
-//! graph.
+//! A workspace's `Cargo.toml`s and its `Cargo.lock` read sans-IO, over text on blaze-own.
+//! The optional `cargo` module instead asks Cargo for resolved packages, features and
+//! build units; the legacy layout and lock readers still serve the existing fetch pipeline.
 //!
 //! [`layout`] is the reader the new `blaze` reads a workspace with:
 //!
@@ -31,9 +30,13 @@
 #![feature(btreemap_alloc)]
 
 extern crate alloc;
+#[cfg(feature = "cargo_metadata")]
+extern crate std;
 
 pub mod layout;
 pub mod lock;
+#[cfg(feature = "cargo_metadata")]
+pub mod cargo;
 #[cfg(test)]
 mod lock_ban_tests;
 pub mod names;

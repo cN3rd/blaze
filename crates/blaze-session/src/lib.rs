@@ -272,6 +272,7 @@ pub enum CliError {
     Leaves(WireError),
     /// A file the outline cannot read: not UTF-8, or past 4 GiB.
     Text { what: &'static str },
+    CargoMetadata(std::string::String),
     /// The fetch state machine failed to settle `unit` after `steps` consecutive steps without
     /// any unit settling (rule 18).
     FetchStalled { unit: blaze_own::String<blaze_own::SharedAlloc<'static>>, steps: u64 },
@@ -414,6 +415,7 @@ impl fmt::Display for CliError {
             CliError::MacroFiles(error) => write!(f, "{error}"),
             CliError::Leaves(error) => write!(f, "the checkout's leaf table (in a pointer of {}), of this build's form, is malformed: {error}", blaze_paths::checkout::AT),
             CliError::Text { what } => write!(f, "{what}"),
+            CliError::CargoMetadata(error) => write!(f, "cargo metadata: {error}"),
             CliError::FetchStalled { unit, steps } => write!(
                 f,
                 "the fetch machine did not settle {unit} within {steps} steps without progress (rule 18)"

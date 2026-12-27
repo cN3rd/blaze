@@ -14,13 +14,13 @@ The release build places `blaze` and `blaze-launcher` together in `target/releas
 
 ## Smoke a release binary
 
-In a **separate, disposable directory** under a fresh HOME, create a hello Cargo crate with its own `[workspace]` table. Make a Cargo.lock using `cargo generate-lockfile` before using Blaze. From the repository root, with a release build already completed:
+In a **separate, disposable directory** under a fresh HOME, create a hello Cargo crate with its own `[workspace]` table. A local-only hello crate does not need a lockfile. For a registry or git dependency, Blaze asks `cargo metadata` to write a missing `Cargo.lock` before reading it; an existing lockfile is still read unchanged. From the repository root, with a release build already completed:
 
 ```sh
 mkdir -p smoke-local/home smoke-local/hello/src
 printf '[package]\nname = "blaze-smoke-hello"\nversion = "0.1.0"\nedition = "2024"\n[workspace]\n' > smoke-local/hello/Cargo.toml
 printf 'fn main() { println!("hello from Blaze"); }\n#[test] fn works() { assert_eq!(2 + 2, 4); }\n' > smoke-local/hello/src/main.rs
-(cd smoke-local/hello && cargo generate-lockfile && HOME="$(realpath ../home)" ../../target/release/blaze run && HOME="$(realpath ../home)" ../../target/release/blaze check && HOME="$(realpath ../home)" ../../target/release/blaze test)
+(cd smoke-local/hello && export RUSTUP_HOME="${RUSTUP_HOME:-$(rustup show home)}" HOME="$(realpath ../home)" && ../../target/release/blaze run && ../../target/release/blaze check && ../../target/release/blaze test)
 rm -rf smoke-local
 ```
 

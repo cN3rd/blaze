@@ -120,6 +120,7 @@ fn usage_message<T: fmt::Debug>(result: Result<T, CliError>) -> &'static str {
         | CliError::MacroFiles(_)
         | CliError::Leaves(_)
         | CliError::Text { .. }
+        | CliError::CargoMetadata(_)
         | CliError::FetchStalled { .. }
         | CliError::FactShim { .. }
         | CliError::Sdk(_)
