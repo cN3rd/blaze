@@ -23,13 +23,12 @@
 //! same page always emit bit-identical bytes (Rule 25).
 
 use blaze_drive::key::{Key, Name};
+use blaze_id::ContentId;
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
-use blaze_id::ContentId;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
+
+
 use alloc::vec::Vec;
-use crate::last::{guard_column, guarded_column};
 
 use super::view::{self, PageDicts, VerifiedPage};
 use super::{
@@ -236,26 +235,26 @@ struct IdKey(ContentId);
 ///   allocations!). Only `ids` (`ContentId`s referenced on this page) is built.
 /// - When `tasks` is `None` (self-contained mode): collects unique `Name`, `CellId`, `ContentId`,
 ///   sorts each strictly ascending, and assigns canonical `0..len` indices.
-pub(super) struct DictBuilder<'r, 't, 's> {
-    tasks: Option<&'r TaskTable<'t>>,
+pub(super) struct DictBuilder<'r> {
+    tasks: Option<&'r TaskTable>,
     names: Vec<Name>,
-    name_map: Map<NameKey, u32, DigestState, Alloc<'s>>,
+    name_map: Map<NameKey, u32, DigestState>,
     cells: Vec<CellId>,
-    cell_map: Map<CellId, u32, DigestState, Alloc<'s>>,
+    cell_map: Map<CellId, u32, DigestState>,
     ids: Vec<ContentId>,
-    id_map: Map<IdKey, u32, DigestState, Alloc<'s>>,
+    id_map: Map<IdKey, u32, DigestState>,
 }
 
-impl<'r, 't, 's> DictBuilder<'r, 't, 's> {
-    pub(super) fn new_with_tasks_in(tasks: Option<&'r TaskTable<'t>>, alloc: Alloc<'s>) -> Self {
+impl<'r> DictBuilder<'r> {
+    pub(super) fn new_with_tasks_in(tasks: Option<&'r TaskTable>) -> Self {
         Self {
             tasks,
             names: Vec::new(),
-            name_map: Map::with_hasher_in(DigestState::default(), alloc),
+            name_map: Map::with_hasher(DigestState::default()),
             cells: Vec::new(),
-            cell_map: Map::with_hasher_in(DigestState::default(), alloc),
+            cell_map: Map::with_hasher(DigestState::default()),
             ids: Vec::new(),
-            id_map: Map::with_hasher_in(DigestState::default(), alloc),
+            id_map: Map::with_hasher(DigestState::default()),
         }
     }
 
@@ -348,7 +347,7 @@ impl<'r, 't, 's> DictBuilder<'r, 't, 's> {
         self.id_map.get(&IdKey(*id)).copied().ok_or("digest dictionary")
     }
 
-    fn write_dicts(&self, out: &mut SVec<'_, u8>) -> Result<(), &'static str> {
+    fn write_dicts(&self, out: &mut SVec<u8>) -> Result<(), &'static str> {
         if self.tasks.is_none() {
             for &n in self.names.iter() {
                 put_name(out, n);
@@ -447,17 +446,17 @@ pub(super) fn cause_len_v7(cause: Cause) -> usize {
     }
 }
 
-pub(super) fn put_u32(out: &mut SVec<'_, u8>, value: usize) -> Result<(), &'static str> {
+pub(super) fn put_u32(out: &mut SVec<u8>, value: usize) -> Result<(), &'static str> {
     put_idx(out, opt_u32(value).ok_or("page count or offset")?);
     Ok(())
 }
 
 pub(super) fn write_header_v7(
-    page: &mut SVec<'_, u8>,
+    page: &mut SVec<u8>,
     bits: u8,
     index: u32,
     page_flags: u8,
-    dicts: &DictBuilder<'_, '_, '_>,
+    dicts: &DictBuilder<'_>,
     counts: [usize; SECTIONS],
 ) -> Result<(), &'static str> {
     page.extend_from_slice(PAGE_MAGIC);
@@ -474,22 +473,22 @@ pub(super) fn write_header_v7(
 }
 
 #[inline]
-pub(super) fn put_idx(out: &mut SVec<'_, u8>, idx: u32) {
+pub(super) fn put_idx(out: &mut SVec<u8>, idx: u32) {
     out.extend_from_slice(&idx.to_le_bytes());
 }
 
 /// Borrowed view over row-level `ModBloom` masks during either whole-answer encoding (`ByReader` /
 /// `Full`) or incremental `PageJob` merging (`Delta`), avoiding O(|edges| log |blooms|) B-tree probes.
 #[derive(Clone, Copy)]
-pub(super) enum RowBlooms<'r, 'm> {
+pub(super) enum RowBlooms<'r> {
     None,
     /// Pre-sorted `(reader, cell, bloom)` slice built once per whole-answer encode so each row
     /// probes ONCE via binary search instead of once per read edge.
     ByReader(&'r [(Name, CellId, ModBloom)]),
-    Delta(&'r SMap<'m, (CellId, Name), Option<ModBloom>>),
+    Delta(&'r SMap<(CellId, Name), Option<ModBloom>>),
 }
 
-impl<'r, 'm> RowBlooms<'r, 'm> {
+impl<'r> RowBlooms<'r> {
     #[inline]
     pub(super) fn is_empty(self) -> bool {
         match self {
@@ -526,7 +525,7 @@ impl<'r, 'm> RowBlooms<'r, 'm> {
 }
 
 #[inline]
-pub(super) fn count_row_blooms(name: Name, row: &Row<'_>, blooms: RowBlooms<'_, '_>) -> usize {
+pub(super) fn count_row_blooms(name: Name, row: &Row, blooms: RowBlooms<'_>) -> usize {
     if blooms.is_empty() {
         return 0;
     }
@@ -567,63 +566,31 @@ enum PreEncoded {
 
 /// Source of one section entry when encoding, merging, or re-paging into a `BEP9` page.
 #[derive(Clone, Copy)]
-pub(super) enum EntrySource<'p, 'm> {
+pub(super) enum EntrySource<'p> {
     /// Directly borrowed `Row` (zero flat staging buffer).
-    RowRef {
-        name: Name,
-        row: &'p Row<'m>,
-        blooms: RowBlooms<'p, 'm>,
-    },
+    RowRef { name: Name, row: &'p Row, blooms: RowBlooms<'p> },
     /// Directly borrowed `CELLS` value (zero flat staging buffer).
-    CellVal {
-        id: CellId,
-        digest: ContentId,
-        moved: Gen,
-    },
+    CellVal { id: CellId, digest: ContentId, moved: Gen },
     /// Directly borrowed `OWED_CELLS` value.
-    OwedCellVal {
-        id: CellId,
-        moved: Gen,
-    },
+    OwedCellVal { id: CellId, moved: Gen },
     /// Directly borrowed `OWED_TASKS` value.
-    OwedTaskVal {
-        planned: Planned,
-    },
+    OwedTaskVal { planned: Planned },
     /// Flat staging bytes for `FILES` (only for the tiny set of changed files).
     FileFlat(&'p [u8]),
     /// Directly borrowed `CAUSES` value.
-    CauseVal {
-        name: Name,
-        serial: Gen,
-        cause: Cause,
-    },
+    CauseVal { name: Name, serial: Gen, cause: Cause },
     /// Directly borrowed `RECORDS` value.
-    RecordVal {
-        name: Name,
-        key: Key,
-    },
+    RecordVal { name: Name, key: Key },
     /// Contiguous reader slice plus optional parallel `ModBloom` slice (same length when `Some`).
-    ReadersNames {
-        id: CellId,
-        names: &'p [Name],
-        blooms: Option<&'p [ModBloom]>,
-    },
+    ReadersNames { id: CellId, names: &'p [Name], blooms: Option<&'p [ModBloom]> },
     /// Contiguous `TaskId` slice (already sorted ascending by `TaskId`) plus optional parallel
     /// `ModBloom` slice — zero `Name` lookup during compact `READERS` encoding!
-    ReadersIds {
-        id: CellId,
-        ids: &'p [TaskId],
-        blooms: Option<&'p [ModBloom]>,
-    },
+    ReadersIds { id: CellId, ids: &'p [TaskId], blooms: Option<&'p [ModBloom]> },
     /// Existing `BEP9` entry borrowed zero-copy from a previous `VerifiedPage`.
-    Existing {
-        dicts: PageDicts<'p>,
-        page_flags: u8,
-        bytes: &'p [u8],
-    },
+    Existing { dicts: PageDicts<'p>, page_flags: u8, bytes: &'p [u8] },
 }
 
-impl<'p, 'm> EntrySource<'p, 'm> {
+impl<'p> EntrySource<'p> {
     pub(super) fn from_page(page: &'p VerifiedPage<'p>, bytes: &'p [u8]) -> Self {
         Self::Existing {
             dicts: page.dicts(),
@@ -635,7 +602,7 @@ impl<'p, 'm> EntrySource<'p, 'm> {
 
 enum EntryError {
     Invalid(&'static str),
-    Allocation(&'static str, blaze_own::AllocFailure),
+    Allocation(&'static str, alloc::collections::TryReserveError),
 }
 
 impl From<&'static str> for EntryError {
@@ -656,13 +623,13 @@ impl EntryError {
 #[expect(clippy::too_many_arguments, reason = "pre-encode scratch buffers passed as refs to stay zero-stored-alloc")]
 fn pre_encode_compact_row(
     name: Name,
-    row: &Row<'_>,
-    blooms: RowBlooms<'_, '_>,
-    tasks: &TaskTable<'_>,
+    row: &Row,
+    blooms: RowBlooms<'_>,
+    tasks: &TaskTable,
     varint_arena: &mut Vec<u8>,
     bloom_arena: &mut Vec<u8>,
     u32_buf: &mut Vec<u32>,
-    pair_buf: &mut Vec<(u32, Option<ModBloom>)>
+    pair_buf: &mut Vec<(u32, Option<ModBloom>)>,
 ) -> Result<(usize, PreEncoded), EntryError> {
     let reader_slice = match blooms {
         RowBlooms::ByReader(_) => blooms.slice_for_reader(name),
@@ -768,11 +735,11 @@ fn pre_encode_compact_row(
 fn pre_encode_compact_readers_names(
     names: &[Name],
     blooms: Option<&[ModBloom]>,
-    tasks: &TaskTable<'_>,
+    tasks: &TaskTable,
     varint_arena: &mut Vec<u8>,
     bloom_arena: &mut Vec<u8>,
     u32_buf: &mut Vec<u32>,
-    pair_buf: &mut Vec<(u32, Option<ModBloom>)>
+    pair_buf: &mut Vec<(u32, Option<ModBloom>)>,
 ) -> Result<(usize, PreEncoded), EntryError> {
     let count = names.len();
     let (v_start, v_end, rflags, b_start, b_end) = match blooms {
@@ -903,14 +870,14 @@ fn pre_encode_compact_readers_ids(
 #[expect(clippy::too_many_arguments, reason = "BEP9 Pass 1 collector takes scratch buffers by ref to avoid stored-alloc structs")]
 fn collect_entry_v8(
     section: usize,
-    src: EntrySource<'_, '_>,
+    src: EntrySource<'_>,
     page_flags: u8,
-    tasks: Option<&TaskTable<'_>>,
-    dicts: &mut DictBuilder<'_, '_, '_>,
+    tasks: Option<&TaskTable>,
+    dicts: &mut DictBuilder<'_>,
     varint_arena: &mut Vec<u8>,
     bloom_arena: &mut Vec<u8>,
     u32_buf: &mut Vec<u32>,
-    pair_buf: &mut Vec<(u32, Option<ModBloom>)>
+    pair_buf: &mut Vec<(u32, Option<ModBloom>)>,
 ) -> Result<(usize, PreEncoded), EntryError> {
     let global_delta = (page_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
     let gen_reads = (page_flags & PAGE_FLAG_GEN_READS) != 0;
@@ -1078,15 +1045,14 @@ fn collect_entry_v8(
 #[expect(clippy::too_many_arguments, reason = "BEP9 entry writer: section, source, pre-encoded handle, dicts, and output")]
 fn write_entry_v8(
     section: usize,
-    src: EntrySource<'_, '_>,
+    src: EntrySource<'_>,
     pre: PreEncoded,
     page_flags: u8,
-    dicts: &DictBuilder<'_, '_, '_>,
-    tasks: Option<&TaskTable<'_>>,
+    dicts: &DictBuilder<'_>,
+    tasks: Option<&TaskTable>,
     varint_arena: &[u8],
     bloom_arena: &[u8],
-    out: &mut SVec<'_, u8>,
-    alloc: Alloc<'_>,
+    out: &mut SVec<u8>,
 ) -> Result<Option<(Name, Key)>, EntryError> {
     let global_delta = (page_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
     let gen_reads = (page_flags & PAGE_FLAG_GEN_READS) != 0;
@@ -1154,10 +1120,7 @@ fn write_entry_v8(
             let members = b.get(NAME + 4..).ok_or("file header")?;
             put_u32(out, members.len() / FILE_MEMBER)?;
             if dicts.is_task_table() {
-                let mut rows = guard_column(
-                    <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(members.len() / FILE_MEMBER).map_err(|why| EntryError::Allocation("file member", why.into()))?,
-                    alloc,
-                );
+                let mut rows = Vec::try_with_capacity(members.len() / FILE_MEMBER).map_err(|why| EntryError::Allocation("file member", why.into()))?;
                 for m in members.chunks_exact(FILE_MEMBER) {
                     rows.push((dicts.name_idx(view::name(m).ok_or("file member name")?)?, m));
                 }
@@ -1261,13 +1224,13 @@ fn write_entry_v8(
 }
 
 fn write_row_self_contained(
-    out: &mut SVec<'_, u8>,
+    out: &mut SVec<u8>,
     name: Name,
-    row: &Row<'_>,
+    row: &Row,
     indexed: bool,
     gen_reads: bool,
-    blooms: RowBlooms<'_, '_>,
-    dicts: &DictBuilder<'_, '_, '_>,
+    blooms: RowBlooms<'_>,
+    dicts: &DictBuilder<'_>,
 ) -> Result<(), &'static str> {
     let bloom_runs_count = count_row_blooms(name, row, blooms);
     let eff_indexed = indexed && !gen_reads;
@@ -1325,7 +1288,7 @@ fn collect_existing_entry(
     old_flags: u8,
     b: &[u8],
     new_flags: u8,
-    dicts: &mut DictBuilder<'_, '_, '_>
+    dicts: &mut DictBuilder<'_>,
 ) -> Option<usize> {
     let old_global = (old_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
     let new_global = (new_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
@@ -1494,9 +1457,9 @@ fn write_existing_entry(
     old_flags: u8,
     b: &[u8],
     new_flags: u8,
-    dicts: &DictBuilder<'_, '_, '_>,
-    tasks: Option<&TaskTable<'_>>,
-    out: &mut SVec<'_, u8>,
+    dicts: &DictBuilder<'_>,
+    tasks: Option<&TaskTable>,
+    out: &mut SVec<u8>,
 ) -> Result<Option<(Name, Key)>, &'static str> {
     let old_global = (old_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
     let new_global = (new_flags & PAGE_FLAG_GLOBAL_CELLS_DELTA) != 0;
@@ -1710,9 +1673,9 @@ fn write_existing_entry(
 /// Write a staging flat `FILE_MEMBER` (101 bytes) from a decoded `BEP9` file member slice.
 pub(super) fn write_flat_file_member_from_v7(
     dicts: PageDicts<'_>,
-    tasks: Option<&TaskTable<'_>>,
+    tasks: Option<&TaskTable>,
     m: &[u8],
-    out: &mut Vec<u8>
+    out: &mut Vec<u8>,
 ) -> Result<bool, u32> {
     let raw_id = view::word(m);
     let member_name = match tasks {
@@ -1754,15 +1717,13 @@ pub(super) fn estimate_row_v7(defines: usize, reads: usize, compact: bool) -> u6
 
 /// Write a complete `BEP9` page from eight sections of `EntrySource` items (self-contained or
 /// compact `TaskTable` + global `CellTable` delta-varint mode).
-pub(super) fn encode_page_from_sources<'a>(
+pub(super) fn encode_page_from_sources(
     bits: u8,
     index: u32,
     page_flags: u8,
-    tasks: Option<&TaskTable<'_>>,
-    sections: [&[EntrySource<'_, '_>]; SECTIONS],
-    out_alloc: SharedAlloc<'a>,
-    alloc: Alloc<'_>,
-) -> Result<(SVec<'a, u8>, PageMetadata<'a>), PagesError> {
+    tasks: Option<&TaskTable>,
+    sections: [&[EntrySource<'_>]; SECTIONS],
+) -> Result<(SVec<u8>, PageMetadata), PagesError> {
     let invalid = |field: &'static str| PagesError::Total { page: index, field };
     if page_flags != (if tasks.is_some() { PAGE_FLAG_COMPACT } else { 0 }) {
         return Err(PagesError::Magic { page: index });
@@ -1771,21 +1732,17 @@ pub(super) fn encode_page_from_sources<'a>(
     let entries = counts.iter().try_fold(0usize, |n, &count| n.checked_add(count))
         .ok_or_else(|| invalid("page entry count"))?;
     if entries == 0 {
-        return Ok((SVec::new_in(out_alloc), PageMetadata::empty(out_alloc)));
+        return Ok((SVec::new(), PageMetadata::empty()));
     }
-    let mut dicts = DictBuilder::new_with_tasks_in(tasks, alloc);
-    let mut varint_arena = guarded_column(0, alloc);
-    let mut bloom_arena = guarded_column(0, alloc);
-    let mut u32_buf = guarded_column(0, alloc);
-    let mut pair_buf = guarded_column(0, alloc);
-    let mut lengths = guard_column(
-        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries).map_err(|why| PagesError::allocation(index, "page length", why.into()))?,
-        alloc,
-    );
-    let mut pre_encoded = guard_column(
-        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries).map_err(|why| PagesError::allocation(index, "page entry", why.into()))?,
-        alloc,
-    );
+    let mut dicts = DictBuilder::new_with_tasks_in(tasks);
+    let mut varint_arena = Vec::with_capacity(0);
+    let mut bloom_arena = Vec::with_capacity(0);
+    let mut u32_buf = Vec::with_capacity(0);
+    let mut pair_buf = Vec::with_capacity(0);
+    let mut lengths = Vec::try_with_capacity(entries)
+            .map_err(|why| PagesError::allocation(index, "page length", why))?;
+    let mut pre_encoded = Vec::try_with_capacity(entries)
+            .map_err(|why| PagesError::allocation(index, "page entry", why))?;
     let mut body_len = 0usize;
     for (section, items) in sections.iter().enumerate() {
         for &src in items.iter() {
@@ -1815,8 +1772,8 @@ pub(super) fn encode_page_from_sources<'a>(
     let total_len = body_at.checked_add(body_len).filter(|&n| u32::try_from(n).is_ok() && isize::try_from(n).is_ok())
         .ok_or_else(|| invalid("page byte count"))?;
     dicts.finalize().map_err(invalid)?;
-    let mut page: SVec<'a, u8> = SVec::try_with_capacity_in(total_len, out_alloc)
-        .map_err(|why| PagesError::allocation(index, "page", blaze_own::AllocFailure::from(why)))?;
+    let mut page: SVec<u8> = SVec::try_with_capacity(total_len)
+        .map_err(|why| PagesError::allocation(index, "page", why))?;
     write_header_v7(&mut page, bits, index, page_flags, &dicts, counts).map_err(invalid)?;
     let mut at = body_at;
     for &len in lengths.iter() {
@@ -1826,9 +1783,12 @@ pub(super) fn encode_page_from_sources<'a>(
     put_u32(&mut page, total_len).map_err(invalid)?;
     dicts.write_dicts(&mut page).map_err(invalid)?;
     let record_count = *counts.get(RECORDS).ok_or_else(|| invalid("record section"))?;
-    let mut records = PageMetadata::empty(out_alloc);
-    { 
-        records.rows.try_reserve_exact(record_count).map_err(|why| PagesError::allocation(index, "record", why.into()))?;
+    let mut records = PageMetadata::empty();
+    {
+        records
+            .rows
+            .try_reserve_exact(record_count)
+            .map_err(|why| PagesError::allocation(index, "record", why))?;
     }
     let mut prepared = pre_encoded.iter().copied();
     for (section, items) in sections.iter().enumerate() {
@@ -1844,7 +1804,7 @@ pub(super) fn encode_page_from_sources<'a>(
                 &varint_arena,
                 &bloom_arena,
                 &mut page,
-                alloc,
+
             ).map_err(|why| why.at(index))? {
                 {  records.rows.push(rec) };
             }
@@ -1857,11 +1817,7 @@ pub(super) fn encode_page_from_sources<'a>(
 
 #[cfg(test)]
 mod wire_tests {
-    use super::{
-        CellId, ContentId, EntrySource, HEAD_V7, IDX, Key, ModBloom, Name, PAGE_FLAG_COMPACT, PagesError, READERS,
-        READER_FLAG_SPARSE_BLOOMS, READER_HEAD_V7, RECORDS, SECTIONS, TaskId, TaskTable, VerifiedPage,
-        decode_varint, encode_delta_u32, encode_page_from_sources, guarded_column, put_idx, sat_usize, view,
-    };
+    use super::{CellId, ContentId, EntrySource, HEAD_V7, IDX, Key, ModBloom, Name, PAGE_FLAG_COMPACT, PagesError, READERS, READER_FLAG_SPARSE_BLOOMS, READER_HEAD_V7, RECORDS, SECTIONS, TaskId, TaskTable, VerifiedPage, decode_varint, encode_delta_u32, encode_page_from_sources, put_idx, sat_usize, view};
     use crate::test_support::Require;
 
     #[test]
@@ -1870,18 +1826,19 @@ mod wire_tests {
         use blaze_drive::key::{Kind, content_key};
         use crate::pages::{Sealed, readers_page_of};
 
-        let alloc = blaze_own::testing::heap().shared();
         let id = CellId { of: Name::new(Kind::Units, ContentId([5; 32])), cell: Cell([6; 16]) };
-        let names = [Name::new(Kind::BodyCheck, ContentId([7; 32])), Name::new(Kind::BodyCheck, ContentId([8; 32]))];
+        let names = [
+            Name::new(Kind::BodyCheck, ContentId([7; 32])),
+            Name::new(Kind::BodyCheck, ContentId([8; 32])),
+        ];
         let blooms = [ModBloom(1), ModBloom(2)];
         let index = readers_page_of(&id, 1);
         let rows = [EntrySource::ReadersNames { id, names: &names, blooms: Some(&blooms) }];
-        let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
+        let mut sections: [&[EntrySource<'_>]; SECTIONS] = [&[]; SECTIONS];
         sections[READERS] = &rows;
-        let shared = alloc;
-        let (mut bytes, _) = { let alloc = alloc.local();
-            encode_page_from_sources(1, index, 0, None, sections, shared, alloc).require("reader page")
-        };
+
+        let (mut bytes, _) =
+            { encode_page_from_sources(1, index, 0, None, sections).require("reader page") };
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
         let page = VerifiedPage::open(sealed, index, 1).require("valid reader names");
         assert!(page.readers(&id).eq(names.iter().copied()));
@@ -1897,17 +1854,15 @@ mod wire_tests {
         use blaze_drive::key::{Kind, content_key};
         use crate::pages::{Sealed, readers_page_of};
 
-        let alloc = blaze_own::testing::heap().shared();
         let id = CellId { of: Name::new(Kind::Units, ContentId([5; 32])), cell: Cell([6; 16]) };
         let names = [Name::new(Kind::BodyCheck, ContentId([7; 32]))];
         let index = readers_page_of(&id, 1);
         let rows = [EntrySource::ReadersNames { id, names: &names, blooms: None }];
-        let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
+        let mut sections: [&[EntrySource<'_>]; SECTIONS] = [&[]; SECTIONS];
         sections[READERS] = &rows;
-        let shared = alloc;
-        let (mut bytes, _) = { let alloc = alloc.local();
-            encode_page_from_sources(1, index, 0, None, sections, shared, alloc).require("reader page")
-        };
+
+        let (mut bytes, _) =
+            { encode_page_from_sources(1, index, 0, None, sections).require("reader page") };
 
         // Self-contained writers normally use dense blooms. A sparse column is
         // also valid on input and must survive a rewrite of a neighboring entry.
@@ -1923,18 +1878,15 @@ mod wire_tests {
         let page = VerifiedPage::open_whole(sealed, index, 1).require("valid sparse column");
         let raw = page.entries(READERS).next().require("reader entry");
         let carried = [EntrySource::from_page(&page, raw)];
-        let mut rewrite: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
+        let mut rewrite: [&[EntrySource<'_>]; SECTIONS] = [&[]; SECTIONS];
         rewrite[READERS] = &carried;
-        let shared = alloc;
-        let (out, _) = { let alloc = alloc.local();
-            encode_page_from_sources(1, index, 0, None, rewrite, shared, alloc).require("rewrite")
-        };
+
+        let (out, _) = { encode_page_from_sources(1, index, 0, None, rewrite).require("rewrite") };
         assert_eq!(out.as_slice(), bytes.as_slice());
     }
 
     #[test]
     fn reader_columns_require_matching_blooms_and_id_space() {
-        let alloc = blaze_own::testing::heap().shared();
         let name = Name::new(blaze_drive::key::Kind::Units, ContentId([8; 32]));
         let id = CellId { of: name, cell: blaze_drive::cells::Cell([9; 16]) };
         let names = [name];
@@ -1950,19 +1902,18 @@ mod wire_tests {
             (EntrySource::ReadersIds { id, ids: &ids, blooms: Some(&[]) }, "reader bloom count"),
             (EntrySource::ReadersIds { id, ids: &ids, blooms: None }, "compact reader IDs"),
         ] {
-            let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
+            let mut sections: [&[EntrySource<'_>]; SECTIONS] = [&[]; SECTIONS];
             sections[READERS] = core::slice::from_ref(&entry);
-            let shared = alloc;
-            let result = { let alloc = alloc.local(); encode_page_from_sources(1, 1, 0, None, sections, shared, alloc) };
+
+            let result = {  encode_page_from_sources(1, 1, 0, None, sections) };
             assert!(matches!(result, Err(PagesError::Total { page: 1, field }) if field == expected));
         }
     }
 
     #[test]
     fn compact_deltas_are_strict_and_canonical() {
-        let alloc = blaze_own::testing::heap().shared();
-        let mut bytes = guarded_column(0, alloc.local());
-        { 
+        let mut bytes = alloc::vec::Vec::with_capacity(0);
+        {
             encode_delta_u32([0, 1, 130, u32::MAX].into_iter(), &mut bytes).require("ascending");
         }
         let mut input = bytes.as_slice();
@@ -1981,14 +1932,13 @@ mod wire_tests {
 
     #[test]
     fn missing_compact_name_is_never_task_zero() {
-        let alloc = blaze_own::testing::heap().shared();
-        let tasks = TaskTable::new_in(alloc);
+        let tasks = TaskTable::new_in();
         let name = Name::new(blaze_drive::key::Kind::Units, ContentId([7; 32]));
         let records = [EntrySource::RecordVal { name, key: Key::default() }];
-        let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
+        let mut sections: [&[EntrySource<'_>]; SECTIONS] = [&[]; SECTIONS];
         sections[RECORDS] = &records;
-        let shared = alloc;
-        let result = { let alloc = alloc.local(); encode_page_from_sources(1, 0, PAGE_FLAG_COMPACT, Some(&tasks), sections, shared, alloc) };
+
+        let result = { encode_page_from_sources(1, 0, PAGE_FLAG_COMPACT, Some(&tasks), sections) };
         assert!(matches!(result, Err(PagesError::Total { page: 0, field: "task table" })));
     }
 }

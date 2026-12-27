@@ -147,19 +147,14 @@
 //! # Threads
 //!
 //! A phase's tasks run on many workers at once: each reads the tables through one [`View`]
-//! (`Copy + Sync`, read-only) and writes only its own [`Buffer`] (`Send`). So everything a view
-//! reaches and everything a buffer holds is over a [`SharedAlloc`] (a `Sync` allocator's
-//! handle); the work is `&(dyn Fn(..) + Sync)`, called from any worker.
+//! (`Copy + Sync`, read-only) and writes only its own [`Buffer`] (`Send`). The
+//! work is `&(dyn Fn(..) + Sync)`, called from any worker.
 
-use blaze_own::brand::{replace_linear, swap_linear};
-use blaze_own::Alloc;
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
-use blaze_own::SharedAlloc;
+
 use alloc::vec::Vec;
-use blaze_own::cap::VecCompat;
+
 use core::fmt;
 
 use blaze_answer::CellDigest;
@@ -173,16 +168,16 @@ use blaze_id::ContentId;
 use alloc::vec::Vec as CapVec;
 
 use crate::cell_table::CellTable;
-use crate::last::{LastAnswer, LastError, Touched, guard_column, guarded_column};
+use crate::last::{LastAnswer, LastError, Touched};
 use crate::overlay::{BatchRow, Fold, Overlay, ReadAudit, RowFacts};
 use crate::readers::{IndexCost, NameKey, Paired, ReaderEdits, ReaderIndex, ReaderIndexOverflow, canonicalize, merge_readers};
 
-/// A vector over a `Sync` allocator: what a buffer holds and a view reads.
-pub type SVec<'a, T> = Vec<T>;
-/// A map over a `Sync` allocator: the answer's tables, read by every worker.
-pub type SMap<'a, K, V> = BTreeMap<K, V>;
-/// A set over a `Sync` allocator.
-pub type SSet<'a, T> = BTreeSet<T>;
+/// A vector held by a buffer or read through a view.
+pub type SVec<T> = Vec<T>;
+/// A map in the answer's tables, read by every worker.
+pub type SMap<K, V> = BTreeMap<K, V>;
+/// A set in the answer's tables.
+pub type SSet<T> = BTreeSet<T>;
 
 /// What a phase does, listed in serial execution order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -440,16 +435,16 @@ pub struct Task {
 
 /// One task's result, as a worker writes it into its buffer.
 #[derive(PartialEq, Eq, Debug)]
-pub struct Done<'a> {
+pub struct Done {
     pub name: Name,
     pub key: Key,
     pub out: ContentId,
     /// The cells it defines and their digests, sorted by cell.
-    pub defines: SVec<'a, (Cell, ContentId)>,
+    pub defines: SVec<(Cell, ContentId)>,
     /// The cells it read and the digest each held ([`ABSENT`]: none), in the order it first read
     /// each, each cell once (invariant 9; sorted is one valid order). A made record it used is
     /// one read of that record's cell, never the record's own reads (invariant 12).
-    pub reads: SVec<'a, (CellId, ContentId)>,
+    pub reads: SVec<(CellId, ContentId)>,
     pub findings: u32,
     /// The task failed on its reads: its row is the failure (invariant 7), its `defines` empty.
     pub failed: bool,
@@ -457,17 +452,17 @@ pub struct Done<'a> {
 
 /// A record a task made inline that the plan did not name (end-state.md D157).
 #[derive(PartialEq, Eq, Debug)]
-pub struct Made<'a> {
+pub struct Made {
     pub planned: Planned,
-    pub done: Done<'a>,
+    pub done: Done,
     /// The task that made it, whose result must read it (invariant 12). Not part of the
     /// record: two makers of one record make equal `planned` and `done`.
     pub by: Name,
 }
 
-impl Made<'_> {
+impl Made {
     /// The record's bytes, without its maker: what two makers must agree on (rule 21).
-    fn same_record(&self, other: &Made<'_>) -> bool {
+    fn same_record(&self, other: &Made) -> bool {
         self.planned == other.planned && self.done == other.done
     }
 }
@@ -490,23 +485,23 @@ pub enum Stands {
 }
 
 /// One worker's results for a phase: `Send`, so a worker thread fills it.
-pub struct Buffer<'a> {
-    pub done: SVec<'a, Done<'a>>,
-    pub made: SVec<'a, Made<'a>>,
+pub struct Buffer {
+    pub done: SVec<Done>,
+    pub made: SVec<Made>,
     /// Tasks answered with a record right for this request only: their rows are kept owed
     /// (invariant 13, [`Stands::OwedNextRequest`]). Each a task of the phase (else
     /// [`EngineError::Unplanned`]), in any order, a name any number of times: the merge sorts
     /// and dedups the phase's whole list.
-    pub owed: SVec<'a, Name>,
+    pub owed: SVec<Name>,
     /// Optional 128-bit Bloom masks for non-structural cell diffs (e.g. `ModNames`/`ModExports`
     /// where only specific `(ns, ident)` bindings changed). When a moved cell appears here,
     /// `Engine::merge` wakes ONLY readers whose `ModBloom` intersects the merged mask (plus
     /// readers with no Bloom attached). Structural diffs omit the cell (or pass `u128::MAX`).
-    pub cell_masks: SVec<'a, (CellId, u128)>,
+    pub cell_masks: SVec<(CellId, u128)>,
 }
 
-impl<'a> Buffer<'a> {
-    pub fn new_in(alloc: SharedAlloc<'a>) -> Buffer<'a> {
+impl Buffer {
+    pub fn new_in() -> Buffer {
         Buffer {
             done: Vec::new(),
             made: Vec::new(),
@@ -518,7 +513,7 @@ impl<'a> Buffer<'a> {
     /// `done` with how it stands, as its stage says: [`Stands::OwedNextRequest`] lists its name on
     /// [`Buffer::owed`]; [`Stands::ByKey`] and [`Stands::ByReads`] list nothing and stand on the
     /// key and the read list. A result put on [`Buffer::done`] directly stands the same way.
-    pub fn push(&mut self, done: Done<'a>, stands: Stands) {
+    pub fn push(&mut self, done: Done, stands: Stands) {
         match stands {
             Stands::OwedNextRequest => self.owed.push(done.name),
             Stands::ByKey | Stands::ByReads => {}
@@ -529,7 +524,7 @@ impl<'a> Buffer<'a> {
 
 /// One task's row in the answer.
 #[derive(PartialEq, Eq, Debug)]
-pub struct Row<'a> {
+pub struct Row {
     pub key: Key,
     pub phase: Phase,
     pub file: Name,
@@ -537,12 +532,12 @@ pub struct Row<'a> {
     pub out: ContentId,
     /// The request that made or checked it last.
     pub serial: Gen,
-    pub defines: SVec<'a, (Cell, ContentId)>,
+    pub defines: SVec<(Cell, ContentId)>,
     /// In read order, as the result gave them (invariant 9).
-    pub reads: SVec<'a, (CellId, ContentId)>,
+    pub reads: SVec<(CellId, ContentId)>,
     /// The positions in `reads` sorted by cell ([`by_cell`]): a read of one cell is found by a
     /// binary search ([`Row::read_of`]), never a walk (plan row B1).
-    pub by_cell: SVec<'a, u32>,
+    pub by_cell: SVec<u32>,
     pub findings: u32,
     /// Made inline: no file's plan lists it.
     pub inline: bool,
@@ -551,7 +546,7 @@ pub struct Row<'a> {
     pub failed: bool,
 }
 
-impl Row<'_> {
+impl Row {
     fn planned(&self, name: Name) -> Planned {
         Planned { name, phase: self.phase, source: self.source, file: self.file }
     }
@@ -596,11 +591,12 @@ pub(crate) fn read_at(reads: &[(CellId, ContentId)], at: u32) -> Option<&(CellId
 /// where a row is made (`Engine::apply`) or read back (pages.rs `decode`). `name`'s list past
 /// [`READS_CAP`] is refused, and so is one holding a cell twice (invariant 9; the sort finds it
 /// for free, in every build).
-pub fn by_cell<'a>(name: Name, reads: &[(CellId, ContentId)], alloc: SharedAlloc<'a>) -> Result<SVec<'a, u32>, EngineError> {
+pub fn by_cell(name: Name, reads: &[(CellId, ContentId)]) -> Result<SVec<u32>, EngineError> {
     if reads.len() > READS_CAP {
         return Err(EngineError::ReadsTooMany { name, count: reads.len() });
     }
-    let mut order: SVec<'a, u32> = Vec::try_with_capacity(reads.len()).map_err(blaze_own::AllocFailure::from)?;
+    let mut order: SVec<u32> =
+        Vec::try_with_capacity(reads.len()).map_err(alloc::collections::TryReserveError::from)?;
     for (at, _) in (0u32..).zip(reads.iter()) {
         order.push(at);
     }
@@ -630,11 +626,11 @@ enum IndexVec {
 }
 
 impl IndexVec {
-    fn try_column(len: usize, compact: bool) -> Result<Self, blaze_own::AllocFailure> {
+    fn try_column(len: usize, compact: bool) -> Result<Self, alloc::collections::TryReserveError> {
         if compact {
-            Ok(Self::U32(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)?))
+            Ok(Self::U32(CapVec::try_with_capacity(len)?))
         } else {
-            Ok(Self::Usize(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)?))
+            Ok(Self::Usize(CapVec::try_with_capacity(len)?))
         }
     }
 
@@ -657,7 +653,7 @@ impl IndexVec {
     }
 
     // Use the actual cumulative edge count, even if a merge overestimated its output.
-    fn push_end(&mut self, end: usize, alloc: Alloc<'_>) {
+    fn push_end(&mut self, end: usize) {
         match self {
             Self::U32(v) => match u32::try_from(end) {
                 Ok(n) => v.push(n),
@@ -681,40 +677,29 @@ impl IndexVec {
 /// eliminating hundreds of thousands of per-cell `BTreeSet` heap allocations on cold builds while
 /// keeping sorted ranges and expected constant-time point lookup. Slots hold only
 /// row numbers. Equality, iteration and persistence use the canonical columns.
-pub struct Readers<'a> {
+pub struct Readers {
     keys: CapVec<CellId>,
     items: CapVec<Name>,
     // Offsets and row numbers are local vector indices, never wire-format counts.
     ends: IndexVec,
     slots: IndexVec,
-    alloc: SharedAlloc<'a>,
 }
 
-impl Drop for Readers<'_> {
-    fn drop(&mut self) {
-        let alloc = self.alloc.local();
-        drop(core::mem::replace(&mut self.keys, CapVec::new()));
-        drop(core::mem::replace(&mut self.items, CapVec::new()));
-        drop(core::mem::replace(&mut self.ends, IndexVec::U32(CapVec::new())));
-        drop(core::mem::replace(&mut self.slots, IndexVec::U32(CapVec::new())));
-    }
-}
-
-impl<'a> Readers<'a> {
-    pub fn new_in(alloc: SharedAlloc<'a>) -> Readers<'a> {
+impl Readers {
+    pub fn new_in() -> Readers {
         Readers {
             keys: CapVec::new(),
             items: CapVec::new(),
             ends: IndexVec::U32(CapVec::new()),
             slots: IndexVec::U32(CapVec::new()),
-            alloc,
+
         }
     }
 
-    fn with_capacity(cells: usize, edges: usize, alloc: SharedAlloc<'a>) -> Self {
+    fn with_capacity(cells: usize, edges: usize) -> Self {
         // Install the owner before the first reservation so every allocation is guarded.
-        let mut out = Self::new_in(alloc);
-        { 
+        let mut out = Self::new_in();
+        {
             out.keys.reserve_exact(cells);
             out.items.reserve_exact(edges);
             if let IndexVec::U32(ends) = &mut out.ends {
@@ -736,7 +721,6 @@ impl<'a> Readers<'a> {
     }
 
     fn reindex(&mut self) {
-        let alloc = self.alloc.local();
         let compact = Self::compact_slots(self.keys.len());
         if compact != matches!(&self.slots, IndexVec::U32(_)) {
             let slots = if compact {
@@ -794,10 +778,10 @@ impl<'a> Readers<'a> {
 
     #[inline]
     fn push_csr_slice(&mut self, id: CellId, slice: &[Name]) {
-        { let alloc = self.alloc.local();
+        {
             self.keys.push(id);
             self.items.extend_from_slice(slice);
-            self.ends.push_end(self.items.len(), alloc);
+            self.ends.push_end(self.items.len());
         }
     }
 
@@ -855,13 +839,13 @@ impl<'a> Readers<'a> {
 
     /// Builds a canonical CSR reverse index from unsorted `(cell, reader)` pairs in flat
     /// buffers (zero B-tree nodes).
-    pub fn from_pairs(mut pairs: SVec<'a, (CellId, Name)>, alloc: SharedAlloc<'a>) -> Readers<'a> {
+    pub fn from_pairs(mut pairs: SVec<(CellId, Name)>) -> Readers {
         if pairs.is_empty() {
-            return Readers::new_in(alloc);
+            return Readers::new_in();
         }
         crate::readers::canonicalize_in_place(&mut pairs);
         pairs.dedup();
-        Self::from_sorted_pairs(&pairs, alloc)
+        Self::from_sorted_pairs(&pairs)
     }
 
     fn distinct_cells(pairs: &[(CellId, Name)]) -> usize {
@@ -869,23 +853,23 @@ impl<'a> Readers<'a> {
             .filter(|(a, b)| a.0 != b.0).count().saturating_add(usize::from(!pairs.is_empty()))
     }
 
-    fn from_sorted_pairs(pairs: &[(CellId, Name)], alloc: SharedAlloc<'a>) -> Self {
-        Self::with_capacity(Self::distinct_cells(pairs), pairs.len(), alloc).fill_sorted(pairs)
+    fn from_sorted_pairs(pairs: &[(CellId, Name)]) -> Self {
+        Self::with_capacity(Self::distinct_cells(pairs), pairs.len()).fill_sorted(pairs)
     }
 
     fn fill_sorted(mut self, pairs: &[(CellId, Name)]) -> Self {
-        { let alloc = self.alloc.local();
+        {
             for &(cell, reader) in pairs {
                 if self.keys.last() != Some(&cell) {
                     if !self.keys.is_empty() {
-                        self.ends.push_end(self.items.len(), alloc);
+                        self.ends.push_end(self.items.len());
                     }
                     self.keys.push(cell);
                 }
                 self.items.push(reader);
             }
             if !self.keys.is_empty() {
-                self.ends.push_end(self.items.len(), alloc);
+                self.ends.push_end(self.items.len());
             }
         }
         self.reindex();
@@ -893,47 +877,45 @@ impl<'a> Readers<'a> {
     }
 
     /// Rebuilds a canonical CSR reverse index from every row's reads in `rows`.
-    pub fn from_rows(rows: &SMap<'a, Name, Row<'a>>, alloc: SharedAlloc<'a>) -> Readers<'a> {
+    pub fn from_rows(rows: &SMap<Name, Row>) -> Readers {
         let total = rows.values().fold(0usize, |n, row| n.saturating_add(row.reads.len()));
-        let mut pairs = guarded_column(total, alloc.local());
-        { 
+        let mut pairs = Vec::with_capacity(total);
+        {
             for (&name, row) in rows.iter() {
                 for &(id, _) in row.reads.iter() {
                     pairs.push((id, name));
                 }
             }
         }
-        Self::from_cap_pairs(&mut pairs, alloc)
+        Self::from_cap_pairs(&mut pairs)
     }
 
-    pub(crate) fn from_cap_pairs(pairs: &mut CapVec<(CellId, Name)>, alloc: SharedAlloc<'a>) -> Self {
+    pub(crate) fn from_cap_pairs(pairs: &mut CapVec<(CellId, Name)>) -> Self {
         crate::readers::canonicalize_in_place(pairs);
         pairs.dedup();
-        Self::from_sorted_pairs(pairs, alloc)
+        Self::from_sorted_pairs(pairs)
     }
 
-    /// Restore from scratch pairs. Reserve all four columns under one owner
-    /// before filling, including the final widths of both index columns.
+    /// Restore a persisted reverse index without infallible allocations after validation.
     pub(crate) fn try_from_cap_pairs(
         pairs: &mut CapVec<(CellId, Name)>,
-        alloc: SharedAlloc<'a>,
-    ) -> Result<Self, blaze_own::AllocFailure> {
+    ) -> Result<Self, crate::pages::PagesError> {
+        use crate::pages::{PagesError, ROOT_PAGE};
         crate::readers::canonicalize_in_place(pairs);
         pairs.dedup();
         let cells = Self::distinct_cells(pairs);
-        let slots = Self::slot_count(cells).ok_or(blaze_own::AllocFailure::CapacityOverflow {
-            what: "reader slots", len: cells, additional: cells,
+        let slots = Self::slot_count(cells).ok_or(PagesError::Overflow {
+            page: ROOT_PAGE,
+            field: "reader slots",
+            value: cells,
         })?;
-        let mut out = Self::new_in(alloc);
-        let cap = alloc.local();
-        { 
-            out.keys.try_reserve_exact(cells)?;
-            out.items.try_reserve_exact(pairs.len())?;
-            let ends = IndexVec::try_column(cells, u32::try_from(pairs.len()).is_ok())?;
-            drop(core::mem::replace(&mut out.ends, ends));
-            let index = IndexVec::try_column(slots, Self::compact_slots(cells))?;
-            drop(core::mem::replace(&mut out.slots, index));
-        }
+        let allocation = |error| PagesError::allocation(ROOT_PAGE, "reverse index", error);
+        let mut out = Self::new_in();
+        out.keys.try_reserve_exact(cells).map_err(allocation)?;
+        out.items.try_reserve_exact(pairs.len()).map_err(allocation)?;
+        out.ends =
+            IndexVec::try_column(cells, u32::try_from(pairs.len()).is_ok()).map_err(allocation)?;
+        out.slots = IndexVec::try_column(slots, Self::compact_slots(cells)).map_err(allocation)?;
         Ok(out.fill_sorted(pairs))
     }
 
@@ -944,17 +926,17 @@ impl<'a> Readers<'a> {
         if self.get(&id).is_some_and(|existing| existing.binary_search(&reader).is_ok()) {
             return;
         }
-        let edits = ReaderEdits::from_single(id, reader, true, self.alloc);
+        let edits = ReaderEdits::from_single(id, reader, true);
         self.apply_edits(&edits);
     }
 
     /// Applies sorted membership `edits` (`true` = add, `false` = remove) to `self` in one linear
     /// pass, allocating only flat CSR buffers (`keys` + `items` + `ends`) and zero per-cell heap nodes.
-    pub fn apply_edits(&mut self, edits: &ReaderEdits<'_>) {
+    pub fn apply_edits(&mut self, edits: &ReaderEdits) {
         if edits.is_empty() {
             return;
         }
-        let alloc = self.alloc;
+
         if self.is_empty() {
             // Single-pass cold construction: decode each compact edit edge once instead of three
             // times (count, `any`, `push_row`). On a cold build every edit is an addition, so
@@ -962,14 +944,14 @@ impl<'a> Readers<'a> {
             // column.
             let total = edits.len();
             let est_cells = (total / 4).saturating_add(usize::from(total % 4 != 0));
-            let mut next = Self::with_capacity(est_cells, total, alloc);
-            { let alloc = alloc.local();
+            let mut next = Self::with_capacity(est_cells, total);
+            {
                 for (id, delta) in edits.iter() {
                     let start = next.items.len();
                     next.items.extend(delta.iter().filter_map(|(reader, added)| added.then_some(reader)));
                     if next.items.len() != start {
                         next.keys.push(id);
-                        next.ends.push_end(next.items.len(), alloc);
+                        next.ends.push_end(next.items.len());
                     }
                 }
             }
@@ -990,8 +972,8 @@ impl<'a> Readers<'a> {
         }
         let est_cells = self.keys.len().saturating_add(edit_cells);
         let est_edges = self.items.len().saturating_add(added_edges);
-        let mut next = Self::with_capacity(est_cells, est_edges, alloc);
-        let mut scratch = guarded_column(0, alloc.local());
+        let mut next = Self::with_capacity(est_cells, est_edges);
+        let mut scratch = Vec::with_capacity(0);
 
         let mut old_iter = self.iter().peekable();
         let mut edit_iter = edits.iter().peekable();
@@ -1008,7 +990,7 @@ impl<'a> Readers<'a> {
                         scratch.clear();
                         for (reader, added) in delta.iter() {
                             if added {
-                                {  scratch.push(reader) }
+                                scratch.push(reader)
                             }
                         }
                         if !scratch.is_empty() {
@@ -1027,7 +1009,7 @@ impl<'a> Readers<'a> {
                             scratch.clear();
                             for (reader, added) in delta.iter() {
                                 if added {
-                                    {  scratch.push(reader) }
+                                    scratch.push(reader)
                                 }
                             }
                             if !scratch.is_empty() {
@@ -1045,29 +1027,29 @@ impl<'a> Readers<'a> {
                             match (oi.peek().copied(), di.peek().copied()) {
                                 (None, None) => break,
                                 (Some(o), None) => {
-                                    {  scratch.push(o) }
+                                    scratch.push(o);
                                     let _ = oi.next();
                                 }
                                 (None, Some((d, added))) => {
                                     if added {
-                                        {  scratch.push(d) }
+                                        scratch.push(d)
                                     }
                                     let _ = di.next();
                                 }
                                 (Some(o), Some((d, added))) => match o.cmp(&d) {
                                     core::cmp::Ordering::Less => {
-                                        {  scratch.push(o) }
+                                        scratch.push(o);
                                         let _ = oi.next();
                                     }
                                     core::cmp::Ordering::Greater => {
                                         if added {
-                                            {  scratch.push(d) }
+                                            scratch.push(d)
                                         }
                                         let _ = di.next();
                                     }
                                     core::cmp::Ordering::Equal => {
                                         if added {
-                                            {  scratch.push(o) }
+                                            scratch.push(o)
                                         }
                                         let _ = oi.next();
                                         let _ = di.next();
@@ -1089,15 +1071,15 @@ impl<'a> Readers<'a> {
     }
 }
 
-impl PartialEq for Readers<'_> {
+impl PartialEq for Readers {
     fn eq(&self, other: &Self) -> bool {
         self.keys == other.keys && self.ends == other.ends && self.items == other.items
     }
 }
 
-impl Eq for Readers<'_> {}
+impl Eq for Readers {}
 
-impl fmt::Debug for Readers<'_> {
+impl fmt::Debug for Readers {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_map().entries(self.iter()).finish()
     }
@@ -1111,30 +1093,30 @@ pub struct Answer<'a> {
     /// A stored page contradicted another during an infallible lookup.
     pub(crate) invalid_page: core::sync::atomic::AtomicBool,
     /// A folded request over that base, including removals for the page writer.
-    pub(crate) work: Option<crate::Work<'a>>,
+    pub(crate) work: Option<crate::Work>,
     /// Established after the base tables have been populated, then maintained by their fold.
-    pub(crate) read_audit: Option<Result<ReadAudit<'a>, LastError>>,
+    pub(crate) read_audit: Option<Result<ReadAudit, LastError>>,
     pub serial: Gen,
-    pub rows: SMap<'a, Name, Row<'a>>,
+    pub rows: SMap<Name, Row>,
     /// Each cell's digest and the request it last moved in.
-    pub cells: CellTable<'a, (ContentId, Gen)>,
+    pub cells: CellTable<(ContentId, Gen)>,
     /// Each cell's readers, stored flat as sorted keys + CSR columns (zero per-cell B-tree nodes).
-    pub readers: Readers<'a>,
+    pub readers: Readers,
     /// Optional 128-bit `ModBloom` filters attached to `(ModNames/ModExports cell, reader)` edges.
-    pub reader_blooms: SMap<'a, (CellId, Name), crate::overlay::ModBloom>,
+    pub reader_blooms: SMap<(CellId, Name), crate::overlay::ModBloom>,
     /// Each file's planned tasks, sorted.
-    pub by_file: SMap<'a, Name, SVec<'a, Name>>,
+    pub by_file: SMap<Name, SVec<Name>>,
     /// Cells that moved while a reader of them was not run, with the request they moved in.
-    pub owed_cells: SMap<'a, CellId, Gen>,
+    pub owed_cells: SMap<CellId, Gen>,
     /// Tasks whose key moved while the scope did not run them (no row of today's), and tasks
     /// answered with a record right for one request only (invariant 13: their row is today's
     /// record, kept, and entered again by the next request that reaches it).
-    pub owed_tasks: SMap<'a, Name, Planned>,
-    pub with_findings: SSet<'a, Name>,
+    pub owed_tasks: SMap<Name, Planned>,
+    pub with_findings: SSet<Name>,
 }
 
 impl<'a> Answer<'a> {
-    pub fn new_in(alloc: SharedAlloc<'a>) -> Answer<'a> {
+    pub fn new_in() -> Answer<'a> {
         Answer {
             stored: None,
             invalid_page: core::sync::atomic::AtomicBool::new(false),
@@ -1142,8 +1124,8 @@ impl<'a> Answer<'a> {
             read_audit: None,
             serial: Gen(0),
             rows: BTreeMap::new(),
-            cells: CellTable::new_in(alloc),
-            readers: Readers::new_in(alloc),
+            cells: CellTable::new_in(),
+            readers: Readers::new_in(),
             reader_blooms: BTreeMap::new(),
             by_file: BTreeMap::new(),
             owed_cells: BTreeMap::new(),
@@ -1185,30 +1167,33 @@ impl<'a> Answer<'a> {
     }
 
     /// Establish the base proof once. An explicit audit of a paged answer visits its rows.
-    pub fn certify_reads(&mut self, alloc: SharedAlloc<'a>) {
+    pub fn certify_reads(&mut self) {
         if self.read_audit.is_none() {
             self.read_audit = Some(if self.stored.is_some() {
-                ReadAudit::from_pages(self, alloc)
+                ReadAudit::from_pages(self)
             } else {
-                Ok(ReadAudit::from_answer(self, alloc))
+                Ok(ReadAudit::from_answer(self))
             });
         }
     }
 
     /// The proof carried from the certified base through every intervening fold.
-    pub fn read_audit(&self) -> Result<&ReadAudit<'a>, EngineError> {
+    pub fn read_audit(&self) -> Result<&ReadAudit, EngineError> {
         if let Some(error) = self.refusal() {
             return Err(error.into());
         }
-        self.read_audit.as_ref().ok_or(EngineError::MissingReadAudit { serial: self.serial })?
-            .as_ref().map_err(|error| EngineError::from(*error))
+        self.read_audit
+            .as_ref()
+            .ok_or(EngineError::MissingReadAudit { serial: self.serial })?
+            .as_ref()
+            .map_err(|error| EngineError::from(error.clone()))
     }
 
     /// The rows with findings the scope runs, by name; a row outside it keeps its findings
     /// unprinted (invariant 6). A row whose facts cannot be read fails the whole list (its
     /// findings would otherwise go unprinted with nothing said).
-    pub fn prints<S: Scope>(&self, scope: &S, alloc: Alloc<'_>) -> Result<CapVec<(Name, u32)>, LastError> {
-        let mut out = guard_column(CapVec::new(), alloc);
+    pub fn prints<S: Scope>(&self, scope: &S) -> Result<CapVec<(Name, u32)>, LastError> {
+        let mut out = CapVec::new();
         for name in self.with_findings.iter() {
             let row = self.row_facts(*name)?.ok_or(LastError::FindingRow { task: *name })?;
             if row.inline || scope.runs(&row.planned(*name)) {
@@ -1225,7 +1210,7 @@ fn repeated_name(names: &[Name]) -> Option<Name> {
 
 /// Whether `row` holds exactly the result `done` (rule 21: two records under one name are equal
 /// bytes or a refusal).
-fn same(row: &Row<'_>, done: &Done<'_>) -> bool {
+fn same(row: &Row, done: &Done) -> bool {
     row.key == done.key
         && row.out == done.out
         && row.defines.as_slice() == done.defines.as_slice()
@@ -1397,93 +1382,192 @@ pub const GROWN_CAP: usize = 1 << 20;
 pub const WAVE_CAP: u16 = 1 << 12;
 
 /// Why a request stopped. Each names the thing (rule 19).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EngineError {
     /// A request column could not grow.
-    Alloc { error: blaze_own::AllocFailure },
+    Alloc {
+        error: alloc::sync::Arc<alloc::collections::TryReserveError>,
+    },
+    HashAlloc {
+        error: hashbrown::TryReserveError,
+    },
     /// A membership write or its canonical rank exceeded the reverse index's limits.
-    ReaderIndex { error: ReaderIndexOverflow },
+    ReaderIndex {
+        error: ReaderIndexOverflow,
+    },
     /// A task the phase named got no result.
-    NoResult { name: Name },
+    NoResult {
+        name: Name,
+    },
     /// A result for a task the phase did not name.
-    Unplanned { name: Name },
+    Unplanned {
+        name: Name,
+    },
     /// Two results under one name differ (rule 21).
-    TwoValues { name: Name },
+    TwoValues {
+        name: Name,
+    },
     /// A result's key is not its task's.
-    KeyMoved { name: Name, planned: Key, got: Key },
+    KeyMoved {
+        name: Name,
+        planned: Key,
+        got: Key,
+    },
     /// A cell moved in `phase` and `reader` reads it in the same or an earlier phase.
-    BackwardRead { reader: Name, read: CellId, reader_phase: Phase, phase: Phase },
+    BackwardRead {
+        reader: Name,
+        read: CellId,
+        reader_phase: Phase,
+        phase: Phase,
+    },
     /// A phase was merged with no phase open, or a phase opened with one not merged.
     OutOfTurn,
     /// A consumer was left pending when the driver finished the request.
-    StillPending { phase: Phase, name: Name },
+    StillPending {
+        phase: Phase,
+        name: Name,
+    },
     /// A result still reads an old digest of a cell that moved while the task ran.
-    UnsettledRead { reader: Name, read: CellId },
+    UnsettledRead {
+        reader: Name,
+        read: CellId,
+    },
     /// The ready path (ready.rs R1): `read` moved after `reader` merged this request having seen
     /// another digest of it. The driver answered the read before its producer was final.
-    ReadAfterMerge { reader: Name, read: CellId },
+    ReadAfterMerge {
+        reader: Name,
+        read: CellId,
+    },
     /// `name`'s result reads `read` twice: a read list holds each cell once (invariant 9).
-    ReadTwice { name: Name, read: CellId },
+    ReadTwice {
+        name: Name,
+        read: CellId,
+    },
     /// `reader` made the record `made` inline and its result reads no cell of it (invariant 12:
     /// every hit is a read).
-    HitWithoutReads { reader: Name, made: Name },
+    HitWithoutReads {
+        reader: Name,
+        made: Name,
+    },
     /// The purported maker of an inline record is absent from both result columns.
-    MissingMaker { reader: Name, made: Name },
+    MissingMaker {
+        reader: Name,
+        made: Name,
+    },
     /// `reader` reads `read`, moved at wave `wave` of its own stage, and the next wave would pass
     /// [`WAVE_CAP`] (rule 18, invariant 2): a same-stage chain that deep, or a cycle.
-    WaveTooDeep { reader: Name, read: CellId, wave: u16 },
+    WaveTooDeep {
+        reader: Name,
+        read: CellId,
+        wave: u16,
+    },
     /// `name` was grown into `phase`, at or before `passed`, the phase its grower ran in or the
     /// last phase the request passed (invariant 11).
-    GrownLate { by: Name, name: Name, phase: Phase, passed: Phase },
+    GrownLate {
+        by: Name,
+        name: Name,
+        phase: Phase,
+        passed: Phase,
+    },
     /// `by` grew tasks and has no result merged this request.
-    GrownByUnmerged { by: Name },
+    GrownByUnmerged {
+        by: Name,
+    },
     /// `by` grew twice in one request: a grower's growth is given whole, once.
-    GrownTwice { by: Name },
+    GrownTwice {
+        by: Name,
+    },
     /// `by` is its own file's namesake (an outline): its file's plan is listed under its name,
     /// so it grows nothing.
-    GrownByFile { by: Name },
+    GrownByFile {
+        by: Name,
+    },
     /// `name`, grown by `by`, names another grower in its `file`.
-    GrownForeign { by: Name, name: Name },
+    GrownForeign {
+        by: Name,
+        name: Name,
+    },
     /// `by` grew `count` tasks, past [`GROWN_CAP`] (rule 18).
-    GrownTooMany { by: Name, count: usize },
+    GrownTooMany {
+        by: Name,
+        count: usize,
+    },
     /// A file found while the request ran ([`Engine::plan_file`], invariant 14) plans `name` into
     /// `phase`, which is not after `passed`, the phase already admitted: only the file's
     /// own outline is filed at once; every other task of it must still be ahead.
-    FiledLate { file: Name, name: Name, phase: Phase, passed: Phase },
+    FiledLate {
+        file: Name,
+        name: Name,
+        phase: Phase,
+        passed: Phase,
+    },
     /// [`Engine::plan_file`] of a file this request already plans or merged: a file's plan is
     /// given once a request (invariant 14).
-    FiledTwice { file: Name },
+    FiledTwice {
+        file: Name,
+    },
     /// [`Engine::plan_file`] of `file` was given `name`, whose own file is another, or whose
     /// plan holds no task named `file` (its outline): a file's plan is its own (invariant 14).
-    FiledForeign { file: Name, name: Name },
+    FiledForeign {
+        file: Name,
+        name: Name,
+    },
     /// [`Engine::plan_file`] of `file` with no outline (a file planned again after the names
     /// said what they read), but no row of its outline stands or was merged under the plan's
     /// key: only a file this request already planned is planned again (invariant 14).
-    FiledUnplanned { file: Name },
+    FiledUnplanned {
+        file: Name,
+    },
     /// The last answer refused a question (last.rs): it contradicts itself.
-    Last { error: LastError },
+    Last {
+        error: LastError,
+    },
     /// The last answer names a `what` (a task, a cell) its dictionary does not: in the row, the
     /// reader list or the plan of `by`, or among the owed cells (`None`).
-    LastUnnamed { what: &'static str, by: Option<Name> },
+    LastUnnamed {
+        what: &'static str,
+        by: Option<Name>,
+    },
     /// A task's question to the last answer through its view was refused (overlay.rs
     /// `Overlay::refuse`): the phase's merge stops (`None`: found at the finish, before any
     /// phase merged).
-    ViewRefused { phase: Option<Phase> },
+    ViewRefused {
+        phase: Option<Phase>,
+    },
     /// `name`'s result reads `count` cells, past [`READS_CAP`] (rule 18).
-    ReadsTooMany { name: Name, count: usize },
+    ReadsTooMany {
+        name: Name,
+        count: usize,
+    },
     /// The stale count of `cell` (overlay.rs "Stale counts") went below zero, or the cell is owed
     /// at the finish and was never counted: the reverse index and the rows disagree.
-    StaleCount { cell: CellId },
+    StaleCount {
+        cell: CellId,
+    },
     /// This form neither established a base read audit nor carried one through the fold.
-    MissingReadAudit { serial: Gen },
-    AuditBase { expected: Key, recorded: Key },
-    AuditCount { base: Key, field: &'static str, count: u64, limit: u64 },
-    AuditWitness { base: Key, reader: Name, cell: CellId },
+    MissingReadAudit {
+        serial: Gen,
+    },
+    AuditBase {
+        expected: Key,
+        recorded: Key,
+    },
+    AuditCount {
+        base: Key,
+        field: &'static str,
+        count: u64,
+        limit: u64,
+    },
+    AuditWitness {
+        base: Key,
+        reader: Name,
+        cell: CellId,
+    },
 }
 
-impl From<blaze_own::AllocFailure> for EngineError {
-    fn from(error: blaze_own::AllocFailure) -> Self {
-        Self::Alloc { error }
+impl From<alloc::collections::TryReserveError> for EngineError {
+    fn from(error: alloc::collections::TryReserveError) -> Self {
+        Self::Alloc { error: error.into() }
     }
 }
 
@@ -1503,6 +1587,7 @@ impl fmt::Display for EngineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             EngineError::Alloc { error } => write!(f, "engine allocation: {error}"),
+            EngineError::HashAlloc { error } => write!(f, "engine hash table allocation: {error}"),
             EngineError::MissingMaker { reader, made } => write!(f, "no result for {reader:?}, maker of {made:?}"),
             EngineError::ReaderIndex { error } => write!(f, "reverse index: {error}"),
             EngineError::NoResult { name } => write!(f, "{name:?} was entered and gave no result (engine.rs `merge`)"),
@@ -1581,13 +1666,13 @@ impl fmt::Display for EngineError {
 
 /// What a finished request gives: the next answer in the form the last answer's [`Fold`] gives
 /// (`Answer` for `Engine<Answer>`).
-pub struct Finished<'a, A = Answer<'a>> {
+pub struct Finished<A = Answer<'static>> {
     pub answer: A,
     pub report: Report,
     /// The names entered, in phase order and name order within a phase.
-    pub entered: SVec<'a, Name>,
+    pub entered: SVec<Name>,
     /// Why each was entered, in the same order as `entered`.
-    pub causes: SVec<'a, Entered>,
+    pub causes: SVec<Entered>,
     /// What the request's questions to the last answer cost (last.rs): the rows, reads and
     /// readers it was asked for, never the answer's size.
     pub touched: Touched,
@@ -1595,23 +1680,23 @@ pub struct Finished<'a, A = Answer<'a>> {
 
 /// The read-only view shared by a phase's workers. Its shared borrow freezes the cell tables
 /// until the workers return. A merge or retirement that changes them needs the engine exclusively.
-pub struct View<'e, 'a, L = Answer<'a>> {
-    overlay: &'e Overlay<'a, L>,
+pub struct View<'e, L = Answer<'static>> {
+    overlay: &'e Overlay<L>,
 }
 
-impl<L> Clone for View<'_, '_, L> {
+impl<L> Clone for View<'_, L> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<L> Copy for View<'_, '_, L> {}
+impl<L> Copy for View<'_, L> {}
 
-impl<'e, 'a, L> View<'e, 'a, L> {
+impl<'e, L> View<'e, L> {
     /// The view of `overlay` alone, with no engine around it: what a stage's own code is run
     /// against outside a phase (blaze-cli engine_dry.rs runs the Outlines task this way, its
     /// result compared and never merged).
-    pub fn from_overlay(overlay: &'e Overlay<'a, L>) -> Self {
+    pub fn from_overlay(overlay: &'e Overlay<L>) -> Self {
         Self { overlay }
     }
 }
@@ -1620,11 +1705,11 @@ impl<'e, 'a, L> View<'e, 'a, L> {
 const _: () = {
     const fn sync<T: Sync + Copy>() {}
     const fn send<T: Send>() {}
-    sync::<View<'static, 'static>>();
-    send::<Buffer<'static>>();
+    sync::<View<'static>>();
+    send::<Buffer>();
 };
 
-impl<L: LastAnswer> View<'_, '_, L> {
+impl<L: LastAnswer> View<'_, L> {
     /// The cell's digest today: complete for every earlier phase.
     pub fn cell(&self, id: &CellId) -> ContentId {
         self.overlay.digest(id)
@@ -1682,7 +1767,7 @@ pub trait CellDigests {
     fn hit(&self, name: Name, key: Key) -> Option<RowFacts>;
 }
 
-impl<L: LastAnswer> CellDigests for View<'_, '_, L> {
+impl<L: LastAnswer> CellDigests for View<'_, L> {
     fn cell(&self, id: &CellId) -> ContentId {
         View::cell(self, id)
     }
@@ -1704,26 +1789,27 @@ pub trait Pool<'a> {
     type Cx: ?Sized;
     /// Runs every task once, each into one of `buffers` (a worker owns one buffer while it runs;
     /// `work` may be called from many threads at once).
-    fn run(&mut self, tasks: &[Task], buffers: &mut [Buffer<'a>], work: &(dyn Fn(&Self::Cx, &Task, &mut Buffer<'a>) + Sync));
+    fn run(
+        &mut self,
+        tasks: &[Task],
+        buffers: &mut [Buffer],
+        work: &(dyn Fn(&Self::Cx, &Task, &mut Buffer) + Sync),
+    );
 }
 
-type Detached<'a> = Set<NameKey, DigestState, SharedAlloc<'a>>;
+type Detached = Set<NameKey, DigestState>;
 
-struct ReaderBatch<'a> {
+struct ReaderBatch {
     /// At request open the only writes are whole-row deletions.
-    detached: Option<Detached<'a>>,
+    detached: Option<Detached>,
     /// Non-retired targets. All others in the batch have moved to ABSENT.
-    owed: Option<CellTable<'a, ContentId>>,
-    rows: Map<NameKey, (BatchRow<'a>, bool), DigestState, SharedAlloc<'a>>,
+    owed: Option<CellTable<ContentId>>,
+    rows: Map<NameKey, (BatchRow, bool), DigestState>,
 }
 
-impl<'a> ReaderBatch<'a> {
-    fn new_in(alloc: SharedAlloc<'a>) -> Self {
-        Self {
-            detached: None,
-            owed: None,
-            rows: Map::with_hasher_in(DigestState::default(), alloc),
-        }
+impl ReaderBatch {
+    fn new_in() -> Self {
+        Self { detached: None, owed: None, rows: Map::with_hasher(DigestState::default()) }
     }
 }
 
@@ -1743,79 +1829,64 @@ fn removed_members<'s>(old: &'s [Name], mut current: &'s [Name]) -> impl Iterato
 
 /// Reused columns share the allocator of the private membership map.
 /// Keeping their teardown here lets finish move the public result fields out of Engine.
-struct RequestScratch<'a> {
+struct RequestScratch {
     edits: CapVec<(Name, bool)>,
     names: CapVec<Name>,
     found: CapVec<Planned>,
     tasks: CapVec<Task>,
     opened: CapVec<Cause>,
-    body_members: SMap<'a, Name, CapVec<Name>>,
-}
-
-impl Drop for RequestScratch<'_> {
-    fn drop(&mut self) {
-        let alloc = self.body_members.allocator().local();
-        drop(core::mem::replace(&mut self.edits, CapVec::new()));
-        drop(core::mem::replace(&mut self.names, CapVec::new()));
-        drop(core::mem::replace(&mut self.found, CapVec::new()));
-        drop(core::mem::replace(&mut self.tasks, CapVec::new()));
-        drop(core::mem::replace(&mut self.opened, CapVec::new()));
-        for members in self.body_members.values_mut() {
-            drop(core::mem::replace(members, CapVec::new()));
-        }
-    }
+    body_members: SMap<Name, CapVec<Name>>,
 }
 
 /// One request's engine, over the last answer in the form `L` (the module's "The last answer
 /// and this request's writes"), keeping its writes to the reverse index in the strategy `R`
 /// (readers.rs, rule 78: [`Paired`], columns, the engine's; `Mapped`, the old maps, for the
 /// differential test).
-pub struct Engine<'a, S: Scope, L = Answer<'a>, R = Paired<'a>> {
-    alloc: SharedAlloc<'a>,
+pub struct Engine<S: Scope, L = Answer<'static>, R = Paired> {
     #[cfg(test)]
     retire_probes: usize,
     /// This request's writes to the reverse index (shadowing rule 3's "less" and "plus").
     index: R,
-    scratch: RequestScratch<'a>,
+    scratch: RequestScratch,
     tools: Tools,
     plant: Plant,
     scope: S,
     /// The last answer under this request's writes: every table question and every write.
-    view: Overlay<'a, L>,
+    view: Overlay<L>,
     serial: Gen,
     /// Candidates by phase.
-    pending: SMap<'a, Phase, SSet<'a, Name>>,
+    pending: SMap<Phase, SSet<Name>>,
     /// This request's plan of its changed files.
-    planned: SMap<'a, Name, Planned>,
+    planned: SMap<Name, Planned>,
     /// Counts from the supplied edit, for a driver's per-wave plan report.
-    edit_counts: SMap<'a, Phase, u32>,
+    edit_counts: SMap<Phase, u32>,
     /// The open phase and its tasks, sorted by name.
     open: Option<Phase>,
     /// Entered work still running while the driver selects or files another batch.
-    saved: SMap<'a, Phase, SMap<'a, Name, (Task, Cause)>>,
+    saved: SMap<Phase, SMap<Name, (Task, Cause)>>,
     /// Multiplicity of each file in `saved`, for admission while other files run.
-    saved_files: SMap<'a, Name, usize>,
+    saved_files: SMap<Name, usize>,
     /// Cells moved this request, stamped with the length of the append-only entered list.
     /// Each nonempty merge extends that list before moving any cells.
-    moved: CellTable<'a, usize>,
-    entered: SVec<'a, Name>,
+    moved: CellTable<usize>,
+    entered: SVec<Name>,
     /// Where the last filed batch starts in `entered`: [`Engine::merged`].
     merged_from: usize,
-    causes: SVec<'a, Entered>,
+    causes: SVec<Entered>,
     report: Report,
     /// The highest phase taken, used for general task growth (invariant 11).
     passed: Option<Phase>,
     /// Downstream admission seals a file's plan even after the batch has been filed.
-    file_passed: SMap<'a, Name, Phase>,
+    file_passed: SMap<Name, Phase>,
     /// Entry and filing each consume a batch and may fail after partially applying it.
     /// Arm OutOfTurn before calling user code with a transition in progress. A
     /// caught unwind must leave finish closed even when the batch is already gone.
     merge_error: Option<EngineError>,
     /// The growers that grew this request: each grows once.
-    grew: SSet<'a, Name>,
+    grew: SSet<Name>,
     /// Made records that lost a reader: retired at finish unless one is left then
     /// (invariant 10, `retire_orphans`).
-    orphans: SSet<'a, Name>,
+    orphans: SSet<Name>,
     /// Driven by the ready driver ([`Engine::ready_path`]): every row merges once a request, so
     /// a moved cell whose reader merged this request having seen another digest is
     /// [`EngineError::ReadAfterMerge`] (ready.rs R1). Goes at the switch, the check made
@@ -1831,35 +1902,47 @@ pub struct Engine<'a, S: Scope, L = Answer<'a>, R = Paired<'a>> {
     had_stale_cell: bool,
     /// Both endpoints of each Bloom-skipped stale edge. Replacing a reader or moving a
     /// cell again touches only its incident edges. Set order never determines wake order.
-    bloom_skipped_by_reader: Map<NameKey, Skipped<'a, CellId>, DigestState, SharedAlloc<'a>>,
-    bloom_skipped_by_cell: CellTable<'a, Skipped<'a, NameKey>>,
+    bloom_skipped_by_reader: Map<NameKey, Skipped<CellId>, DigestState>,
+    bloom_skipped_by_cell: CellTable<Skipped<NameKey>>,
 }
 
-type Skipped<'a, T> = Set<T, DigestState, SharedAlloc<'a>>;
+type Skipped<T> = Set<T, DigestState>;
 
-impl<'a, S: Scope, L: LastAnswer> Engine<'a, S, L, Paired<'a>> {
+impl<S: Scope, L: LastAnswer> Engine<S, L, Paired> {
     /// [`Engine::with_index_in`] with the engine's reader index, the columns ([`Paired`]).
-    pub fn new_in(tools: Tools, last: L, edit: &Edit<'_>, scope: S, plant: Plant, alloc: SharedAlloc<'a>) -> Result<Engine<'a, S, L>, EngineError> {
-        Engine::with_index_in(tools, last, edit, scope, plant, alloc)
+    pub fn new_in(
+        tools: Tools,
+        last: L,
+        edit: &Edit<'_>,
+        scope: S,
+        plant: Plant,
+    ) -> Result<Engine<S, L>, EngineError> {
+        Engine::with_index_in(tools, last, edit, scope, plant)
     }
 }
 
-impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
+impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     /// Plans a request from the last answer and the edit (invariant 1): each changed file's
     /// tasks whose key moved, its tasks gone (their cells move to absent), the owed tasks, and
     /// the readers of the owed cells. Its writes to the reverse index are kept in `R`.
-    pub fn with_index_in(tools: Tools, last: L, edit: &Edit<'_>, scope: S, plant: Plant, alloc: SharedAlloc<'a>) -> Result<Engine<'a, S, L, R>, EngineError> {
+    pub fn with_index_in(
+        tools: Tools,
+        last: L,
+        edit: &Edit<'_>,
+        scope: S,
+        plant: Plant,
+    ) -> Result<Engine<S, L, R>, EngineError> {
         let previous = last.serial().0;
         let had_serial = previous != 0;
         let serial = Gen(previous.checked_add(1).ok_or(LastError::Answer(blaze_answer::AnswerError::Cap {
             what: "request serial", cap: u64::MAX,
         }))?);
-        let view = Overlay::new_in(last, serial, plant, alloc)?;
+        let view = Overlay::new_in(last, serial, plant)?;
         let mut engine = Engine {
-            alloc,
+
             #[cfg(test)]
             retire_probes: 0,
-            index: R::new_in(alloc, plant),
+            index: R::new_in(plant),
             scratch: RequestScratch {
                 edits: CapVec::new(),
                 names: CapVec::new(),
@@ -1879,7 +1962,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             open: None,
             saved: BTreeMap::new(),
             saved_files: BTreeMap::new(),
-            moved: CellTable::new_in(alloc),
+            moved: CellTable::new_in(),
             entered: Vec::new(),
             merged_from: 0,
             causes: Vec::new(),
@@ -1892,12 +1975,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             ready: false,
             has_prior_rows: had_serial,
             had_stale_cell: false,
-            bloom_skipped_by_reader: Map::with_hasher_in(DigestState::default(), alloc),
-            bloom_skipped_by_cell: CellTable::new_in(alloc),
+            bloom_skipped_by_reader: Map::with_hasher(DigestState::default()),
+            bloom_skipped_by_cell: CellTable::new_in(),
         };
         // Both paths must see one complete plan per file. Overwriting a task here
         // would key it from the last entry but retire it through either owner.
-        let mut files = Set::with_hasher_in(DigestState::default(), alloc);
+        let mut files = Set::with_hasher(DigestState::default());
         for &(file, plan) in edit.files {
             if !files.insert(NameKey(file)) {
                 return Err(EngineError::FiledTwice { file });
@@ -1915,27 +1998,31 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         drop(files);
         // Owed tasks arrive by name. Append to each file in that same order.
-        let mut owed_before = Map::with_hasher_in(DigestState::default(), alloc);
-        let cap = alloc.local();
-        let prior_tasks = guard_column({ let alloc = cap; engine.view.owed_tasks(alloc)? }, cap);
+        let mut owed_before = Map::with_hasher(DigestState::default());
+
+        let prior_tasks = { engine.view.owed_tasks()? };
         for planned in prior_tasks.iter() {
             engine.has_prior_rows = true;
             let names = owed_before.entry(NameKey(planned.file)).or_insert_with(CapVec::new);
             {  names.push(planned.name); }
         }
         drop(prior_tasks);
-        let mut cells = guard_column({ let alloc = cap; engine.view.owed_cells(alloc)? }, cap);
+        let mut cells = { engine.view.owed_cells()? };
         if !cells.is_empty() {
             engine.has_prior_rows = true;
         }
-        let mut batch = ReaderBatch::new_in(alloc);
+        let mut batch = ReaderBatch::new_in();
         if engine.plant == Plant::None {
-            let mut retire_stack = guarded_column(0, alloc.local());
-            let mut file_entries = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(edit.files.len()).map_err(blaze_own::AllocFailure::from)? };
+            let mut retire_stack = Vec::with_capacity(0);
+            let mut file_entries = {
+                CapVec::try_with_capacity(edit.files.len())
+                    .map_err(alloc::collections::TryReserveError::from)?
+            };
             for (file, plan) in edit.files.iter() {
-                let owed: &[Name] = owed_before.get(&NameKey(*file)).map_or(&[], |names| names.as_slice());
+                let owed: &[Name] =
+                    owed_before.get(&NameKey(*file)).map_or(&[], |names| names.as_slice());
                 if plan.is_empty() {
-                    let old_names = guard_column({ let alloc = cap; engine.view.take_file(*file, alloc) }?, cap);
+                    let old_names = { engine.view.take_file(*file) }?;
                     if !old_names.is_empty() {
                         engine.has_prior_rows = true;
                         for name in old_names.iter() {
@@ -1953,7 +2040,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 if !old.names.is_empty() {
                     engine.has_prior_rows = true;
                 }
-                let mut names: SVec<'a, Name> = Vec::try_with_capacity(plan.len()).map_err(blaze_own::AllocFailure::from)?;
+                let mut names: SVec<Name> = Vec::try_with_capacity(plan.len())
+                    .map_err(alloc::collections::TryReserveError::from)?;
                 for planned in plan.iter() {
                     names.push(planned.name);
                 }
@@ -1962,9 +2050,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     engine.view.unowe(name);
                     {  retire_stack.push(name); }
                 }
-                {  file_entries.push((*file, old.standing.take(), names, *plan)) }
+                file_entries.push((*file, old.standing.take(), names, *plan))
             }
-            batch.detached = Some(Set::with_hasher_in(DigestState::default(), alloc));
+            batch.detached = Some(Set::with_hasher(DigestState::default()));
             engine.retire_batch(&mut retire_stack, None, Some((&mut batch, &cells)))?;
             // An owed cell retired above already visited the final reader set.
             // Publishing file membership below changes neither rows nor edges.
@@ -1988,7 +2076,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 if !old.names.is_empty() {
                     engine.has_prior_rows = true;
                 }
-                let mut names: SVec<'a, Name> = Vec::try_with_capacity(plan.len()).map_err(blaze_own::AllocFailure::from)?;
+                let mut names: SVec<Name> = Vec::try_with_capacity(plan.len()).map_err(alloc::collections::TryReserveError::from)?;
                 for planned in plan.iter() {
                     names.push(planned.name);
                 }
@@ -2011,7 +2099,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 }
             }
         }
-        let owed = guard_column({ let alloc = cap; engine.view.owed_tasks(alloc)? }, cap);
+        let owed = { engine.view.owed_tasks()? };
         for planned in owed.iter() {
             let planned = engine.planned.get(&planned.name).copied().unwrap_or(*planned);
             engine.candidate(planned, None)?;
@@ -2026,7 +2114,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// scope does not run is left as it is (invariant 5); one whose row is today's is not
     /// entered (invariant 4).
     pub fn next_phase(&mut self) -> Result<Option<Phase>, EngineError> {
-        if let Some(error) = self.merge_error {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
         if self.open.is_some() || !self.saved.is_empty() {
@@ -2087,14 +2175,28 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
 
     /// Select only from the pending index. In particular, an empty frontier asks no task a
     /// readiness question and allocates no list proportional to the workspace.
-    fn select(&mut self, stage: Stage, across_waves: bool, ready: &mut dyn FnMut(Phase, Name, &dyn Fn(Name) -> bool) -> bool) -> Result<Option<Phase>, EngineError> {
-        if let Some(error) = self.merge_error {
+    fn select(
+        &mut self,
+        stage: Stage,
+        across_waves: bool,
+        ready: &mut dyn FnMut(Phase, Name, &dyn Fn(Name) -> bool) -> bool,
+    ) -> Result<Option<Phase>, EngineError> {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
         let mut wave = 0;
-        while let Some((&phase, names)) = self.pending.range(Phase::new(stage, wave)..=Phase::new(stage, u16::MAX)).next() {
-            let mut selected = guarded_column(0, self.alloc.local());
-            {  selected.extend(names.iter().copied().filter(|name| ready(phase, *name, &|producer| self.unsettled(producer)))); }
+        while let Some((&phase, names)) =
+            self.pending.range(Phase::new(stage, wave)..=Phase::new(stage, u16::MAX)).next()
+        {
+            let mut selected = Vec::with_capacity(0);
+            {
+                selected.extend(
+                    names
+                        .iter()
+                        .copied()
+                        .filter(|name| ready(phase, *name, &|producer| self.unsettled(producer))),
+                );
+            }
             let all = selected.len() == names.len();
             if all {
                 self.pending.remove(&phase);
@@ -2121,12 +2223,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     fn save_open(&mut self) -> Result<(), EngineError> {
         if let Some(phase) = self.open.take() {
             self.merge_error = Some(EngineError::OutOfTurn);
-            let alloc = self.alloc;
+
             let rows = self.saved.entry(phase).or_insert_with(|| BTreeMap::new());
             for (&task, &cause) in self.scratch.tasks.iter().zip(self.scratch.opened.iter()) {
                 if rows.insert(task.planned.name, (task, cause)).is_some() {
                     let error = EngineError::TwoValues { name: task.planned.name };
-                    self.merge_error = Some(error);
+                    self.merge_error = Some(error.clone());
                     return Err(error);
                 }
                 let count = self.saved_files.entry(task.planned.file).or_insert(0);
@@ -2139,26 +2241,37 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         Ok(())
     }
 
-    fn enter(&mut self, phase: Phase, selected: impl Iterator<Item = Name> + Clone) -> Result<bool, EngineError> {
+    fn enter(
+        &mut self,
+        phase: Phase,
+        selected: impl Iterator<Item = Name> + Clone,
+    ) -> Result<bool, EngineError> {
         // The caller removed the selected names from pending. A cycle or other
         // refusal here must not leave a finishable request with those names lost.
         self.merge_error = Some(EngineError::OutOfTurn);
         let result = self.enter_selected(phase, selected);
-        self.merge_error = result.err();
+        self.merge_error = result.as_ref().err().cloned();
         result
     }
 
-    fn enter_selected(&mut self, phase: Phase, selected: impl Iterator<Item = Name> + Clone) -> Result<bool, EngineError> {
+    fn enter_selected(
+        &mut self,
+        phase: Phase,
+        selected: impl Iterator<Item = Name> + Clone,
+    ) -> Result<bool, EngineError> {
         self.passed = Some(self.passed.map_or(phase, |passed| passed.max(phase)));
         self.scratch.tasks.clear();
         self.scratch.opened.clear();
         // The made rows to decide once this phase's other tasks are known: those pending, and
         // those a reader was deferred for (`consider`). Track membership in a `BTreeSet` so
         // deduplication stays O(N log N) instead of O(N^2) while preserving insertion order.
-        let mut made_rows = guarded_column(0, self.alloc.local());
-        let mut made_seen: SSet<'a, Name> = BTreeSet::new();
+        let mut made_rows = Vec::with_capacity(0);
+        let mut made_seen: SSet<Name> = BTreeSet::new();
         for name in selected.clone() {
-            if self.plant != Plant::RemakesUnneeded && !self.planned.contains_key(&name) && self.view.made_only(name)? {
+            if self.plant != Plant::RemakesUnneeded
+                && !self.planned.contains_key(&name)
+                && self.view.made_only(name)?
+            {
                 continue;
             }
             if let Some(stale) = self.consider(phase, name)?.filter(|&stale| made_seen.insert(stale)) {
@@ -2172,9 +2285,11 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         // Revalidate a made row only if another row the scope runs, and this batch does not
         // enter, still needs it. A reader entered here makes its claim again if needed.
-        let mut needed = guarded_column(0, self.alloc.local());
+        let mut needed = Vec::with_capacity(0);
         for name in made_rows.iter() {
-            if self.still_needed(*name)? && self.scratch.tasks.binary_search_by_key(name, |task| task.planned.name).is_err() {
+            if self.still_needed(*name)?
+                && self.scratch.tasks.binary_search_by_key(name, |task| task.planned.name).is_err()
+            {
                 {  needed.push(*name); }
             }
         }
@@ -2183,17 +2298,17 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 // A made row reading a stale made row is deferred to the next wave like any reader.
                 let _deferred_for = self.consider(phase, *name)?;
             }
-            let cap = self.alloc.local();
-            let mut pairs = guard_column({  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.scratch.tasks.len()).map_err(blaze_own::AllocFailure::from)? }, cap);
+
+            let mut pairs = {  CapVec::try_with_capacity(self.scratch.tasks.len()).map_err(alloc::collections::TryReserveError::from)? };
             for (task, cause) in self.scratch.tasks.iter().zip(self.scratch.opened.iter()) {
-                {  pairs.push((*task, *cause)) }
+                pairs.push((*task, *cause))
             }
             pairs.sort_unstable_by_key(|(task, _)| task.planned.name);
             self.scratch.tasks.clear();
             self.scratch.opened.clear();
             for (task, cause) in pairs.iter() {
-                {  self.scratch.tasks.push(*task) }
-                {  self.scratch.opened.push(*cause) }
+                self.scratch.tasks.push(*task);
+                self.scratch.opened.push(*cause)
             }
         }
         if self.scratch.tasks.is_empty() {
@@ -2277,7 +2392,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let Some(cause) = cause else { return Ok(None) };
         if let Cause::ReadMoved { read, .. } = cause {
             if matches!(phase.stage, Stage::Heads | Stage::Bodies) && read.of != name && self.stale_made(read.of)? {
-                let alloc = self.alloc;
+
                 if self.in_flight(read.of) {
                     self.pending.entry(phase).or_insert_with(|| BTreeSet::new()).insert(name);
                     return Ok(None);
@@ -2289,9 +2404,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 return Ok(Some(read.of));
             }
         }
-        { 
-            self.scratch.opened.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-            self.scratch.tasks.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        {
+            self.scratch
+                .opened
+                .try_reserve(1)
+                .map_err(alloc::collections::TryReserveError::from)?;
+            self.scratch.tasks.try_reserve(1).map_err(alloc::collections::TryReserveError::from)?;
             self.scratch.opened.push(cause);
             self.scratch.tasks.push(Task { planned, key });
         }
@@ -2310,10 +2428,10 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if self.view.row(made)?.is_none() {
             return Ok(false);
         }
-        let mut names = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
+        let mut names = core::mem::replace(&mut self.scratch.names, CapVec::new());
         let mut needed = false;
-        let cap = self.alloc.local();
-        let cells = guard_column({ let alloc = cap; self.view.defines(made, alloc)? }, cap);
+
+        let cells = { self.view.defines(made)? };
         for cell in cells.iter() {
             self.readers_into(CellId { of: made, cell: *cell }, &mut names)?;
             for reader in names.iter() {
@@ -2339,10 +2457,15 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// once, sorted by name, and merged with the prior readers in one pass.
     fn readers_into(&mut self, id: CellId, out: &mut CapVec<Name>) -> Result<(), EngineError> {
         self.base_readers_into(id, out)?;
-        { let alloc = self.alloc.local(); self.index.edits_of(id, &mut self.scratch.edits, alloc)?; }
+        {
+            self.index.edits_of(id, &mut self.scratch.edits)?;
+        }
         let stale = self.plant == Plant::ReadersStale;
-        { 
-            merge_readers(out, self.scratch.edits.iter().copied().filter(|&(_, added)| !stale || added))?;
+        {
+            merge_readers(
+                out,
+                self.scratch.edits.iter().copied().filter(|&(_, added)| !stale || added),
+            )?;
         }
         Ok(())
     }
@@ -2350,7 +2473,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     fn base_readers_into(&self, id: CellId, out: &mut CapVec<Name>) -> Result<(), EngineError> {
         out.clear();
         if self.has_prior_rows || self.plant != Plant::None {
-            { let alloc = self.alloc.local(); self.view.last_readers_into(id, out, alloc)?; }
+            {
+                self.view.last_readers_into(id, out)?;
+            }
             // Dense handle order need not be name order.
             canonicalize(out);
             out.dedup();
@@ -2503,13 +2628,17 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// Whether the made row `made` is read by a row other than itself that the scope runs and
     /// that is not `live` (invariant 10): a live reader runs again and asks for it on demand.
     /// The ready driver asks it of a made row whose read moved, once nothing else can run.
-    pub(crate) fn wanted(&mut self, made: Name, live: &dyn Fn(Name) -> bool) -> Result<bool, EngineError> {
+    pub(crate) fn wanted(
+        &mut self,
+        made: Name,
+        live: &dyn Fn(Name) -> bool,
+    ) -> Result<bool, EngineError> {
         if self.view.row(made)?.is_none() {
             return Ok(false);
         }
-        let cap = self.alloc.local();
-        let cells = guard_column({ let alloc = cap; self.view.defines(made, alloc)? }, cap);
-        let mut names = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
+
+        let cells = { self.view.defines(made)? };
+        let mut names = core::mem::replace(&mut self.scratch.names, CapVec::new());
         let mut wanted = false;
         let mut failed = None;
         'cells: for cell in cells.iter() {
@@ -2546,8 +2675,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// path, with no phase. Every row goes in before any cell moves; each moved cell's readers
     /// become candidates by name, and one that already merged this request having seen another
     /// digest is [`EngineError::ReadAfterMerge`].
-    pub fn merge_results(&mut self, entered: &[(Task, Cause)], buffers: &mut [Buffer<'a>]) -> Result<(), EngineError> {
-        if let Some(error) = self.merge_error {
+    pub fn merge_results(
+        &mut self,
+        entered: &[(Task, Cause)],
+        buffers: &mut [Buffer],
+    ) -> Result<(), EngineError> {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
         if !self.ready || self.open.is_some() || !self.saved.is_empty() {
@@ -2569,7 +2702,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         self.report.phases = self.report.phases.saturating_add(1);
         self.report.entered = self.report.entered.saturating_add(u32::try_from(entered.len()).unwrap_or(u32::MAX));
         let result = self.file(None, Some(entered), buffers);
-        self.merge_error = result.err();
+        self.merge_error = result.as_ref().err().cloned();
         result
     }
 
@@ -2592,7 +2725,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// reused, one with no row or another key is a candidate, and `by`'s last growth that it
     /// no longer names is retired, its readers entered for the definer gone.
     pub fn grow(&mut self, by: Name, planned: &[Planned]) -> Result<(), EngineError> {
-        if let Some(error) = self.merge_error {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
         if self.open.is_some() || !self.saved.is_empty() {
@@ -2615,8 +2748,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if self.grew.contains(&by) {
             return Err(EngineError::GrownTwice { by });
         }
-        let alloc = self.alloc;
-        let mut names: SVec<'a, Name> = Vec::try_with_capacity(planned.len()).map_err(blaze_own::AllocFailure::from)?;
+
+        let mut names: SVec<Name> = Vec::try_with_capacity(planned.len())
+            .map_err(alloc::collections::TryReserveError::from)?;
         for one in planned.iter() {
             if one.file != by {
                 return Err(EngineError::GrownForeign { by, name: one.name });
@@ -2635,13 +2769,20 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         self.merge_error = Some(EngineError::OutOfTurn);
         self.grew.insert(by);
         let result = self.install_growth(by, planned, after, names, old);
-        self.merge_error = result.err();
+        self.merge_error = result.as_ref().err().cloned();
         result
     }
 
-    fn install_growth(&mut self, by: Name, planned: &[Planned], after: Phase, names: SVec<'a, Name>, old: crate::overlay::TakenFile<'a>) -> Result<(), EngineError> {
+    fn install_growth(
+        &mut self,
+        by: Name,
+        planned: &[Planned],
+        after: Phase,
+        names: SVec<Name>,
+        old: crate::overlay::TakenFile,
+    ) -> Result<(), EngineError> {
         if self.plant == Plant::None {
-            let mut stack = guarded_column(0, self.alloc.local());
+            let mut stack = Vec::with_capacity(0);
             for name in removed_members(&old.names, &names) {
                 self.view.unowe(name);
                 self.planned.remove(&name);
@@ -2688,7 +2829,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// head changes or retirement are permitted by this operation. Duplicate calls
     /// must agree on the complete plan, even after a previous call has merged.
     pub fn admit_body(&mut self, body: Planned) -> Result<BodyAdmission, EngineError> {
-        if let Some(error) = self.merge_error {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
         let phase = Phase::new(Stage::Bodies, 0);
@@ -2715,18 +2856,30 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 return Ok(BodyAdmission::Existing);
             }
         }
-        let cap = self.alloc.local();
+
         if let Some(members) = self.scratch.body_members.get_mut(&file) {
-            {  members.push(name); }
+            {
+                members.push(name);
+            }
         } else {
             if self.planned_of(file)?.is_some_and(|owner| owner.file != file) {
                 return Err(EngineError::FiledUnplanned { file });
             }
             // A failed first append must not leave an empty membership entry
             // that bars later growth, replanning or retirement of this file.
-            let first = guard_column({  blaze_own::cap::try_to_vec(&[name]) }?, cap);
+            let first = {
+                (|| -> Result<_, alloc::collections::TryReserveError> {
+                    let source = &[name];
+                    let mut values = Vec::new();
+                    values.try_reserve_exact(source.len())?;
+                    values.extend_from_slice(source);
+                    Ok(values)
+                })()
+            }?;
             self.view.ensure_body_plan(file)?;
-            let blaze_own::btree::Entry::Vacant(slot) = self.scratch.body_members.entry(file) else {
+            let alloc::collections::btree_map::Entry::Vacant(slot) =
+                self.scratch.body_members.entry(file)
+            else {
                 return Err(EngineError::OutOfTurn);
             };
             slot.insert(first);
@@ -2756,8 +2909,13 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// answer's places, and the names said after what they read of it): its outline's row stands
     /// or was merged under `planned`'s key ([`EngineError::FiledUnplanned`] if not), and only the
     /// rest of its plan is given again, the tasks it no longer plans retired.
-    pub fn plan_file(&mut self, file: Name, outline: Option<Done<'a>>, planned: &[Planned]) -> Result<(), EngineError> {
-        if let Some(error) = self.merge_error {
+    pub fn plan_file(
+        &mut self,
+        file: Name,
+        outline: Option<Done>,
+        planned: &[Planned],
+    ) -> Result<(), EngineError> {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
         if self.open.is_some()
@@ -2783,8 +2941,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 }
             }
         }
-        let alloc = self.alloc;
-        let mut names: SVec<'a, Name> = Vec::try_with_capacity(planned.len()).map_err(blaze_own::AllocFailure::from)?;
+
+        let mut names: SVec<Name> = Vec::try_with_capacity(planned.len())
+            .map_err(alloc::collections::TryReserveError::from)?;
         for one in planned.iter() {
             if one.file != file {
                 return Err(EngineError::FiledForeign { file, name: one.name });
@@ -2807,15 +2966,23 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let old = self.view.take_file_members(file)?;
         self.merge_error = Some(EngineError::OutOfTurn);
         let result = self.install_file(own, key, outline, planned, names, old);
-        self.merge_error = result.err();
+        self.merge_error = result.as_ref().err().cloned();
         result
     }
 
-    fn install_file(&mut self, own: Planned, key: Key, outline: Option<Done<'a>>, planned: &[Planned], names: SVec<'a, Name>, old: crate::overlay::TakenFile<'a>) -> Result<(), EngineError> {
+    fn install_file(
+        &mut self,
+        own: Planned,
+        key: Key,
+        outline: Option<Done>,
+        planned: &[Planned],
+        names: SVec<Name>,
+        old: crate::overlay::TakenFile,
+    ) -> Result<(), EngineError> {
         let file = own.name;
-        let alloc = self.alloc;
+
         if self.plant == Plant::None {
-            let mut stack = guarded_column(0, alloc.local());
+            let mut stack = Vec::with_capacity(0);
             for name in removed_members(&old.names, &names) {
                 self.view.unowe(name);
                 self.planned.remove(&name);
@@ -2855,11 +3022,11 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 Some(_) => Cause::KeyMoved,
                 None => Cause::New,
             };
-            let mut changes = guarded_column(0, alloc.local());
+            let mut changes = Vec::with_capacity(0);
             self.report.entered = self.report.entered.saturating_add(1);
             self.report.results = self.report.results.saturating_add(1);
-            self.entered.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-            self.causes.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.entered.try_reserve(1).map_err(alloc::collections::TryReserveError::from)?;
+            self.causes.try_reserve(1).map_err(alloc::collections::TryReserveError::from)?;
             self.entered.push(file);
             let failed = outline.failed;
             let before_moved = changes.len();
@@ -2889,17 +3056,17 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// retired as for a file the edit removes, its rows gone and their cells absent from the last
     /// phase taken. Called with no phase open, as [`Engine::plan_file`] is.
     pub fn drop_file(&mut self, file: Name) -> Result<(), EngineError> {
-        if let Some(error) = self.merge_error {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
         if self.open.is_some() || !self.saved.is_empty() || self.scratch.body_members.contains_key(&file) {
             return Err(EngineError::OutOfTurn);
         }
-        let cap = self.alloc.local();
-        let mut old = guard_column({ let alloc = cap; self.view.take_file(file, alloc) }?, cap);
+
+        let mut old = { self.view.take_file(file) }?;
         self.merge_error = Some(EngineError::OutOfTurn);
         let result = self.retire_file(&mut old);
-        self.merge_error = result.err();
+        self.merge_error = result.as_ref().err().cloned();
         result
     }
 
@@ -2944,18 +3111,18 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if self.plant == Plant::None {
             // Drain the set directly. Only retire_batch writes removals and queues
             // the next wave, so all questions here share one sealed snapshot.
-            let alloc = self.alloc;
+
             while !self.orphans.is_empty() {
-                let mut dead = guarded_column(0, alloc.local());
-                let mut names = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
+                let mut dead = Vec::with_capacity(0);
+                let mut names = core::mem::replace(&mut self.scratch.names, CapVec::new());
                 while let Some(name) = self.orphans.pop_first() {
                     let Some(row) = self.view.row(name)? else { continue };
                     if !row.inline || self.planned.contains_key(&name) {
                         continue;
                     }
                     let mut read = false;
-                    let cap = self.alloc.local();
-                    let cells = guard_column({ let alloc = cap; self.view.defines(name, alloc)? }, cap);
+
+                    let cells = {  self.view.defines(name)? };
                     for cell in cells.iter() {
                         self.readers_into(CellId { of: name, cell: *cell }, &mut names)?;
                         if names.iter().any(|reader| *reader != name) {
@@ -2982,9 +3149,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 continue;
             }
             let mut read = false;
-            let mut names = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
-            let cap = self.alloc.local();
-            let cells = guard_column({ let alloc = cap; self.view.defines(name, alloc)? }, cap);
+            let mut names = core::mem::replace(&mut self.scratch.names, CapVec::new());
+
+            let cells = {  self.view.defines(name)? };
             for cell in cells.iter() {
                 self.readers_into(CellId { of: name, cell: *cell }, &mut names)?;
                 if names.iter().any(|reader| *reader != name) {
@@ -3005,14 +3172,14 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
 
     /// The tables of filed results. A pipelined worker uses only the producer rows that were
     /// ready when it entered. The view's borrow ends before the coordinator files new results.
-    pub fn view(&self) -> View<'_, 'a, L> {
+    pub fn view(&self) -> View<'_, L> {
         View::from_overlay(&self.view)
     }
 
     /// Files the complete named phase. Other entered phases can still be running on immutable
     /// inputs. The serial path merges its current batch without copying its tasks.
-    pub fn merge_phase(&mut self, phase: Phase, buffers: &mut [Buffer<'a>]) -> Result<(), EngineError> {
-        if let Some(error) = self.merge_error {
+    pub fn merge_phase(&mut self, phase: Phase, buffers: &mut [Buffer]) -> Result<(), EngineError> {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
         if self.open == Some(phase) && !self.saved.contains_key(&phase) {
@@ -3022,15 +3189,21 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let count = self.saved.get(&phase).ok_or(EngineError::OutOfTurn)?.len();
         self.scratch.tasks.clear();
         self.scratch.opened.clear();
-        { 
-            self.scratch.tasks.try_reserve(count).map_err(blaze_own::AllocFailure::from)?;
-            self.scratch.opened.try_reserve(count).map_err(blaze_own::AllocFailure::from)?;
+        {
+            self.scratch
+                .tasks
+                .try_reserve(count)
+                .map_err(alloc::collections::TryReserveError::from)?;
+            self.scratch
+                .opened
+                .try_reserve(count)
+                .map_err(alloc::collections::TryReserveError::from)?;
         }
         let tasks = self.saved.remove(&phase).ok_or(EngineError::OutOfTurn)?;
         self.merge_error = Some(EngineError::OutOfTurn);
         for (_, (task, cause)) in tasks {
-            {  self.scratch.tasks.push(task) }
-            {  self.scratch.opened.push(cause) }
+            self.scratch.tasks.push(task);
+            self.scratch.opened.push(cause)
         }
         self.merge_saved(phase, buffers)
     }
@@ -3039,12 +3212,15 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// flight. A driver can file a deterministic prefix in task-name order as soon as it has
     /// all its results, and immediately reconsider the consumers. It need not join an
     /// unrelated phase. A result for an unentered task or another phase is refused.
-    pub fn merge_tasks(&mut self, phase: Phase, buffers: &mut [Buffer<'a>]) -> Result<(), EngineError> {
-        if let Some(error) = self.merge_error {
+    pub fn merge_tasks(&mut self, phase: Phase, buffers: &mut [Buffer]) -> Result<(), EngineError> {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
-        let mut names = guarded_column(0, self.alloc.local());
-        {  names.extend(buffers.iter().flat_map(|buffer| buffer.done.iter().map(|done| done.name))); }
+        let mut names = Vec::with_capacity(0);
+        {
+            names
+                .extend(buffers.iter().flat_map(|buffer| buffer.done.iter().map(|done| done.name)));
+        }
         names.sort_unstable();
         let Some(first) = names.first().copied() else { return Err(EngineError::OutOfTurn) };
         if let Some(name) = repeated_name(&names) {
@@ -3060,15 +3236,21 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         self.scratch.tasks.clear();
         self.scratch.opened.clear();
-        { 
-            self.scratch.tasks.try_reserve(names.len()).map_err(blaze_own::AllocFailure::from)?;
-            self.scratch.opened.try_reserve(names.len()).map_err(blaze_own::AllocFailure::from)?;
+        {
+            self.scratch
+                .tasks
+                .try_reserve(names.len())
+                .map_err(alloc::collections::TryReserveError::from)?;
+            self.scratch
+                .opened
+                .try_reserve(names.len())
+                .map_err(alloc::collections::TryReserveError::from)?;
         }
         self.merge_error = Some(EngineError::OutOfTurn);
         for &name in names.iter() {
             let (task, cause) = saved.remove(&name).ok_or(EngineError::Unplanned { name })?;
-            {  self.scratch.tasks.push(task) }
-            {  self.scratch.opened.push(cause) }
+            self.scratch.tasks.push(task);
+            self.scratch.opened.push(cause)
         }
         if saved.is_empty() {
             self.saved.remove(&phase);
@@ -3076,7 +3258,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         self.merge_saved(phase, buffers)
     }
 
-    fn merge_saved(&mut self, phase: Phase, buffers: &mut [Buffer<'a>]) -> Result<(), EngineError> {
+    fn merge_saved(&mut self, phase: Phase, buffers: &mut [Buffer]) -> Result<(), EngineError> {
         for task in self.scratch.tasks.iter() {
             let file = task.planned.file;
             let count = self.saved_files.get_mut(&file).ok_or(EngineError::OutOfTurn)?;
@@ -3092,33 +3274,38 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
 
     /// Merges the open phase's buffers in bulk, sorted by name (invariant 3): rows, cells, the
     /// reverse index, and the readers of every moved cell as candidates of later phases.
-    pub fn merge(&mut self, buffers: &mut [Buffer<'a>]) -> Result<(), EngineError> {
-        if let Some(error) = self.merge_error {
+    pub fn merge(&mut self, buffers: &mut [Buffer]) -> Result<(), EngineError> {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
         let phase = self.open.take().ok_or(EngineError::OutOfTurn)?;
         self.merge_error = Some(EngineError::OutOfTurn);
         let result = self.file(Some(phase), None, buffers);
-        self.merge_error = result.err();
+        self.merge_error = result.as_ref().err().cloned();
         result
     }
 
     /// The merge's body, shared by the phase path ([`Engine::merge`]: `phase` the open one, the
     /// tasks its own) and the ready path ([`Engine::merge_results`]: no phase, the tasks given).
     /// With no phase a moved cell's readers are candidates by name, with no wave.
-    fn file(&mut self, phase: Option<Phase>, given: Option<&[(Task, Cause)]>, buffers: &mut [Buffer<'a>]) -> Result<(), EngineError> {
+    fn file(
+        &mut self,
+        phase: Option<Phase>,
+        given: Option<&[(Task, Cause)]>,
+        buffers: &mut [Buffer],
+    ) -> Result<(), EngineError> {
         self.view.check_last()?;
         if self.view.refused() {
             return Err(EngineError::ViewRefused { phase });
         }
         let index_before = self.index.cost().allocations;
-        let cap = self.alloc.local();
+
         let mut done = CapVec::new();
         let mut made = CapVec::new();
-        let mut owed = guarded_column(0, self.alloc.local());
-        let mut cell_masks = guarded_column(0, self.alloc.local());
+        let mut owed = Vec::with_capacity(0);
+        let mut cell_masks = Vec::with_capacity(0);
         for buffer in buffers.iter_mut() {
-            { 
+            {
                 done.extend(buffer.done.drain(..));
                 made.extend(buffer.made.drain(..));
                 owed.extend(buffer.owed.drain(..));
@@ -3146,22 +3333,22 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         owed.sort_unstable();
         owed.dedup();
         let (mut tasks, mut opened) = if given.is_some() {
-            (guard_column(CapVec::new(), cap), guard_column(CapVec::new(), cap))
+            (CapVec::new(), CapVec::new())
         } else {
             (
-                guard_column(core::mem::replace(&mut self.scratch.tasks, CapVec::new()), cap),
-                guard_column(core::mem::replace(&mut self.scratch.opened, CapVec::new()), cap),
+                core::mem::replace(&mut self.scratch.tasks, CapVec::new()),
+                core::mem::replace(&mut self.scratch.opened, CapVec::new()),
             )
         };
         if let Some(entered) = given {
-            { 
+            {
                 tasks.extend(entered.iter().map(|&(task, _)| task));
                 opened.extend(entered.iter().map(|&(_, cause)| cause));
             }
         }
         self.merged_from = self.entered.len();
-        self.entered.try_reserve(tasks.len()).map_err(blaze_own::AllocFailure::from)?;
-        self.causes.try_reserve(tasks.len()).map_err(blaze_own::AllocFailure::from)?;
+        self.entered.try_reserve(tasks.len()).map_err(alloc::collections::TryReserveError::from)?;
+        self.causes.try_reserve(tasks.len()).map_err(alloc::collections::TryReserveError::from)?;
         self.entered.extend(tasks.iter().map(|task| task.planned.name));
         // Each owed name is a task this phase entered (invariant 13), refused before anything is
         // written; a made record is never owed.
@@ -3243,8 +3430,9 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         // Results are in task order now: both are sorted by name and matched one to one. Every
         // row goes in before any cell moves, so a reader merged in this phase is seen as it now
         // reads, whatever the order (invariant 2).
-        let mut changes = guarded_column(0, self.alloc.local());
-        self.report.results = self.report.results.saturating_add(u32::try_from(done.len()).unwrap_or(u32::MAX));
+        let mut changes = Vec::with_capacity(0);
+        self.report.results =
+            self.report.results.saturating_add(u32::try_from(done.len()).unwrap_or(u32::MAX));
         done.reverse();
         // `owed` and `tasks` are both sorted by name: one walk matches them.
         let mut owed_at = 0usize;
@@ -3293,8 +3481,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             self.report.made = self.report.made.saturating_add(1);
             self.report.entered = self.report.entered.saturating_add(1);
             self.report.results = self.report.results.saturating_add(1);
-            self.entered.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-            self.causes.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.entered.try_reserve(1).map_err(alloc::collections::TryReserveError::from)?;
+            self.causes.try_reserve(1).map_err(alloc::collections::TryReserveError::from)?;
             self.entered.push(name);
             let failed = one.done.failed;
             let before_moved = changes.len();
@@ -3349,13 +3537,13 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// Every record made inline is read by the task that made it (invariant 12: a hit is one
     /// read, of the record's result, and so is a make). Group claims by maker so
     /// a single body producing many records scans its reads just once.
-    fn audit_makers(&self, done: &[Done<'a>], made: &[Made<'a>]) -> Result<(), EngineError> {
-        let mut claims = guarded_column(0, self.alloc.local());
-        { 
+    fn audit_makers(&self, done: &[Done], made: &[Made]) -> Result<(), EngineError> {
+        let mut claims = Vec::with_capacity(0);
+        {
             claims.extend(made.iter().map(|one| (one.by, one.planned.name)));
         }
         claims.sort_unstable();
-        let mut owners = guarded_column(0, self.alloc.local());
+        let mut owners = Vec::with_capacity(0);
         let mut previous = None;
         for &(reader, record) in claims.iter() {
             if previous != Some(reader) {
@@ -3441,7 +3629,11 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// must come later (invariant 2). A reader of Heads or Bodies at or before the merging wave
     /// of its own stage is put at the next wave instead: its row keeps its planned phase, and the
     /// wave it is entered at is the one its read gives.
-    fn candidate(&mut self, planned: Planned, moved_in: Option<(Phase, CellId)>) -> Result<(), EngineError> {
+    fn candidate(
+        &mut self,
+        planned: Planned,
+        moved_in: Option<(Phase, CellId)>,
+    ) -> Result<(), EngineError> {
         if moved_in.is_some() && self.in_flight(planned.name) {
             return Ok(());
         }
@@ -3460,7 +3652,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
             at = Phase::new(phase.stage, phase.wave.saturating_add(1));
         }
-        let alloc = self.alloc;
+
         self.pending.entry(at).or_insert_with(|| BTreeSet::new()).insert(planned.name);
         Ok(())
     }
@@ -3500,7 +3692,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         &mut self,
         cells: &[CellId],
         moved_in: Option<Phase>,
-        mut batch: Option<&mut ReaderBatch<'a>>,
+        mut batch: Option<&mut ReaderBatch>,
     ) -> Result<(), EngineError> {
         for &id in cells {
             self.readers_of_masked(id, None, moved_in, batch.as_deref_mut())?;
@@ -3513,10 +3705,10 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         id: CellId,
         mask: Option<u128>,
         moved_in: Option<Phase>,
-        mut batch: Option<&mut ReaderBatch<'a>>,
+        mut batch: Option<&mut ReaderBatch>,
     ) -> Result<(), EngineError> {
         self.clear_bloom_skipped_for_cell(id);
-        let mut readers = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
+        let mut readers = core::mem::replace(&mut self.scratch.names, CapVec::new());
         if let Some(detached) = batch.as_ref().and_then(|cache| cache.detached.as_ref()) {
             // Do not seal and then search the removal runs once per cell.
             // The writes remain in the index for later merges and the fold.
@@ -3539,7 +3731,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             None => self.view.digest(&id),
         };
         let saw_cell = self.view.prepare_saw(id, now);
-        let mut found = guard_column(core::mem::replace(&mut self.scratch.found, CapVec::new()), self.alloc.local());
+        let mut found = core::mem::replace(&mut self.scratch.found, CapVec::new());
         found.clear();
         let mut stale = 0u32;
         let mut after_merge = None;
@@ -3548,15 +3740,19 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         // `Overlay::wake_with_mask_from_readers` (which preserves `readers` order, wakes readers
         // without a Bloom unconditionally, and applies `Plant::DropBloomBit`).
         let effective_mask = mask.filter(|&bits| bits != u128::MAX);
-        let mut woken = guarded_column(0, self.alloc.local());
+        let mut woken = Vec::with_capacity(0);
         if let Some(bits) = effective_mask {
-            { let alloc = self.alloc.local();
-                self.view.wake_with_mask_from_readers(crate::overlay::CellDelta::masked(id, bits), &readers, &mut woken, alloc)?;
+            {
+                self.view.wake_with_mask_from_readers(
+                    crate::overlay::CellDelta::masked(id, bits),
+                    &readers,
+                    &mut woken,
+                )?;
             }
         }
         let mut woken_at = 0usize;
-        let alloc = self.alloc;
-        let mut skipped_stale: Option<Skipped<'a, NameKey>> = None;
+
+        let mut skipped_stale: Option<Skipped<NameKey>> = None;
 
         for reader in readers.iter() {
             let is_woken = match effective_mask {
@@ -3601,7 +3797,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             if !is_woken {
                 if saw == Some(false) {
                     skipped_stale.get_or_insert_with(|| {
-                        Set::with_hasher_in(DigestState::default(), alloc)
+                        Set::with_hasher(DigestState::default())
                     }).insert(NameKey(*reader));
                 }
                 continue;
@@ -3639,7 +3835,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if let Some(skipped_stale) = skipped_stale {
             for &reader in skipped_stale.iter() {
                 self.bloom_skipped_by_reader.entry(reader).or_insert_with(|| {
-                    Set::with_hasher_in(DigestState::default(), alloc)
+                    Set::with_hasher(DigestState::default())
                 }).insert(id);
             }
             self.bloom_skipped_by_cell.insert(id, skipped_stale);
@@ -3683,14 +3879,13 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         &mut self,
         stack: &mut CapVec<Name>,
         phase: Option<Phase>,
-        opening: Option<(&mut ReaderBatch<'a>, &[CellId])>,
+        opening: Option<(&mut ReaderBatch, &[CellId])>,
     ) -> Result<(), EngineError> {
-        let alloc = self.alloc;
-        let mut local = ReaderBatch::new_in(alloc);
+        let mut local = ReaderBatch::new_in();
         let (batch, owed) = opening.unwrap_or((&mut local, &[]));
         let detached = &mut batch.detached;
-        let mut orphan_candidates = Set::with_hasher_in(DigestState::default(), alloc);
-        let mut retired_cells = guarded_column(0, alloc.local());
+        let mut orphan_candidates = Set::with_hasher(DigestState::default());
+        let mut retired_cells = Vec::with_capacity(0);
         while let Some(name) = stack.pop() {
             if detached.as_ref().is_some_and(|rows| rows.contains(&NameKey(name))) {
                 continue;
@@ -3714,8 +3909,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 {  retired_cells.push(CellId { of: name, cell: *cell }); }
             }
             if row.facts.file != name && has_grown {
-                let cap = self.alloc.local();
-                let grown = guard_column({ let alloc = cap; self.view.take_file(name, alloc) }?, cap);
+                let grown = { self.view.take_file(name) }?;
                 for one in grown.iter() {
                     self.view.unowe(*one);
                     if self.planned.get(one).is_some_and(|p| p.file == name) {
@@ -3726,10 +3920,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
         }
         if !orphan_candidates.is_empty() {
-            let cap = alloc.local();
-            let mut sorted_orphans = guard_column({  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(orphan_candidates.len()).map_err(blaze_own::AllocFailure::from)? }, cap);
+            let mut sorted_orphans = {
+                CapVec::try_with_capacity(orphan_candidates.len())
+                    .map_err(alloc::collections::TryReserveError::from)?
+            };
             for key in orphan_candidates.iter() {
-                {  sorted_orphans.push(key.0) }
+                sorted_orphans.push(key.0)
             }
             canonicalize(&mut sorted_orphans);
             for &definer in sorted_orphans.iter() {
@@ -3748,7 +3944,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         for &id in owed {
             if !self.moved.contains_key(&id) {
-                batch.owed.get_or_insert_with(|| CellTable::new_in(alloc)).insert(id, self.view.digest(&id));
+                batch.owed.get_or_insert_with(|| CellTable::new_in()).insert(id, self.view.digest(&id));
             }
         }
         self.readers_of(&retired_cells, phase, Some(batch))
@@ -3758,8 +3954,10 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// grower's growth goes with it (invariant 11): the tasks listed under it in `by_file`, when
     /// it is not its own file (an outline is its file's namesake, never a grower).
     fn remove_row(&mut self, name: Name, phase: Option<Phase>) -> Result<(), EngineError> {
-        let mut stack = guarded_column(0, self.alloc.local());
-        {  stack.push(name); }
+        let mut stack = Vec::with_capacity(0);
+        {
+            stack.push(name);
+        }
         while let Some(name) = stack.pop() {
             let Some(row) = self.view.take_row(name)? else { continue };
             self.clear_bloom_skipped_for_reader(name);
@@ -3772,8 +3970,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 self.move_cell(CellId { of: name, cell: *cell }, None, phase)?;
             }
             if row.facts.file != name {
-                let cap = self.alloc.local();
-                let grown = guard_column({ let alloc = cap; self.view.take_file(name, alloc) }?, cap);
+                let grown = { self.view.take_file(name) }?;
                 for one in grown.iter() {
                     self.view.unowe(*one);
                     self.planned.remove(one);
@@ -3844,7 +4041,14 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     /// Applies one result; true when it came out the same bytes as the task's last row (`out`
     /// equal), a wasted entry. Its defined cells that moved are pushed on `moved`, for the merge
     /// to move once the phase's rows are all in.
-    fn apply(&mut self, planned: Planned, mut done: Done<'a>, phase: Phase, inline: bool, moved: &mut CapVec<(CellId, Option<ContentId>)>) -> Result<bool, EngineError> {
+    fn apply(
+        &mut self,
+        planned: Planned,
+        mut done: Done,
+        phase: Phase,
+        inline: bool,
+        moved: &mut CapVec<(CellId, Option<ContentId>)>,
+    ) -> Result<bool, EngineError> {
         let name = planned.name;
         // The two-way diff below must see each selector exactly once in ascending order.
         if !done.defines.iter().zip(done.defines.iter().skip(1)).all(|(a, b)| a.0 < b.0) {
@@ -3854,8 +4058,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
         }
         // Refuse excessive or duplicate reads before changing the row or its owed mark.
-        let alloc = self.alloc;
-        let by_cell = by_cell(name, &done.reads, alloc)?;
+
+        let by_cell = by_cell(name, &done.reads)?;
         let identical = self.view.row(name)?.is_some_and(|old| old.out == done.out);
         if done.failed {
             self.report.failed = self.report.failed.saturating_add(1);
@@ -3934,21 +4138,24 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
     }
 }
 
-impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
+impl<S: Scope, L: Fold, R: ReaderIndex> Engine<S, L, R> {
     /// Ends the request: the owed cells are this request's moved ones and the earlier ones, less
     /// each whose every reader's row saw its digest; this request's writes go to the form
     /// ([`Fold`]).
-    pub fn finish(self) -> Result<Finished<'a, L::Out>, EngineError> {
+    pub fn finish(self) -> Result<Finished<L::Out>, EngineError> {
         self.finish_with_readers(|_| Ok(()))
     }
 
     /// Hand the canonical, base-relative membership delta to a writer before the form consumes
     /// the very same column. A refused write prevents the fold.
-    pub fn finish_with_readers(mut self, readers: impl FnOnce(&ReaderEdits<'a>) -> Result<(), EngineError>) -> Result<Finished<'a, L::Out>, EngineError> {
-        if let Some(error) = self.merge_error {
+    pub fn finish_with_readers(
+        mut self,
+        readers: impl FnOnce(&ReaderEdits) -> Result<(), EngineError>,
+    ) -> Result<Finished<L::Out>, EngineError> {
+        if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
-        let cap = self.alloc.local();
+
         self.view.check_last()?;
         if self.open.is_some() || !self.saved.is_empty() {
             return Err(EngineError::OutOfTurn);
@@ -4007,8 +4214,8 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     self.view.owe_cell(*id, self.serial);
                 }
             }
-            let prior_owed = guard_column({ let alloc = cap; self.view.owed_cells(alloc)? }, cap);
-            let mut settled_prior = guarded_column(0, self.alloc.local());
+            let prior_owed = {  self.view.owed_cells()? };
+            let mut settled_prior = Vec::with_capacity(0);
             for id in prior_owed.iter() {
                 if self.moved.contains_key(id) {
                     continue;
@@ -4039,8 +4246,8 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             // A cell is settled when every woken stale reader's row saw its digest: its stale
             // count equals `bloom_skipped_count(id)` (the exact count of still-untouched readers
             // skipped by Bloom-masked wake).
-            let owed = guard_column({ let alloc = cap; self.view.owed_cells(alloc)? }, cap);
-            let mut settled = guarded_column(0, self.alloc.local());
+            let owed = {  self.view.owed_cells()? };
+            let mut settled = Vec::with_capacity(0);
             for id in owed.iter() {
                 let skipped = self.bloom_skipped_count(id);
                 match self.view.stale_of(id) {
@@ -4064,7 +4271,7 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         // The owed rows held (invariant 13): each owed task whose row is under today's key. The
         // owed set is small by construction (read whole by `Overlay::new_in`): one lookup each.
         // Today's key is the plan's this request gave, else the plan the task was owed with.
-        let owed_tasks = guard_column({ let alloc = cap; self.view.owed_tasks(alloc)? }, cap);
+        let owed_tasks = { self.view.owed_tasks()? };
         let mut owed_rows = 0u32;
         for owed in owed_tasks.iter() {
             let planned = self.planned.get(&owed.name).copied().unwrap_or(*owed);
@@ -4082,7 +4289,7 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut cost = self.index.cost();
         cost.phase_allocations_max = self.report.index.phase_allocations_max;
         self.report.index = cost;
-        let edits = self.index.try_finish(self.alloc)?;
+        let edits = self.index.try_finish()?;
         self.view.put_readers(edits)?;
         self.view.check_last()?;
         let touched = self.view.touched();
@@ -4103,7 +4310,7 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             let Some(Some(members)) = work.by_file.get_mut(&file) else {
                 return Err(EngineError::FiledUnplanned { file });
             };
-            members.try_extend_from_slice(additions)?;
+            (|| -> Result<(), alloc::collections::TryReserveError> { let source = additions; members.try_reserve(source.len())?; members.extend_from_slice(source); Ok(()) })()?;
             members.sort_unstable();
             members.dedup();
         }
@@ -4114,44 +4321,44 @@ impl<'a, S: Scope, L: Fold<'a>, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
 }
 
 /// One request's loop: each phase opened, run on the pool into the buffers, merged.
-pub fn drive<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderIndex<'a>>(
-    engine: &mut Engine<'a, S, L, R>,
+pub fn drive<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderIndex>(
+    engine: &mut Engine<S, L, R>,
     pool: &mut P,
-    buffers: &mut [Buffer<'a>],
-    work: &(dyn Fn(&P::Cx, View<'_, 'a, L>, &Task, &mut Buffer<'a>) + Sync),
+    buffers: &mut [Buffer],
+    work: &(dyn Fn(&P::Cx, View<'_, L>, &Task, &mut Buffer) + Sync),
 ) -> Result<(), EngineError> {
     drive_growing(engine, pool, buffers, work, &mut |_| Ok(()))
 }
 
 /// [`drive`] with growth (invariant 11): after each phase's merge, `grow` is handed the engine to
 /// call [`Engine::grow`] for each grower among [`Engine::merged`], before the next phase opens.
-pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderIndex<'a>>(
-    engine: &mut Engine<'a, S, L, R>,
+pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderIndex>(
+    engine: &mut Engine<S, L, R>,
     pool: &mut P,
-    buffers: &mut [Buffer<'a>],
-    work: &(dyn Fn(&P::Cx, View<'_, 'a, L>, &Task, &mut Buffer<'a>) + Sync),
-    grow: &mut dyn FnMut(&mut Engine<'a, S, L, R>) -> Result<(), EngineError>,
+    buffers: &mut [Buffer],
+    work: &(dyn Fn(&P::Cx, View<'_, L>, &Task, &mut Buffer) + Sync),
+    grow: &mut dyn FnMut(&mut Engine<S, L, R>) -> Result<(), EngineError>,
 ) -> Result<(), EngineError> {
-    struct BatchRollback<'b, 'a, S: Scope, L: LastAnswer + Sync, R: ReaderIndex<'a>> {
-        engine: &'b mut Engine<'a, S, L, R>,
+    struct BatchRollback<'b, S: Scope, L: LastAnswer + Sync, R: ReaderIndex> {
+        engine: &'b mut Engine<S, L, R>,
         committed: bool,
     }
-    impl<'a, S: Scope, L: LastAnswer + Sync, R: ReaderIndex<'a>> Drop for BatchRollback<'_, 'a, S, L, R> {
+    impl<S: Scope, L: LastAnswer + Sync, R: ReaderIndex> Drop for BatchRollback<'_, S, L, R> {
         fn drop(&mut self) {
             if !self.committed {
                 self.engine.merge_error.get_or_insert(EngineError::OutOfTurn);
             }
         }
     }
-    struct OutputRollback<'b, 'a> {
-        buffer: &'b mut Buffer<'a>,
+    struct OutputRollback<'b> {
+        buffer: &'b mut Buffer,
         done: usize,
         made: usize,
         owed: usize,
         masks: usize,
         committed: bool,
     }
-    impl Drop for OutputRollback<'_, '_> {
+    impl Drop for OutputRollback<'_> {
         fn drop(&mut self) {
             if !self.committed {
                 self.buffer.done.truncate(self.done);
@@ -4168,7 +4375,7 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
         {
             let view = batch.engine.view();
             let tasks = batch.engine.tasks();
-            pool.run(tasks, buffers, &|cx: &P::Cx, task: &Task, buffer: &mut Buffer<'a>| {
+            pool.run(tasks, buffers, &|cx: &P::Cx, task: &Task, buffer: &mut Buffer| {
                 // A pool may catch a task panic after it appended Done. Roll
                 // back every column so merge still requires a complete result.
                 let done = buffer.done.len();
@@ -4182,7 +4389,7 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
         }
         batch.engine.merge(buffers)?;
         if let Err(error) = grow(&mut *batch.engine) {
-            batch.engine.merge_error.get_or_insert(error);
+            batch.engine.merge_error.get_or_insert(error.clone());
             return Err(error);
         }
         batch.committed = true;
@@ -4192,18 +4399,12 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
 
 #[cfg(test)]
 mod readers_csr_tests {
-    use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
-use super::{
-        ABSENT, Answer, BodyAdmission, Buffer, Cause, Cell, CellId, ContentId, Done, Edit, Engine,
-        EngineError, Everything, Gen, IndexVec, LinearGuard, Made, Name, Phase, Planned, Plant,
-        ReaderEdits, Readers, Row, Scope, Stage, Stands, Task, Tool, Tools, Vec, by_cell, guarded_column,
-        key,
-    };
+
+    use super::{ABSENT, Answer, BodyAdmission, Buffer, Cause, Cell, CellId, ContentId, Done, Edit, Engine, EngineError, Everything, Gen, IndexVec, Made, Name, Phase, Planned, Plant, ReaderEdits, Readers, Row, Scope, Stage, Stands, Task, Tool, Tools, Vec, by_cell, key};
     use crate::test_support::Require;
-    use blaze_drive::key::Kind;
     use ::alloc::collections::{BTreeMap as StdMap, BTreeSet as StdSet};
     use ::alloc::vec::Vec as StdVec;
+    use blaze_drive::key::Kind;
 
     fn cell(owner: u32, tag: u8) -> CellId {
         CellId {
@@ -4218,15 +4419,20 @@ use super::{
 
     #[test]
     fn pending_ready_sees_past_a_blocked_wave() {
-        let alloc = crate::sim::alloc();
         let tools = Tools([crate::sim::TOOL; key::KINDS]);
         let file = Name::new(Kind::FileItems, ContentId([1; 32]));
         let blocked = Planned { name: reader(1), file, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]) };
         let ready = Planned { name: reader(2), phase: Phase::new(Stage::Bodies, 1), ..blocked };
         let plan = [blocked, ready];
         let files = [(file, &plan[..])];
-        let mut engine = Engine::new_in(tools, Answer::new_in(alloc), &Edit { files: &files }, Everything, Plant::None, alloc)
-            .require("two body waves");
+        let mut engine = Engine::new_in(
+            tools,
+            Answer::new_in(),
+            &Edit { files: &files },
+            Everything,
+            Plant::None,
+        )
+        .require("two body waves");
         assert!(engine.has_pending_ready(Stage::Bodies, &mut |name| name == ready.name));
         assert_eq!(engine.next_phase_in(Stage::Bodies, &mut |name, _| name == ready.name), Ok(Some(ready.phase)));
         assert!(!engine.has_pending_ready(Stage::Bodies, &mut |name| name == ready.name));
@@ -4235,7 +4441,6 @@ use super::{
 
     #[test]
     fn duplicate_results_refuse_before_worker_key_validation() {
-        let alloc = crate::sim::alloc();
         let tools = Tools([crate::sim::TOOL; key::KINDS]);
         let file = Name::file(b"src/lib.rs");
         let phase = Phase::new(Stage::Bodies, 0);
@@ -4243,10 +4448,16 @@ use super::{
         let plan = [Planned { name, file, phase, source: ContentId([2; 32]) }];
         let files = [(file, &plan[..])];
         for reverse in [false, true] {
-            let mut engine = Engine::new_in(tools, Answer::new_in(alloc), &Edit { files: &files },
-                Everything, Plant::None, alloc).require("plan");
+            let mut engine = Engine::new_in(
+                tools,
+                Answer::new_in(),
+                &Edit { files: &files },
+                Everything,
+                Plant::None,
+            )
+            .require("plan");
             assert_eq!(engine.next_phase(), Ok(Some(phase)));
-            let mut buffers = [Buffer::new_in(alloc), Buffer::new_in(alloc)];
+            let mut buffers = [Buffer::new_in(), Buffer::new_in()];
             let key = engine.tasks()[0].key;
             let mut wrong = key;
             wrong.0.0[0] ^= 1;
@@ -4265,21 +4476,22 @@ use super::{
 
     #[test]
     fn reject_ambiguous_edit_ownership() {
-        let alloc = crate::sim::alloc();
         let tools = Tools([crate::sim::TOOL; key::KINDS]);
         let file = Name::new(Kind::FileItems, ContentId([1; 32]));
         let task = Planned { name: reader(1), file, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]) };
         let refusal = |files: &[(Name, &[Planned])]| {
-            Engine::new_in(tools, Answer::new_in(alloc), &Edit { files }, Everything, Plant::None, alloc).err()
+            Engine::new_in(tools, Answer::new_in(), &Edit { files }, Everything, Plant::None).err()
         };
-        assert_eq!(refusal(&[(file, &[task]), (file, &[])]), Some(EngineError::FiledTwice { file }));
+        assert_eq!(
+            refusal(&[(file, &[task]), (file, &[])]),
+            Some(EngineError::FiledTwice { file })
+        );
         assert_eq!(refusal(&[(file, &[task, task])]), Some(EngineError::TwoValues { name: task.name }));
         assert_eq!(refusal(&[(reader(2), &[task])]), Some(EngineError::FiledForeign { file: reader(2), name: task.name }));
     }
 
     #[test]
     fn body_discoveries_survive_split_merges_and_match_an_exhaustive_edit() {
-        let alloc = blaze_own::testing::heap().shared();
         let tools = Tools([Tool(ContentId([7; 32])); key::KINDS]);
         let file = Name::new(Kind::FileItems, ContentId([1; 32]));
         let phase = Phase::new(Stage::Bodies, 0);
@@ -4288,11 +4500,17 @@ use super::{
         });
         let start = |tasks: &[Planned]| {
             let files = [(file, tasks)];
-            Engine::new_in(tools, Answer::new_in(alloc), &Edit { files: &files }, Everything, Plant::None, alloc)
-                .require("plan")
+            Engine::new_in(
+                tools,
+                Answer::new_in(),
+                &Edit { files: &files },
+                Everything,
+                Plant::None,
+            )
+            .require("plan")
         };
         let input = cell(7, 1);
-        let push = |buffer: &mut Buffer<'_>, task: Task| {
+        let push = |buffer: &mut Buffer, task: Task| {
             let mut reads = Vec::new();
             let owed = task.planned.name == plan[2].name;
             if owed {
@@ -4305,7 +4523,7 @@ use super::{
         };
         let mut all = start(&plan);
         assert_eq!(all.next_phase(), Ok(Some(phase)));
-        let mut buffers = [Buffer::new_in(alloc)];
+        let mut buffers = [Buffer::new_in()];
         for &task in all.tasks() {
             push(&mut buffers[0], task);
         }
@@ -4351,7 +4569,7 @@ use super::{
             assert_eq!(actual.answer.owed_tasks.get(&plan[2].name), Some(&plan[2]));
             assert_eq!(actual.answer.readers, expected.answer.readers);
             let mut next = Engine::new_in(tools, actual.answer, &Edit { files: &[(file, &plan[..1])] },
-                Everything, Plant::None, alloc).require("prune both children");
+                Everything, Plant::None).require("prune both children");
             assert_eq!(next.next_phase(), Ok(None));
             let pruned = next.finish().require("pruned");
             assert_eq!(pruned.report.retired, 2);
@@ -4362,7 +4580,6 @@ use super::{
 
     #[test]
     fn discovery_and_inline_completion_preserve_the_same_file_owner_in_either_order() {
-        let alloc = blaze_own::testing::heap().shared();
         let tools = Tools([Tool(ContentId([5; 32])); key::KINDS]);
         let file = Name::file(b"src/lib.rs");
         let phase = Phase::new(Stage::Bodies, 0);
@@ -4377,13 +4594,19 @@ use super::{
         };
         let id = CellId { of: child.name, cell: Cell([1; 16]) };
         for early in [true, false] {
-            let mut engine = Engine::new_in(tools, Answer::new_in(alloc), &Edit { files: &files },
-                Everything, Plant::None, alloc).require("plan");
+            let mut engine = Engine::new_in(
+                tools,
+                Answer::new_in(),
+                &Edit { files: &files },
+                Everything,
+                Plant::None,
+            )
+            .require("plan");
             assert_eq!(engine.next_phase(), Ok(Some(phase)));
             if early {
                 assert_eq!(engine.admit_body(child), Ok(BodyAdmission::Admitted));
             }
-            let mut buffers = [Buffer::new_in(alloc)];
+            let mut buffers = [Buffer::new_in()];
             let mut made = result(child);
             made.defines.push((id.cell, child.source));
             let mut parent = result(maker);
@@ -4415,14 +4638,20 @@ use super::{
                 task.name != self.0
             }
         }
-        let alloc = blaze_own::testing::heap().shared();
+
         let tools = Tools([Tool(ContentId([5; 32])); key::KINDS]);
         let file = Name::file(b"src/lib.rs");
         let phase = Phase::new(Stage::Bodies, 0);
         let root = Planned { name: reader(1), file, phase, source: ContentId([1; 32]) };
         let files = [(file, core::slice::from_ref(&root))];
-        let mut engine = Engine::new_in(tools, Answer::new_in(alloc), &Edit { files: &files },
-            Selected(reader(2)), Plant::None, alloc).require("plan");
+        let mut engine = Engine::new_in(
+            tools,
+            Answer::new_in(),
+            &Edit { files: &files },
+            Selected(reader(2)),
+            Plant::None,
+        )
+        .require("plan");
         assert_eq!(engine.next_phase(), Ok(Some(phase)));
         let unknown = Name::file(b"src/missing.rs");
         assert_eq!(engine.admit_body(Planned { name: reader(2), ..root }), Ok(BodyAdmission::OutOfScope));
@@ -4430,7 +4659,7 @@ use super::{
             Err(EngineError::FiledUnplanned { file: unknown }));
         assert_eq!(engine.edited_phase_size(phase), 1);
         assert!(!engine.has_pending_stage(Stage::Bodies));
-        let mut buffers = [Buffer::new_in(alloc)];
+        let mut buffers = [Buffer::new_in()];
         buffers[0].push(Done {
             name: root.name, key: engine.tasks()[0].key, out: root.source,
             defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
@@ -4443,7 +4672,6 @@ use super::{
 
     #[test]
     fn finish_refuses_pending_open_and_saved_body_discoveries_before_writing() {
-        let alloc = blaze_own::testing::heap().shared();
         let tools = Tools([Tool(ContentId([5; 32])); key::KINDS]);
         let file = Name::new(Kind::FileItems, ContentId([2; 32]));
         let phase = Phase::new(Stage::Bodies, 0);
@@ -4451,19 +4679,28 @@ use super::{
         let child = Planned { name: reader(2), ..root };
         let files = [(file, core::slice::from_ref(&root))];
         for step in 0..5 {
-            let mut engine = Engine::new_in(tools, Answer::new_in(alloc), &Edit { files: &files },
-                Everything, Plant::None, alloc).require("plan");
+            let mut engine = Engine::new_in(
+                tools,
+                Answer::new_in(),
+                &Edit { files: &files },
+                Everything,
+                Plant::None,
+            )
+            .require("plan");
             assert_eq!(engine.next_phase(), Ok(Some(phase)));
             assert_eq!(engine.admit_body(Planned { phase: Phase::new(Stage::Heads, 0), ..child }),
                 Ok(BodyAdmission::NotBody));
             assert_eq!(engine.admit_body(child), Ok(BodyAdmission::Admitted));
-            let mut buffers = [Buffer::new_in(alloc)];
+            let mut buffers = [Buffer::new_in()];
             if step == 4 {
                 // The producing batch failed before the newly admitted one ran.
                 let error = EngineError::NoResult { name: root.name };
-                assert_eq!(engine.merge(&mut buffers), Err(error));
-                assert_eq!(engine.admit_body(child), Err(error));
-                assert_eq!(engine.finish_with_readers(|_| panic!("premature reader commit")).err(), Some(error));
+                assert_eq!(engine.merge(&mut buffers), Err(error.clone()));
+                assert_eq!(engine.admit_body(child), Err(error.clone()));
+                assert_eq!(
+                    engine.finish_with_readers(|_| panic!("premature reader commit")).err(),
+                    Some(error)
+                );
                 continue;
             }
             buffers[0].push(Done {
@@ -4494,13 +4731,16 @@ use super::{
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn readers_csr_widens_only_past_the_last_compact_end() {
-        let alloc = blaze_own::testing::heap().shared();
-        let mut readers = Readers::new_in(alloc);
+        let mut readers = Readers::new_in();
         let ends = &mut readers.ends;
         let last = usize::try_from(u32::MAX).require("64-bit host");
-        { let alloc = alloc.local(); ends.push_end(last, alloc) }
+        {
+            ends.push_end(last)
+        }
         assert!(matches!(&*ends, IndexVec::U32(_)));
-        { let alloc = alloc.local(); ends.push_end(last + 1, alloc) }
+        {
+            ends.push_end(last + 1)
+        }
         assert!(matches!(&*ends, IndexVec::Usize(_)));
         assert_eq!(ends.get(0), Some(last));
         assert_eq!(ends.get(1), Some(last + 1));
@@ -4508,27 +4748,26 @@ use super::{
 
     #[test]
     fn readers_csr_matches_btreemap_oracle_cold_and_incremental() {
-        let alloc = blaze_own::testing::heap().shared();
-        let mut csr = Readers::new_in(alloc);
+        let mut csr = Readers::new_in();
         let mut oracle: StdMap<CellId, StdSet<Name>> = StdMap::new();
 
         // Step 1: cold apply_edits fast path (empty -> populated, with a no-op removal ignored).
-        let mut cold_raw = guarded_column(0, alloc.local());
+        let mut cold_raw = Vec::with_capacity(0);
         for c in 0..8u32 {
             let cid = cell(c, u8::try_from(c % 3).require("remainder below 3"));
             for r in 0..6u32 {
                 if (c + r) % 2 == 0 {
-                    {  cold_raw.push(((cid, reader(r)), true)) }
+                    cold_raw.push(((cid, reader(r)), true));
                     oracle.entry(cid).or_default().insert(reader(r));
                 }
             }
         }
-        {  cold_raw.push(((cell(99, 1), reader(0)), false)) }
+        cold_raw.push(((cell(99, 1), reader(0)), false));
         cold_raw.sort_unstable_by_key(|&(k, _)| k);
-        let cold_edits = ReaderEdits::from_sorted_flat(cold_raw, alloc);
+        let cold_edits = ReaderEdits::from_sorted_flat(cold_raw);
         csr.apply_edits(&cold_edits);
 
-        let check_eq = |csr: &Readers<'_>, oracle: &StdMap<CellId, StdSet<Name>>| {
+        let check_eq = |csr: &Readers, oracle: &StdMap<CellId, StdSet<Name>>| {
             assert!(matches!(&csr.ends, IndexVec::U32(_)));
             assert!(matches!(&csr.slots, IndexVec::U32(_)));
             assert_eq!(csr.len(), oracle.len());
@@ -4547,27 +4786,27 @@ use super::{
         check_eq(&csr, &oracle);
 
         // Step 2: incremental two-way merge adding new cells, adding/removing readers, and emptying a cell.
-        let mut inc_raw = guarded_column(0, alloc.local());
+        let mut inc_raw = Vec::with_capacity(0);
         let c0 = cell(0, 0);
         for &r in oracle[&c0].iter() {
-            {  inc_raw.push(((c0, r), false)) }
+            inc_raw.push(((c0, r), false))
         }
         oracle.remove(&c0);
 
         let c2 = cell(2, 2);
-        {  inc_raw.push(((c2, reader(0)), false)) }
-        {  inc_raw.push(((c2, reader(10)), true)) }
+        inc_raw.push(((c2, reader(0)), false));
+        inc_raw.push(((c2, reader(10)), true));
         oracle.entry(c2).or_default().remove(&reader(0));
         oracle.entry(c2).or_default().insert(reader(10));
 
         let c_new = cell(50, 7);
-        {  inc_raw.push(((c_new, reader(3)), true)) }
-        {  inc_raw.push(((c_new, reader(1)), true)) }
+        inc_raw.push(((c_new, reader(3)), true));
+        inc_raw.push(((c_new, reader(1)), true));
         oracle.entry(c_new).or_default().insert(reader(3));
         oracle.entry(c_new).or_default().insert(reader(1));
 
         inc_raw.sort_unstable_by_key(|&(k, _)| k);
-        let inc = ReaderEdits::from_sorted_flat(inc_raw, alloc);
+        let inc = ReaderEdits::from_sorted_flat(inc_raw);
         csr.apply_edits(&inc);
         check_eq(&csr, &oracle);
 
@@ -4586,13 +4825,12 @@ use super::{
             }
         }
         pairs.reverse();
-        let rebuilt = Readers::from_pairs(pairs, alloc);
+        let rebuilt = Readers::from_pairs(pairs);
         assert_eq!(rebuilt, csr);
     }
 
     #[test]
     fn cold_finish_fast_path_settles_with_zero_owed_cells_and_handles_same_stage_waves() {
-        let alloc = blaze_own::testing::heap().shared();
         let tools = Tools([Tool(ContentId::of("cold finish test tool", b"v1")); key::KINDS]);
         let file = Name::new(Kind::FileItems, ContentId::of("cold finish file", b"f0"));
         let producer = Name::new(Kind::Signature, ContentId::of("cold finish prod", b"p0"));
@@ -4604,10 +4842,16 @@ use super::{
             Planned { name: consumer, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]), file },
         ];
         let files = [(file, &plan[..])];
-        let mut engine = Engine::new_in(tools, Answer::new_in(alloc), &Edit { files: &files }, Everything, Plant::None, alloc)
-            .require("cold engine init");
+        let mut engine = Engine::new_in(
+            tools,
+            Answer::new_in(),
+            &Edit { files: &files },
+            Everything,
+            Plant::None,
+        )
+        .require("cold engine init");
         assert!(!engine.has_prior_rows, "empty Answer must mark has_prior_rows = false");
-        let mut buf = [Buffer::new_in(alloc)];
+        let mut buf = [Buffer::new_in()];
         assert_eq!(engine.next_phase().require("heads phase"), Some(Phase::new(Stage::Heads, 0)));
         let task_p = engine.tasks()[0];
         let mut defines = Vec::new();
@@ -4644,8 +4888,14 @@ use super::{
             Planned { name: consumer, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]), file },
         ];
         let files_v2 = [(file, &plan_v2[..])];
-        let mut inc = Engine::new_in(tools, finished.answer, &Edit { files: &files_v2 }, Everything, Plant::None, alloc)
-            .require("inc engine init");
+        let mut inc = Engine::new_in(
+            tools,
+            finished.answer,
+            &Edit { files: &files_v2 },
+            Everything,
+            Plant::None,
+        )
+        .require("inc engine init");
         assert!(inc.has_prior_rows, "non-empty Answer must mark has_prior_rows = true");
         assert_eq!(inc.next_phase().require("inc heads"), Some(Phase::new(Stage::Heads, 0)));
         let task_p2 = inc.tasks()[0];
@@ -4674,7 +4924,6 @@ use super::{
 
     #[test]
     fn buffer_cell_masks_wakes_only_intersecting_bloom_readers_and_settles_cleanly() {
-        let alloc = blaze_own::testing::heap().shared();
         let tools = Tools([Tool(ContentId::of("bloom wake test tool", b"v1")); key::KINDS]);
         let file = Name::new(Kind::FileItems, ContentId::of("bloom wake file", b"f0"));
         let producer = Name::new(Kind::CrateScope, ContentId::of("bloom wake prod", b"p0"));
@@ -4696,8 +4945,15 @@ use super::{
             Planned { name: no_bloom_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([5; 32]), file },
         ];
         let files_v1 = [(file, &plan_v1[..])];
-        let mut e1 = Engine::new_in(tools, Answer::new_in(alloc), &Edit { files: &files_v1 }, Everything, Plant::None, alloc).require("e1");
-        let mut buf = [Buffer::new_in(alloc)];
+        let mut e1 = Engine::new_in(
+            tools,
+            Answer::new_in(),
+            &Edit { files: &files_v1 },
+            Everything,
+            Plant::None,
+        )
+        .require("e1");
+        let mut buf = [Buffer::new_in()];
         assert_eq!(e1.next_phase().require("names"), Some(Phase::new(Stage::Names, 0)));
         let tp = e1.tasks()[0];
         let mut defs = Vec::new();
@@ -4731,7 +4987,9 @@ use super::{
             Planned { name: no_bloom_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([5; 32]), file },
         ];
         let files_v2 = [(file, &plan_v2[..])];
-        let mut e2 = Engine::new_in(tools, fin1.answer, &Edit { files: &files_v2 }, Everything, Plant::None, alloc).require("e2");
+        let mut e2 =
+            Engine::new_in(tools, fin1.answer, &Edit { files: &files_v2 }, Everything, Plant::None)
+                .require("e2");
         assert_eq!(e2.next_phase().require("names v2"), Some(Phase::new(Stage::Names, 0)));
         let tp2 = e2.tasks()[0];
         let mut defs2 = Vec::new();
@@ -4765,7 +5023,9 @@ use super::{
             Planned { name: no_bloom_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([5; 32]), file },
         ];
         let files_v3 = [(file, &plan_v3[..])];
-        let mut e3 = Engine::new_in(tools, fin2.answer, &Edit { files: &files_v3 }, Everything, Plant::None, alloc).require("e3");
+        let mut e3 =
+            Engine::new_in(tools, fin2.answer, &Edit { files: &files_v3 }, Everything, Plant::None)
+                .require("e3");
         assert_eq!(e3.next_phase().require("names v3"), Some(Phase::new(Stage::Names, 0)));
         let tp3 = e3.tasks()[0];
         let mut defs3 = Vec::new();
@@ -4779,7 +5039,6 @@ use super::{
     #[test]
     fn retirement_resolves_shared_readers_once_at_both_scales() {
         fn check(n: u32) -> Result<(), EngineError> {
-            let alloc = blaze_own::testing::heap().shared();
             let tools = Tools([Tool(ContentId([7; 32])); key::KINDS]);
             let removed = Name::new(Kind::FileItems, ContentId([1; 32]));
             let kept = Name::new(Kind::FileItems, ContentId([2; 32]));
@@ -4795,25 +5054,32 @@ use super::{
             let miss = reader(4);
             let output = CellId { of: shared, cell: Cell([9; 16]) };
             let later = CellId { of: shared, cell: Cell([10; 16]) };
-            let mut prior = Answer::new_in(alloc);
+            let mut prior = Answer::new_in();
             prior.serial = Gen(1);
-            let mut add = |name: Name, file: Name, phase: Phase, defines: &[(Cell, ContentId)], reads: &[(CellId, ContentId)]| -> Result<(), EngineError> {
+            let mut add = |name: Name,
+                           file: Name,
+                           phase: Phase,
+                           defines: &[(Cell, ContentId)],
+                           reads: &[(CellId, ContentId)]|
+             -> Result<(), EngineError> {
                 for &(selector, digest) in defines {
                     prior.cells.insert(CellId { of: name, cell: selector }, (digest, Gen(1)));
                 }
                 prior.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
                 prior.rows.insert(name, Row {
                     key: tools.key(name, &old), phase, file, source: old, out: old, serial: Gen(1),
-                    defines: Vec::from_slice_in(defines, alloc),
-                    reads: Vec::from_slice_in(reads, alloc),
-                    by_cell: by_cell(name, reads, alloc)?,
+                    defines: Vec::from(defines),
+                    reads: Vec::from(reads),
+                    by_cell: by_cell(name, reads)?,
                     findings: 0, inline: false, failed: false,
                 });
                 Ok(())
             };
             // Read order deliberately differs from canonical retirement order.
-            let mut inputs = guarded_column(0, alloc.local());
-            {  inputs.extend((0..n).map(|i| (cell(i, 1), old))); }
+            let mut inputs = Vec::with_capacity(0);
+            {
+                inputs.extend((0..n).map(|i| (cell(i, 1), old)));
+            }
             inputs.sort_unstable_by_key(|&(id, _)| core::cmp::Reverse(id));
             for &(id, digest) in inputs.iter() {
                 add(id.of, removed, names, &[(id.cell, digest)], &[])?;
@@ -4840,13 +5106,17 @@ use super::{
             prior.owed_cells.insert(first, Gen(1));
             prior.owed_cells.insert(agreed, Gen(1));
             prior.owed_cells.insert(debt, Gen(1));
-            prior.readers = Readers::from_rows(&prior.rows, alloc);
+            prior.readers = Readers::from_rows(&prior.rows);
             prior.insert_reader_bloom(output, hit, crate::ModBloom(2));
             prior.insert_reader_bloom(later, hit, crate::ModBloom(1));
             prior.insert_reader_bloom(output, miss, crate::ModBloom(2));
             let files = [(removed, &[][..])];
-            let mut engine: Engine<'_, Everything> = Engine::with_index_in(
-                tools, prior, &Edit { files: &files }, Everything, Plant::None, alloc,
+            let mut engine: Engine<Everything> = Engine::with_index_in(
+                tools,
+                prior,
+                &Edit { files: &files },
+                Everything,
+                Plant::None,
             )?;
             assert_eq!(engine.report.retired, n);
             assert_eq!(engine.retire_probes, 2);
@@ -4867,12 +5137,19 @@ use super::{
 
             // Both are masked on output. The later cell wakes hit, whose cause
             // must still be the first changed read in observation order.
-            let mut buffers = [Buffer::new_in(alloc)];
-            buffers[0].push(Done {
-                name: shared, key: tools.key(shared, &old), out: new,
-                defines: Vec::from_slice_in(&[(output.cell, new), (later.cell, new)], alloc),
-                reads: Vec::new(), findings: 0, failed: false,
-            }, Stands::ByReads);
+            let mut buffers = [Buffer::new_in()];
+            buffers[0].push(
+                Done {
+                    name: shared,
+                    key: tools.key(shared, &old),
+                    out: new,
+                    defines: Vec::from(&[(output.cell, new), (later.cell, new)]),
+                    reads: Vec::new(),
+                    findings: 0,
+                    failed: false,
+                },
+                Stands::ByReads,
+            );
             buffers[0].cell_masks.push((output, 1));
             buffers[0].cell_masks.push((later, 1));
             engine.merge(&mut buffers)?;
@@ -4883,7 +5160,7 @@ use super::{
             buffers[0].push(Done {
                 name: hit, key: tools.key(hit, &old), out: new,
                 defines: Vec::new(),
-                reads: Vec::from_slice_in(&[(output, new), (later, new)], alloc),
+                reads: Vec::from(&[(output, new), (later, new)]),
                 findings: 0, failed: false,
             }, Stands::ByReads);
             engine.merge(&mut buffers)?;
@@ -4910,7 +5187,6 @@ use super::{
     /// waking any surviving live reader that depended on a retired cell.
     #[test]
     fn bulk_retire_skips_doomed_reader_saw_calls_and_wakes_only_surviving_readers() {
-        let alloc = blaze_own::testing::heap().shared();
         let tools = Tools([Tool(ContentId([0x33; 32])); key::KINDS]);
         let make_id = |tag: u8, n: u32| -> ContentId {
             let mut b = [0u8; 32];
@@ -4928,9 +5204,9 @@ use super::{
         let phase_names = Phase::new(Stage::Names, 0);
         let phase_bodies = Phase::new(Stage::Bodies, 0);
 
-        let mut prior = Answer::new_in(alloc);
+        let mut prior = Answer::new_in();
         prior.serial = Gen(1);
-        let mut reader_pairs = guarded_column(0, alloc.local());
+        let mut reader_pairs = Vec::with_capacity(0);
         let hub_out = make_id(9, 0);
         let hub_src = make_id(8, 0);
         let mut hub_defs = Vec::new();
@@ -4957,12 +5233,14 @@ use super::{
         hub_members.push(hub_name);
         prior.by_file.insert(hub_file, hub_members);
 
-        let mut edit_files = guarded_column::<(Name, &[Planned])>(100, alloc.local());
-        {  edit_files.push((hub_file, &[])) }
+        let mut edit_files = Vec::<(Name, &[Planned])>::with_capacity(100);
+        {
+            edit_files.push((hub_file, &[]))
+        }
         let mut prev_chain: Option<(CellId, ContentId)> = None;
         for f in 1u32..100 {
             let file = Name::new(Kind::FileItems, make_id(1, f));
-            {  edit_files.push((file, &[])) }
+            edit_files.push((file, &[]));
             let mut members = Vec::with_capacity(10);
             for k in 0u32..10 {
                 let idx = (f - 1) * 10 + k + 1;
@@ -4981,12 +5259,12 @@ use super::{
                 prior.cells.insert(own_cid, (out, Gen(1)));
                 let mut reads = Vec::with_capacity(2);
                 reads.push((hub_cid, hub_out));
-                {  reader_pairs.push((hub_cid, name)) }
+                reader_pairs.push((hub_cid, name));
                 if let Some((prev_cid, prev_out)) = prev_chain {
                     reads.push((prev_cid, prev_out));
-                    {  reader_pairs.push((prev_cid, name)) }
+                    reader_pairs.push((prev_cid, name))
                 }
-                let bc = by_cell(name, &reads, alloc).require("by_cell");
+                let bc = by_cell(name, &reads).require("by_cell");
                 prev_chain = Some((own_cid, out));
                 prior.rows.insert(
                     name,
@@ -5017,8 +5295,10 @@ use super::{
         let grown_out = make_id(9, 7_777);
         let mut grown_reads = Vec::with_capacity(1);
         grown_reads.push((hub_cid, hub_out));
-        let grown_bc = by_cell(grown_child, &grown_reads, alloc).require("grown by_cell");
-        {  reader_pairs.push((hub_cid, grown_child)) }
+        let grown_bc = by_cell(grown_child, &grown_reads).require("grown by_cell");
+        {
+            reader_pairs.push((hub_cid, grown_child))
+        }
         prior.rows.insert(
             grown_child,
             Row {
@@ -5063,7 +5343,7 @@ use super::{
         let mut surv_members = Vec::new();
         surv_members.push(survivor_name);
         prior.by_file.insert(survivor_file, surv_members);
-        prior.readers = Readers::from_cap_pairs(&mut reader_pairs, alloc);
+        prior.readers = Readers::from_cap_pairs(&mut reader_pairs);
         drop(reader_pairs);
 
         // Retire all 100 files (991 direct + 1 recursively grown = 992 rows) at once while
@@ -5074,7 +5354,7 @@ use super::{
             &Edit { files: &edit_files },
             Everything,
             Plant::None,
-            alloc,
+
         )
         .require("bulk retire engine");
         assert_eq!(eng.next_phase().require("no phases needed"), None);
@@ -5089,7 +5369,7 @@ use super::{
         assert!(fin.answer.rows.contains_key(&survivor_name), "surviving row stays intact");
 
         // Twin check: a surviving reader of the retired hub cell MUST still wake and run.
-        let mut prior2 = Answer::new_in(alloc);
+        let mut prior2 = Answer::new_in();
         prior2.serial = Gen(1);
         let mut defs2 = Vec::new();
         defs2.push((hub_cell, hub_out));
@@ -5139,7 +5419,7 @@ use super::{
         let mut surv_m2 = Vec::new();
         surv_m2.push(survivor_name);
         prior2.by_file.insert(survivor_file, surv_m2);
-        prior2.readers = Readers::from_sorted_pairs(&[(hub_cid, survivor_name)], alloc);
+        prior2.readers = Readers::from_sorted_pairs(&[(hub_cid, survivor_name)]);
 
         let retire_hub = [(hub_file, &[][..])];
         let mut eng2 = Engine::new_in(
@@ -5148,7 +5428,7 @@ use super::{
             &Edit { files: &retire_hub },
             Everything,
             Plant::None,
-            alloc,
+
         )
         .require("retire hub with live survivor");
         assert_eq!(eng2.next_phase().require("survivor wakes"), Some(phase_bodies));

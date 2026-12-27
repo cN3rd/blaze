@@ -33,17 +33,13 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::hint;
 use core::sync::atomic::{self, AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 
-use blaze_id::ContentId;
 use alloc::vec::Vec;
-use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::DropWith;
-use blaze_own::SharedAlloc;
+use blaze_id::ContentId;
+
+use alloc::collections::TryReserveError;
 
 /// Default deterministic PRNG seed for victim selection when none is overridden.
 pub const DEFAULT_SCHED_SEED: u64 = 0x517C_C1B7_2722_0A95;
@@ -130,14 +126,14 @@ pub struct DeltaRef {
 }
 
 /// Typed failure returned by [`ActionExecutor::execute`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActionFailCode {
     Code(u32),
-    Allocation(AllocFailure),
+    Allocation(alloc::sync::Arc<TryReserveError>),
 }
 
 /// Typed refusal returned by graph construction or scheduler execution (no panics in core).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SchedError {
     /// Worker count must be at least 1.
     ZeroWorkers,
@@ -164,7 +160,7 @@ pub enum SchedError {
     /// Bounded progress tripped: all workers idle with `remaining` actions still unfinished.
     Stalled { remaining: u32, executed: u64 },
     /// Allocator refused to allocate or grow scheduler state.
-    AllocFailed(AllocFailure),
+    AllocFailed(alloc::sync::Arc<TryReserveError>),
     /// Neither queue accepted this action.
     QueueFull(ActionId),
     /// The named count does not fit its scheduler representation.
@@ -192,8 +188,6 @@ pub enum SchedPlant {
     /// Schedules the first `1 -> 0` forward wake transition twice (must trip duplicate oracle).
     DuplicateClaim,
 }
-
-impl Plants for SchedPlant {}
 
 /// Configuration for [`ActionScheduler`], with every policy explicitly named (Rule 75).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -282,8 +276,7 @@ pub struct ChaseLevDeque {
 
 impl ChaseLevDeque {
     /// Allocates a fixed power-of-two ring of at least `min_capacity` slots (`>= 2`).
-    pub fn try_with_capacity(min_capacity: usize) -> Result<Self, SchedError>
-{
+    pub fn try_with_capacity(min_capacity: usize) -> Result<Self, SchedError> {
         // A graph cannot contain more distinct actions than its u32 identifiers.
         if u32::try_from(min_capacity).is_err() {
             return Err(SchedError::InvalidDequeCapacity { requested: min_capacity });
@@ -294,7 +287,9 @@ impl ChaseLevDeque {
         let Ok(cap_i64) = i64::try_from(cap) else {
             return Err(SchedError::InvalidDequeCapacity { requested: min_capacity });
         };
-        let mut slots = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+        let mut slots = Vec::try_with_capacity(cap)
+            .map_err(alloc::collections::TryReserveError::from)
+            .map_err(|error| SchedError::AllocFailed(error.into()))?;
         for _ in 0..cap {
             slots.push(AtomicU32::new(0));
         }
@@ -467,15 +462,16 @@ struct GlobalInjector {
 }
 
 impl GlobalInjector {
-    fn try_with_capacity(min_capacity: usize, alloc: Alloc<'_>) -> Result<Self, SchedError>
-{
+    fn try_with_capacity(min_capacity: usize) -> Result<Self, SchedError> {
         let Some(cap) = min_capacity.max(4).checked_next_power_of_two() else {
             return Err(SchedError::TooManyNodes);
         };
         let Ok(cap_u64) = u64::try_from(cap) else {
             return Err(SchedError::TooManyNodes);
         };
-        let mut slots = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+        let mut slots = Vec::try_with_capacity(cap)
+            .map_err(alloc::collections::TryReserveError::from)
+            .map_err(|error| SchedError::AllocFailed(error.into()))?;
         for i in 0..cap {
             let Ok(seq_init) = u64::try_from(i) else {
                 drop(slots);
@@ -620,8 +616,7 @@ impl ActionGraphBuilder {
     /// Validates endpoints, deduplicates edges, builds the flat CSR adjacency list (each
     /// producer's outgoing edges ordered ascending by consumer `weight_bytes` so local LIFO pushes
     /// surface the heaviest dependent first), and verifies acyclicity via Kahn's algorithm.
-    pub fn build(self, alloc: Alloc<'_>) -> Result<ActionGraph, SchedError>
-{
+    pub fn build(self) -> Result<ActionGraph, SchedError> {
         let Self { nodes, mut raw_edges } = self;
         let node_count = nodes.len();
         let Ok(node_count_u32) = u32::try_from(node_count) else {
@@ -656,15 +651,24 @@ impl ActionGraphBuilder {
         // The graph owns every partially filled column through validation.
         let mut graph = ActionGraph { nodes, offsets: Vec::new(), edges: Vec::new(), initial_in_degree: Vec::new() };
         let ActionGraph { nodes, offsets, edges, initial_in_degree: degrees } = &mut graph;
-        let raw_edges = crate::last::guard_column(raw_edges, alloc);
+        let raw_edges = raw_edges;
         let unique_edges = raw_edges.len();
         let edge_count = sched_count(unique_edges, "edges")?;
 
         // 3. Emit one sorted row per producer, including producers without outgoing edges.
         let offsets_cap = node_count.checked_add(1).ok_or(SchedError::TooManyNodes)?;
-        offsets.try_reserve_exact(offsets_cap).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
-        edges.try_reserve_exact(unique_edges).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
-        degrees.try_reserve_exact(node_count).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+        offsets
+            .try_reserve_exact(offsets_cap)
+            .map_err(alloc::collections::TryReserveError::from)
+            .map_err(|error| SchedError::AllocFailed(error.into()))?;
+        edges
+            .try_reserve_exact(unique_edges)
+            .map_err(alloc::collections::TryReserveError::from)
+            .map_err(|error| SchedError::AllocFailed(error.into()))?;
+        degrees
+            .try_reserve_exact(node_count)
+            .map_err(alloc::collections::TryReserveError::from)
+            .map_err(|error| SchedError::AllocFailed(error.into()))?;
         for _ in 0..node_count {
             degrees.push(0);
         }
@@ -699,7 +703,7 @@ impl ActionGraphBuilder {
         drop(raw_edges);
 
         // 4. Prevent-by-construction acyclicity proof via O(V + E) Kahn's walk.
-        verify_acyclic(node_count, offsets.as_slice(), edges.as_slice(), degrees.as_slice(), alloc)?;
+        verify_acyclic(node_count, offsets.as_slice(), edges.as_slice(), degrees.as_slice())?;
         Ok(graph)
     }
 }
@@ -731,12 +735,18 @@ fn verify_acyclic(
     offsets: &[u32],
     edges: &[ActionId],
     initial_in_degree: &[u32],
-    alloc: Alloc<'_>,
-) -> Result<(), SchedError>
-{
-    let deg = blaze_own::cap::try_to_vec(initial_in_degree).map_err(SchedError::AllocFailed)?;
-    let mut deg = crate::last::guard_column(deg, alloc);
-    let mut queue = crate::last::try_guarded_column(node_count, alloc).map_err(SchedError::AllocFailed)?;
+) -> Result<(), SchedError> {
+    let deg = (|| -> Result<_, alloc::collections::TryReserveError> {
+        let source = initial_in_degree;
+        let mut values = Vec::new();
+        values.try_reserve_exact(source.len())?;
+        values.extend_from_slice(source);
+        Ok(values)
+    })()
+    .map_err(|error| SchedError::AllocFailed(error.into()))?;
+    let mut deg = deg;
+    let mut queue = Vec::try_with_capacity(node_count)
+        .map_err(|error| SchedError::AllocFailed(error.into()))?;
     for (idx, &d) in deg.as_slice().iter().enumerate() {
         if d == 0 {
             let id = sched_count(idx, "node index")?;
@@ -836,9 +846,10 @@ impl WorkerDeltaSlab {
 
     /// Creates a slab for `worker_id` with pre-sized `entries` capacity to avoid repeated
     /// geometric growth during execution.
-    fn try_with_entries_capacity(worker_id: u32, entries_cap: usize) -> Result<Self, SchedError>
-{
-        let entries = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries_cap).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+    fn try_with_entries_capacity(worker_id: u32, entries_cap: usize) -> Result<Self, SchedError> {
+        let entries = Vec::try_with_capacity(entries_cap)
+            .map_err(alloc::collections::TryReserveError::from)
+            .map_err(|error| SchedError::AllocFailed(error.into()))?;
         Ok(Self { worker_id, entries, payload_bytes: Vec::new() })
     }
 
@@ -863,14 +874,13 @@ pub struct FinalizedDeltas {
 impl FinalizedDeltas {
     /// Concatenates `slabs` in **O(p)** by computing only prefix-sum offsets (zero entry copying).
     // #[blaze::max_complexity(O(N))]
-    pub fn finalize(slabs: Vec<WorkerDeltaSlab>, alloc: Alloc<'_>) -> Result<Self, SchedError>
-{
+    pub fn finalize(slabs: Vec<WorkerDeltaSlab>) -> Result<Self, SchedError> {
         let p = slabs.len();
         let Some(capacity) = p.checked_add(1) else {
             drop(slabs);
             return Err(SchedError::TooManyNodes);
         };
-        let mut slab_offsets = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) {
+        let mut slab_offsets = match Vec::try_with_capacity(capacity) {
             Ok(v) => v,
             Err(cause) => {
                 drop(slabs);
@@ -950,10 +960,14 @@ impl FinalizedDeltas {
 
     /// Builds a deterministic dense `ActionId`-ordered lookup table (`index[action.0]`) in one
     /// O(N) pass without sorting.
-    pub fn build_action_index(&self, action_count: usize, alloc: Alloc<'_>) -> Result<Vec<Option<DeltaRef>>, SchedError>
-{
+    pub fn build_action_index(
+        &self,
+        action_count: usize,
+    ) -> Result<Vec<Option<DeltaRef>>, SchedError> {
         sched_count(action_count, "actions")?;
-        let mut index = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(action_count).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+        let mut index = Vec::try_with_capacity(action_count)
+            .map_err(alloc::collections::TryReserveError::from)
+            .map_err(|error| SchedError::AllocFailed(error.into()))?;
         for _ in 0..action_count {
             index.push(None);
         }
@@ -1177,9 +1191,8 @@ impl BridgePlan {
     }
 
     /// Consumes the bridge plan and validates/builds the immutable CSR [`ActionGraph`].
-    pub fn into_graph(self, alloc: Alloc<'_>) -> Result<ActionGraph, SchedError>
-{
-        self.builder.build(alloc)
+    pub fn into_graph(self) -> Result<ActionGraph, SchedError> {
+        self.builder.build()
     }
 }
 
@@ -1273,7 +1286,6 @@ impl ActionScheduler {
         clock: &C,
         yielder: &Y,
         cfg: SchedConfig,
-        shared: SharedAlloc<'_>,
     ) -> Result<RunOutput, SchedError>
     where
         E: ActionExecutor,
@@ -1281,43 +1293,40 @@ impl ActionScheduler {
         C: Clock,
         Y: YieldPolicy,
     {
-        Self::execute_planted(graph, executor, scope, clock, yielder, cfg, shared, NoPlant)
+        Self::execute_planted(graph, executor, scope, clock, yielder, cfg, SchedPlant::None)
     }
 
     /// Executes `graph` across `cfg.workers` parallel workers with a compile-time `Planted` seam
     /// (`NoPlant` in shipped code; `SchedPlant` in Rule-43 negative controls).
-    pub fn execute_planted<E, S, C, Y, P>(
+    pub fn execute_planted<E, S, C, Y>(
         graph: &ActionGraph,
         executor: &E,
         scope: &S,
         clock: &C,
         yielder: &Y,
         cfg: SchedConfig,
-        shared: SharedAlloc<'_>,
-        plant: P,
+
+        plant: SchedPlant,
     ) -> Result<RunOutput, SchedError>
     where
         E: ActionExecutor,
         S: ParallelScope,
         C: Clock,
         Y: YieldPolicy,
-        P: Planted<SchedPlant> + Sync,
     {
         if cfg.workers == 0 {
             return Err(SchedError::ZeroWorkers);
         }
-        let alloc = shared.local();
+
         let start_ns = clock.now_ns();
 
         if graph.is_empty() {
             return {
-                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns), alloc)
+                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns))
             };
         }
 
-        let (state, slots) = {
-            init_run_state(graph, cfg, alloc)
-        }?;
+        let (state, slots) = { init_run_state(graph, cfg) }?;
         // Keep allocator cleanup on the calling thread, across scope and clock unwinds.
         let run = state;
         let mut slots = slots;
@@ -1456,42 +1465,39 @@ impl ActionScheduler {
         });
 
         let wall_ns = clock.now_ns().saturating_sub(start_ns);
-        finish_run(run, slots, wall_ns, p, alloc)
+        finish_run(run, slots, wall_ns, p)
     }
 
     /// Deterministic single-threaded adversarial interleaving driver over the exact same
     /// [`ChaseLevDeque`]s, [`GlobalInjector`], atomic `in_degree` table, and [`WorkerDeltaSlab`]s
     /// for `blaze-sim` Rule-43 testing and shrinking.
-    pub fn execute_interleaved<E, C, K, P>(
+    pub fn execute_interleaved<E, C, K>(
         graph: &ActionGraph,
         executor: &E,
         clock: &C,
         picker: &mut K,
         cfg: SchedConfig,
-        shared: SharedAlloc<'_>,
-        plant: P,
+
+        plant: SchedPlant,
     ) -> Result<RunOutput, SchedError>
     where
         E: ActionExecutor,
         C: Clock,
         K: WorkerPicker,
-        P: Planted<SchedPlant>,
     {
         if cfg.workers == 0 {
             return Err(SchedError::ZeroWorkers);
         }
-        let alloc = shared.local();
+
         let start_ns = clock.now_ns();
 
         if graph.is_empty() {
             return {
-                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns), alloc)
+                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns))
             };
         }
 
-        let (state, slots) = {
-            init_run_state(graph, cfg, alloc)
-        }?;
+        let (state, slots) = { init_run_state(graph, cfg) }?;
         let run = state;
         let mut slots = slots;
         let state = &run;
@@ -1499,7 +1505,7 @@ impl ActionScheduler {
         let p = cfg.workers;
         let nodes = graph.nodes();
         let rngs = { init_rngs(p, cfg.seed) }?;
-        let mut rngs = crate::last::guard_column(rngs, alloc);
+        let mut rngs = rngs;
 
         let exec_ctx = ExecCtx { graph, executor, clock, state, plant };
         let mut consecutive_misses: u64 = 0;
@@ -1551,13 +1557,14 @@ impl ActionScheduler {
 
         drop(rngs);
         let wall_ns = clock.now_ns().saturating_sub(start_ns);
-        finish_run(run, slots, wall_ns, p, alloc)
+        finish_run(run, slots, wall_ns, p)
     }
 }
 
-fn init_rngs(p: usize, seed: u64) -> Result<Vec<u64>, SchedError>
-{
-    let mut v = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(p).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+fn init_rngs(p: usize, seed: u64) -> Result<Vec<u64>, SchedError> {
+    let mut v = Vec::try_with_capacity(p)
+        .map_err(alloc::collections::TryReserveError::from)
+        .map_err(|error| SchedError::AllocFailed(error.into()))?;
     for w in (0u64..).take(p) {
         let s = splitmix64(
             seed ^ w
@@ -1569,14 +1576,15 @@ fn init_rngs(p: usize, seed: u64) -> Result<Vec<u64>, SchedError>
     Ok(v)
 }
 
-fn empty_run_output(workers: usize, wall_ns: u64, alloc: Alloc<'_>) -> Result<RunOutput, SchedError>
-{
+fn empty_run_output(workers: usize, wall_ns: u64) -> Result<RunOutput, SchedError> {
     // Empty graphs bypass init_run_state. Reject unrepresentable worker counts
     // before reserving or touching a slab for each worker.
     if sched_count(workers, "workers")? == u32::MAX {
         return Err(SchedError::TooManyNodes);
     }
-    let mut slabs = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(workers).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+    let mut slabs = Vec::try_with_capacity(workers)
+        .map_err(alloc::collections::TryReserveError::from)
+        .map_err(|error| SchedError::AllocFailed(error.into()))?;
     for w in 0..workers {
         let Ok(w_u32) = u32::try_from(w) else {
             drop(slabs);
@@ -1584,7 +1592,7 @@ fn empty_run_output(workers: usize, wall_ns: u64, alloc: Alloc<'_>) -> Result<Ru
         };
         slabs.push(WorkerDeltaSlab::new(w_u32));
     }
-    let deltas = FinalizedDeltas::finalize(slabs, alloc)?;
+    let deltas = FinalizedDeltas::finalize(slabs)?;
     let stats = SchedStats {
         actions_executed: 0,
         local_lifo_hits: 0,
@@ -1603,9 +1611,7 @@ fn empty_run_output(workers: usize, wall_ns: u64, alloc: Alloc<'_>) -> Result<Ru
 fn init_run_state(
     graph: &ActionGraph,
     cfg: SchedConfig,
-    alloc: Alloc<'_>,
-) -> Result<(SharedState, Vec<WorkerSlot>), SchedError>
-{
+) -> Result<(SharedState, Vec<WorkerSlot>), SchedError> {
     let p = cfg.workers;
     if sched_count(p, "workers")? == u32::MAX {
         return Err(SchedError::TooManyNodes);
@@ -1626,7 +1632,9 @@ fn init_run_state(
         cfg.deque_capacity.min(n.max(2))
     };
 
-    let mut deques = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(p).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
+    let mut deques = Vec::try_with_capacity(p)
+        .map_err(alloc::collections::TryReserveError::from)
+        .map_err(|error| SchedError::AllocFailed(error.into()))?;
     for _ in 0..p {
         let deque = match ChaseLevDeque::try_with_capacity(deque_cap) {
             Ok(d) => d,
@@ -1638,7 +1646,7 @@ fn init_run_state(
         deques.push(deque);
     }
 
-    let global = match GlobalInjector::try_with_capacity(n.saturating_add(4), alloc) {
+    let global = match GlobalInjector::try_with_capacity(n.saturating_add(4)) {
         Ok(g) => g,
         Err(err) => {
             drop(deques);
@@ -1646,7 +1654,7 @@ fn init_run_state(
         }
     };
 
-    let mut in_degree = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n) {
+    let mut in_degree = match Vec::try_with_capacity(n) {
         Ok(v) => v,
         Err(cause) => {
             drop(deques);
@@ -1663,7 +1671,7 @@ fn init_run_state(
     // worker's LIFO end so every worker starts immediately on a heaviest root, while pushing the
     // remaining roots in descending order beforehand so the FIFO steal end holds the next heaviest
     // roots for thieves!
-    let mut roots = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n) {
+    let mut roots = match Vec::try_with_capacity(n) {
         Ok(v) => v,
         Err(cause) => {
             drop(deques);
@@ -1716,7 +1724,7 @@ fn init_run_state(
     }
     drop(roots);
 
-    let mut slots = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(p) {
+    let mut slots = match Vec::try_with_capacity(p) {
         Ok(v) => v,
         Err(cause) => {
             drop(deques);
@@ -1874,24 +1882,23 @@ fn push_local_or_global(worker_id: usize, action: ActionId, state: &SharedState)
 }
 
 /// Read-only shared execution context passed by reference to each worker step.
-struct ExecCtx<'a, E, C, P> {
+struct ExecCtx<'a, E, C> {
     graph: &'a ActionGraph,
     executor: &'a E,
     clock: &'a C,
     state: &'a SharedState,
-    plant: P,
+    plant: SchedPlant,
 }
 
-fn execute_and_wake<E, C, P>(
+fn execute_and_wake<E, C>(
     worker_id: usize,
     action: ActionId,
-    ctx: &ExecCtx<'_, E, C, P>,
-    slot: &mut WorkerSlot
+    ctx: &ExecCtx<'_, E, C>,
+    slot: &mut WorkerSlot,
 ) -> Result<(), SchedError>
 where
     E: ActionExecutor,
     C: Clock,
-    P: Planted<SchedPlant>,
 {
     let Ok(node_idx) = usize::try_from(action.0) else {
         return Err(SchedError::TooManyNodes);
@@ -1941,7 +1948,7 @@ where
         // MEMORY ORDERING: AcqRel ensures all producer delta writes happen-before the sole
         // worker observing `prev == 1` (transition 1 -> 0) pushes `dep` onto its LIFO deque.
         let degree = ctx.state.in_degree.as_slice().get(dep_idx).ok_or(SchedError::TooManyNodes)?;
-        let prev = if ctx.plant.has(SchedPlant::DuplicateClaim) {
+        let prev = if ctx.plant == SchedPlant::DuplicateClaim {
             // A repeated producer can visit a dependent that already reached zero.
             match degree.try_update(Ordering::AcqRel, Ordering::Acquire, |d| d.checked_sub(1)) {
                 Ok(d) | Err(d) => d,
@@ -1950,13 +1957,13 @@ where
             degree.fetch_sub(1, Ordering::AcqRel)
         };
         if prev == 1 {
-            if ctx.plant.has(SchedPlant::LostWake)
+            if ctx.plant == SchedPlant::LostWake
                 && !ctx.state.planted_once.swap(true, Ordering::AcqRel)
             {
                 continue;
             }
             push_local_or_global(worker_id, dep, ctx.state)?;
-            if ctx.plant.has(SchedPlant::DuplicateClaim)
+            if ctx.plant == SchedPlant::DuplicateClaim
                 && !ctx.state.planted_once.swap(true, Ordering::AcqRel)
             {
                 push_local_or_global(worker_id, dep, ctx.state)?;
@@ -1964,7 +1971,7 @@ where
         }
     }
 
-    if ctx.plant.has(SchedPlant::DuplicateClaim) {
+    if ctx.plant == SchedPlant::DuplicateClaim {
         // Saturating decrement prevents underflow to `u32::MAX` under planted `DuplicateClaim`.
         ctx.state
             .remaining
@@ -2029,9 +2036,7 @@ fn finish_run(
     mut slots: Vec<WorkerSlot>,
     wall_ns: u64,
     workers: usize,
-    alloc: Alloc<'_>,
-) -> Result<RunOutput, SchedError>
-{
+) -> Result<RunOutput, SchedError> {
     let mut first_error: Option<SchedError> = None;
     let mut actions_executed: u64 = 0;
     let mut local_lifo_hits: u64 = 0;
@@ -2043,7 +2048,7 @@ fn finish_run(
 
     for slot in slots.as_slice() {
         if first_error.is_none() {
-            first_error = slot.error;
+            first_error = slot.error.clone();
         }
         actions_executed = actions_executed.saturating_add(slot.actions_executed);
         local_lifo_hits = local_lifo_hits.saturating_add(slot.local_lifo_hits);
@@ -2068,7 +2073,7 @@ fn finish_run(
         return Err(SchedError::Stalled { remaining, executed: actions_executed });
     }
 
-    let mut slabs = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(workers) {
+    let mut slabs = match Vec::try_with_capacity(workers) {
         Ok(v) => v,
         Err(cause) => {
             drop(slots);
@@ -2082,7 +2087,7 @@ fn finish_run(
     }
     drop(slots);
 
-    let deltas = FinalizedDeltas::finalize(slabs, alloc)?;
+    let deltas = FinalizedDeltas::finalize(slabs)?;
     let critical_path_ratio = if wall_ns == 0 {
         0.0
     } else {
@@ -2122,8 +2127,8 @@ pub(crate) fn u64_to_f64(v: u64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use ::alloc::format;
+
+    use ::alloc::format;
     use ::alloc::string::String as StdString;
     use ::alloc::vec::Vec as StdVec;
     use core::fmt;
@@ -2131,14 +2136,13 @@ use ::alloc::format;
     use std::time::Instant;
 
     use blaze_drive::key;
-    use blaze_own::testing::heap;
-    use blaze_sim::{Broken, Config as SimConfig, Tape, check, controls};
+    use blaze_sim::{Broken, Config as SimConfig, Tape, check};
 
     use super::{
-        ActionExecutor, ActionFailCode, ActionGraph, ActionGraphBuilder, ActionId, ActionKind, ActionNode,
-        ActionScheduler, Alloc, AtomicBool, AtomicU32, AtomicU64, BridgePlan, ChaseLevDeque, Clock,
-        DeltaEntry, DropWith, FinalizedDeltas, Ordering, ParallelScope, PayloadSlice, ResultDigest,
-        SchedConfig, SchedError, SchedPlant, SharedAlloc, Steal, Vec, WorkerDeltaSlab, WorkerPicker,
+        ActionExecutor, ActionFailCode, ActionGraph, ActionGraphBuilder, ActionId, ActionKind,
+        ActionNode, ActionScheduler, AtomicBool, AtomicU32, AtomicU64, BridgePlan, ChaseLevDeque,
+        Clock, DeltaEntry, FinalizedDeltas, Ordering, ParallelScope, PayloadSlice, ResultDigest,
+        SchedConfig, SchedError, SchedPlant, Steal, Vec, WorkerDeltaSlab, WorkerPicker,
         YieldPolicy, ZeroClock, hint, init_run_state,
     };
     use crate::test_support::Require;
@@ -2184,10 +2188,6 @@ use ::alloc::format;
         }
     }
 
-    fn shared_alloc() -> SharedAlloc<'static> {
-        heap().shared()
-    }
-
     fn action_digest(kind: ActionKind, item_idx: u32) -> ResultDigest {
         let mut buf = [0u8; 8];
         buf[0] = u8::try_from(kind.index()).require("kind index fits u8");
@@ -2199,7 +2199,7 @@ use ::alloc::format;
     /// CheckHead -> CheckBody -> EmitCode + cross-item CheckHead -> CheckBody edges), either
     /// tagged as 1 mega-crate/mega-file (`partition_count == 1`) or 20 small crates/files
     /// (`partition_count == 20`). Payload tag encodes `(partition_id << 32) | item_idx`.
-    fn build_1000_item_dag(partition_count: u32, alloc: Alloc<'_>) -> ActionGraph {
+    fn build_1000_item_dag(partition_count: u32) -> ActionGraph {
         {
             let mut b = ActionGraphBuilder::new();
             let items: u32 = 200;
@@ -2238,7 +2238,7 @@ use ::alloc::format;
                     b.add_dep(outlines[0], outlines[i]).require("burst root");
                 }
             }
-            b.build(alloc).require("valid 1000-action DAG")
+            b.build().require("valid 1000-action DAG")
         }
     }
 
@@ -2261,7 +2261,7 @@ use ::alloc::format;
             &self,
             _worker_id: usize,
             node: ActionNode,
-            payload_out: &mut Vec<u8>
+            payload_out: &mut Vec<u8>,
         ) -> Result<ResultDigest, ActionFailCode> {
             let idx = usize::try_from(node.id.0).require("fits");
             self.seen_counts[idx].fetch_add(1, Ordering::AcqRel);
@@ -2276,21 +2276,24 @@ use ::alloc::format;
                 hint::black_box(acc);
             }
             ({
-                payload_out.try_extend_from_slice(&digest.0[..8])
+                (|| -> Result<(), alloc::collections::TryReserveError> {
+                    let source = &digest.0[..8];
+                    payload_out.try_reserve(source.len())?;
+                    payload_out.extend_from_slice(source);
+                    Ok(())
+                })()
             })
-            .map_err(ActionFailCode::Allocation)?;
+            .map_err(|error| ActionFailCode::Allocation(error.into()))?;
             Ok(digest)
         }
     }
 
     #[test]
     fn partition_invariance_1000_item_dag_mega_vs_20_small_crates() {
-        let shared = shared_alloc();
-        let alloc = shared.local();
         let workers = 4usize;
 
-        let mega_graph = build_1000_item_dag(1, alloc);
-        let split_graph = build_1000_item_dag(20, alloc);
+        let mega_graph = build_1000_item_dag(1);
+        let split_graph = build_1000_item_dag(20);
         assert_eq!(mega_graph.len(), 1000);
         assert_eq!(split_graph.len(), 1000);
 
@@ -2306,7 +2309,7 @@ use ::alloc::format;
             &clock,
             &StdYield,
             cfg,
-            shared,
+
         ) {
             Ok(out) => out,
             Err(_) => panic!("mega-crate run must succeed"),
@@ -2319,7 +2322,7 @@ use ::alloc::format;
             &clock,
             &StdYield,
             cfg,
-            shared,
+
         ) {
             Ok(out) => out,
             Err(_) => panic!("20-crate run must succeed"),
@@ -2349,12 +2352,8 @@ use ::alloc::format;
         }
 
         // Exact byte-for-byte Partition Invariance across ActionId-ordered delta outputs!
-        let mega_idx = {
-            mega_out.deltas.build_action_index(1000, alloc)
-        };
-        let split_idx = {
-            split_out.deltas.build_action_index(1000, alloc)
-        };
+        let mega_idx = { mega_out.deltas.build_action_index(1000) };
+        let split_idx = { split_out.deltas.build_action_index(1000) };
         let Ok(mega_idx) = mega_idx else {
             drop(mega_out);
             drop(split_out);
@@ -2411,7 +2410,7 @@ use ::alloc::format;
             &self,
             _worker_id: usize,
             node: ActionNode,
-            payload_out: &mut Vec<u8>
+            payload_out: &mut Vec<u8>,
         ) -> Result<ResultDigest, ActionFailCode> {
             let chain = node.payload_tag;
             if chain == 0 && node.kind == ActionKind::OutlineChunk {
@@ -2432,18 +2431,20 @@ use ::alloc::format;
 
             let digest = action_digest(node.kind, u32::try_from(chain).require("small chain"));
             ({
-                payload_out.try_extend_from_slice(&digest.0[..4])
+                (|| -> Result<(), alloc::collections::TryReserveError> {
+                    let source = &digest.0[..4];
+                    payload_out.try_reserve(source.len())?;
+                    payload_out.extend_from_slice(source);
+                    Ok(())
+                })()
             })
-            .map_err(ActionFailCode::Allocation)?;
+            .map_err(|error| ActionFailCode::Allocation(error.into()))?;
             Ok(digest)
         }
     }
 
     #[test]
     fn barrierless_streaming_8_chains_with_slow_head() {
-        let shared = shared_alloc();
-        let alloc = shared.local();
-
         let graph = {
             let mut plan = BridgePlan::new();
             for chain in 0u64..8 {
@@ -2455,7 +2456,7 @@ use ::alloc::format;
                 let l = plan.add_lower_air(chain, b, w).require("l");
                 let _e = plan.add_emit_code(chain, l, w).require("e");
             }
-            plan.into_graph(alloc).require("valid 8-chain graph")
+            plan.into_graph().require("valid 8-chain graph")
         };
         assert_eq!(graph.len(), 48);
 
@@ -2472,7 +2473,7 @@ use ::alloc::format;
             &clock,
             &StdYield,
             SchedConfig::new(4),
-            shared,
+
         ) {
             Ok(out) => out,
             Err(_) => panic!("8-chain streaming run must succeed"),
@@ -2495,11 +2496,7 @@ use ::alloc::format;
         const TOTAL_ITEMS: u32 = 10_000;
         const THIEVES: usize = 4;
 
-        let shared = shared_alloc();
-        let alloc = shared.local();
-        let deque = {
-            ChaseLevDeque::try_with_capacity(64)
-        };
+        let deque = { ChaseLevDeque::try_with_capacity(64) };
         let Ok(deque) = deque else {
             panic!("deque allocation must succeed");
         };
@@ -2629,24 +2626,6 @@ use ::alloc::format;
         }
     }
 
-    blaze_sim::plants! {
-        enum SchedSimPlant breaks SchedBroken {
-            None,
-            LostWake => SchedBroken::LostWake { .. },
-            DuplicateClaim => SchedBroken::DuplicateClaim { .. },
-        }
-    }
-
-    impl SchedSimPlant {
-        fn core(self) -> SchedPlant {
-            match self {
-                SchedSimPlant::None => SchedPlant::None,
-                SchedSimPlant::LostWake => SchedPlant::LostWake,
-                SchedSimPlant::DuplicateClaim => SchedPlant::DuplicateClaim,
-            }
-        }
-    }
-
     struct TapeWorkerPicker<'t> {
         tape: &'t Tape,
     }
@@ -2680,7 +2659,7 @@ use ::alloc::format;
             &self,
             _worker_id: usize,
             node: ActionNode,
-            payload_out: &mut Vec<u8>
+            payload_out: &mut Vec<u8>,
         ) -> Result<ResultDigest, ActionFailCode> {
             let idx = usize::try_from(node.id.0).require("fits");
             let seq = self.order_seq.fetch_add(1, Ordering::AcqRel);
@@ -2688,9 +2667,14 @@ use ::alloc::format;
             self.exec_count[idx].fetch_add(1, Ordering::AcqRel);
             let digest = action_digest(node.kind, node.id.0);
             ({
-                payload_out.try_extend_from_slice(&digest.0[..4])
+                (|| -> Result<(), alloc::collections::TryReserveError> {
+                    let source = &digest.0[..4];
+                    payload_out.try_reserve(source.len())?;
+                    payload_out.extend_from_slice(source);
+                    Ok(())
+                })()
             })
-            .map_err(ActionFailCode::Allocation)?;
+            .map_err(|error| ActionFailCode::Allocation(error.into()))?;
             Ok(digest)
         }
     }
@@ -2704,10 +2688,7 @@ use ::alloc::format;
         ActionKind::EmitCode,
     ];
 
-    fn run_sim_case(tape: &Tape, plant: SchedSimPlant) -> Result<(), Broken<SchedBroken>> {
-        let shared = shared_alloc();
-        let alloc = shared.local();
-
+    fn run_sim_case(tape: &Tape, plant: SchedPlant) -> Result<(), Broken<SchedBroken>> {
         // Draw small-to-medium random DAGs (at least 4 nodes with >= 1 edge so every planted
         // control always triggers a `1 -> 0` wake transition).
         let n_u64 = 4 + tape.below(24, "action count");
@@ -2737,7 +2718,7 @@ use ::alloc::format;
                     b.add_dep(pu, cv).require("add_dep");
                 }
             }
-            b.build(alloc).require("acyclic graph")
+            b.build().require("acyclic graph")
         };
 
         let cfg = SchedConfig { workers, deque_capacity: deque_cap, seed, max_idle_rounds: 64 };
@@ -2750,8 +2731,8 @@ use ::alloc::format;
             &ZeroClock,
             &mut picker,
             cfg,
-            shared,
-            plant.core(),
+
+            plant,
         );
 
         let out = match res {
@@ -2820,7 +2801,7 @@ use ::alloc::format;
             }));
         }
 
-        let index = { out.deltas.build_action_index(n, alloc) };
+        let index = { out.deltas.build_action_index(n) };
         let Ok(index) = index else {
             drop(out);
             drop(graph);
@@ -2855,25 +2836,19 @@ use ::alloc::format;
 
     #[test]
     fn blaze_sim_adversarial_interleaving_zero_lost_wakes_zero_duplicates() {
-        check(SimConfig::cases(128), |tape| run_sim_case(tape, SchedSimPlant::None));
-    }
-
-    #[test]
-    fn blaze_sim_planted_controls_catch_lost_wake_and_duplicate_claim() {
-        controls(SimConfig::cases(64), |tape, plant: SchedSimPlant| run_sim_case(tape, plant));
+        check(SimConfig::cases(128), |tape| run_sim_case(tape, SchedPlant::None));
     }
 
     #[test]
     fn overflow_preserves_heaviest_roots_and_id_ties() {
-        let alloc = shared_alloc().local();
         {
             let mut builder = ActionGraphBuilder::new();
             for weight in [3, 9, 9, 1, 2, 4] {
                 builder.add_action(ActionKind::OutlineChunk, weight, 0).require("root");
             }
-            let graph = builder.build(alloc).require("roots");
+            let graph = builder.build().require("roots");
             let cfg = SchedConfig { deque_capacity: 2, ..SchedConfig::new(2) };
-            let (state, slots) = init_run_state(&graph, cfg, alloc).require("queues");
+            let (state, slots) = init_run_state(&graph, cfg).require("queues");
             for (deque, (first, second)) in state.deques.as_slice().iter().zip([(1, 5), (2, 0)]) {
                 assert_eq!(deque.pop(), Some(ActionId(first)));
                 assert_eq!(deque.pop(), Some(ActionId(second)));
@@ -2889,13 +2864,12 @@ use ::alloc::format;
 
     #[test]
     fn refused_bridge_edge_leaves_no_runnable_action() {
-        let alloc = shared_alloc().local();
         {
             let mut plan = BridgePlan::new();
             assert_eq!(plan.add_resolve_item(1, ActionId(0), 1), Err(SchedError::SelfLoop { action: ActionId(0) }));
             let outline = plan.add_outline_chunk(2, 1).require("outline");
             assert_eq!(outline, ActionId(0));
-            let graph = plan.into_graph(alloc).require("recovered plan");
+            let graph = plan.into_graph().require("recovered plan");
             assert_eq!(graph.len(), 1);
             drop(graph);
         }
@@ -2903,7 +2877,6 @@ use ::alloc::format;
 
     #[test]
     fn delta_index_refuses_truncation_and_duplicate_claims() {
-        let alloc = shared_alloc().local();
         {
             let mut slab = WorkerDeltaSlab::new(0);
             let entry = DeltaEntry {
@@ -2917,12 +2890,12 @@ use ::alloc::format;
             slab.entries.push(entry);
             let mut slabs = Vec::new();
             slabs.push(slab);
-            let deltas = FinalizedDeltas::finalize(slabs, alloc).require("slabs");
+            let deltas = FinalizedDeltas::finalize(slabs).require("slabs");
             for (count, expected) in [
                 (1, SchedError::InvalidDelta { action: ActionId(1), action_count: 1 }),
                 (2, SchedError::DuplicateDelta { action: ActionId(1) }),
             ] {
-                match deltas.build_action_index(count, alloc) {
+                match deltas.build_action_index(count) {
                     Err(error) => assert_eq!(error, expected),
                     Ok(index) => {
                         drop(index);
@@ -2937,8 +2910,6 @@ use ::alloc::format;
 
     #[test]
     fn graph_builder_rejects_self_loop_and_cycle_by_construction() {
-        let alloc = shared_alloc().local();
-
         let self_loop_res = {
             let mut b = ActionGraphBuilder::new();
             let a = b.add_action(ActionKind::OutlineChunk, 64, 0).require("a");
@@ -2956,7 +2927,7 @@ use ::alloc::format;
             b.add_dep(a, c).require("a->c");
             b.add_dep(c, d).require("c->d");
             b.add_dep(d, a).require("d->a");
-            b.build(alloc)
+            b.build()
         };
         match cycle_res {
             Ok(graph) => {

@@ -38,11 +38,8 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
 use blaze_id::ContentId;
-use blaze_own::SharedAlloc;
+
 use alloc::collections::VecDeque;
 use alloc::vec::Vec as CapVec;
 
@@ -53,8 +50,7 @@ use crate::{SMap, SSet, SVec};
 const UNKEYED: &str = "blaze code relay unkeyed ask 1";
 
 #[derive(Clone, Copy)]
-pub struct Options<'a> {
-    pub alloc: SharedAlloc<'a>,
+pub struct Options {
     pub hash_seed: u64,
     /// Children have dense ids from zero: the runner's rows.
     pub children: usize,
@@ -92,7 +88,7 @@ pub enum Reply<'r, E, M: ?Sized = [u8]> {
 
 /// Why the relay stopped: each names the child, worker or key (rule 19). Every one is a fault of
 /// the driver or a bound, never of one test's code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelayError {
     /// The pool refused a step (its own words: a deadline, the demand budget).
     Pool(PoolError),
@@ -102,17 +98,28 @@ pub enum RelayError {
     /// The child is already live (or late and not yet ended) and was reopened before ending.
     ChildAlreadyLive(Child),
     /// The child asked while its ask of `asked` is unanswered or its answer not taken.
-    TwoAsks { child: Child, asked: CodeKey },
+    TwoAsks {
+        child: Child,
+        asked: CodeKey,
+    },
     /// A synthetic job key must never be shared with a second ask.
     PrivateKey(CodeKey),
     /// The relay's cache bookkeeping disagrees with the pool.
     InconsistentEntry(CodeKey),
     /// A deadline no longer identifies the child's live ask.
-    InconsistentDeadline { child: Child, due: Time },
+    InconsistentDeadline {
+        child: Child,
+        due: Time,
+    },
     /// An answer of `key` for `child`, which is not asking it (or ended).
-    NotAsking { child: Child, key: CodeKey },
+    NotAsking {
+        child: Child,
+        key: CodeKey,
+    },
     /// A result from `worker`, which was given no make.
-    NotOwner { worker: Worker },
+    NotOwner {
+        worker: Worker,
+    },
     /// The pool built `key` and no ask left its order.
     NoOrder(CodeKey),
     /// The pool sent `key` to a producer: a relay's worker never waits on one.
@@ -120,7 +127,11 @@ pub enum RelayError {
     /// The pool answered `key` and the relay holds nothing made for it.
     NotMade(CodeKey),
     /// Keeping `key`'s `bytes` would pass the cap of `most` kept bytes.
-    Full { key: CodeKey, bytes: usize, most: usize },
+    Full {
+        key: CodeKey,
+        bytes: usize,
+        most: usize,
+    },
 }
 
 impl core::fmt::Display for RelayError {
@@ -186,7 +197,7 @@ pub trait KeptEntry {
     fn view(&self) -> &Self::View;
 }
 
-impl KeptEntry for SVec<'_, u8> {
+impl KeptEntry for SVec<u8> {
     type View = [u8];
 
     fn held_bytes(&self) -> usize {
@@ -212,18 +223,18 @@ struct Entry<E, M> {
     answered: usize,
 }
 
-pub struct Relay<'a, J, E, M = SVec<'a, u8>> {
-    opts: Options<'a>,
-    pool: CodePool<'a>,
+pub struct Relay<J, E, M = SVec<u8>> {
+    opts: Options,
+    pool: CodePool,
     askers: CapVec<Asker>,
     /// Each ask's deadline, earliest first: (due, child).
-    due: SSet<'a, (u64, usize)>,
+    due: SSet<(u64, usize)>,
     /// The order of each key the pool has not given a worker yet (the first asker's).
-    orders: SMap<'a, CodeKey, J>,
+    orders: SMap<CodeKey, J>,
     /// The key each worker makes after the driver takes its job.
     building: CapVec<Option<CodeKey>>,
     jobs: VecDeque<(Worker, CodeKey, J)>,
-    entries: SMap<'a, CodeKey, Entry<E, M>>,
+    entries: SMap<CodeKey, Entry<E, M>>,
     /// FIFO order of keyed made entries, for evicting idle entries under `most_bytes`.
     kept_order: VecDeque<CodeKey>,
     held: usize,
@@ -232,37 +243,38 @@ pub struct Relay<'a, J, E, M = SVec<'a, u8>> {
     plant: Plant,
 }
 
-impl<J, E, M> Drop for Relay<'_, J, E, M> {
-    fn drop(&mut self) {
-        { 
-            self.askers.clear(); self.askers.shrink_to_fit();
-            self.building.clear(); self.building.shrink_to_fit();
-            self.actions.clear(); self.actions.shrink_to_fit();
-        }
-    }
-}
-
-impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
-    pub fn new(now: Time, opts: Options<'a>) -> Result<Self, RelayError> {
-        let a = opts.alloc;
+impl<J, E, M: KeptEntry> Relay<J, E, M> {
+    pub fn new(now: Time, opts: Options) -> Result<Self, RelayError> {
         let pool = CodePool::new(PoolOptions {
-            alloc: a, hash_seed: opts.hash_seed, children: opts.children, workers: opts.workers, frontier: 0, demands: opts.asks, deadline: opts.deadline,
+            hash_seed: opts.hash_seed,
+            children: opts.children,
+            workers: opts.workers,
+            frontier: 0,
+            demands: opts.asks,
+            deadline: opts.deadline,
         })
         .map_err(RelayError::Pool)?;
         let mut relay = Relay {
-            opts, pool, askers: CapVec::new(), due: SSet::new_in(a), orders: SMap::new_in(a),
-            building: CapVec::new(), jobs: VecDeque::new(), entries: SMap::new_in(a),
+            opts, pool, askers: CapVec::new(), due: SSet::new(), orders: SMap::new(),
+            building: CapVec::new(), jobs: VecDeque::new(), entries: SMap::new(),
             kept_order: VecDeque::new(), held: 0, actions: CapVec::new(),
             #[cfg(test)]
             plant: Plant::None,
         };
         // Each worker owns at most one job. One feed emits either Lookup +
         // Build or up to one answer per child. Free is a separate feed.
-        relay.jobs.try_reserve(opts.workers)
-            .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "jobs", cause: blaze_own::AllocFailure::from(cause) }))?;
-        { 
-            relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2))
-                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "actions", cause: cause.into() }))?;
+        relay.jobs.try_reserve(opts.workers).map_err(|cause| {
+            RelayError::Pool(PoolError::Allocation { column: "jobs", cause: cause.into() })
+        })?;
+        {
+            relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2)).map_err(
+                |cause| {
+                    RelayError::Pool(PoolError::Allocation {
+                        column: "actions",
+                        cause: cause.into(),
+                    })
+                },
+            )?;
             relay.askers.try_reserve_exact(opts.children)
                 .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "askers", cause: cause.into() }))?;
             for _ in 0..opts.children {
@@ -369,7 +381,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
             let len = made.held_bytes();
             if !unkeyed {
                 self.kept_order.try_reserve(1)
-                    .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "kept order", cause: blaze_own::AllocFailure::from(cause) }))?;
+                    .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "kept order", cause: cause.into() }))?;
             }
             self.entries.insert(key, Entry {
                 made: Some(made), charge: len, refusal: None, unkeyed,
@@ -378,7 +390,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
             });
             // Reserve the map node before eviction. Undo this unpublished
             // entry on Full or if an evicted payload's destructor unwinds.
-            let mut staged = &mut *self;
+            let staged = &mut *self;
             staged.make_room(key, len)?;
             let held = staged.held.checked_add(len).ok_or(RelayError::InconsistentEntry(key))?;
             let relay = staged;
@@ -518,16 +530,16 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
     fn make_room(&mut self, incoming: CodeKey, bytes: usize) -> Result<(), RelayError> {
         let most = self.opts.most_bytes;
         let full = RelayError::Full { key: incoming, bytes, most };
-        let target = most.checked_sub(bytes).ok_or(full)?;
+        let target = most.checked_sub(bytes).ok_or(full.clone())?;
         let mut projected = self.held;
         if projected <= target {
             return Ok(());
         }
         for &key in self.kept_order.iter() {
             let invalid = RelayError::InconsistentEntry(key);
-            let id = self.pool.find(key).ok_or(invalid)?;
+            let id = self.pool.find(key).ok_or(invalid.clone())?;
             if !self.pinned(id) && self.pool.can_evict(id) {
-                let charge = self.entries.get(&key).ok_or(invalid)?.charge;
+                let charge = self.entries.get(&key).ok_or(invalid.clone())?.charge;
                 projected = projected.checked_sub(charge).ok_or(invalid)?;
                 if projected <= target {
                     break;
@@ -539,11 +551,11 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         }
         // Pop an idle prefix directly. Past a pinned entry, compact once in FIFO order,
         // even if dropping an evicted payload unwinds. The map owns the live entries.
-        struct Compact<'b, 'a, J, E, M: KeptEntry> {
-            relay: &'b mut Relay<'a, J, E, M>,
+        struct Compact<'b, J, E, M: KeptEntry> {
+            relay: &'b mut Relay<J, E, M>,
             scanned: usize,
         }
-        impl<J, E, M: KeptEntry> Drop for Compact<'_, '_, J, E, M> {
+        impl<J, E, M: KeptEntry> Drop for Compact<'_, J, E, M> {
             fn drop(&mut self) {
                 let relay = &mut self.relay;
                 let mut write = self.scanned;
@@ -566,20 +578,20 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         while relay.held > target {
             let key = *relay.kept_order.get(*scanned).ok_or(RelayError::Pool(PoolError::Capacity("eviction queue")))?;
             let invalid = RelayError::InconsistentEntry(key);
-            let id = relay.pool.find(key).ok_or(invalid)?;
+            let id = relay.pool.find(key).ok_or(invalid.clone())?;
             if relay.pinned(id) || !relay.pool.can_evict(id) {
                 *scanned += 1;
                 continue;
             }
-            let blaze_own::btree::Entry::Occupied(entry) = relay.entries.entry(key) else {
-                return Err(invalid);
+            let alloc::collections::btree_map::Entry::Occupied(entry) = relay.entries.entry(key) else {
+                return Err(invalid.clone());
             };
-            let remaining = relay.held.checked_sub(entry.get().charge).ok_or(invalid)?;
+            let remaining = relay.held.checked_sub(entry.get().charge).ok_or(invalid.clone())?;
             // Commit only after every lookup, and debit before the payload can unwind.
-            relay.pool.evict_ready(id).ok_or(invalid)?;
+            relay.pool.evict_ready(id).ok_or(invalid.clone())?;
             if *scanned == 0 {
                 if relay.kept_order.pop_front() != Some(key) {
-                    return Err(invalid);
+                    return Err(invalid.clone());
                 }
             } else {
                 *scanned += 1;
@@ -604,7 +616,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
             }
             let asker = self.askers.get_mut(child).ok_or(RelayError::UnknownChild(Child(child)))?;
             let invalid = RelayError::InconsistentDeadline { child: Child(child), due: Time(due) };
-            let asked = asker.asked.filter(|ask| ask.due == due && asker.end == End::Live).ok_or(invalid)?;
+            let asked = asker.asked.filter(|ask| ask.due == due && asker.end == End::Live).ok_or(invalid.clone())?;
             let waited = now.0.checked_sub(asked.started).ok_or(invalid)?;
             self.due.remove(&(due, child));
             asker.asked = None;
@@ -646,9 +658,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
     }
 
     fn append_actions(&mut self, now: Time, event: Event<'_>) -> Result<(), RelayError> {
-        { 
-            self.pool.step(now, event, &mut self.actions).map_err(RelayError::Pool)
-        }
+        self.pool.step(now, event, &mut self.actions).map_err(RelayError::Pool)
     }
 
     fn set(&mut self, child: Child, got: Got) -> Result<(), RelayError> {
@@ -689,19 +699,22 @@ pub(crate) enum Plant {
     NoReopen,
 }
 
-/// The marker blaze-sim's `Plant` extends (blaze_own `planted`): the relay simulation's
+/// The marker blaze-sim's `Plant` extends: the relay simulation's
 /// `plants!` implements `Plant` over this enum (code_pool_relay_sim.rs).
 #[cfg(test)]
-impl blaze_own::planted::Plants for Plant {}
-
 #[cfg(test)]
 #[test]
 fn stale_deadline_cannot_consume_a_new_ask() -> Result<(), RelayError> {
     let opts = Options {
-        alloc: crate::sim::alloc(), hash_seed: 0, children: 1, workers: 1,
-        asks: 1, deadline: Time(100), code_wait: 10, most_bytes: 1,
+        hash_seed: 0,
+        children: 1,
+        workers: 1,
+        asks: 1,
+        deadline: Time(100),
+        code_wait: 10,
+        most_bytes: 1,
     };
-    let mut relay: Relay<'_, (), ()> = Relay::new(Time(0), opts)?;
+    let mut relay: Relay<(), ()> = Relay::new(Time(0), opts)?;
     let child = Child(0);
     relay.ask(Time(1), child, None, Affinity(0), ())?;
     relay.due.insert((2, child.0));

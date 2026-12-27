@@ -92,11 +92,9 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use blaze_drive::key::{self, Name};
 use blaze_id::ContentId;
-use blaze_own::DropWith;
-use blaze_own::SharedAlloc;
+
 use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
 
@@ -105,10 +103,12 @@ use crate::engine::{Answer, CellId, Engine, Planned, SVec, Scope, Task};
 use crate::kinds::{Ask, Kinds, Out, Outcome, Ran, Refusal};
 #[cfg(doc)]
 use crate::kinds::{Failure, Recorded, TaskKind};
-use crate::last::{LastAnswer, guard_column};
+use crate::last::{LastAnswer};
 use crate::readers::{Paired, ReaderIndex};
-use crate::ready::{Action, Error, Event, Facts, Host, Learned, Quiet, Ready, ReadyPlant, Returned, Stepped};
-use blaze_own::planted::Planted;
+use crate::ready::{
+    Action, Error, Event, Facts, Host, Learned, Quiet, Ready, Returned, Stepped,
+};
+
 #[cfg(doc)]
 use crate::ready::Limits;
 
@@ -127,27 +127,27 @@ pub trait Pool<'a> {
     /// starts no job once its clock is past `until`, and leaves that job unrun. It gives each
     /// job it ran its start and end on its clock ([`Job::timed`]); a run that unwinds is caught,
     /// its job marked [`Job::panicked`], and the pool goes on (rule 20).
-    fn run(&mut self, jobs: &mut [Job<'a>], until: Time, work: &(dyn Fn(&Self::Cx, &mut Job<'a>) + Sync));
+    fn run(&mut self, jobs: &mut [Job], until: Time, work: &(dyn Fn(&Self::Cx, &mut Job) + Sync));
 }
 
 /// One run the shell hands the pool: a task, the worker slot the core gave it, and what came of
 /// it.
-pub struct Job<'a> {
+pub struct Job {
     worker: Worker,
     task: Task,
-    end: End<'a>,
+    end: End,
     began: Option<Time>,
     ended: Time,
 }
 
-enum End<'a> {
+enum End {
     Unrun,
-    Ran { ran: Ran<'a>, out: Out<'a>, learned: Learned<'a> },
+    Ran { ran: Ran, out: Out, learned: Learned },
     Panicked,
 }
 
-impl<'a> Job<'a> {
-    fn new(worker: Worker, task: Task) -> Job<'a> {
+impl Job {
+    fn new(worker: Worker, task: Task) -> Job {
         Job { worker, task, end: End::Unrun, began: None, ended: Time(0) }
     }
 
@@ -198,15 +198,15 @@ impl<'a> Job<'a> {
 
     /// The core's event for the run; a panicked run is answered by [`fault`] and named in
     /// `panicked`.
-    fn returned(self, alloc: SharedAlloc<'a>, panicked: &mut SVec<'a, Name>) -> Result<Returned<'a>, Error<'a>> {
+    fn returned(self, panicked: &mut SVec<Name>) -> Result<Returned, Error> {
         let name = self.task.planned.name;
         let took = self.duration().ok_or(Error::Unrun { name })?;
         let (ran, out, learned) = match self.end {
             End::Ran { ran, out, learned } => (ran, out, learned),
             End::Panicked => {
                 panicked.push(name);
-                let (ran, out) = fault(alloc);
-                (ran, out, Learned::nothing(alloc))
+                let (ran, out) = fault();
+                (ran, out, Learned::nothing())
             }
             End::Unrun => return Err(Error::Unrun { name }),
         };
@@ -222,43 +222,44 @@ fn panicked_out() -> ContentId {
 /// What a run that panicked answers (rule 20): failed as a fault (owed: entered again by the
 /// next request that reaches it), defining nothing, reading nothing, one finding. The
 /// simulations' single-threaded reference answers a planted panic with this same value.
-pub(crate) fn fault<'a>(alloc: SharedAlloc<'a>) -> (Ran<'a>, Out<'a>) {
-    let mut out = Out::new_in(alloc);
+pub(crate) fn fault() -> (Ran, Out) {
+    let mut out = Out::new_in();
     out.set_findings(1);
-    (Ran::Done(Outcome::fault(panicked_out(), alloc)), out)
+    (Ran::Done(Outcome::fault(panicked_out())), out)
 }
 
 /// A request the shell drove to its quiet end.
-pub struct Drove<'a, S: Scope, L = Answer<'a>, R = Paired<'a>> {
+pub struct Drove<S: Scope, L = Answer<'static>, R = Paired> {
     /// The quiet core: its `finish` is the answer, its `report` where the wall went.
-    pub quiet: Quiet<'a, S, L, R>,
+    pub quiet: Quiet<S, L, R>,
     /// The tasks whose run panicked, in name order: each answered by [`fault`].
-    pub panicked: SVec<'a, Name>,
+    pub panicked: SVec<Name>,
 }
 
 /// Drives `ready` to its quiet end: the kinds' runs on `pool`, the decisions on this thread.
-/// `T` is the core's plant seam ([`NoPlant`](blaze_own::planted::NoPlant) where it ships).
-///
 /// Each result is stepped at the time its run ended on the pool's clock (never earlier than
 /// the step before), so the core's clock is the time each event happened: a deadline that
 /// passes inside a batch stops the step of the first run that ended past it, with every task
 /// that parked earlier in the batch still parked and named (rule 15). When the pool left jobs
 /// unrun (the deadline passed before they could start), the runs that did happen are stepped
 /// first, then the core is stepped at the pool's clock, past the deadline.
-pub fn drive<'a, S, L, R, T, P>(ready: Ready<'a, S, L, R, T>, kinds: &Kinds<'_, 'a, P::Cx>, pool: &mut P, alloc: SharedAlloc<'a>) -> Result<Drove<'a, S, L, R>, Error<'a>>
+pub fn drive<'a, S, L, R, P>(
+    ready: Ready<S, L, R>,
+    kinds: &Kinds<'_, 'a, P::Cx>,
+    pool: &mut P,
+) -> Result<Drove<S, L, R>, Error>
 where
     S: Scope,
     L: LastAnswer,
-    R: ReaderIndex<'a>,
-    T: Planted<ReadyPlant>,
+    R: ReaderIndex,
     P: Pool<'a>,
-    Engine<'a, S, L, R>: Sync,
+    Engine<S, L, R>: Sync,
 {
-    let mut actions = guard_column(CapVec::new(), alloc.local());
+    let mut actions = CapVec::new();
     let mut jobs = CapVec::new();
-    let mut panicked: SVec<'a, Name> = Vec::new();
+    let mut panicked: SVec<Name> = Vec::new();
     let mut clock = pool.now();
-    let mut stepped = {  ready.step(clock, Event::Start, &mut actions)? };
+    let mut stepped = { ready.step(clock, Event::Start, &mut actions)? };
     loop {
         let ready = match stepped {
             Stepped::Going(ready) => ready,
@@ -270,7 +271,7 @@ where
         let mut grow = None;
         for &action in actions.iter() {
             match action {
-                Action::Run { worker, task } => { 
+                Action::Run { worker, task } => {
                     jobs.push(Job::new(worker, task))
                 },
                 Action::Grow { by } => grow = Some(by),
@@ -280,10 +281,10 @@ where
         // R4: a growth is asked with nothing running (the core gives a Grow alone).
         if let Some(by) = grow {
             let Some(kind) = kinds.get(by.kind) else { return Err(Error::NoKind { name: by }) };
-            let mut planned: SVec<'a, Planned> = Vec::new();
+            let mut planned: SVec<Planned> = Vec::new();
             kind.plan(Ask::Grown { by }, &mut planned).map_err(|refusal| Error::Refused { name: by, refusal })?;
             clock = later(clock, pool.now());
-            stepped = {  ready.step(clock, Event::Grown { by, planned: &planned }, &mut actions)? };
+            stepped = ready.step(clock, Event::Grown { by, planned: &planned }, &mut actions)?;
             continue;
         }
         if jobs.is_empty() {
@@ -293,7 +294,7 @@ where
         {
             let facts = ready.facts();
             let shared = &facts;
-            let work = move |cx: &P::Cx, job: &mut Job<'a>| run_one(shared, kinds, cx, job, alloc);
+            let work = move |cx: &P::Cx, job: &mut Job| run_one(shared, kinds, cx, job);
             pool.run(&mut jobs, until, &work);
         }
         // A job left unrun: the deadline passed before it could start (the core names the wait
@@ -314,8 +315,8 @@ where
         while let Some(job) = jobs.pop() {
             let Stepped::Going(ready) = going else { return Err(Error::Idle) };
             clock = later(clock, job.ended);
-            let returned = job.returned(alloc, &mut panicked)?;
-            going = {  ready.step(clock, Event::Ran(returned), &mut actions)? };
+            let returned = job.returned(&mut panicked)?;
+            going = ready.step(clock, Event::Ran(returned), &mut actions)?;
         }
         if let Some(name) = unrun {
             let Stepped::Going(ready) = going else { return Err(Error::Unrun { name }) };
@@ -336,16 +337,20 @@ fn later(a: Time, b: Time) -> Time {
 }
 
 /// One run on a worker: its kind over a fresh host of the shared facts.
-fn run_one<'a, S, L, R, C>(facts: &Facts<'_, 'a, S, L, R>, kinds: &Kinds<'_, 'a, C>, cx: &C, job: &mut Job<'a>, alloc: SharedAlloc<'a>)
-where
+fn run_one<'a, S, L, R, C>(
+    facts: &Facts<'_, S, L, R>,
+    kinds: &Kinds<'_, 'a, C>,
+    cx: &C,
+    job: &mut Job,
+) where
     S: Scope,
     L: LastAnswer,
-    R: ReaderIndex<'a>,
+    R: ReaderIndex,
     C: ?Sized,
 {
     let name = job.task.planned.name;
     let host = Host::new(facts);
-    let mut out = Out::new_in(alloc);
+    let mut out = Out::new_in();
     let ran = match kinds.get(name.kind) {
         Some(kind) => {
             let src = host.recorded(name);

@@ -1,13 +1,12 @@
 //! The cell index shared by a phase's workers. A view borrows it immutably. Insertion,
 //! replacement, removal and growth all require an exclusive borrow on the engine thread.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::AllocFailure;
-use blaze_own::SharedAlloc;
+use alloc::collections::TryReserveError;
+
 use alloc::vec::Vec;
 
 use crate::engine::CellId;
-use crate::last::guard_column;
+
 
 /// Fold whole little-endian words of a subject or selector in wire order.
 #[inline(always)]
@@ -81,26 +80,15 @@ fn place(slots: &mut [Slot], entry: Slot) {
 /// length and at least half its slots empty. A slot names exactly one live row. The full
 /// digest and value occupy space only for live rows. Iteration uses a separate index in
 /// ascending CellId order, shared across a finished working set's traversals.
-pub struct CellTable<'a, V> {
-    alloc: SharedAlloc<'a>,
+pub struct CellTable<V> {
     slots: Vec<Slot>,
     rows: Vec<(CellId, V)>,
     order: Vec<usize>,
 }
 
-impl<V> Drop for CellTable<'_, V> {
-    fn drop(&mut self) {
-        { 
-            self.order.clear(); self.order.shrink_to_fit();
-            self.slots.clear(); self.slots.shrink_to_fit();
-            self.rows.clear(); self.rows.shrink_to_fit();
-        }
-    }
-}
-
-impl<'a, V> CellTable<'a, V> {
-    pub fn new_in(alloc: SharedAlloc<'a>) -> Self {
-        Self { alloc, slots: Vec::new(), rows: Vec::new(), order: Vec::new() }
+impl<V> CellTable<V> {
+    pub fn new_in() -> Self {
+        Self { slots: Vec::new(), rows: Vec::new(), order: Vec::new() }
     }
 
     pub fn len(&self) -> usize {
@@ -154,8 +142,7 @@ impl<'a, V> CellTable<'a, V> {
         self.get(id).is_some()
     }
 
-    fn replace_slots(&mut self,  mut slots: Vec<Slot>) {
-        let alloc = self.alloc.local();
+    fn replace_slots(&mut self, mut slots: Vec<Slot>) {
         for slot in self.slots.iter().filter(|slot| slot.row != usize::MAX) {
             place(&mut slots, *slot);
         }
@@ -168,20 +155,24 @@ impl<'a, V> CellTable<'a, V> {
 
     /// Preflight all growing columns before publishing the row. A replacement
     /// never needs space, even at the half-full boundary.
-    pub(crate) fn try_insert(&mut self, id: CellId, value: V) -> Result<Option<V>, AllocFailure> {
+    pub(crate) fn try_insert(
+        &mut self,
+        id: CellId,
+        value: V,
+    ) -> Result<Option<V>, TryReserveError> {
         let row = self.len();
         let grow = row == self.slots.len() / 2;
         if grow || self.rows.capacity() == row || self.order.capacity() == row {
             if let Some(old) = self.get_mut(&id) {
                 return Ok(Some(core::mem::replace(old, value)));
             }
-            { 
+            {
                 self.rows.try_reserve(1)?;
                 if self.order.len() == row {
                     self.order.try_reserve(1)?;
                 }
                 if grow {
-                    let slots = blaze_own::cap::try_from_elem(Slot::EMPTY, self.next_size())?;
+                    let slots = (|| -> Result<_, alloc::collections::TryReserveError> { let len = self.next_size(); let mut values = Vec::new(); values.try_reserve_exact(len)?; values.resize(len, Slot::EMPTY); Ok(values) })()?;
                     self.replace_slots(slots);
                 }
             }
@@ -205,7 +196,7 @@ impl<'a, V> CellTable<'a, V> {
         let ordered = self.order.len() == row
             && self.order.last().map_or(true, |&last| self.rows.get(last).map_or(false, |prev| prev.0 < id));
         let slot = self.slots.get_mut(at)?;
-        { 
+        {
             if ordered {
                 self.order.reserve(1);
             }
@@ -259,9 +250,10 @@ impl<'a, V> CellTable<'a, V> {
     }
 
     fn sorted_index(&self) -> Vec<usize> {
-        let cap = self.alloc.local();
-        let mut order = {  Vec::with_capacity(self.len()) };
-        {  order.extend(0..self.len()) };
+        let mut order = { Vec::with_capacity(self.len()) };
+        {
+            order.extend(0..self.len())
+        };
         order.sort_unstable_by_key(|&at| self.rows.get(at).map(|row| &row.0));
         order
     }
@@ -292,13 +284,13 @@ impl<'a, V> CellTable<'a, V> {
 
 // Both indexes are permutations of 0..rows.len(). Borrowing the table
 // prevents mutation while either end of the range is being consumed.
-struct OrderedRows<'t, 'a, V> {
-    table: &'t CellTable<'a, V>,
+struct OrderedRows<'t, V> {
+    table: &'t CellTable<V>,
     scratch: Option<Vec<usize>>,
     remaining: core::ops::Range<usize>,
 }
 
-impl<V> Drop for OrderedRows<'_, '_, V> {
+impl<V> Drop for OrderedRows<'_, V> {
     fn drop(&mut self) {
         if let Some(order) = Option::take(&mut self.scratch) {
             drop(order);
@@ -306,7 +298,7 @@ impl<V> Drop for OrderedRows<'_, '_, V> {
     }
 }
 
-impl<'t, 'a, V> OrderedRows<'t, 'a, V> {
+impl<'t, V> OrderedRows<'t, V> {
     fn entry(&self, at: usize) -> Option<(&'t CellId, &'t V)> {
         let order = self.scratch.as_ref().unwrap_or(&self.table.order);
         let (id, value) = self.table.rows.get(*order.get(at)?)?;
@@ -314,7 +306,7 @@ impl<'t, 'a, V> OrderedRows<'t, 'a, V> {
     }
 }
 
-impl<'t, 'a, V> Iterator for OrderedRows<'t, 'a, V> {
+impl<'t, V> Iterator for OrderedRows<'t, V> {
     type Item = (&'t CellId, &'t V);
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -327,16 +319,16 @@ impl<'t, 'a, V> Iterator for OrderedRows<'t, 'a, V> {
     }
 }
 
-impl<V> DoubleEndedIterator for OrderedRows<'_, '_, V> {
+impl<V> DoubleEndedIterator for OrderedRows<'_, V> {
     fn next_back(&mut self) -> Option<Self::Item> {
         let at = self.remaining.next_back()?;
         self.entry(at)
     }
 }
 
-impl<V> ExactSizeIterator for OrderedRows<'_, '_, V> {}
+impl<V> ExactSizeIterator for OrderedRows<'_, V> {}
 
-impl<'a, V> CellTable<'a, Option<V>> {
+impl<V> CellTable<Option<V>> {
     /// Drops `None` tombstones and unwraps `Some` entries into a dense [`CellTable<'a, V>`].
     ///
     /// - **All-`Some` fast path** (`O(n)`, 0 rehashes, 0 `grow()`, 0 re-sort): unwraps `rows` in
@@ -344,23 +336,25 @@ impl<'a, V> CellTable<'a, Option<V>> {
     /// - **Tombstone path** (`O(n)`, 1 slot allocation, 0 `grow()`): pre-sizes the power-of-two
     ///   slot array once to `(present * 2).next_power_of_two()` and populates in one pass,
     ///   projecting `order` linearly when already established.
-    pub fn into_present(mut self) -> Result<CellTable<'a, V>, AllocFailure> {
-        let mut dense = CellTable::new_in(self.alloc);
+    pub fn into_present(mut self) -> Result<CellTable<V>, TryReserveError> {
+        let mut dense = CellTable::new_in();
         let old_len = self.rows.len();
         let present = self.rows.iter().filter(|(_, value)| value.is_some()).count();
         if present == 0 {
             return Ok(dense);
         }
-        let cap = self.alloc.local();
-        {  dense.rows.try_reserve_exact(present)?; }
+
+        {
+            dense.rows.try_reserve_exact(present)?;
+        }
         if present == old_len {
             for (id, value) in self.rows.iter_mut() {
                 if let Some(value) = value.take() {
                     {  dense.rows.push((*id, value)) };
                 }
             }
-            blaze_own::brand::swap_linear(&mut dense.slots, &mut self.slots);
-            blaze_own::brand::swap_linear(&mut dense.order, &mut self.order);
+            core::mem::swap(&mut dense.slots, &mut self.slots);
+            core::mem::swap(&mut dense.order, &mut self.order);
             return Ok(dense);
         }
         let keep_order = self.order.len() == old_len;
@@ -369,11 +363,21 @@ impl<'a, V> CellTable<'a, Option<V>> {
         while present <= size / 4 {
             size /= 2;
         }
-        let mut remap = guard_column(Vec::new(), cap);
-        { 
-            dense.slots.try_resize(size, Slot::EMPTY)?;
+        let mut remap = Vec::new();
+        {
+            (|| -> Result<(), alloc::collections::TryReserveError> {
+                let len = size;
+                dense.slots.try_reserve(len.saturating_sub(dense.slots.len()))?;
+                dense.slots.resize(len, Slot::EMPTY);
+                Ok(())
+            })()?;
             if keep_order {
-                remap.try_resize(old_len, usize::MAX)?;
+                (|| -> Result<(), alloc::collections::TryReserveError> {
+                    let len = old_len;
+                    remap.try_reserve(len.saturating_sub(remap.len()))?;
+                    remap.resize(len, usize::MAX);
+                    Ok(())
+                })()?;
                 dense.order.try_reserve_exact(present)?;
             }
         }
@@ -397,19 +401,20 @@ impl<'a, V> CellTable<'a, Option<V>> {
     }
 }
 
-impl<V: PartialEq> PartialEq for CellTable<'_, V> {
+impl<V: PartialEq> PartialEq for CellTable<V> {
     fn eq(&self, other: &Self) -> bool {
-        self.len() == other.len() && self.rows.iter().all(|(id, value)| other.get(id) == Some(value))
+        self.len() == other.len()
+            && self.rows.iter().all(|(id, value)| other.get(id) == Some(value))
     }
 }
 
-impl<V: Eq> Eq for CellTable<'_, V> {}
+impl<V: Eq> Eq for CellTable<V> {}
 
 
 #[cfg(test)]
 mod into_present_tests {
     use super::{CellId, CellTable};
-    use crate::last::guarded_column;
+
     use crate::test_support::Require;
     use blaze_drive::cells::Cell;
     use blaze_drive::key::{Kind, Name};
@@ -449,9 +454,17 @@ mod into_present_tests {
         CellId { of: Name::new(kind, ContentId(subject)), cell: Cell(selector) }
     }
 
-    fn verify_same(dense: &CellTable<'_, (ContentId, Gen)>, reference: &CellTable<'_, (ContentId, Gen)>, probes: &[CellId]) -> Result<(), Broke> {
+    fn verify_same(
+        dense: &CellTable<(ContentId, Gen)>,
+        reference: &CellTable<(ContentId, Gen)>,
+        probes: &[CellId],
+    ) -> Result<(), Broke> {
         if dense.len() != reference.len() {
-            return Err(broke_oracle(format_args!("len mismatch: {} vs {}", dense.len(), reference.len())));
+            return Err(broke_oracle(format_args!(
+                "len mismatch: {} vs {}",
+                dense.len(),
+                reference.len()
+            )));
         }
         oracle_msg(dense.is_empty() == reference.is_empty(), "is_empty mismatch")?;
         if !dense.is_empty() && !(dense.slots.len().is_power_of_two() && dense.len() <= dense.slots.len() / 2) {
@@ -473,14 +486,13 @@ mod into_present_tests {
 
     #[test]
     fn into_present_all_some_fast_path_moves_slots_and_order_without_rehash() {
-        let alloc = blaze_own::testing::heap().shared();
         check(Config::cases(16), |tape: &Tape| -> Result<(), Broke> {
             let seed = tape.next_u64("seed");
             let finish_first = tape.coin("finish order before into_present");
             for size in [0usize, 1, 2, 6, 64, 128, 129, 513] {
-                let mut src: CellTable<'_, Option<(ContentId, Gen)>> = CellTable::new_in(alloc);
-                let mut reference: CellTable<'_, (ContentId, Gen)> = CellTable::new_in(alloc);
-                let mut probes = guarded_column(size + 2, alloc.local());
+                let mut src: CellTable<Option<(ContentId, Gen)>> = CellTable::new_in();
+                let mut reference: CellTable<(ContentId, Gen)> = CellTable::new_in();
+                let mut probes = alloc::vec::Vec::with_capacity(size + 2);
                 let count = u64::try_from(size).require("simulation size fits u64");
                 for i in 0..count {
                     let id = make_key(seed, i);
@@ -519,16 +531,15 @@ mod into_present_tests {
 
     #[test]
     fn into_present_mixed_tombstones_matches_element_insertion() {
-        let alloc = blaze_own::testing::heap().shared();
         check(Config::cases(32), |tape: &Tape| -> Result<(), Broke> {
             let seed = tape.next_u64("seed");
             let size = tape.index(260, "table size");
             let count = u64::try_from(size).require("simulation size fits u64");
             let mode = tape.index(4, "tombstone density");
             let finish_first = tape.coin("finish order before into_present");
-            let mut src: CellTable<'_, Option<(ContentId, Gen)>> = CellTable::new_in(alloc);
-            let mut reference: CellTable<'_, (ContentId, Gen)> = CellTable::new_in(alloc);
-            let mut probes = guarded_column(size + 2, alloc.local());
+            let mut src: CellTable<Option<(ContentId, Gen)>> = CellTable::new_in();
+            let mut reference: CellTable<(ContentId, Gen)> = CellTable::new_in();
+            let mut probes = alloc::vec::Vec::with_capacity(size + 2);
             for i in 0..count {
                 let id = make_key(seed, i);
                 let present = match mode {

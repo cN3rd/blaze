@@ -32,47 +32,25 @@
 //! A handle ([`LastAnswer::Task`], [`LastAnswer::Cell`]) means something inside one answer only:
 //! the page form's are the engine's `Name` and `CellId`, the rows form's its dense ids.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
+use alloc::vec::Vec;
 use blaze_answer::{AnswerError, CellDigest, Flags, LinesKey, Serial, TreeDigest};
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Name};
 use blaze_id::ContentId;
-use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 
 use crate::engine::{CellId, Phase, Planned};
 
-// Only Copy columns can be released without a separate teardown for each element.
-pub(crate) fn guard_column<T: Copy>(
-     values: Vec<T>,
-    alloc: Alloc<'_>,
-) -> Vec<T> {
-    values
-}
-
-pub(crate) fn guarded_column<T: Copy>(
-    capacity: usize,
-    alloc: Alloc<'_>,
-) -> Vec<T> {
-    guard_column({ Vec::with_capacity(capacity) }, alloc)
-}
-
-pub(crate) fn try_guarded_column<T: Copy>(
-    capacity: usize,
-    alloc: Alloc<'_>,
-) -> Result<Vec<T>, blaze_own::AllocFailure> {
-    Ok(guard_column({ <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }?, alloc))
-}
-
 pub(crate) fn collect_column<T: Copy>(
     values: impl Iterator<Item = T>,
-    alloc: Alloc<'_>,
-) -> Result<Vec<T>, blaze_own::AllocFailure> {
-    let mut out = guard_column(Vec::new(), alloc);
-    out.extend(values);
+) -> Result<Vec<T>, alloc::collections::TryReserveError> {
+    let values = values.into_iter();
+    let mut out = Vec::try_with_capacity(values.size_hint().0)?;
+    for value in values {
+        out.try_reserve(1)?;
+        out.push(value);
+    }
     Ok(out)
 }
 
@@ -153,27 +131,44 @@ pub struct Touched {
 
 /// Why the seam could not answer. Each names the thing
 /// (rule 19); the caller reports it and answers in full (a stated path, rule 3).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum LastError {
-    Allocation(blaze_own::AllocFailure),
+    Allocation(alloc::sync::Arc<alloc::collections::TryReserveError>),
     /// The query could not build its canonical index column.
     ReaderIndex(crate::readers::ReaderIndexOverflow),
     /// A page named by the authenticated root could not be read or verified.
     Pages(crate::pages::PagesError),
     /// The findings index names a task whose answer has no findings count.
-    FindingRow { task: Name },
+    FindingRow {
+        task: Name,
+    },
     /// The rows form refused (blaze-answer).
     Answer(AnswerError),
     /// A row's stage byte names no stage.
-    Stage { found: u8 },
+    Stage {
+        found: u8,
+    },
     /// A dense id the answer's dictionary does not name (`what`: a task, a file, a cell).
-    NoName { what: &'static str, id: u32 },
+    NoName {
+        what: &'static str,
+        id: u32,
+    },
     /// A changed row reached publication without a payload decision or with a reserved key.
-    RowPayload { task: Name },
+    RowPayload {
+        task: Name,
+    },
     /// A stored row has too many entries for the wire count.
-    RowCount { task: Name, column: &'static str, count: usize },
+    RowCount {
+        task: Name,
+        column: &'static str,
+        count: usize,
+    },
     /// A changed row contradicts a count carried in the previous certificate.
-    CertificateCount { task: Name, column: &'static str, previous: u32 },
+    CertificateCount {
+        task: Name,
+        column: &'static str,
+        previous: u32,
+    },
 }
 
 impl LastError {
@@ -182,9 +177,9 @@ impl LastError {
     }
 }
 
-impl From<blaze_own::AllocFailure> for LastError {
-    fn from(error: blaze_own::AllocFailure) -> Self {
-        Self::Allocation(error)
+impl From<alloc::collections::TryReserveError> for LastError {
+    fn from(error: alloc::collections::TryReserveError) -> Self {
+        Self::Allocation(error.into())
     }
 }
 
@@ -282,8 +277,10 @@ pub trait LastAnswer {
     fn take_row_fast(
         &self,
         _task: Self::Task,
-        _alloc: Alloc<'_>,
-    ) -> Result<Option<Option<(crate::overlay::RowFacts, Vec<CellId>, Vec<(Cell, CellDigest)>, bool)>>, LastError> {
+    ) -> Result<
+        Option<Option<(crate::overlay::RowFacts, Vec<CellId>, Vec<(Cell, CellDigest)>, bool)>>,
+        LastError,
+    > {
         Ok(None)
     }
     /// `task`'s reads, in the order recorded: the engine stops at the first that moved.
@@ -348,9 +345,9 @@ pub trait LastAnswer {
 
     /// The tasks whose rows read `cell`, ascending by handle: how work is found forward from a
     /// moved cell (`readers_of`, `inline_readers`).
-    fn readers(&self, cell: Self::Cell, alloc: Alloc<'_>) -> Result<Vec<Self::Task>, LastError>;
+    fn readers(&self, cell: Self::Cell) -> Result<Vec<Self::Task>, LastError>;
 
-    /// Optional 128-bit `ModBloom` filter recorded on `(cell, task)` for `ModNames`/`ModExports`
+/// Optional 128-bit `ModBloom` filter recorded on `(cell, task)` for `ModNames`/`ModExports`
     /// forward wake. `None` means no Bloom filter is attached (conservative wake: 0% false
     /// negatives).
     fn reader_bloom(&self, _cell: Self::Cell, _task: Self::Task) -> Option<crate::overlay::ModBloom> {
@@ -376,13 +373,16 @@ pub trait LastAnswer {
 
     /// The tasks whose row names `file` as the file that lists them (`Answer::by_file`: an
     /// edited file's tasks gone from its plan).
-    fn file_tasks(&self, file: Self::Task, alloc: Alloc<'_>) -> Result<Vec<Self::Task>, LastError>;
+    fn file_tasks(&self, file: Self::Task) -> Result<Vec<Self::Task>, LastError>;
     /// The tasks whose row names `file` as the file that lists them, each paired with its
     /// certified standing key when the stored file plan carries it (`None`: unmade, owed, or
     /// uncertified). Returning `Some` lets the engine batch-check standing members from the
     /// single `Ask::File` lookup instead of issuing per-member `planned_key` lookups; `None`
     /// (the default) falls back to `file_tasks` + `planned_key`.
-    fn file_member_keys(&self, _file: Self::Task, _alloc: Alloc<'_>) -> Result<Option<Vec<(Self::Task, Option<Key>)>>, LastError> {
+    fn file_member_keys(
+        &self,
+        _file: Self::Task,
+    ) -> Result<Option<Vec<(Self::Task, Option<Key>)>>, LastError> {
         Ok(None)
     }
     /// The actual key of a made row, when the stored file plan certifies it.
@@ -391,12 +391,12 @@ pub trait LastAnswer {
         Ok(None)
     }
     /// The owed tasks, as planned (`Answer::owed_tasks`).
-    fn owed(&self, alloc: Alloc<'_>) -> Result<Vec<Planned>, LastError>;
+    fn owed(&self) -> Result<Vec<Planned>, LastError>;
     /// The cells that moved while a reader of them was not run, and when (`Answer::owed_cells`).
-    fn owed_cells(&self, alloc: Alloc<'_>) -> Result<Vec<(Self::Cell, Serial)>, LastError>;
+    fn owed_cells(&self) -> Result<Vec<(Self::Cell, Serial)>, LastError>;
     /// The rows with findings or failed, and their findings counts (`Answer::with_findings`,
     /// `Answer::prints`).
-    fn with_findings(&self, alloc: Alloc<'_>) -> Result<Vec<(Self::Task, u32)>, LastError>;
+    fn with_findings(&self) -> Result<Vec<(Self::Task, u32)>, LastError>;
 
     /// What the questions so far cost.
     fn touched(&self) -> Touched;

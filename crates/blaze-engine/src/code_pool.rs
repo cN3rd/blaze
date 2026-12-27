@@ -34,14 +34,11 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
-use blaze_drive::table::{Hashed, Table, TableError};
+use alloc::collections::TryReserveError;
 pub use blaze_drive::Key as CodeKey;
+use blaze_drive::table::{Hashed, Table, TableError};
 use blaze_id::ContentId;
-use blaze_own::AllocFailure;
-use blaze_own::SharedAlloc;
+
 use alloc::collections::VecDeque;
 use alloc::vec::Vec as CapVec;
 
@@ -66,8 +63,7 @@ pub struct Time(pub u64);
 pub struct Producer(pub ContentId);
 
 #[derive(Clone, Copy)]
-pub struct Options<'a> {
-    pub alloc: SharedAlloc<'a>,
+pub struct Options {
     pub hash_seed: u64,
     /// Children and workers have dense ids starting at zero.
     pub children: usize,
@@ -142,11 +138,11 @@ pub enum Wait {
     Producer { key: CodeKey, producer: Producer },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
     NoWorkers,
     Capacity(&'static str),
-    Allocation { column: &'static str, cause: AllocFailure },
+    Allocation { column: &'static str, cause: alloc::sync::Arc<TryReserveError> },
     Index(TableError),
     AskOrdinal { count: usize, cause: core::num::TryFromIntError },
     InvalidRow(usize),
@@ -236,7 +232,7 @@ const WORKER_AFFINITY_SLOTS: usize = 2;
 /// row whose suite already matches an idle warm worker (rule 18: bounded, zero starvation).
 const MAX_AFFINITY_SKIPS: u8 = 4;
 
-struct Row<'a> {
+struct Row {
     key: CodeKey,
     state: State,
     /// A relay job may expose its synthetic key. Keep its origin even after
@@ -248,14 +244,14 @@ struct Row<'a> {
     /// Bounded bypass count when an idle warm worker picks a matching suite ahead of this row.
     affinity_skips: u8,
     /// Live children which demanded this caller, even after their reply.
-    callers: SSet<'a, Child>,
+    callers: SSet<Child>,
     /// Live children sponsoring preparation of this key.
-    sponsors: SSet<'a, Child>,
+    sponsors: SSet<Child>,
     direct: CapVec<CodeKey>,
 }
 
-struct ChildState<'a> {
-    slots: SMap<'a, CodeKey, Slot>,
+struct ChildState {
+    slots: SMap<CodeKey, Slot>,
     /// This child's demands not yet answered, in its own order (D194: the delivery order is
     /// per child; a global queue let one test's 77 s make hold every other test's reply).
     pending: VecDeque<(RowId, Demand)>,
@@ -273,13 +269,13 @@ enum WorkerState {
 type IdleOrder = (bool, u64, usize);
 type AffinitySlots = [Option<Affinity>; WORKER_AFFINITY_SLOTS];
 
-struct IdleWorkers<'a> {
-    order: SSet<'a, IdleOrder>,
-    by_suite: SSet<'a, (Option<u32>, IdleOrder)>,
+struct IdleWorkers {
+    order: SSet<IdleOrder>,
+    by_suite: SSet<(Option<u32>, IdleOrder)>,
     ticket: u64,
 }
 
-impl IdleWorkers<'_> {
+impl IdleWorkers {
     // None is the cold bucket. A worker returning from speculation can be
     // recent in the global order but still have no resident suite.
     fn suites([first, second]: AffinitySlots) -> impl Iterator<Item = Option<u32>> {
@@ -319,23 +315,23 @@ impl IdleWorkers<'_> {
     }
 }
 
-pub struct CodePool<'a> {
-    opts: Options<'a>,
-    index: Table<Probe, RowId, SharedAlloc<'a>>,
-    rows: CapVec<Row<'a>>,
-    children: CapVec<ChildState<'a>>,
-    live: SSet<'a, Child>,
-    waiting: SSet<'a, Child>,
+pub struct CodePool {
+    opts: Options,
+    index: Table<Probe, RowId>,
+    rows: CapVec<Row>,
+    children: CapVec<ChildState>,
+    live: SSet<Child>,
+    waiting: SSet<Child>,
     /// Demanded rows still draining, including after their last child exited.
-    outstanding: SSet<'a, RowId>,
+    outstanding: SSet<RowId>,
     workers: CapVec<WorkerState>,
     worker_affinity: CapVec<AffinitySlots>,
-    idle: IdleWorkers<'a>,
+    idle: IdleWorkers,
     // Demands sort before hints. Tickets order each priority by enqueue time,
     // including retries and promotions, independently of row discovery order.
-    queue: SSet<'a, (bool, u64, RowId)>,
+    queue: SSet<(bool, u64, RowId)>,
     next_ticket: u64,
-    frontier: SSet<'a, RowId>,
+    frontier: SSet<RowId>,
     background: usize,
     demands: usize,
     spec_claims: usize,
@@ -343,46 +339,36 @@ pub struct CodePool<'a> {
     plant: Plant,
 }
 
-impl Drop for CodePool<'_> {
-    fn drop(&mut self) {
-        { 
-            // Direct-call storage belongs to the pool, like the row array itself.
-            for row in self.rows.iter_mut() {
-                row.direct.clear(); row.direct.shrink_to_fit();
-            }
-            self.rows.clear(); self.rows.shrink_to_fit();
-            self.children.clear(); self.children.shrink_to_fit();
-            self.workers.clear(); self.workers.shrink_to_fit();
-            self.worker_affinity.clear(); self.worker_affinity.shrink_to_fit();
-        }
-    }
-}
-
-impl<'a> CodePool<'a> {
-    pub fn new(opts: Options<'a>) -> Result<Self, Error> {
+impl CodePool {
+    pub fn new(opts: Options) -> Result<Self, Error> {
         if opts.workers == 0 {
             return Err(Error::NoWorkers);
         }
-        let a = opts.alloc;
-        // Install the owner before any allocation can fail.
+
         let mut pool = Self {
-            opts, index: Table::new_in(a), rows: CapVec::new(), children: CapVec::new(),
-            live: SSet::new_in(a), waiting: SSet::new_in(a), outstanding: SSet::new_in(a),
+            opts, index: Table::new(), rows: CapVec::new(), children: CapVec::new(),
+            live: SSet::new(), waiting: SSet::new(), outstanding: SSet::new(),
             workers: CapVec::new(), worker_affinity: CapVec::new(),
-            idle: IdleWorkers { order: SSet::new_in(a), by_suite: SSet::new_in(a), ticket: 0 },
-            queue: SSet::new_in(a), next_ticket: 0, frontier: SSet::new_in(a),
+            idle: IdleWorkers { order: SSet::new(), by_suite: SSet::new(), ticket: 0 },
+            queue: SSet::new(), next_ticket: 0, frontier: SSet::new(),
             background: 0, demands: 0, spec_claims: 0,
             #[cfg(test)]
             plant: Plant::None,
         };
-        { 
-            pool.children.try_reserve_exact(opts.children).map_err(|cause| Error::Allocation { column: "children", cause: cause.into() })?;
-            pool.workers.try_reserve_exact(opts.workers).map_err(|cause| Error::Allocation { column: "workers", cause: cause.into() })?;
-            pool.worker_affinity.try_reserve_exact(opts.workers).map_err(|cause| Error::Allocation { column: "affinity", cause: cause.into() })?;
+        {
+            pool.children
+                .try_reserve_exact(opts.children)
+                .map_err(|cause| Error::Allocation { column: "children", cause: cause.into() })?;
+            pool.workers
+                .try_reserve_exact(opts.workers)
+                .map_err(|cause| Error::Allocation { column: "workers", cause: cause.into() })?;
+            pool.worker_affinity
+                .try_reserve_exact(opts.workers)
+                .map_err(|cause| Error::Allocation { column: "affinity", cause: cause.into() })?;
             pool.workers.resize(opts.workers, WorkerState::Unavailable { warm: false });
             pool.worker_affinity.resize(opts.workers, [None; WORKER_AFFINITY_SLOTS]);
             for i in 0..opts.children {
-                pool.children.push(ChildState { slots: SMap::new_in(a), pending: VecDeque::new() });
+                pool.children.push(ChildState { slots: SMap::new(), pending: VecDeque::new() });
                 pool.live.insert(Child(i));
             }
         };
@@ -437,12 +423,14 @@ impl<'a> CodePool<'a> {
     }
 
     fn claim(&mut self, key: CodeKey, out: &mut CapVec<Action>) -> Result<RowId, Error> {
-        // Reserve in the caller's allocator before publishing a lookup in the pool.
-        out.try_reserve(1).map_err(|cause| Error::Allocation { column: "actions", cause: cause.into() })?;
+        // Reserve output before publishing a lookup in the pool.
+        out.try_reserve(1)
+            .map_err(|cause| Error::Allocation { column: "actions", cause: cause.into() })?;
         let id = self.rows.len();
-        let a = self.opts.alloc;
-        { 
-            self.rows.try_reserve(1).map_err(|cause| Error::Allocation { column: "rows", cause: cause.into() })?;
+        {
+            self.rows
+                .try_reserve(1)
+                .map_err(|cause| Error::Allocation { column: "rows", cause: cause.into() })?;
             let probe = Probe { key, seed: self.opts.hash_seed };
             if let Some(previous) = self.index.insert(probe, id).map_err(Error::Index)? {
                 return Err(Error::InvalidRow(previous));
@@ -454,8 +442,8 @@ impl<'a> CodePool<'a> {
                 demanded: false,
                 affinity: None,
                 affinity_skips: 0,
-                callers: SSet::new_in(a),
-                sponsors: SSet::new_in(a),
+                callers: SSet::new(),
+                sponsors: SSet::new(),
                 direct: CapVec::new(),
             });
         };
@@ -507,7 +495,7 @@ impl<'a> CodePool<'a> {
         Ok(out.push(action))
     }
 
-    /// Append each action in scheduling order using the buffer's own allocator.
+    /// Append each action in scheduling order.
     pub fn step(&mut self, now: Time, event: Event<'_>, out: &mut CapVec<Action>) -> Result<(), Error> {
         if now.0 >= self.opts.deadline.0 {
             if let Some((waiting, deadline)) = self.next_wait() {
@@ -590,11 +578,25 @@ impl<'a> CodePool<'a> {
         Ok(())
     }
 
-    fn demand(&mut self, child: Child, thread: Thread, key: CodeKey, affinity: Affinity, out: &mut CapVec<Action>) -> Result<(), Error> {
+    fn demand(
+        &mut self,
+        child: Child,
+        thread: Thread,
+        key: CodeKey,
+        affinity: Affinity,
+        out: &mut CapVec<Action>,
+    ) -> Result<(), Error> {
         self.live(child)?;
         self.check_demand_limit(child, key)?;
-        self.children.get_mut(child.0).ok_or(Error::UnknownChild(child))?.pending.try_reserve(1)
-            .map_err(|cause| Error::Allocation { column: "pending demands", cause: blaze_own::AllocFailure::from(cause) })?;
+        self.children
+            .get_mut(child.0)
+            .ok_or(Error::UnknownChild(child))?
+            .pending
+            .try_reserve(1)
+            .map_err(|cause| Error::Allocation {
+                column: "pending demands",
+                cause: cause.into(),
+            })?;
         let known = self.find(key);
         let before = out.len();
         let id = match known {
@@ -681,7 +683,12 @@ impl<'a> CodePool<'a> {
         Ok(())
     }
 
-    fn edges(&mut self, id: RowId, direct: &[CodeKey], out: &mut CapVec<Action>) -> Result<(), Error> {
+    fn edges(
+        &mut self,
+        id: RowId,
+        direct: &[CodeKey],
+        out: &mut CapVec<Action>,
+    ) -> Result<(), Error> {
         if direct.iter().zip(direct.iter().skip(1)).any(|(a, b)| a > b) {
             return Err(Error::UnsortedDirect(self.rows.get(id).ok_or(Error::InvalidRow(id))?.key));
         }
@@ -693,13 +700,13 @@ impl<'a> CodePool<'a> {
                     break;
                 }
                 if callee != row.key && row.direct.last() != Some(&callee) {
-                    { 
+                    {
                         row.direct.push(callee);
                     };
                 }
             }
         }
-        let callers = core::mem::replace(&mut row.callers, SSet::new_in(self.opts.alloc));
+        let callers = core::mem::replace(&mut row.callers, SSet::new());
         let expanded = callers.iter().try_for_each(|&child| self.expand(id, child, out));
         self.rows.get_mut(id).ok_or(Error::InvalidRow(id))?.callers = callers;
         expanded

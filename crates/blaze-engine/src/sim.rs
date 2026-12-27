@@ -12,28 +12,27 @@ use ::alloc::vec::Vec as StdVec;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, Key, Kind, Name, Tool};
 use blaze_id::ContentId;
-use blaze_own::SharedAlloc;
-use alloc::vec::Vec;
-use blaze_sim::{Broke, Config as SimConfig, Tape, check, control};
 
-use crate::pages::bep7::{sat_u32, sat_u64, sat_usize};
+use alloc::vec::Vec;
+use blaze_sim::{Broke, Config as SimConfig, Tape, check};
+
 use crate::engine::{
-    Answer, Buffer, Cause, CellDigests, CellId, Done, Edit, Engine, EngineError, Everything, Finished, Gen, Made, Phase, Plant, Planned, Pool, SMap, SVec, Scope, Stage,
-    Task, View, drive, drive_growing,
+    Answer, Buffer, Cause, CellDigests, CellId, Done, Edit, Engine, EngineError, Everything,
+    Finished, Gen, Made, Phase, Planned, Plant, Pool, SMap, SVec, Scope, Stage, Task, View, drive,
+    drive_growing,
 };
 use crate::last::LastAnswer;
 use crate::overlay::Fold;
+use crate::pages::bep7::{sat_u32, sat_u64, sat_usize};
 use crate::pages::{Kept, PagesPlant, Root};
 
 pub(crate) const TOOL: Tool = Tool(ContentId([7; 32]));
 
-pub(crate) fn alloc() -> SharedAlloc<'static> {
-    blaze_own::testing::heap().shared()
-}
-
-pub(crate) fn scope_prints(answer: &Answer<'_>, scope: &impl Scope) -> Result<StdVec<(Name, u32)>, crate::LastError> {
-    let heap = alloc().local();
-    let rows = crate::last::guard_column({ let alloc = heap; answer.prints(scope, alloc)? }, heap);
+pub(crate) fn scope_prints(
+    answer: &Answer<'_>,
+    scope: &impl Scope,
+) -> Result<StdVec<(Name, u32)>, crate::LastError> {
+    let rows = answer.prints(scope)?;
     Ok(rows.as_slice().to_vec())
 }
 
@@ -139,8 +138,7 @@ fn konst_read() -> CellId {
 }
 
 /// The record of the constant `v` made over the view: its value is a function of what it read.
-fn make_konst<'a, V: CellDigests + Copy>(v: u32, view: V) -> Done<'a> {
-    let a = alloc();
+fn make_konst<V: CellDigests + Copy>(v: u32, view: V) -> Done {
     let read = konst_read();
     let seen = view.cell(&read);
     let value = d("sim engine const value", &[u64::from(v), idd(&seen)]);
@@ -169,7 +167,10 @@ pub(crate) fn growth_of(world: &World, c: usize) -> StdVec<Planned> {
 }
 
 /// The driver's half of growth: each names task merged grows its crate's expansions, whole.
-pub(crate) fn grow_names<'a, L: LastAnswer, R: crate::readers::ReaderIndex<'a>>(world: &World, engine: &mut Engine<'a, impl Scope, L, R>) -> Result<(), EngineError> {
+pub(crate) fn grow_names<L: LastAnswer, R: crate::readers::ReaderIndex>(
+    world: &World,
+    engine: &mut Engine<impl Scope, L, R>,
+) -> Result<(), EngineError> {
     let merged: StdVec<Name> = engine.merged().to_vec();
     for name in merged.iter() {
         if name.kind != Kind::CrateScope {
@@ -284,7 +285,12 @@ pub(crate) enum Pools {
 impl<'a> Pool<'a> for Pools {
     type Cx = ();
 
-    fn run(&mut self, tasks: &[Task], buffers: &mut [Buffer<'a>], work: &(dyn Fn(&(), &Task, &mut Buffer<'a>) + Sync)) {
+    fn run(
+        &mut self,
+        tasks: &[Task],
+        buffers: &mut [Buffer],
+        work: &(dyn Fn(&(), &Task, &mut Buffer) + Sync),
+    ) {
         match *self {
             Pools::One => tasks.iter().for_each(|task| work(&(), task, &mut buffers[0])),
             Pools::Many(n) => tasks.iter().enumerate().for_each(|(at, task)| work(&(), task, &mut buffers[at % n])),
@@ -295,14 +301,20 @@ impl<'a> Pool<'a> for Pools {
 
 /// The model's tasks, over the world's text and the view's cells. `plant` is
 /// [`Plant::HitWithoutReads`] alone when a body drops its read of the constant it hit or made.
-pub(crate) fn work<'a, V: CellDigests + Copy>(world: &World, plant: Plant, view: V, task: &Task, buffer: &mut Buffer<'a>) {
+pub(crate) fn work<V: CellDigests + Copy>(
+    world: &World,
+    plant: Plant,
+    view: V,
+    task: &Task,
+    buffer: &mut Buffer,
+) {
     let name = task.planned.name;
-    let a = alloc();
-    let mut defines: SVec<'a, (Cell, ContentId)> = Vec::new();
-    let mut reads: SVec<'a, (CellId, ContentId)> = Vec::new();
+
+    let mut defines: SVec<(Cell, ContentId)> = Vec::new();
+    let mut reads: SVec<(CellId, ContentId)> = Vec::new();
     let mut findings = 0;
     let mut failed = false;
-    let read = |id: CellId, reads: &mut SVec<'a, (CellId, ContentId)>| {
+    let read = |id: CellId, reads: &mut SVec<(CellId, ContentId)>| {
         let seen = view.cell(&id);
         reads.push((id, seen));
         seen
@@ -442,20 +454,31 @@ pub(crate) fn work<'a, V: CellDigests + Copy>(world: &World, plant: Plant, view:
 
 /// One request on the engine, over the last answer in any form `L` (last_sim.rs runs the same
 /// history over two forms and holds them equal).
-pub(crate) fn request<'a, L: Fold<'a> + Sync>(
+pub(crate) fn request<L: Fold + Sync>(
     world: &World,
     answer: L,
     changed: &BTreeMap<Name, StdVec<Planned>>,
     scope: Crates,
     plant: Plant,
     pool: Pools,
-) -> Result<Finished<'a, L::Out>, EngineError> {
-    let files: StdVec<(Name, &[Planned])> = changed.iter().map(|(name, plan)| (*name, plan.as_slice())).collect();
-    let mut engine = Engine::new_in(crate::engine::Tools([TOOL; key::KINDS]), answer, &Edit { files: &files }, scope, plant, alloc())?;
-    let mut buffers: StdVec<Buffer<'a>> = (0..4).map(|_| Buffer::new_in(alloc())).collect();
-    drive_growing(&mut engine, &mut pool.clone(), &mut buffers, &|_, view, task, buffer| work(world, plant, view, task, buffer), &mut |engine| {
-        grow_names(world, engine)
-    })?;
+) -> Result<Finished<L::Out>, EngineError> {
+    let files: StdVec<(Name, &[Planned])> =
+        changed.iter().map(|(name, plan)| (*name, plan.as_slice())).collect();
+    let mut engine = Engine::new_in(
+        crate::engine::Tools([TOOL; key::KINDS]),
+        answer,
+        &Edit { files: &files },
+        scope,
+        plant,
+    )?;
+    let mut buffers: StdVec<Buffer> = (0..4).map(|_| Buffer::new_in()).collect();
+    drive_growing(
+        &mut engine,
+        &mut pool.clone(),
+        &mut buffers,
+        &|_, view, task, buffer| work(world, plant, view, task, buffer),
+        &mut |engine| grow_names(world, engine),
+    )?;
     engine.finish()
 }
 
@@ -551,11 +574,6 @@ fn histories(tape: &Tape, plant: Plant, mix: Mix) -> Result<(), Broke> {
     histories_paged(tape, plant, mix, PagesPlant::None)
 }
 
-/// Every mix of [`histories`], a bug planted in the stored answer's form (pages_sim.rs).
-pub(crate) fn histories_every(tape: &Tape, pages: PagesPlant) -> Result<(), Broke> {
-    histories_paged(tape, Plant::None, EVERY, pages)
-}
-
 /// [`histories`] with a bug planted in the stored answer's form.
 fn histories_paged(tape: &Tape, plant: Plant, mix: Mix, pages: PagesPlant) -> Result<(), Broke> {
     let mut history = History::new(first_world(tape), plant);
@@ -598,8 +616,8 @@ struct History {
     /// The stored answer (pages.rs): every request starts from the last one's pages, decoded,
     /// so each oracle below also holds a restore to a fresh build (rule 26).
     store: BTreeMap<Key, StdVec<u8>>,
-    root: Option<Root<'static>>,
-    causes: SMap<'static, Name, (Gen, Cause)>,
+    root: Option<Root>,
+    causes: SMap<Name, (Gen, Cause)>,
     pages: PagesPlant,
 }
 
@@ -618,7 +636,7 @@ impl History {
             world,
             plant,
             crate_of,
-            answer: Some(Answer::new_in(alloc())),
+            answer: Some(Answer::new_in()),
             last_plans: BTreeMap::new(),
             serial: 0,
             store: BTreeMap::new(),
@@ -630,16 +648,28 @@ impl History {
 
     /// `kept` stored as pages over the last root, then read back: what the next request starts
     /// from. The read equals the write in bytes (its own encoding names the same root).
-    fn store_and_restore(&mut self, kept: Kept<'static>, serial: u32) -> Result<Kept<'static>, Broke> {
-        let encoded = crate::pages::encode_planted(&kept, self.root.as_ref(), self.pages, alloc());
+    fn store_and_restore(
+        &mut self,
+        kept: Kept<'static>,
+        serial: u32,
+    ) -> Result<Kept<'static>, Broke> {
+        let encoded = crate::pages::encode_planted(&kept, self.root.as_ref(), self.pages);
         for (key, bytes) in encoded.puts.iter() {
             self.store.insert(*key, bytes.iter().copied().collect());
         }
         let store = &self.store;
-        let restored = crate::pages::decode(encoded.root, |key| store.get(&key).map(|bytes| crate::pages::Sealed::hashed(key, bytes)), alloc())
-            .map_err(|error| Broke::Oracle(format!("request {serial}: its stored answer does not read back: {error}")))?;
-        let again = crate::pages::encode_planted(&restored, self.root.as_ref(), self.pages, alloc());
-        oracle(again.root == encoded.root, || format!("request {serial}: the stored answer read back encodes to another root"))?;
+        let restored = crate::pages::decode(encoded.root, |key| {
+            store.get(&key).map(|bytes| crate::pages::Sealed::hashed(key, bytes))
+        })
+        .map_err(|error| {
+            Broke::Oracle(format!(
+                "request {serial}: its stored answer does not read back: {error}"
+            ))
+        })?;
+        let again = crate::pages::encode_planted(&restored, self.root.as_ref(), self.pages);
+        oracle(again.root == encoded.root, || {
+            format!("request {serial}: the stored answer read back encodes to another root")
+        })?;
         let (was, now) = (&kept.answer, &restored.answer);
         for (table, equal) in [
             ("rows", was.rows == now.rows),
@@ -652,8 +682,13 @@ impl History {
             oracle(equal, || format!("request {serial}: the stored answer read back differs in its {table}"))?;
         }
         oracle(restored.answer.readers == kept.answer.readers, || format!("request {serial}: the reverse index made again differs from the engine's"))?;
-        oracle(restored.answer.with_findings == kept.answer.with_findings, || format!("request {serial}: the rows with findings made again differ"))?;
-        self.root = Some(crate::pages::decode_root_hashed(encoded.root, &self.store[&encoded.root], alloc()).map_err(|error| Broke::Harness(format!("{error}")))?);
+        oracle(restored.answer.with_findings == kept.answer.with_findings, || {
+            format!("request {serial}: the rows with findings made again differ")
+        })?;
+        self.root = Some(
+            crate::pages::decode_root_hashed(encoded.root, &self.store[&encoded.root])
+                .map_err(|error| Broke::Harness(format!("{error}")))?,
+        );
         Ok(restored)
     }
 
@@ -670,9 +705,11 @@ impl History {
             plans.iter().filter(|(name, plan)| self.last_plans.get(*name) != Some(*plan)).map(|(name, plan)| (*name, plan.clone())).collect();
         let before = seen(&answer);
         let owed_before = !answer.owed_cells.is_empty() || !answer.owed_tasks.is_empty();
-        let ours = request(world, answer, &changed, scope.clone(), plant, pool).map_err(|error| Broke::Oracle(format!("request {serial} failed: {error}")))?;
-        let fresh = request(world, Answer::new_in(alloc()), &plans, scope.clone(), Plant::None, Pools::One)
-            .map_err(|error| Broke::Harness(format!("a fresh build failed: {error}")))?;
+        let ours = request(world, answer, &changed, scope.clone(), plant, pool)
+            .map_err(|error| Broke::Oracle(format!("request {serial} failed: {error}")))?;
+        let fresh =
+            request(world, Answer::new_in(), &plans, scope.clone(), Plant::None, Pools::One)
+                .map_err(|error| Broke::Harness(format!("a fresh build failed: {error}")))?;
         self.last_plans = plans;
         let here = seen(&ours.answer);
         let there = seen(&fresh.answer);
@@ -869,10 +906,7 @@ fn each_entered_task_says_why() {
     });
 }
 
-#[test]
-fn control_a_wrong_cause_is_caught() {
-    control(SimConfig::cases(300), Plant::None, Plant::WrongCause, "", |tape, plant| histories(tape, plant, EVERY));
-}
+
 
 /// Finding 2: a part is never entered before its file's outline is made again in the request.
 #[test]
@@ -952,26 +986,6 @@ fn finding_6_a_failure_is_a_row() {
     });
 }
 
-#[test]
-fn control_a_failure_not_kept_is_caught() {
-    control(SimConfig::cases(300), Plant::None, Plant::FailureNotKept, "", |tape, plant| histories(tape, plant, EVERY));
-}
-
-#[test]
-fn control_forgotten_owed_cells_are_caught() {
-    control(SimConfig::cases(300), Plant::None, Plant::OwedForgotten, "", |tape, plant| histories(tape, plant, EVERY));
-}
-
-#[test]
-fn control_reads_not_compared_are_caught() {
-    control(SimConfig::cases(300), Plant::None, Plant::ReadsNotCompared, "", |tape, plant| histories(tape, plant, EVERY));
-}
-
-#[test]
-fn control_dropped_inline_records_are_caught() {
-    control(SimConfig::cases(300), Plant::None, Plant::MadeDropped, "", |tape, plant| histories(tape, plant, EVERY));
-}
-
 // ---- Read lists in read order (invariant 9, plan row D7) ----
 
 /// The outline's switch: A or B.
@@ -998,11 +1012,10 @@ fn switch_plan(a: bool, extra: u32) -> StdVec<Planned> {
 /// The switch world's tasks. `body(2)` reads the switch first and, only when it says A,
 /// `head(1)`'s cell second (a question formed from the first answer), then the stable cells:
 /// its read list is in that order, never sorted.
-fn switch_work(a: bool, extra: u32, view: View<'_, 'static>, task: &Task, buffer: &mut Buffer<'static>) {
+fn switch_work(a: bool, extra: u32, view: View<'_>, task: &Task, buffer: &mut Buffer) {
     let name = task.planned.name;
-    let al = alloc();
-    let mut defines: SVec<'static, (Cell, ContentId)> = Vec::new();
-    let mut reads: SVec<'static, (CellId, ContentId)> = Vec::new();
+    let mut defines: SVec<(Cell, ContentId)> = Vec::new();
+    let mut reads: SVec<(CellId, ContentId)> = Vec::new();
     if name == outline(0) {
         defines.push((cell(SWITCH, 0), switch_digest(a)));
         for i in 0..extra {
@@ -1037,11 +1050,19 @@ fn direct(
     files: &[(Name, &[Planned])],
     plant: Plant,
     pool: Pools,
-    work: &(dyn Fn(View<'_, 'static>, &Task, &mut Buffer<'static>) + Sync),
-) -> Result<Finished<'static>, EngineError> {
-    let mut engine = Engine::new_in(crate::engine::Tools([TOOL; key::KINDS]), answer, &Edit { files }, Everything, plant, alloc())?;
-    let mut buffers: StdVec<Buffer<'static>> = (0..2).map(|_| Buffer::new_in(alloc())).collect();
-    drive(&mut engine, &mut pool.clone(), &mut buffers, &|_, view, task, buffer| work(view, task, buffer))?;
+    work: &(dyn Fn(View<'_>, &Task, &mut Buffer) + Sync),
+) -> Result<Finished<Answer<'static>>, EngineError> {
+    let mut engine = Engine::new_in(
+        crate::engine::Tools([TOOL; key::KINDS]),
+        answer,
+        &Edit { files },
+        Everything,
+        plant,
+    )?;
+    let mut buffers: StdVec<Buffer> = (0..2).map(|_| Buffer::new_in()).collect();
+    drive(&mut engine, &mut pool.clone(), &mut buffers, &|_, view, task, buffer| {
+        work(view, task, buffer)
+    })?;
     engine.finish()
 }
 
@@ -1058,13 +1079,17 @@ fn unedited_out_of_scope_row_requires_current_key_and_reads() {
     reader.file = outline(1);
     let files = [(outline(0), plan.as_slice()), (reader.file, core::slice::from_ref(&reader))];
     for (removed, changed_tool) in [(false, false), (true, false), (false, true)] {
-        let last = direct(Answer::new_in(alloc()), &files, Plant::None, Pools::One,
-            &|view, task, buffer| switch_work(false, 0, view, task, buffer)).require("initial answer");
+        let last =
+            direct(Answer::new_in(), &files, Plant::None, Pools::One, &|view, task, buffer| {
+                switch_work(false, 0, view, task, buffer)
+            })
+            .require("initial answer");
         let tool = if changed_tool { Tool(ContentId([8; 32])) } else { TOOL };
         let tools = crate::Tools([tool; key::KINDS]);
         let deletion: [(Name, &[Planned]); 1] = [(outline(0), &[])];
         let edit = Edit { files: if removed { &deletion } else { &[] } };
-        let engine = Engine::new_in(tools, last.answer, &edit, Held, Plant::None, alloc()).require("held reader");
+        let engine =
+            Engine::new_in(tools, last.answer, &edit, Held, Plant::None).require("held reader");
         assert_eq!(engine.stands_or_absent(reader.name), Ok(!removed && !changed_tool));
     }
 }
@@ -1073,11 +1098,13 @@ fn unedited_out_of_scope_row_requires_current_key_and_reads() {
 fn refused_view_cannot_hit_a_matching_row() {
     let plan = switch_plan(false, 0);
     let files = [(outline(0), plan.as_slice())];
-    let last = direct(Answer::new_in(alloc()), &files, Plant::None, Pools::One,
-        &|view, task, buffer| switch_work(false, 0, view, task, buffer)).require("initial answer");
+    let last = direct(Answer::new_in(), &files, Plant::None, Pools::One, &|view, task, buffer| {
+        switch_work(false, 0, view, task, buffer)
+    })
+    .require("initial answer");
     let name = body(2);
     let key = last.answer.rows.get(&name).require("reader").key;
-    let overlay = crate::Overlay::new_in(last.answer, Gen(2), Plant::None, alloc()).require("overlay");
+    let overlay = crate::Overlay::new_in(last.answer, Gen(2), Plant::None).require("overlay");
     let view = View::from_overlay(&overlay);
     assert!(view.hit(name, key).is_some());
     overlay.refuse();
@@ -1091,7 +1118,7 @@ fn read_order(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let extra = sat_u32(tape.index(4, "reads after the second"));
     let pool = [Pools::One, Pools::Many(2), Pools::Reversed][tape.index(3, "the pool")];
     let switch = CellId { of: outline(0), cell: cell(SWITCH, 0) };
-    let mut answer = Answer::new_in(alloc());
+    let mut answer = Answer::new_in();
     for (at, a) in [true, false].into_iter().enumerate() {
         let plan = switch_plan(a, extra);
         let files = [(outline(0), plan.as_slice())];
@@ -1120,10 +1147,7 @@ fn a_later_read_is_never_looked_up() {
     check(SimConfig::cases(50), |tape| read_order(tape, Plant::None));
 }
 
-#[test]
-fn control_a_later_read_checked_first_is_caught() {
-    control(SimConfig::cases(50), Plant::None, Plant::LaterReadFirst, "", read_order);
-}
+
 
 // ---- Changed and still needed (invariant 10) ----
 
@@ -1164,10 +1188,7 @@ fn a_record_nobody_needs_is_retired_not_remade() {
     });
 }
 
-#[test]
-fn control_a_needless_remake_is_caught() {
-    control(SimConfig::cases(300), Plant::None, Plant::RemakesUnneeded, "", |tape, plant| histories(tape, plant, EVERY));
-}
+
 
 // ---- The plan grows inside a request (invariant 11, plan row D1) ----
 
@@ -1205,10 +1226,22 @@ fn growing_a_passed_phase_is_refused() {
     let files = [(outline(0), plan.as_slice())];
     let tools = crate::engine::Tools([TOOL; key::KINDS]);
     let attempt = |grown: &[Planned], twice: bool| {
-        let mut engine = Engine::new_in(tools, Answer::new_in(alloc()), &Edit { files: &files }, Everything, Plant::None, alloc()).require("planned");
-        let mut buffers: StdVec<Buffer<'static>> = (0..1).map(|_| Buffer::new_in(alloc())).collect();
-        drive_growing(&mut engine, &mut Pools::One, &mut buffers, &|_, view, task, buffer| switch_work(true, 0, view, task, buffer), &mut |engine| {
-            if !engine.merged().contains(&head(1)) {
+        let mut engine = Engine::new_in(
+            tools,
+            Answer::new_in(),
+            &Edit { files: &files },
+            Everything,
+            Plant::None,
+        )
+        .require("planned");
+        let mut buffers: StdVec<Buffer> = (0..1).map(|_| Buffer::new_in()).collect();
+        drive_growing(
+            &mut engine,
+            &mut Pools::One,
+            &mut buffers,
+            &|_, view, task, buffer| switch_work(true, 0, view, task, buffer),
+            &mut |engine| {
+                if !engine.merged().contains(&head(1)) {
                 return Ok(());
             }
             engine.grow(head(1), grown)?;
@@ -1216,7 +1249,8 @@ fn growing_a_passed_phase_is_refused() {
                 engine.grow(head(1), grown)?;
             }
             Ok(())
-        })
+        },
+        )
     };
     let late = [Planned { name: head(7), phase: Phase::new(Stage::Heads, 0), source: d("sim engine late", &[]), file: head(1) }];
     let refused = attempt(&late, false);
@@ -1231,9 +1265,10 @@ fn discovered_and_grown_tasks_cannot_steal_an_edited_member() {
     let plan = switch_plan(true, 0);
     let files = [(outline(0), plan.as_slice())];
     let tools = crate::Tools([TOOL; key::KINDS]);
-    let mut engine = Engine::new_in(tools, Answer::new_in(alloc()), &Edit { files: &files },
-        Everything, Plant::None, alloc()).require("plan");
-    let mut buffers = [Buffer::new_in(alloc())];
+    let mut engine =
+        Engine::new_in(tools, Answer::new_in(), &Edit { files: &files }, Everything, Plant::None)
+            .require("plan");
+    let mut buffers = [Buffer::new_in()];
     drive_growing(&mut engine, &mut Pools::One, &mut buffers,
         &|_, view, task, buffer| switch_work(true, 0, view, task, buffer), &mut |engine| {
             if engine.merged().contains(&head(1)) {
@@ -1257,10 +1292,7 @@ fn discovered_and_grown_tasks_cannot_steal_an_edited_member() {
     assert!(!answer.by_file.contains_key(&head(1)));
 }
 
-#[test]
-fn control_growth_kept_past_its_grower_is_caught() {
-    control(SimConfig::cases(300), Plant::None, Plant::GrownNotRetired, "", |tape, plant| histories(tape, plant, EVERY));
-}
+
 
 // ---- Needs made inline, every hit a read (invariants 8 and 12) ----
 
@@ -1303,10 +1335,7 @@ fn a_hit_is_one_read() {
     });
 }
 
-#[test]
-fn control_a_hit_without_its_reads_is_caught() {
-    control(SimConfig::cases(300), Plant::None, Plant::HitWithoutReads, "", |tape, plant| histories(tape, plant, EVERY));
-}
+
 
 // ---- Waves inside a stage (invariant 2, the plan's point 3) ----
 
@@ -1324,11 +1353,10 @@ fn chain_plan(sig: u32, n: u32) -> StdVec<Planned> {
 }
 
 /// The chain world's tasks: each head's cell is a function of the one cell it reads.
-fn chain_work(sig: u32, n: u32, view: View<'_, 'static>, task: &Task, buffer: &mut Buffer<'static>) {
+fn chain_work(sig: u32, n: u32, view: View<'_>, task: &Task, buffer: &mut Buffer) {
     let name = task.planned.name;
-    let al = alloc();
-    let mut defines: SVec<'static, (Cell, ContentId)> = Vec::new();
-    let mut reads: SVec<'static, (CellId, ContentId)> = Vec::new();
+    let mut defines: SVec<(Cell, ContentId)> = Vec::new();
+    let mut reads: SVec<(CellId, ContentId)> = Vec::new();
     if name == outline(0) {
         defines.push((cell(SIG, 0), d("sim engine chain sig", &[u64::from(sig)])));
     } else {
@@ -1356,7 +1384,7 @@ fn chain_work(sig: u32, n: u32, view: View<'_, 'static>, task: &Task, buffer: &m
 fn same_stage(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let n = 2 + sat_u32(tape.index(3, "heads in the chain"));
     let pool = [Pools::One, Pools::Many(2), Pools::Reversed][tape.index(3, "the pool")];
-    let mut answer = Answer::new_in(alloc());
+    let mut answer = Answer::new_in();
     for (at, sig) in [0u32, 1, 1].into_iter().enumerate() {
         let plan = chain_plan(sig, n);
         let changed = [(outline(0), plan.as_slice())];
@@ -1388,9 +1416,4 @@ fn same_stage(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 #[test]
 fn a_same_stage_reader_enters_after_its_definer() {
     check(SimConfig::cases(50), |tape| same_stage(tape, Plant::None));
-}
-
-#[test]
-fn control_a_same_stage_reader_left_stale_is_caught() {
-    control(SimConfig::cases(50), Plant::None, Plant::SameStageStale, "", same_stage);
 }

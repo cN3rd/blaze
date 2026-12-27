@@ -29,15 +29,14 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::fmt;
 
+use alloc::collections::TryReserveError;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, Key, Kind, Name};
 use blaze_id::ContentId;
-use blaze_own::AllocFailure;
-use blaze_own::SharedAlloc;
+
 use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
 
@@ -75,30 +74,56 @@ pub enum Ask {
 
 /// Why a kind refused to give a result: a typed error naming the task, which stops the
 /// request (rule 3). A task that fails on its input gives [`Outcome::failed`] instead.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Refusal {
-    Allocation { name: Name, error: AllocFailure },
+    Allocation {
+        name: Name,
+        error: alloc::sync::Arc<TryReserveError>,
+    },
     /// The kind has no task, or no grower, by this name.
-    Unknown { name: Name },
+    Unknown {
+        name: Name,
+    },
     /// The kind cannot answer this ask (a kind that plans no files, or grows nothing).
-    CannotPlan { kind: Kind, ask: Ask },
+    CannotPlan {
+        kind: Kind,
+        ask: Ask,
+    },
     /// K3: a result defines one cell twice.
-    DefinedTwice { name: Name, cell: Cell },
+    DefinedTwice {
+        name: Name,
+        cell: Cell,
+    },
     /// K1: one cell was given with two digests to one task: its source moved under it.
-    ReadTwoDigests { name: Name, read: CellId },
+    ReadTwoDigests {
+        name: Name,
+        read: CellId,
+    },
     /// K1: the task already took its complete list for this run.
-    ReadsTaken { name: Name },
+    ReadsTaken {
+        name: Name,
+    },
     /// K2: a task asked for a result after the host refused one of its reads.
-    ResultAfterRefusal { name: Name, read: CellId },
+    ResultAfterRefusal {
+        name: Name,
+        read: CellId,
+    },
     /// A Need of more than [`NEEDS_CAP`] cells.
-    NeedsTooMany { name: Name },
+    NeedsTooMany {
+        name: Name,
+    },
     /// A record made inline was said to be owed: a made record is never owed (engine.rs
     /// invariant 13).
-    MadeOwed { name: Name, by: Name },
+    MadeOwed {
+        name: Name,
+        by: Name,
+    },
     /// The kind's host stopped outside the engine (a store, a stage's setup): its typed error
     /// is the host's, kept by the kind under `name` and returned by the driver's caller in
     /// place of this refusal (rule 19: the reason is never dropped for this summary).
-    Host { name: Name },
+    Host {
+        name: Name,
+    },
 }
 
 impl fmt::Display for Refusal {
@@ -131,14 +156,14 @@ pub struct NotYet {
 /// The cells a task read and the digest each held, sorted by cell, each once (K1). Made only
 /// by [`ReadList::sorted`], which only [`Recorded::reads`] calls.
 #[derive(PartialEq, Eq, Debug)]
-pub struct ReadList<'a> {
-    reads: SVec<'a, (CellId, ContentId)>,
+pub struct ReadList {
+    reads: SVec<(CellId, ContentId)>,
 }
 
-impl<'a> ReadList<'a> {
+impl ReadList {
     /// The one constructor: sorted by cell and deduplicated; one cell with two digests is
     /// refused. Sorted is one valid read order (engine.rs invariant 9).
-    fn sorted(name: Name, mut reads: SVec<'a, (CellId, ContentId)>) -> Result<ReadList<'a>, Refusal> {
+    fn sorted(name: Name, mut reads: SVec<(CellId, ContentId)>) -> Result<ReadList, Refusal> {
         reads.sort_unstable_by_key(|(id, _)| *id);
         for (a, b) in reads.iter().zip(reads.iter().skip(1)) {
             if a.0 == b.0 && a.1 != b.1 {
@@ -164,13 +189,13 @@ impl<'a> ReadList<'a> {
 
 /// The cells a result defines and their digests, sorted by cell, each once (K3).
 #[derive(PartialEq, Eq, Debug)]
-pub struct Defines<'a> {
-    cells: SVec<'a, (Cell, ContentId)>,
+pub struct Defines {
+    cells: SVec<(Cell, ContentId)>,
 }
 
-impl<'a> Defines<'a> {
+impl Defines {
     /// The one constructor: sorted by cell; a cell twice is refused, whatever its digests.
-    pub fn sorted(name: Name, mut cells: SVec<'a, (Cell, ContentId)>) -> Result<Defines<'a>, Refusal> {
+    pub fn sorted(name: Name, mut cells: SVec<(Cell, ContentId)>) -> Result<Defines, Refusal> {
         cells.sort_unstable_by_key(|(cell, _)| *cell);
         for (a, b) in cells.iter().zip(cells.iter().skip(1)) {
             if a.0 == b.0 {
@@ -223,8 +248,8 @@ impl Failure {
 }
 
 #[derive(PartialEq, Eq, Debug)]
-enum Of<'a> {
-    Made { out: ContentId, defines: Defines<'a>, stands: Stands },
+enum Of {
+    Made { out: ContentId, defines: Defines, stands: Stands },
     Failed { out: ContentId, failure: Failure },
 }
 
@@ -232,22 +257,22 @@ enum Of<'a> {
 /// stands; and the host's read list either way (a failure stands on its reads too). Fields
 /// private: a `Done`'s `failed` flag and a buffer's owed name are made from it in one place.
 #[derive(PartialEq, Eq, Debug)]
-pub struct Outcome<'a> {
-    of: Of<'a>,
-    reads: ReadList<'a>,
+pub struct Outcome {
+    of: Of,
+    reads: ReadList,
 }
 
-impl<'a> Outcome<'a> {
+impl Outcome {
     /// A made result: its out, its cells, and how it stands ([`Stands::ByReads`] for a result
     /// of its reads, [`Stands::ByKey`] for one of its key, [`Stands::OwedNextRequest`] for one
     /// right for this request only).
-    pub fn made(out: ContentId, defines: Defines<'a>, stands: Stands, reads: ReadList<'a>) -> Outcome<'a> {
+    pub fn made(out: ContentId, defines: Defines, stands: Stands, reads: ReadList) -> Outcome {
         Outcome { of: Of::Made { out, defines, stands }, reads }
     }
 
     /// A failed result: its out (what the failure's finding is a function of), how it stands,
     /// and what it read. It defines nothing.
-    pub fn failed(out: ContentId, failure: Failure, reads: ReadList<'a>) -> Outcome<'a> {
+    pub fn failed(out: ContentId, failure: Failure, reads: ReadList) -> Outcome {
         Outcome { of: Of::Failed { out, failure }, reads }
     }
 
@@ -255,8 +280,11 @@ impl<'a> Outcome<'a> {
     /// entered again by the next request, with an empty read list, since the host it read through
     /// was lost with the unwind and a fault stands on nothing it read. Only the driver's shell
     /// makes one (shell.rs `fault`): a kind's own failure is [`Outcome::failed`] over its host.
-    pub(crate) fn fault(out: ContentId, alloc: SharedAlloc<'a>) -> Outcome<'a> {
-        Outcome { of: Of::Failed { out, failure: Failure::Owed(Owed::Panicked) }, reads: ReadList { reads: Vec::new() } }
+    pub(crate) fn fault(out: ContentId) -> Outcome {
+        Outcome {
+            of: Of::Failed { out, failure: Failure::Owed(Owed::Panicked) },
+            reads: ReadList { reads: Vec::new() },
+        }
     }
 
     /// Whether a certificate may cover it: made or failed on its key or its reads. An owed
@@ -271,8 +299,7 @@ impl<'a> Outcome<'a> {
     }
 
     /// The engine's form of it: the result `name` gives under `key`, and how it stands.
-    pub(crate) fn into_done(self, name: Name, key: Key, findings: u32) -> (Done<'a>, Stands) {
-        let alloc = *self.reads.reads.allocator();
+    pub(crate) fn into_done(self, name: Name, key: Key, findings: u32) -> (Done, Stands) {
         let reads = self.reads.reads;
         match self.of {
             Of::Made { out, defines, stands } => (Done { name, key, out, defines: defines.cells, reads, findings, failed: false }, stands),
@@ -283,37 +310,31 @@ impl<'a> Outcome<'a> {
 
 /// The cells a task still needs (K2): non-empty by construction, sorted, each once, at most
 /// [`NEEDS_CAP`].
-pub struct Needs<'a> {
+pub struct Needs {
     first: CellId,
     cells: CapVec<CellId>,
-    alloc: SharedAlloc<'a>,
 }
 
-impl PartialEq for Needs<'_> {
+impl PartialEq for Needs {
     fn eq(&self, other: &Self) -> bool {
         self.first == other.first && self.cells == other.cells
     }
 }
 
-impl Eq for Needs<'_> {}
+impl Eq for Needs {}
 
-impl fmt::Debug for Needs<'_> {
+impl fmt::Debug for Needs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Needs").field("first", &self.first).field("cells", &self.cells).finish()
     }
 }
 
-impl Drop for Needs<'_> {
-    fn drop(&mut self) {
-        {  self.cells.clear(); self.cells.shrink_to_fit() };
-    }
-}
-
-impl<'a> Needs<'a> {
+impl Needs {
     /// A need of `first`.
-    pub fn new(first: CellId, alloc: SharedAlloc<'a>) -> Result<Needs<'a>, AllocFailure> {
-        let mut needs = Needs { first, cells: CapVec::new(), alloc };
-        {  needs.cells.push(first) };
+    pub fn new(first: CellId) -> Result<Needs, TryReserveError> {
+        let mut needs = Needs { first, cells: CapVec::new() };
+        needs.cells.try_reserve_exact(1)?;
+        needs.cells.push(first);
         Ok(needs)
     }
 
@@ -323,9 +344,8 @@ impl<'a> Needs<'a> {
             Ok(_) => Ok(()),
             Err(_) if self.cells.len() >= NEEDS_CAP => Err(NeedError::Full),
             Err(at) => {
-                { 
-                    self.cells.insert(at, cell)
-                };
+                self.cells.try_reserve(1).map_err(|error| NeedError::Allocation(error.into()))?;
+                self.cells.insert(at, cell);
                 if at == 0 {
                     self.first = cell;
                 }
@@ -345,49 +365,42 @@ impl<'a> Needs<'a> {
 }
 
 /// Why the run could not record another need.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum NeedError {
     Full,
-    Allocation(AllocFailure),
+    Allocation(alloc::sync::Arc<TryReserveError>),
 }
 
 /// What a run gives back.
 #[derive(PartialEq, Eq, Debug)]
-pub enum Ran<'a> {
+pub enum Ran {
     /// The task's result. Its records made inline are on the run's [`Out`].
-    Done(Outcome<'a>),
+    Done(Outcome),
     /// Cells the host refused (K2): the driver parks the task on their producers and runs it
     /// again from the top when they are final. Everything the run wrote to its `Out` is dropped.
-    Need(Needs<'a>),
+    Need(Needs),
     /// The kind refused to give a result: the request stops (rule 3).
     Failed(Refusal),
 }
 
 /// A record a task made inline (engine.rs "The design" 3), before its maker is known.
-struct MadeRecord<'a> {
+struct MadeRecord {
     planned: Planned,
     key: Key,
-    outcome: Outcome<'a>,
+    outcome: Outcome,
     findings: u32,
 }
 
 /// What a run writes beside its result: its findings and the records it made inline. One a
 /// run, made by the thin driver, dropped on a [`Ran::Need`].
-pub struct Out<'a> {
+pub struct Out {
     findings: u32,
-    made: CapVec<MadeRecord<'a>>,
-    alloc: SharedAlloc<'a>,
+    made: CapVec<MadeRecord>,
 }
 
-impl Drop for Out<'_> {
-    fn drop(&mut self) {
-        {  self.made.clear(); self.made.shrink_to_fit() };
-    }
-}
-
-impl<'a> Out<'a> {
-    pub fn new_in(alloc: SharedAlloc<'a>) -> Out<'a> {
-        Out { findings: 0, made: CapVec::new(), alloc }
+impl Out {
+    pub fn new_in() -> Out {
+        Out { findings: 0, made: CapVec::new() }
     }
 
     /// The result's findings: what its row counts and a print shows (engine.rs invariant 6).
@@ -399,27 +412,29 @@ impl<'a> Out<'a> {
         self.findings
     }
 
-    /// The run's allocator: what its result and made records are built in (the driver's, handed
-    /// at [`Out::new_in`]), so a kind needs no second handle to it (rule 75).
-    pub fn alloc(&self) -> SharedAlloc<'a> {
-        self.alloc
-    }
-
     /// A record made inline under `planned` and `key` (the key its kind's tool gives its
     /// source; the merge refuses another). Its read list comes from a host of its own
     /// ([`Recorded::record`]); the maker must read one of its cells (engine.rs invariant 12).
-    pub fn make(&mut self, planned: Planned, key: Key, outcome: Outcome<'a>, findings: u32) -> Result<(), Refusal> {
+    pub fn make(
+        &mut self,
+        planned: Planned,
+        key: Key,
+        outcome: Outcome,
+        findings: u32,
+    ) -> Result<(), Refusal> {
         let name = planned.name;
-        { 
-            Ok(self.made.push(MadeRecord { planned, key, outcome, findings }))
-        }
+        self.made.try_reserve(1)
+            .map_err(|error| Refusal::Allocation { name, error: error.into() })?;
+        self.made.push(MadeRecord { planned, key, outcome, findings });
+        Ok(())
     }
 
     /// The made records in the engine's form, made `by` the task this run was of. A record said
     /// to be owed is refused.
-    pub(crate) fn into_made(mut self, by: Name, into: &mut SVec<'a, Made<'a>>) -> Result<u32, Refusal> {
+    pub(crate) fn into_made(mut self, by: Name, into: &mut SVec<Made>) -> Result<u32, Refusal> {
         let findings = self.findings;
-        into.try_reserve_exact(self.made.len()).map_err(|error| Refusal::Allocation { name: by, error: blaze_own::AllocFailure::from(error) })?;
+        into.try_reserve_exact(self.made.len())
+            .map_err(|error| Refusal::Allocation { name: by, error: error.into() })?;
         // Visit in insertion order. A refusal drops the remaining records with Out.
         self.made.reverse();
         while let Some(one) = self.made.pop() {
@@ -449,26 +464,30 @@ pub trait Source {
     fn row(&self, name: Name) -> Option<RowFacts>;
 }
 
-struct Log<'a> {
-    reads: SVec<'a, (CellId, ContentId)>,
-    refused: Option<Needs<'a>>,
+struct Log {
+    reads: SVec<(CellId, ContentId)>,
+    refused: Option<Needs>,
     /// Taking the wait list must never make a partial read list publishable.
     refusal: Option<Refusal>,
 }
 
 /// The one host a task reads through (K1, K2): every answered read is recorded, every refused
 /// one remembered, and the result's read list and the run's need are taken from it.
-pub struct Recorded<'r, 'a> {
+pub struct Recorded<'r> {
     source: &'r dyn Source,
     reader: Name,
-    alloc: SharedAlloc<'a>,
-    log: RefCell<Log<'a>>,
+
+    log: RefCell<Log>,
 }
 
-impl<'r, 'a> Recorded<'r, 'a> {
+impl<'r> Recorded<'r> {
     /// A host for one run of `reader` over `source`.
-    pub fn new(source: &'r dyn Source, reader: Name, alloc: SharedAlloc<'a>) -> Recorded<'r, 'a> {
-        Recorded { source, reader, alloc, log: RefCell::new(Log { reads: Vec::new(), refused: None, refusal: None }) }
+    pub fn new(source: &'r dyn Source, reader: Name) -> Recorded<'r> {
+        Recorded {
+            source,
+            reader,
+            log: RefCell::new(Log { reads: Vec::new(), refused: None, refusal: None }),
+        }
     }
 
     /// The task this host reads for.
@@ -550,15 +569,20 @@ impl<'r, 'a> Recorded<'r, 'a> {
                 let refusal = Refusal::ReadTwoDigests { name: self.reader, read: *id };
                 let mut log = self.log.borrow_mut();
                 if matches!(log.refusal, None | Some(Refusal::ReadsTaken { .. })) {
-                    log.refusal = Some(refusal);
+                    log.refusal = Some(refusal.clone());
                 }
                 return Err(refusal);
             }
         }
         let mut log = self.log.borrow_mut();
-        if let Err(error) = log.reads.try_extend_from_slice(reads) {
-            let refusal = Refusal::Allocation { name: self.reader, error };
-            log.refusal = Some(refusal);
+        if let Err(error) = (|| -> Result<(), alloc::collections::TryReserveError> {
+            let source = reads;
+            log.reads.try_reserve(source.len())?;
+            log.reads.extend_from_slice(source);
+            Ok(())
+        })() {
+            let refusal = Refusal::Allocation { name: self.reader, error: error.into() };
+            log.refusal = Some(refusal.clone());
             return Err(refusal);
         }
         Ok(())
@@ -581,9 +605,9 @@ impl<'r, 'a> Recorded<'r, 'a> {
                 Err(NeedError::Allocation(error)) => log.refusal = Some(Refusal::Allocation { name: self.reader, error }),
             }
         } else {
-            match Needs::new(*id, self.alloc) {
+            match Needs::new(*id) {
                 Ok(needs) => log.refused = Some(needs),
-                Err(error) => log.refusal = Some(Refusal::Allocation { name: self.reader, error }),
+                Err(error) => log.refusal = Some(Refusal::Allocation { name: self.reader, error: error.into() }),
             }
         }
         NotYet { read: *id }
@@ -600,18 +624,18 @@ impl<'r, 'a> Recorded<'r, 'a> {
 
     /// A kind may still have used the host after taking the result's list.
     /// Check the log again at the point where the shell accepts its outcome.
-    pub(crate) fn finish_run(&self, ran: Ran<'a>) -> Ran<'a> {
+    pub(crate) fn finish_run(&self, ran: Ran) -> Ran {
         let log = self.log.borrow();
-        if let Some(refusal @ Refusal::Allocation { .. }) = log.refusal {
-            return Ran::Failed(refusal);
+        if let Some(refusal @ Refusal::Allocation { .. }) = log.refusal.as_ref() {
+            return Ran::Failed(refusal.clone());
         }
         if matches!(ran, Ran::Done(_)) {
             if let Some(needs) = log.refused.as_ref() {
                 return Ran::Failed(Refusal::ResultAfterRefusal { name: self.reader, read: needs.first() });
             }
-            match log.refusal {
+            match log.refusal.as_ref() {
                 Some(Refusal::ReadsTaken { .. }) | None if log.reads.is_empty() => {}
-                Some(refusal) => return Ran::Failed(refusal),
+                Some(refusal) => return Ran::Failed(refusal.clone()),
                 None => return Ran::Failed(Refusal::ReadsTaken { name: self.reader }),
             }
         }
@@ -619,7 +643,7 @@ impl<'r, 'a> Recorded<'r, 'a> {
     }
 
     /// The cells refused so far, taken: `Some` means the run must return [`Ran::Need`] with it.
-    pub fn need(&self) -> Option<Needs<'a>> {
+    pub fn need(&self) -> Option<Needs> {
         let mut log = self.log.borrow_mut();
         let needs = log.refused.take()?;
         log.refusal.get_or_insert(Refusal::ResultAfterRefusal { name: self.reader, read: needs.first() });
@@ -627,31 +651,31 @@ impl<'r, 'a> Recorded<'r, 'a> {
     }
 
     /// Take the run's complete read list once (K1). Refused after a refused read (K2).
-    pub fn reads(&self) -> Result<ReadList<'a>, Refusal> {
+    pub fn reads(&self) -> Result<ReadList, Refusal> {
         let mut log = self.log.borrow_mut();
-        if let Some(refusal @ Refusal::Allocation { .. }) = log.refusal {
-            return Err(refusal);
+        if let Some(refusal @ Refusal::Allocation { .. }) = log.refusal.as_ref() {
+            return Err(refusal.clone());
         }
         if let Some(needs) = log.refused.as_ref() {
             return Err(Refusal::ResultAfterRefusal { name: self.reader, read: needs.first() });
         }
-        if let Some(refusal) = log.refusal {
-            return Err(refusal);
+        if let Some(refusal) = log.refusal.as_ref() {
+            return Err(refusal.clone());
         }
         let reads = core::mem::replace(&mut log.reads, Vec::new());
         let result = ReadList::sorted(self.reader, reads);
         // Both paths consumed the log. A second call must never certify a suffix.
         log.refusal = Some(match &result {
             Ok(_) => Refusal::ReadsTaken { name: self.reader },
-            Err(refusal) => *refusal,
+            Err(refusal) => refusal.clone(),
         });
         result
     }
 
     /// A host for a record this task makes inline: its own read list, the same finality as its
     /// maker's (the record is made inside its maker's run).
-    pub fn record(&self) -> Recorded<'r, 'a> {
-        Recorded::new(self.source, self.reader, self.alloc)
+    pub fn record(&self) -> Recorded<'r> {
+        Recorded::new(self.source, self.reader)
     }
 }
 
@@ -662,11 +686,11 @@ pub trait TaskKind<'a, C: ?Sized = ()>: Sync {
     fn facts(&self) -> KindFacts;
 
     /// The tasks `ask` names, appended to `out` (each a [`Planned`] of today's text).
-    fn plan(&self, ask: Ask, out: &mut SVec<'a, Planned>) -> Result<(), Refusal>;
+    fn plan(&self, ask: Ask, out: &mut SVec<Planned>) -> Result<(), Refusal>;
 
     /// One run of `task`, reading only through `src` (K1). Never waits: a refused read ends
     /// the run in [`Ran::Need`] (K2).
-    fn run(&self, cx: &C, src: &Recorded<'_, 'a>, task: &Task, out: &mut Out<'a>) -> Ran<'a>;
+    fn run(&self, cx: &C, src: &Recorded<'_>, task: &Task, out: &mut Out) -> Ran;
 }
 
 /// A registry refused.
@@ -839,7 +863,7 @@ mod stage_order_tests {
         let name = Name::units();
         let read = CellId { of: Name::new(Kind::Signature, ContentId([3; 32])), cell: ROW_CELL };
         for source in [Late(false), Late(true)] {
-            let host = Recorded::new(&source, name, crate::sim::alloc());
+            let host = Recorded::new(&source, name);
             let reads = host.reads().require("initial list");
             let result = Outcome::failed(ContentId([2; 32]), Failure::ByReads, reads);
             assert_eq!(host.cell(&read).is_ok(), source.0);
@@ -864,9 +888,9 @@ mod stage_order_tests {
         }
         let name = Name::new(Kind::BodyCheck, ContentId([2; 32]));
         let read = CellId { of: Name::new(Kind::Signature, ContentId([3; 32])), cell: ROW_CELL };
-        let host = Recorded::new(&Final, name, crate::sim::alloc());
+        let host = Recorded::new(&Final, name);
         let conflict = Refusal::ReadTwoDigests { name, read };
-        assert_eq!(host.placed(&[(read, ContentId([4; 32]))]), Err(conflict));
+        assert_eq!(host.placed(&[(read, ContentId([4; 32]))]), Err(conflict.clone()));
         assert_eq!(host.reads(), Err(conflict));
         let fresh = host.record();
         assert!(fresh.cell(&read).is_ok());

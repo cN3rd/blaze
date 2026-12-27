@@ -14,20 +14,17 @@
 //! whose definer was dropped in `owed_cells` so kept readers wake with the exact
 //! `Cause::ReadMoved { now: ABSENT }`.
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
+use alloc::collections::BTreeMap;
 use blaze_drive::key::{ABSENT, Key, Name};
+use blaze_id::ContentId;
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_id::ContentId;
-use alloc::collections::BTreeMap;
-use blaze_own::SharedAlloc;
+
 use alloc::vec::Vec;
 
 use crate::engine::{Answer, Cause, CellId, Gen, Planned, Readers, SMap, SVec};
-use crate::last::try_guarded_column;
+
 use crate::last_mem::{Ask, StoredPages, compact_digest, compact_tasks};
 use crate::pages::PagesError;
 use crate::readers::NameKey;
@@ -60,9 +57,9 @@ pub struct ProjectStats {
 pub struct ProjectedBase<'a> {
     pub answer: Answer<'a>,
     /// Stored CAS record keys of standing kept rows (from the exact same content pages).
-    pub records: SMap<'a, Name, Key>,
+    pub records: SMap<Name, Key>,
     /// Prior causes of standing kept rows (for `Kept::after` / `blaze why`).
-    pub causes: SMap<'a, Name, (Gen, Cause)>,
+    pub causes: SMap<Name, (Gen, Cause)>,
     pub stats: ProjectStats,
 }
 
@@ -114,7 +111,6 @@ pub fn project_kept_base<'a>(
     stored: &dyn StoredPages,
     base: &Answer<'_>,
     kept_files: &[Name],
-    alloc: SharedAlloc<'a>,
 ) -> Result<ProjectedBase<'a>, PagesError> {
     // Re-reading the immutable pages after a fold would resurrect retired rows
     // and discard replacements. Always use the store attached to the answer.
@@ -136,10 +132,10 @@ pub fn project_kept_base<'a>(
     if base.invalid_page.load(core::sync::atomic::Ordering::Acquire) {
         return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "invalid projection base" });
     }
-    let mut answer = Answer::new_in(alloc);
+    let mut answer = Answer::new_in();
     answer.serial = base.serial;
-    let mut records: SMap<'a, Name, Key> = BTreeMap::new();
-    let mut causes: SMap<'a, Name, (Gen, Cause)> = BTreeMap::new();
+    let mut records: SMap<Name, Key> = BTreeMap::new();
+    let mut causes: SMap<Name, (Gen, Cause)> = BTreeMap::new();
     let mut stats = ProjectStats::default();
 
     if kept_files.is_empty() {
@@ -147,23 +143,30 @@ pub fn project_kept_base<'a>(
     }
 
     let allocation = |why| PagesError::allocation(crate::pages::ROOT_PAGE, "base projection", why);
-    let mut kept_sorted = try_guarded_column(kept_files.len(), alloc.local()).map_err(allocation)?;
-    {  kept_sorted.extend_from_slice(kept_files) };
+    let mut kept_sorted = Vec::try_with_capacity(kept_files.len()).map_err(allocation)?;
+    {
+        kept_sorted.extend_from_slice(kept_files)
+    };
     kept_sorted.sort_unstable();
     kept_sorted.dedup();
     stats.kept_files = PagesError::wire_u32(crate::pages::ROOT_PAGE, "projected files", kept_sorted.len())?;
 
-    let mut visited: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::with_capacity_and_hasher_in(kept_sorted.len(), DigestState::default(), alloc);
-    let mut kept_rows: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::with_capacity_and_hasher_in(kept_sorted.len(), DigestState::default(), alloc);
-    let mut gen_reads_rows: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::with_capacity_and_hasher_in(kept_sorted.len(), DigestState::default(), alloc);
-    let mut checked_external: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::with_hasher_in(DigestState::default(), alloc);
-    let mut worklist = try_guarded_column(kept_sorted.len(), alloc.local()).map_err(allocation)?;
-    let mut sparse: Set<CellId, DigestState, SharedAlloc<'a>> = Set::with_hasher_in(DigestState::default(), alloc);
+    let mut visited: Set<NameKey, DigestState> =
+        Set::with_capacity_and_hasher(kept_sorted.len(), DigestState::default());
+    let mut kept_rows: Set<NameKey, DigestState> =
+        Set::with_capacity_and_hasher(kept_sorted.len(), DigestState::default());
+    let mut gen_reads_rows: Set<NameKey, DigestState> =
+        Set::with_capacity_and_hasher(kept_sorted.len(), DigestState::default());
+    let mut checked_external: Set<NameKey, DigestState> = Set::with_hasher(DigestState::default());
+    let mut worklist = Vec::try_with_capacity(kept_sorted.len()).map_err(allocation)?;
+    let mut sparse: Set<CellId, DigestState> = Set::with_hasher(DigestState::default());
 
     // Transfer each deduplicated column directly into Answer::by_file.
-    let mut claims = try_guarded_column(0, alloc.local()).map_err(allocation)?;
-    let mut file_members = |page: &crate::pages::VerifiedPage<'_>, file: Name, tasks: Option<&crate::TaskTable<'_>>|
-        -> Result<SVec<'a, Name>, PagesError> {
+    let mut claims = Vec::try_with_capacity(0).map_err(allocation)?;
+    let mut file_members = |page: &crate::pages::VerifiedPage<'_>,
+                            file: Name,
+                            tasks: Option<&crate::TaskTable>|
+     -> Result<SVec<Name>, PagesError> {
         let mut members = Vec::new();
         if page.try_file_members(file, tasks)?.is_none() {
             return Ok(members);
@@ -218,7 +221,7 @@ pub fn project_kept_base<'a>(
     }
 
     // 2. Load kept rows, their grown tasks, and transitive surviving inline (`Made`) definers.
-    let mut scan_reads_queue = try_guarded_column(0, alloc.local()).map_err(allocation)?;
+    let mut scan_reads_queue = Vec::try_with_capacity(0).map_err(allocation)?;
     let mut total_reads = 0usize;
     loop {
         while let Some(name) = worklist.pop() {
@@ -232,7 +235,7 @@ pub fn project_kept_base<'a>(
             };
             // Filter-only edits update READERS without rewriting ROWS. Projection
             // skips READERS, so wake conservatively instead of using stale row hints.
-            let Some(row) = page.try_owned_row(name, tasks, alloc)? else {
+            let Some(row) = page.try_owned_row(name, tasks)? else {
                 continue;
             };
             let is_gen = page.is_gen_reads();
@@ -381,11 +384,11 @@ pub fn project_kept_base<'a>(
     // 3. Populate `seen` digests for generation-checked (`BEP9`) rows, collect cross-boundary
     //    `owed_cells` for reads whose definer was dropped, and build the CSR `Readers` index
     //    directly from kept rows' reads (ZERO `READERS` pages read!).
-    let mut reader_pairs = try_guarded_column(total_reads, alloc.local()).map_err(allocation)?;
-    let mut dropped_cell_cache: Map<CellId, Option<(ContentId, Gen)>, DigestState, SharedAlloc<'a>> =
-        Map::with_hasher_in(DigestState::default(), alloc);
-    let mut kept_absent_moved_cache: Map<CellId, Gen, DigestState, SharedAlloc<'a>> =
-        Map::with_hasher_in(DigestState::default(), alloc);
+    let mut reader_pairs = Vec::try_with_capacity(total_reads).map_err(allocation)?;
+    let mut dropped_cell_cache: Map<CellId, Option<(ContentId, Gen)>, DigestState> =
+        Map::with_hasher(DigestState::default());
+    let mut kept_absent_moved_cache: Map<CellId, Gen, DigestState> =
+        Map::with_hasher(DigestState::default());
 
     let mut owe = |id: CellId, at: Gen| -> Result<bool, PagesError> {
         if at > base.serial {
@@ -488,7 +491,7 @@ pub fn project_kept_base<'a>(
         }
     }
 
-    answer.readers = Readers::try_from_cap_pairs(&mut reader_pairs, alloc).map_err(allocation)?;
+    answer.readers = Readers::try_from_cap_pairs(&mut reader_pairs)?;
     drop(reader_pairs);
     if let Some(error) = stored.refusal() {
         return Err(error);
@@ -498,28 +501,27 @@ pub fn project_kept_base<'a>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecInCompat;
-use ::alloc::collections::BTreeMap as StdBTreeMap;
+
+    use ::alloc::collections::BTreeMap as StdBTreeMap;
     use ::alloc::vec::Vec as StdVec;
     use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+    use alloc::collections::BTreeMap;
     use blaze_drive::cells::Cell;
     use blaze_drive::key::{ABSENT, Key, Kind, Name, Tool, content_key};
     use blaze_id::ContentId;
-    use alloc::collections::BTreeMap;
-    use blaze_own::SharedAlloc;
+
     use alloc::vec::Vec;
 
     use super::{Answer, CellId, Gen, project_kept_base, stored_cell};
-    use crate::test_support::Require;
-    use crate::engine::{Buffer, Cause, Done, Edit, Engine, Everything, Made, Phase, Planned, Plant, Stage, Task, Tools};
+    use crate::engine::{
+        Buffer, Cause, Done, Edit, Engine, Everything, Made, Phase, Planned, Plant, Stage, Task,
+        Tools,
+    };
     use crate::last_mem::{Ask, StoredPages};
     use crate::pages::{self, Kept, PagesError, Root, Sealed, VerifiedPage};
     use crate::task_table::TaskTable;
-
-    fn alloc() -> SharedAlloc<'static> {
-        blaze_own::testing::heap().shared()
-    }
+    use crate::test_support::Require;
 
     fn tools() -> Tools {
         Tools([Tool(ContentId::of("project-test tool", b"v1")); blaze_drive::key::KINDS])
@@ -549,11 +551,11 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
     }
 
     fn run_engine<'a>(
-        mut engine: Engine<'a, Everything, Answer<'a>>,
-        alloc: SharedAlloc<'a>,
-        mut work: impl FnMut(Phase, &[Task], &mut Buffer<'a>),
-    ) -> crate::Finished<'a, Answer<'a>> {
-        let mut buffers = [Buffer::new_in(alloc)];
+        mut engine: Engine<Everything, Answer<'a>>,
+
+        mut work: impl FnMut(Phase, &[Task], &mut Buffer),
+    ) -> crate::Finished<Answer<'a>> {
+        let mut buffers = [Buffer::new_in()];
         while let Some(phase) = engine.next_phase().require("next_phase") {
             let tasks = engine.tasks();
             work(phase, tasks, &mut buffers[0]);
@@ -563,8 +565,8 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
     }
 
     struct CountingStore<'b> {
-        root: Root<'b>,
-        tasks: TaskTable<'b>,
+        root: Root,
+        tasks: TaskTable,
         // StoredPages requires Sync. Mark each opened page directly on a hit.
         pages: StdBTreeMap<u32, (VerifiedPage<'b>, AtomicBool)>,
         readers_reads: AtomicUsize,
@@ -572,15 +574,12 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
     }
 
     impl<'b> CountingStore<'b> {
-        fn open_compact(
-            encoded_root: Key,
-            backing: &'b StdBTreeMap<Key, StdVec<u8>>,
-            alloc: SharedAlloc<'b>,
-        ) -> Self {
+        fn open_compact(encoded_root: Key, backing: &'b StdBTreeMap<Key, StdVec<u8>>) -> Self {
             let get = |k: Key| backing.get(&k).map(|b| Sealed::hashed(k, b.as_slice()));
             let sealed_root = get(encoded_root).require("root bytes").require("root hash");
-            let root = pages::decode_root_with(sealed_root, get, alloc).require("decode_root_with");
-            let tasks = TaskTable::decode_all(&root.task_chunks, get, alloc).require("TaskTable::decode_all");
+            let root = pages::decode_root_with(sealed_root, get).require("decode_root_with");
+            let tasks =
+                TaskTable::decode_all(&root.task_chunks, get).require("TaskTable::decode_all");
             let mut opened = StdBTreeMap::new();
             let total_pages = root.page_count();
             for idx in 0..total_pages {
@@ -593,7 +592,7 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
                         Key::default()
                     } else {
                         let ss = get(sk).require("shard").require("shard hash");
-                        let shard = pages::decode_radix_shard(ss, u32::try_from(shard_idx).require("shard index"), root.bits, alloc).require("shard");
+                        let shard = pages::decode_radix_shard(ss, u32::try_from(shard_idx).require("shard index"), root.bits).require("shard");
                         shard.keys[slot_idx]
                     }
                 };
@@ -651,7 +650,7 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
             }
         }
 
-        fn task_table(&self) -> Result<Option<&TaskTable<'_>>, PagesError> {
+        fn task_table(&self) -> Result<Option<&TaskTable>, PagesError> {
             Ok(Some(&self.tasks))
         }
 
@@ -670,33 +669,44 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
 
     #[test]
     fn projection_checks_sparse_cells_missing_claims_and_future_stamps() {
-        let a = alloc();
         let file = file_name(1);
         let name = sig_name(1, 0);
         let id = CellId { of: name, cell: cell_tag(1) };
-        let mut kept = Kept::new_in(a);
+        let mut kept = Kept::new_in();
         kept.answer.serial = Gen(2);
-        kept.answer.by_file.insert(file, Vec::from_slice_in(&[name], a));
-        kept.answer.rows.insert(name, crate::Row {
-            key: Key(src(2)), phase: Phase::new(Stage::Heads, 0), file, source: src(3),
-            out: src(4), serial: Gen(1), defines: Vec::from_slice_in(&[(id.cell, src(4))], a),
-            reads: Vec::new(), by_cell: Vec::new(), findings: 0, inline: false, failed: false,
-        });
+        kept.answer.by_file.insert(file, Vec::from(&[name]));
+        kept.answer.rows.insert(
+            name,
+            crate::Row {
+                key: Key(src(2)),
+                phase: Phase::new(Stage::Heads, 0),
+                file,
+                source: src(3),
+                out: src(4),
+                serial: Gen(1),
+                defines: Vec::from(&[(id.cell, src(4))]),
+                reads: Vec::new(),
+                by_cell: Vec::new(),
+                findings: 0,
+                inline: false,
+                failed: false,
+            },
+        );
         for stamp in [None, Some(Gen(2)), Some(Gen(1))] {
             if let Some(at) = stamp {
                 kept.answer.cells.insert(id, (src(4), at));
             }
-            let mut tasks = TaskTable::new_in(a);
-            let encoded = pages::encode_compact_at_bits(&kept, &mut tasks, 2, a).require("compact fixture");
+            let mut tasks = TaskTable::new_in();
+            let encoded = pages::encode_compact_at_bits(&kept, &mut tasks, 2).require("compact fixture");
             let mut backing = StdBTreeMap::new();
             for (key, bytes) in encoded.puts.iter() {
                 backing.insert(*key, bytes.as_slice().to_vec());
             }
-            let mut store = CountingStore::open_compact(encoded.root, &backing, a);
+            let mut store = CountingStore::open_compact(encoded.root, &backing);
             let (base_serial, expected) = match stamp {
                 None => {
-                    let base = Answer::from_pages(&store, store.root.serial, a);
-                    let projected = project_kept_base(&store, &base, &[file], a).require("unread sparse definition");
+                    let base = Answer::from_pages(&store, store.root.serial);
+                    let projected = project_kept_base(&store, &base, &[file]).require("unread sparse definition");
                     assert_eq!(projected.answer.cells.get(&id), Some(&(src(4), Gen(2))));
                     assert!(matches!(stored_cell(&store, &id, store.root.serial),
                         Err(PagesError::Total { field: "missing projected cell", .. })));
@@ -708,8 +718,8 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
                 }
                 Some(_) => (Gen(1), "projected cell generation"),
             };
-            let base = Answer::from_pages(&store, base_serial, a);
-            assert!(matches!(project_kept_base(&store, &base, &[file], a),
+            let base = Answer::from_pages(&store, base_serial);
+            assert!(matches!(project_kept_base(&store, &base, &[file]),
                 Err(PagesError::Total { field, .. }) if field == expected));
         }
     }
@@ -724,7 +734,6 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
     ///    (strictly far fewer than complement retirement which reads `O(total_pages)`).
     #[test]
     fn project_kept_base_matches_full_retire_and_reads_only_kept_pages() {
-        let a = alloc();
         let t = tools();
         let total_files = 160u32;
         let kept_count = 4u32;
@@ -749,9 +758,15 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
         }
         let edit_refs: StdVec<(Name, &[Planned])> = plans.iter().map(|(f, p)| (*f, p.as_slice())).collect();
 
-        let cold_engine = Engine::new_in(t, Answer::new_in(a), &Edit { files: &edit_refs }, Everything, Plant::None, a)
-            .require("cold engine");
-        let cold_finished = run_engine(cold_engine, a, |phase, tasks, buf| {
+        let cold_engine = Engine::new_in(
+            t,
+            Answer::new_in(),
+            &Edit { files: &edit_refs },
+            Everything,
+            Plant::None,
+        )
+        .require("cold engine");
+        let cold_finished = run_engine(cold_engine, |phase, tasks, buf| {
             for task in tasks {
                 let mut defines = Vec::new();
                 let mut reads = Vec::new();
@@ -798,16 +813,18 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
         for (&name, _) in cold_finished.answer.rows.iter() {
             cold_records.insert(name, content_key(&name.subject.0));
         }
-        let cold_kept = Kept::after(BTreeMap::new(), cold_finished.answer, &cold_finished.causes, cold_records);
-        let mut encode_tasks = TaskTable::new_in(a);
+        let cold_kept =
+            Kept::after(BTreeMap::new(), cold_finished.answer, &cold_finished.causes, cold_records);
+        let mut encode_tasks = TaskTable::new_in();
         // Use `bits = 10` (1,024-page 2-level radix `BER9` root) so the test directly exercises
         // radix leaf shards and proves `pages_read_on_open` scales with `O(kept)` not `O(total_pages)`.
-        let encoded = pages::encode_compact_at_bits(&cold_kept, &mut encode_tasks, 10, a).require("encode_compact_at_bits");
+        let encoded = pages::encode_compact_at_bits(&cold_kept, &mut encode_tasks, 10)
+            .require("encode_compact_at_bits");
         let mut backing: StdBTreeMap<Key, StdVec<u8>> = StdBTreeMap::new();
         for (k, bytes) in encoded.puts.iter() {
             backing.insert(*k, bytes.as_slice().to_vec());
         }
-        let store = CountingStore::open_compact(encoded.root, &backing, a);
+        let store = CountingStore::open_compact(encoded.root, &backing);
 
         // Narrow to files 0..kept_count, with file 3 edited (new source on item 0).
         let mut kept_files: StdVec<Name> = (0..kept_count).map(file_name).collect();
@@ -822,13 +839,13 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
         for f in kept_count..total_files {
             full_edit.push((file_name(f), &[]));
         }
-        let mut base_a = Answer::from_pages(&store, store.root.serial, a);
+        let mut base_a = Answer::from_pages(&store, store.root.serial);
         base_a.with_findings.extend(store.root.findings.keys().copied());
-        let eng_a = Engine::new_in(t, base_a, &Edit { files: &full_edit }, Everything, Plant::None, a)
+        let eng_a = Engine::new_in(t, base_a, &Edit { files: &full_edit }, Everything, Plant::None)
             .require("full retire engine");
         let full_pages_on_open = store.distinct_pages_read();
         let full_readers_on_open = store.readers_pages_read();
-        let fin_a = run_engine(eng_a, a, |_phase, tasks, buf| {
+        let fin_a = run_engine(eng_a, |_phase, tasks, buf| {
             for task in tasks {
                 let mut defines = Vec::new();
                 defines.push((cell_tag(1), src(3000 + u32::from(task.planned.source.0[0]))));
@@ -846,15 +863,22 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
 
         // Path B: Active-cone `project_kept_base` + `Engine::new_in` with ONLY in-scope edited file.
         store.reset_counts();
-        let mut base_b = Answer::from_pages(&store, store.root.serial, a);
+        let mut base_b = Answer::from_pages(&store, store.root.serial);
         base_b.with_findings.extend(store.root.findings.keys().copied());
-        let projected = project_kept_base(&store, &base_b, &kept_files, a).require("project_kept_base");
+        let projected =
+            project_kept_base(&store, &base_b, &kept_files).require("project_kept_base");
         let proj_edit: [(Name, &[Planned]); 1] = [(file_name(3), edited_file3.as_slice())];
-        let eng_b = Engine::new_in(t, projected.answer, &Edit { files: &proj_edit }, Everything, Plant::None, a)
-            .require("projected engine");
+        let eng_b = Engine::new_in(
+            t,
+            projected.answer,
+            &Edit { files: &proj_edit },
+            Everything,
+            Plant::None,
+        )
+        .require("projected engine");
         let proj_pages_on_open = store.distinct_pages_read();
         let proj_readers_on_open = store.readers_pages_read();
-        let fin_b = run_engine(eng_b, a, |_phase, tasks, buf| {
+        let fin_b = run_engine(eng_b, |_phase, tasks, buf| {
             for task in tasks {
                 let mut defines = Vec::new();
                 defines.push((cell_tag(1), src(3000 + u32::from(task.planned.source.0[0]))));
@@ -925,30 +949,34 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
 
         // The projection is deterministic over the same immutable base. (Its reverse index is a
         // std B-tree now, which cannot refuse: no refused-allocation half.)
-        let first = project_kept_base(&store, &base_b, &kept_files, a).require("first projection");
-        let retry = project_kept_base(&store, &base_b, &kept_files, a).require("retry projection");
+        let first = project_kept_base(&store, &base_b, &kept_files).require("first projection");
+        let retry = project_kept_base(&store, &base_b, &kept_files).require("retry projection");
         assert_eq!(retry.stats, first.stats);
         assert_eq!(retry.answer.readers, first.answer.readers);
 
         // The generation-only row cannot prove what it saw for an owed cell.
         base_b.owed_cells.insert(shared_inline_cell, store.root.serial);
-        let pending = project_kept_base(&store, &base_b, &kept_files, a).require("project with debt");
+        let pending = project_kept_base(&store, &base_b, &kept_files).require("project with debt");
         assert!(pending.answer.owed_tasks.contains_key(&sig_name(1, 0)));
         base_b.owed_cells.insert(shared_inline_cell, Gen(u64::MAX));
-        assert!(matches!(project_kept_base(&store, &base_b, &kept_files, a),
-            Err(PagesError::Total { field: "projected debt generation", .. })));
+        assert!(matches!(
+            project_kept_base(&store, &base_b, &kept_files),
+            Err(PagesError::Total { field: "projected debt generation", .. })
+        ));
         base_b.owed_cells.insert(shared_inline_cell, store.root.serial);
 
         // A fresh projection must not hide an earlier failed worker lookup.
         base_b.invalid_page.store(true, Ordering::Release);
-        assert!(matches!(project_kept_base(&store, &base_b, &kept_files, a), Err(PagesError::Total { .. })));
+        assert!(matches!(
+            project_kept_base(&store, &base_b, &kept_files),
+            Err(PagesError::Total { .. })
+        ));
     }
 
     /// Removing the owner deletes one edge per inline row. Each orphan in turn drops
     /// a read of the same absent selector, exercising both sides of a retirement wave.
     #[test]
     fn retire_orphans_batches_seals() {
-        let a = alloc();
         let t = tools();
         let owner_file = file_name(1);
         let owner_sig = sig_name(1, 0);
@@ -963,9 +991,15 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
             source: src(1),
             file: owner_file,
         }];
-        let eng1 = Engine::new_in(t, Answer::new_in(a), &Edit { files: &[(owner_file, &initial_plan)] }, Everything, Plant::None, a)
-            .require("eng1");
-        let fin1 = run_engine(eng1, a, |phase, tasks, buf| {
+        let eng1 = Engine::new_in(
+            t,
+            Answer::new_in(),
+            &Edit { files: &[(owner_file, &initial_plan)] },
+            Everything,
+            Plant::None,
+        )
+        .require("eng1");
+        let fin1 = run_engine(eng1, |phase, tasks, buf| {
             for task in tasks {
                 let mut reads = Vec::with_capacity(orphan_len);
                 for i in 0..orphan_count {
@@ -981,8 +1015,8 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
                         name: m_name,
                         key: t.key(m_name, &m_planned.source),
                         out: digest,
-                        defines: Vec::from_slice_in(&[(defined, digest)], a),
-                        reads: Vec::from_slice_in(&[(selector, ABSENT)], a),
+                        defines: Vec::from(&[(defined, digest)]),
+                        reads: Vec::from(&[(selector, ABSENT)]),
                         findings: 0,
                         failed: false,
                     };
@@ -1008,9 +1042,15 @@ use ::alloc::collections::BTreeMap as StdBTreeMap;
         assert!(readers.windows(2).all(|pair| pair[0] < pair[1]));
 
         // Retiring the owner must leave no row or reader edge behind.
-        let eng2 = Engine::new_in(t, fin1.answer, &Edit { files: &[(owner_file, &[])] }, Everything, Plant::None, a)
-            .require("eng2");
-        let fin2 = run_engine(eng2, a, |_phase, _tasks, _buf| {});
+        let eng2 = Engine::new_in(
+            t,
+            fin1.answer,
+            &Edit { files: &[(owner_file, &[])] },
+            Everything,
+            Plant::None,
+        )
+        .require("eng2");
+        let fin2 = run_engine(eng2, |_phase, _tasks, _buf| {});
 
         assert!(fin2.answer.rows.is_empty());
         assert!(fin2.answer.readers.is_empty());

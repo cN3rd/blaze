@@ -1,6 +1,4 @@
-//! [`Runs`]: a table written in bulk and searched by halving, held as sorted columns in the
-//! allocator the engine was handed (rule 75; docs/plan/design/runtime.md, "the engine's tables
-//! are columns in the phase's memory").
+//! [`Runs`]: a table written in bulk and searched by halving, held as sorted columns.
 //!
 //! What a phase writes is appended to ONE column, the tail. The first question after writes seals
 //! the tail: one sort, and its entries, each key once (the newest write of it), become a run, one
@@ -26,16 +24,14 @@
 //! Every allocation the table makes is counted ([`RunsCost::allocations`]): it is the only maker
 //! of its columns, so the count is exact up to saturation at `u64::MAX`.
 
-use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::mem::size_of;
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::SharedAlloc;
+use alloc::collections::TryReserveError;
+
 use alloc::vec::Vec as CapVec;
 
-use crate::last::{guard_column, try_guarded_column};
+
 
 /// The most writes a tail holds before it is sealed on its own (rule 18): a place is a `u32`.
 pub const TAIL_CAP: usize = 0xffff_ffff;
@@ -70,8 +66,7 @@ pub struct RunsCost {
 }
 
 /// A table of `K -> V`, newest write winning, as sorted columns (the module's doc).
-pub struct Runs<'a, K, V> {
-    alloc: SharedAlloc<'a>,
+pub struct Runs<K, V> {
     /// Sealed runs, oldest first: each sorted by key, each key once, each more than twice as long
     /// as the next newer one.
     runs: CapVec<CapVec<(K, V)>>,
@@ -81,27 +76,15 @@ pub struct Runs<'a, K, V> {
     seals: u32,
 }
 
-impl<K, V> Drop for Runs<'_, K, V> {
-    fn drop(&mut self) {
-        { 
-            while let Some(run) = self.runs.pop() {
-                drop(run);
-            }
-            self.runs.clear(); self.runs.shrink_to_fit();
-            self.tail.clear(); self.tail.shrink_to_fit();
-        }
-    }
-}
-
-impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
-    /// An empty table over `alloc`: nothing allocated until the first write.
-    pub fn new_in(alloc: SharedAlloc<'a>) -> Runs<'a, K, V> {
-        Runs { alloc, runs: CapVec::new(), tail: CapVec::new(), allocations: 0, seals: 0 }
+impl<K: Ord + Copy, V: Copy> Runs<K, V> {
+    /// An empty table: nothing allocated until the first write.
+    pub fn new_in() -> Runs<K, V> {
+        Runs { runs: CapVec::new(), tail: CapVec::new(), allocations: 0, seals: 0 }
     }
 
     /// Limit speculative reservation to one retained buffer. Actual writes can
     /// grow the tail up to [`TAIL_CAP`] before sealing.
-    pub fn reserve(&mut self, writes: usize) -> Result<(), AllocFailure> {
+    pub fn reserve(&mut self, writes: usize) -> Result<(), TryReserveError> {
         let limit = TAIL_RETAIN_BYTES / size_of::<(K, u32, V)>();
         let len = self.tail.len();
         let target = len.saturating_add(writes).min(limit);
@@ -116,7 +99,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
     }
 
     /// `key` holds `value` from now on.
-    pub fn write(&mut self, key: K, value: V) -> Result<(), AllocFailure> {
+    pub fn write(&mut self, key: K, value: V) -> Result<(), TryReserveError> {
         let place = match u32::try_from(self.tail.len()) {
             Ok(place) if place < u32::MAX => place,
             Ok(_) | Err(_) => {
@@ -137,17 +120,17 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
 
     /// The tail sorted once into a run, each key its newest write, and the runs merged down to
     /// their geometric shape. Nothing when nothing was written since the last seal.
-    pub fn seal(&mut self) -> Result<(), AllocFailure> {
+    pub fn seal(&mut self) -> Result<(), TryReserveError> {
         if self.tail.is_empty() {
             return Ok(());
         }
         // A comparison or allocation can unwind. Until the run is installed,
         // get() needs the original write order for its reverse scan.
-        let mut tail = self.tail.as_mut_slice();
+        let tail = self.tail.as_mut_slice();
         tail.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         let unique = newest_by(&*tail, |entry| entry.0).count();
-        let cap = self.alloc.local();
-        let mut run = guard_column({  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(unique) }?, cap);
+
+        let mut run = { CapVec::try_with_capacity(unique) }?;
         self.allocations = self.allocations.saturating_add(1);
         for newest in newest_by(&*tail, |entry| entry.0) {
             {  run.push((newest.0, newest.2)) };
@@ -159,13 +142,13 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
             if older.len() > run.len().saturating_mul(2) {
                 break;
             }
-            let both = merged(older, &run, cap)?;
-            run = guard_column(both, cap);
+            let both = merged(older, &run)?;
+            run = both;
             self.allocations = self.allocations.saturating_add(1);
             keep = at;
         }
         let had = self.runs.capacity();
-        { 
+        {
             // Reserve before releasing the guard. Growth can unwind.
             if keep == self.runs.len() {
                 self.runs.try_reserve(1)?;
@@ -179,7 +162,6 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         }
         self.allocations = self.allocations.saturating_add(u64::from(self.runs.capacity() != had));
         self.seals = self.seals.saturating_add(1);
-        tail;
         self.tail.clear();
         if self.tail.capacity().saturating_mul(size_of::<(K, u32, V)>()) > TAIL_RETAIN_BYTES {
             {  self.tail.clear(); self.tail.shrink_to_fit() };
@@ -224,15 +206,14 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
 
     /// The whole table as one sorted column, each key once with its newest value: the request's
     /// end, which reads it once.
-    /// Release the returned column with the same allocator passed to `new_in`.
-    pub fn into_sorted(mut self) -> Result<CapVec<(K, V)>, AllocFailure> {
+    pub fn into_sorted(mut self) -> Result<CapVec<(K, V)>, TryReserveError> {
         self.seal()?;
-        let cap = self.alloc.local();
+
         let Some(newest) = self.runs.pop() else { return Ok(CapVec::new()) };
-        let mut run = guard_column(newest, cap);
+        let mut run = newest;
         while let Some(older) = self.runs.pop() {
-            let older = guard_column(older, cap);
-            run = guard_column(merged(&older, &run, cap)?, cap);
+            let older = older;
+            run = merged(&older, &run)?;
         }
         Ok(run)
     }
@@ -260,10 +241,9 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
 pub(crate) fn merged<K: Ord + Copy, V: Copy>(
     older: &[(K, V)],
     newer: &[(K, V)],
-    cap: Alloc<'_>,
-) -> Result<CapVec<(K, V)>, AllocFailure> {
-    let mut out = try_guarded_column(older.len().saturating_add(newer.len()), cap)?;
-    merge_each(older, newer, |entry| {  out.push(entry) });
+) -> Result<CapVec<(K, V)>, TryReserveError> {
+    let mut out = alloc::vec::Vec::try_with_capacity(older.len().saturating_add(newer.len()))?;
+    merge_each(older, newer, |entry| out.push(entry));
     Ok(out)
 }
 
