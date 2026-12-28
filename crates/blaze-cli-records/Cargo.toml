@@ -26,6 +26,7 @@ blaze-surface.workspace = true
 blaze-tool-rt.workspace = true
 blaze-typeck.workspace = true
 blaze-zir.workspace = true
+elsa = "1.11.2"
 
 [dev-dependencies]
 blaze-engine.workspace = true

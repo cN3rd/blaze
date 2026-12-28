@@ -567,7 +567,7 @@ mod tests {
     use super::{FlightLease, FlightRunError, OsSingleFlight, inflight_lock_rel_path};
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     use std::io;
-    use blaze_sim::{Broke, Config, Tape, check, control};
+    use blaze_sim::{Broke, Config, Origin, Tape, Verdict, check, search};
 
     const KEY: FlightKey = FlightKey { kind: FlightKind::CodeKey, digest: [0xab; 32] };
     const PEERS: usize = 4;
@@ -702,12 +702,14 @@ mod tests {
 
     #[test]
     fn the_oracle_catches_skip_single_flight_lock() {
-        control(
-            Config::cases(128),
-            SingleFlightPlant::None,
-            SingleFlightPlant::SkipSingleFlightLock,
-            DUPLICATE,
-            |tape, plant| run(tape, plant, tape.one_in(2, "SIGKILL holder")),
+        let config = Config::cases(128);
+        let run_case = |tape: &Tape, plant| run(tape, plant, tape.one_in(2, "SIGKILL holder"));
+        check(config.clone(), |tape| run_case(tape, SingleFlightPlant::None));
+        let verdict = search(config, |tape| run_case(tape, SingleFlightPlant::SkipSingleFlightLock));
+        assert!(
+            matches!(&verdict, Verdict::Failed(failed)
+                if failed.failure.origin == Origin::Oracle && failed.failure.text.contains(DUPLICATE)),
+            "expected {DUPLICATE:?}, got {verdict:?}"
         );
     }
 

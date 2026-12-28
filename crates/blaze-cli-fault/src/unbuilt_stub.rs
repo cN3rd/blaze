@@ -12,8 +12,7 @@
 use core::fmt::{self, Write as _};
 
 use blaze_code::record::OWN_RELRO;
-use blaze_own::Alloc;
-use blaze_own::FixedString;
+use arrayvec::ArrayString;
 use blaze_tier::Arch;
 use blaze_tier::record::{Emitted, FormError, Reloc, RelocKind, Sealed, read as read_record, seal, seal_x86_64};
 
@@ -55,17 +54,17 @@ pub const UNREADABLE: &str = "<unreadable unbuilt stub>";
 
 /// Builds the sealed `bzcode10` stub record (AArch64 or SysV AMD64) for an
 /// unbuilt function whose call prints `message` (kept whole up to [`MOST_MESSAGE`] bytes, see the
-/// module docs) and exits [`NOT_RUN`]. Transient record building uses `alloc`.
-pub fn record<'a>(arch: Arch, message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
+/// module docs) and exits [`NOT_RUN`].
+pub fn record(arch: Arch, message: &str) -> Result<Sealed, StubError> {
     match arch {
-        Arch::Arm64 => encode_arm64(message, alloc),
-        Arch::X86_64 => encode_x86_64(message, alloc),
+        Arch::Arm64 => encode_arm64(message),
+        Arch::X86_64 => encode_x86_64(message),
         Arch::Nvptx64 | Arch::Amdgpu => Err(StubError::UnsupportedArch(arch)),
     }
 }
 
-fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
-    let mut rec = Emitted::new_in(alloc);
+fn encode_arm64(message: &str) -> Result<Sealed, StubError> {
+    let mut rec = Emitted::new();
     push_message(&mut rec, message)?;
     let len = u16::try_from(rec.relro.len())
         .map_err(|why| StubError::MessageLength { len: rec.relro.len(), why })?;
@@ -101,8 +100,8 @@ fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubE
     seal(rec).map_err(StubError::Form)
 }
 
-fn encode_x86_64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
-    let mut e = Emitted::new_in(alloc);
+fn encode_x86_64(message: &str) -> Result<Sealed, StubError> {
+    let mut e = Emitted::new();
     e.is_x86_64 = true;
     push_message(&mut e, message)?;
     let len_u32 = u32::try_from(e.relro.len())
@@ -158,14 +157,14 @@ pub fn reason(bytes: &[u8]) -> &str {
 
 /// `message` (cut to [`MOST_MESSAGE`] at a char boundary, with a note saying so) and a closing
 /// newline, onto `relro`.
-fn push_message(record: &mut Emitted<'_>, message: &str) -> Result<(), StubError> {
+fn push_message(record: &mut Emitted, message: &str) -> Result<(), StubError> {
     let relro = &mut record.relro;
     let boundary = message.floor_char_boundary(MOST_MESSAGE.min(message.len()));
     let head = &message[..boundary];
     let kept = head.len();
     relro.extend_from_slice(head.as_bytes());
     if kept < message.len() {
-        let mut note: FixedString<CUT_NOTE_ROOM> = FixedString::new();
+        let mut note: ArrayString<CUT_NOTE_ROOM> = ArrayString::new();
         // Fits: the note is at most 48 bytes (see `CUT_NOTE_ROOM`).
         write!(note, " … (cut at {kept} of {} bytes)", message.len()).map_err(StubError::CutNote)?;
         relro.extend_from_slice(note.as_bytes());
@@ -181,9 +180,8 @@ mod tests {
     use super::{Arch, MOST_MESSAGE, ReadStubError, UNREADABLE, read_reason, read_record, reason, record};
 
     fn stub_reason(arch: Arch, message: &str) -> alloc::string::String {
-        let heap = blaze_own::testing::heap();
         let mut out = alloc::vec::Vec::new();
-        let sealed = { let alloc = heap.alloc(); record(arch, message, alloc) }.unwrap_or_else(|e| panic!("stub record: {e:?}"));
+        let sealed = record(arch, message).unwrap_or_else(|e| panic!("stub record: {e:?}"));
         blaze_tier::record::encode(&sealed, &mut out);
         let view = read_record(out.as_slice()).unwrap_or_else(|e| panic!("decode stub RecordView: {e:?}"));
         match arch {

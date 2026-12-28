@@ -3,7 +3,7 @@
 use blaze_cas::plain::PlaceName;
 
 /// The process heap backs the store arena and all scratch lists.
-pub type StoreAlloc = blaze_own::Alloc<'static>;
+pub type StoreAlloc = std::alloc::Global;
 
 /// Home-relative directory containing all store formats and legacy files.
 pub const STORE_ROOT: &str = blaze_paths::home::names::STORE;

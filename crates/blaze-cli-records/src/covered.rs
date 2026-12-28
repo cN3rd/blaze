@@ -49,11 +49,10 @@ use blaze_ladder::front2::project::every_body::Reached;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::project_records::{ByChain, Listed};
 use blaze_ladder::front2::source::{NamesSource, Records};
-use blaze_own::Alloc;
 use blaze_scope::expansion_origins::CallView;
 use blaze_scope::resolve::At;
 use blaze_surface::{Item, ItemIndex, ItemKind};
-use blaze_tool_rt::guarded::Scratch;
+use alloc::vec::Vec;
 
 use crate::expansion_texts::ExpansionTexts;
 
@@ -172,8 +171,8 @@ fn body_text_at<'n>(records: &'n Records<'n>, body: BodyRef<'n>) -> Option<At> {
 /// went on to the writer's file entry and listed the block's bodies a second time, as written
 /// bodies (`{the expansion of `std::main!`}::MANIFEST` beside `{a block of `main`}::MANIFEST`,
 /// 2026-11-21).
-fn block_stops<'n>(records: &'n Records<'n>, krate: CrateItemKey, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Scratch<(ItemKey, ItemKey)> {
-    let mut blocks = Scratch::with_capacity(listed.len(), alloc);
+fn block_stops<'n>(records: &'n Records<'n>, krate: CrateItemKey, listed: &[Listed<'n>]) -> Vec<(ItemKey, ItemKey)> {
+    let mut blocks = Vec::with_capacity(listed.len());
     for l in listed.iter() {
         if let Some(key) = body_key(records, l.body) {
             blocks.push((block_key(krate, key), key));
@@ -317,15 +316,15 @@ pub fn written_path<'n>(
 /// a listed body's block ([`block_stops`]) is that block's and [`in_blocks`]'s alone: not here.
 /// With no crate key there is no stop list: [`in_blocks`] is then refused (`NoCrateKey`), and
 /// every entry with it (engine_bodies.rs `groups`), so no body is checked twice.
-pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Scratch<WrittenBy<'n>> {
+pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>]) -> Vec<WrittenBy<'n>> {
     let crate_key = NamesSource::crate_key(records, 0);
     let blocks = match crate_key {
-        Some(krate) => { block_stops(records, krate, listed, alloc) },
-        None => { Scratch::new(alloc) },
+        Some(krate) => { block_stops(records, krate, listed) },
+        None => { Vec::new() },
     };
     let harness_call = crate_key.map(blaze_scope::task::proc_macro_harness_call);
     let stop = |at: ItemKey| blocks.binary_search_by(|b| b.0.cmp(&at)).is_ok();
-    let mut calls = { Scratch::new(alloc) };
+    let mut calls = { Vec::new() };
     for l in listed.iter().filter(|l| l.entry.is_none()) {
         // From the items row alone (front2 source.rs `Records::text_at`, plus `m.written_by` for a
         // member written by a macro call inside an `impl`/`trait` block): `place_of` reads the
@@ -344,7 +343,7 @@ pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, list
         }
     }
     calls.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.body.cmp(&b.1.body)));
-    let mut out: Scratch<WrittenBy<'n>> = { Scratch::with_capacity(calls.len(), alloc) };
+    let mut out: Vec<WrittenBy<'n>> = { Vec::with_capacity(calls.len()) };
     let mut last: Option<(ItemKey, &'n str, Result<Up, &'static str>)> = None;
     for (call, l) in calls.iter().copied() {
         let (by, up) = match last {
@@ -476,9 +475,9 @@ impl InBlocksError {
 /// container's: `body_text_at`) through the calls that wrote it stops at a listed body's
 /// [`block_key`] ([`block_stops`], [`walk_up`]). A body whose walk ends in a file, or
 /// cannot be walked, is no block's and is not here ([`written_by`] says where it is).
-pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Result<Scratch<InBlock<'n>>, InBlocksError> {
+pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>]) -> Result<Vec<InBlock<'n>>, InBlocksError> {
     let krate = NamesSource::crate_key(records, 0).ok_or(InBlocksError::NoCrateKey)?;
-    let blocks = { block_stops(records, krate, listed, alloc) };
+    let blocks = { block_stops(records, krate, listed) };
     let stop = |at: ItemKey| blocks.binary_search_by(|b| b.0.cmp(&at)).is_ok();
     // Each body of a block: (its key, the body whose block it is in, it, skip_self, stmt_block, is_free_inside).
     // A free fn/const/static in a block is skipped (already checked by its enclosing body's
@@ -495,7 +494,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
     // `thread_local_inner!`) IS emitted so its block-module library key and its inner `static`s
     // (`__RUST_STD_INTERNAL_VAL`) are checked and listed in `covers`; `engine_bodies.rs` dedups
     // any duplicate finding already reported via `each_from`.
-    let mut links = { Scratch::new(alloc) };
+    let mut links = { Vec::new() };
     for l in listed.iter().filter(|l| l.entry.is_none()) {
         let Some(At::Expansion(call)) = body_text_at(records, l.body) else { continue };
         let Ok(Up::Stopped(block)) = walk_up(texts, call, &mut |_, _| {}, &stop) else { continue };
@@ -526,7 +525,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
         }
     }
     links.truncate(kept);
-    let mut out: Scratch<InBlock<'n>> = { Scratch::with_capacity(links.len(), alloc) };
+    let mut out: Vec<InBlock<'n>> = { Vec::with_capacity(links.len()) };
     for &(key, within, listed, skip_self, _, is_free_inside) in links.iter() {
         // Up through the bodies of blocks, at most one step a body of a block (rule 18).
         let mut owner = within;
@@ -635,10 +634,10 @@ pub fn root_of<'n>(
 
 /// Every body `root` covers, each checked once by `check`, in the work list's order (the root
 /// first; each fn declared in a checked body after the rest, at any depth).
-pub fn each_covered<'n, 'a, T>(
+pub fn each_covered<'n, T>(
     world: &mut ProjectWorld<'n, &'n Records<'n>>,
     root: Root<'n>,
-    alloc: Alloc<'a>,
+    alloc: alloc::alloc::Global,
     check: impl FnMut(&mut ProjectWorld<'n, &'n Records<'n>>, BodyRef<'n>) -> T,
 ) -> alloc::vec::Vec<Reached<'n, T>> {
     world.each_from(&[root.listed()], alloc, check)

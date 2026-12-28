@@ -1,6 +1,5 @@
 //! Strict serde schema for the bootstrap tag index.
 
-use blaze_own::Alloc;
 use serde::{Deserialize, Deserializer};
 #[cfg(unix)]
 use serde::Serialize;
@@ -28,7 +27,7 @@ struct IndexEncode<'a> {
     schema: &'static str,
 }
 
-pub(super) fn decode(bytes: &[u8], _alloc: Alloc<'_>) -> Result<Index, BootstrapTagError> {
+pub(super) fn decode(bytes: &[u8]) -> Result<Index, BootstrapTagError> {
     if bytes.is_empty() {
         return Err(BootstrapTagError::InvalidIndex("empty index.json".into()));
     }
@@ -44,14 +43,14 @@ pub(super) fn decode(bytes: &[u8], _alloc: Alloc<'_>) -> Result<Index, Bootstrap
 }
 
 #[cfg(unix)]
-pub(super) fn encode<'a>(index: &Index, alloc: Alloc<'a>) -> Result<blaze_own::String<Alloc<'a>>, BootstrapTagError> {
+pub(super) fn encode(index: &Index) -> Result<String, BootstrapTagError> {
     let document = IndexEncode {
         entries: &index.entries,
         latest: &index.latest,
         schema: BOOTSTRAP_TAGS_SCHEMA,
     };
     let json = serde_json::to_string(&document).map_err(|error| BootstrapTagError::Json(error.to_string()))?;
-    Ok(blaze_own::String::from_str_in(&json, alloc))
+    Ok(json)
 }
 
 #[cfg(test)]

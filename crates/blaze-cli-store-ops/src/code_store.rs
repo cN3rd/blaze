@@ -239,11 +239,11 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
             lent,
             flight_root: None,
             opened_gen,
-            reached: RefCell::new(GuardedVec::new_in(alloc)),
-            toolchain: GuardedVec::new_in(alloc),
+            reached: RefCell::new(GuardedVec::new()),
+            toolchain: GuardedVec::new(),
             lent_entries,
             lent_pointers,
-            pending_puts: GuardedVec::new_in(alloc),
+            pending_puts: GuardedVec::new(),
             #[cfg(any(test, feature = "test-support"))]
             pin_lir_payloads: true,
         }
@@ -364,8 +364,7 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
         } else if disk_gen == self.opened_gen {
             return Ok(0);
         }
-        let alloc = *self.lent.alloc();
-        let mut entries = GuardedVec::with_capacity_in(self.lent_entries.borrow().len(), alloc);
+        let mut entries = GuardedVec::with_capacity(self.lent_entries.borrow().len());
         for (&raw, pin) in self.lent_entries.borrow().iter() {
             entries.push((raw, pin.bytes));
         }
@@ -386,7 +385,7 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
                 }
             }
         }
-        let mut pointers = GuardedVec::with_capacity_in(self.lent_pointers.borrow().len(), alloc);
+        let mut pointers = GuardedVec::with_capacity(self.lent_pointers.borrow().len());
         for (&raw, &target) in self.lent_pointers.borrow().iter() {
             pointers.push((raw, target));
         }

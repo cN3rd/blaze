@@ -258,6 +258,7 @@ dependencies = [
 name = "blaze-cli-fault"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-code",
  "blaze-ladder",
  "blaze-launch",
@@ -323,6 +324,7 @@ dependencies = [
  "blaze-tool-rt",
  "blaze-typeck",
  "blaze-zir",
+ "elsa",
 ]
 
 [[package]]

@@ -28,15 +28,14 @@ fn scratch(binary_path: &Path) -> PublishBootstrapRequest<'_> {
 
 #[test]
 fn latest_advances_and_prior_tags_survive_reopen() -> TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     let base = tempfile::Builder::new().prefix("bootstrap-tags-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
     let binary = base.path().join("blaze");
     fs::write(&binary, b"first")?;
     let first = scratch(&binary);
-    let old = store.publish(&first, alloc)?;
+    let old = store.publish(&first)?;
     let latest = BootstrapSelector::parse("latest")?;
-    assert_eq!(store.resolve(&latest, None, alloc)?.entry, old.entry);
+    assert_eq!(store.resolve(&latest, None)?.entry, old.entry);
 
     fs::write(&binary, b"second")?;
     let second = PublishBootstrapRequest {
@@ -48,19 +47,19 @@ fn latest_advances_and_prior_tags_survive_reopen() -> TestResult {
         published_at_epoch_s: 2000,
         ..scratch(&binary)
     };
-    let new = store.publish(&second, alloc)?;
+    let new = store.publish(&second)?;
     let reopened = BootstrapTagStore::from_user_home(base.path());
-    let (entries, current) = reopened.list(alloc)?;
+    let (entries, current) = reopened.list()?;
     assert_eq!(current.as_deref(), Some(new.entry.binary_digest.as_str()));
     assert_eq!(entries.len(), 2);
     assert!(entries.contains(&old.entry) && entries.contains(&new.entry));
     assert_eq!(old.entry.provenance, first.provenance);
     assert_eq!(new.entry.provenance, second.provenance);
-    assert_eq!(reopened.resolve(&latest, None, alloc)?.entry, new.entry);
-    assert_eq!(reopened.resolve(&latest, Some(first.target_triple), alloc)?.entry, old.entry);
-    assert_eq!(reopened.resolve(&latest, Some(second.target_triple), alloc)?.entry, new.entry);
+    assert_eq!(reopened.resolve(&latest, None)?.entry, new.entry);
+    assert_eq!(reopened.resolve(&latest, Some(first.target_triple))?.entry, old.entry);
+    assert_eq!(reopened.resolve(&latest, Some(second.target_triple))?.entry, new.entry);
     assert!(matches!(
-        reopened.resolve(&latest, Some("aarch64-unknown-linux-gnu"), alloc),
+        reopened.resolve(&latest, Some("aarch64-unknown-linux-gnu")),
         Err(BootstrapTagError::TagNotFound { .. })
     ));
     assert_eq!(fs::read(old.binary_path)?, b"first");
@@ -73,26 +72,25 @@ fn latest_advances_and_prior_tags_survive_reopen() -> TestResult {
         first.tree_digest.get(..16).ok_or("short tree digest")?,
     ] {
         let selector = BootstrapSelector::parse(raw)?;
-        assert_eq!(reopened.resolve(&selector, None, alloc)?.entry, old.entry, "{raw}");
+        assert_eq!(reopened.resolve(&selector, None)?.entry, old.entry, "{raw}");
     }
     let version = BootstrapSelector::parse(second.version)?;
-    assert_eq!(reopened.resolve(&version, None, alloc)?.entry, new.entry);
+    assert_eq!(reopened.resolve(&version, None)?.entry, new.entry);
     assert!(matches!(
-        reopened.resolve(&version, Some(first.target_triple), alloc),
+        reopened.resolve(&version, Some(first.target_triple)),
         Err(BootstrapTagError::TagNotFound { .. })
     ));
     let shared = BootstrapSelector::parse("123456789abc")?;
     assert!(matches!(
-        reopened.resolve(&shared, None, alloc),
+        reopened.resolve(&shared, None),
         Err(BootstrapTagError::AmbiguousSelector { .. })
     ));
-    assert_eq!(reopened.resolve(&shared, Some(first.target_triple), alloc)?.entry, old.entry);
+    assert_eq!(reopened.resolve(&shared, Some(first.target_triple))?.entry, old.entry);
     Ok(())
 }
 
 #[test]
 fn verifies_each_executable_and_refuses_to_reuse_corrupt_blobs() -> TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     let base = tempfile::Builder::new().prefix("bootstrap-integrity-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
     let binary = base.path().join("blaze");
@@ -106,9 +104,9 @@ fn verifies_each_executable_and_refuses_to_reuse_corrupt_blobs() -> TestResult {
         fact_shim_path: Some(&shim),
         ..scratch(&binary)
     };
-    let published = store.publish(&request, alloc)?;
+    let published = store.publish(&request)?;
     let latest = BootstrapSelector::parse("latest")?;
-    let resolved = store.resolve(&latest, None, alloc)?;
+    let resolved = store.resolve(&latest, None)?;
     assert_eq!(published.entry, resolved.entry);
     for (path, expected) in [
         (resolved.launcher_path.as_deref().ok_or("missing launcher")?, b"launcher".as_slice()),
@@ -120,54 +118,52 @@ fn verifies_each_executable_and_refuses_to_reuse_corrupt_blobs() -> TestResult {
         assert_eq!(permissions.mode() & 0o777, 0o555);
         fs::set_permissions(path, fs::Permissions::from_mode(0o444))?;
         assert!(matches!(
-            store.resolve(&latest, None, alloc),
+            store.resolve(&latest, None),
             Err(BootstrapTagError::InvalidPermissions { path: found }) if found == path
         ));
         assert!(matches!(
-            store.publish(&request, alloc),
+            store.publish(&request),
             Err(BootstrapTagError::BlobConflict { path: found }) if found == path
         ));
         fs::remove_file(path)?;
         fs::write(path, b"tampered")?;
         fs::set_permissions(path, permissions.clone())?;
         assert!(matches!(
-            store.resolve(&latest, None, alloc),
+            store.resolve(&latest, None),
             Err(BootstrapTagError::DigestMismatch { .. })
         ));
-        assert!(matches!(store.publish(&request, alloc), Err(BootstrapTagError::BlobConflict { .. })));
+        assert!(matches!(store.publish(&request), Err(BootstrapTagError::BlobConflict { .. })));
         fs::remove_file(path)?;
         fs::write(path, expected)?;
         fs::set_permissions(path, permissions)?;
     }
     fs::remove_file(resolved.binary_path)?;
-    assert!(matches!(store.resolve(&latest, None, alloc), Err(BootstrapTagError::MissingBinary { .. })));
+    assert!(matches!(store.resolve(&latest, None), Err(BootstrapTagError::MissingBinary { .. })));
     Ok(())
 }
 
 #[test]
 fn invalid_publication_leaves_registry_empty() -> TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     let base = tempfile::Builder::new().prefix("bootstrap-empty-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
     let binary = base.path().join("blaze");
     fs::write(&binary, b"compiler")?;
     let invalid = PublishBootstrapRequest { git_commit: "not-hex", ..scratch(&binary) };
-    assert!(matches!(store.publish(&invalid, alloc), Err(BootstrapTagError::InvalidField { .. })));
+    assert!(matches!(store.publish(&invalid), Err(BootstrapTagError::InvalidField { .. })));
     let placeholder = PublishBootstrapRequest { version: "0.0.0", ..scratch(&binary) };
-    assert!(matches!(store.publish(&placeholder, alloc), Err(BootstrapTagError::InvalidField { field: "version" })));
+    assert!(matches!(store.publish(&placeholder), Err(BootstrapTagError::InvalidField { field: "version" })));
     let latest = BootstrapSelector::parse("latest")?;
-    assert!(matches!(store.resolve(&latest, None, alloc), Err(BootstrapTagError::EmptyRegistry)));
+    assert!(matches!(store.resolve(&latest, None), Err(BootstrapTagError::EmptyRegistry)));
     for raw in ["", " ", "dev build", "dev\0", "latest\n"] {
         assert!(matches!(BootstrapSelector::parse(raw), Err(BootstrapTagError::InvalidField { .. })));
     }
     fs::write(&binary, b"")?;
-    assert!(matches!(store.publish(&scratch(&binary), alloc), Err(BootstrapTagError::InvalidField { .. })));
+    assert!(matches!(store.publish(&scratch(&binary)), Err(BootstrapTagError::InvalidField { .. })));
     Ok(())
 }
 
 #[test]
 fn normalizes_and_deduplicates_without_moving_latest() -> TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     let base = tempfile::Builder::new().prefix("bootstrap-dedup-").tempdir().unwrap();
     let store = BootstrapTagStore::from_store_dir(base.path().join("store"));
     let binary = base.path().join("compiler");
@@ -179,32 +175,31 @@ fn normalizes_and_deduplicates_without_moving_latest() -> TestResult {
         set_latest: false,
         ..scratch(&binary)
     };
-    let first = store.publish(&request, alloc)?;
+    let first = store.publish(&request)?;
     assert_eq!(first.entry.git_commit_short, "abcdabcdabcd");
     assert_eq!(first.entry.tree_digest, hex.to_ascii_lowercase());
     let later = PublishBootstrapRequest { published_at_epoch_s: 3000, ..request };
-    assert_eq!(store.publish(&later, alloc)?, first);
+    assert_eq!(store.publish(&later)?, first);
     fs::write(&binary, b"second")?;
-    let second = store.publish(&later, alloc)?;
-    let (entries, latest) = store.list(alloc)?;
+    let second = store.publish(&later)?;
+    let (entries, latest) = store.list()?;
     assert_eq!(entries.len(), 2);
     assert_eq!(latest.as_ref(), Some(&first.entry.binary_digest));
-    assert_eq!(store.resolve(&BootstrapSelector::Latest, Some(later.target_triple), alloc)?, first);
+    assert_eq!(store.resolve(&BootstrapSelector::Latest, Some(later.target_triple))?, first);
     let selector = BootstrapSelector::parse(&second.entry.binary_digest)?;
-    assert_eq!(store.resolve(&selector, None, alloc)?, second);
+    assert_eq!(store.resolve(&selector, None)?, second);
     Ok(())
 }
 
 #[test]
 fn rejects_oversized_index_before_parsing() -> TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     let base = tempfile::Builder::new().prefix("bootstrap-size-").tempdir().unwrap();
     let store = BootstrapTagStore::from_blaze_dir(base.path());
     fs::create_dir_all(store.tags_root())?;
     fs::File::create(store.tags_root().join(".lock"))?;
     let limit = u64::try_from(MAX_INDEX_BYTES)?;
     fs::File::create(store.index_path())?.set_len(limit + 1)?;
-    assert!(matches!(store.list(alloc), Err(BootstrapTagError::InvalidIndex(..))));
+    assert!(matches!(store.list(), Err(BootstrapTagError::InvalidIndex(..))));
     Ok(())
 }
 
@@ -223,59 +218,56 @@ fn rejects_symlink_before_creating_store_directories() -> TestResult {
 
 #[test]
 fn rejects_empty_or_dangling_indexes_without_overwriting_them() -> TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     let base = tempfile::Builder::new().prefix("bootstrap-index-").tempdir().unwrap();
     let store = BootstrapTagStore::from_blaze_dir(base.path());
     let binary = base.path().join("compiler");
     fs::write(&binary, b"compiler")?;
     let latest = BootstrapSelector::parse("latest")?;
-    let installed = store.publish(&scratch(&binary), alloc)?;
+    let installed = store.publish(&scratch(&binary))?;
     let target = Some(installed.entry.target_triple.as_str());
     let index = super::Index { latest: Some("0".repeat(64)), entries: vec![installed.entry.clone()] };
-    let dangling = super::index::encode(&index, alloc)?;
+    let dangling = super::index::encode(&index)?;
     for bytes in [b"".as_slice(), dangling.as_bytes()] {
         fs::write(store.index_path(), bytes)?;
-        assert!(matches!(store.list(alloc), Err(BootstrapTagError::InvalidIndex(..))));
-        assert!(matches!(store.resolve(&latest, None, alloc), Err(BootstrapTagError::InvalidIndex(..))));
-        assert!(matches!(store.resolve(&latest, target, alloc), Err(BootstrapTagError::InvalidIndex(..))));
-        assert!(matches!(store.publish(&scratch(&binary), alloc), Err(BootstrapTagError::InvalidIndex(..))));
+        assert!(matches!(store.list(), Err(BootstrapTagError::InvalidIndex(..))));
+        assert!(matches!(store.resolve(&latest, None), Err(BootstrapTagError::InvalidIndex(..))));
+        assert!(matches!(store.resolve(&latest, target), Err(BootstrapTagError::InvalidIndex(..))));
+        assert!(matches!(store.publish(&scratch(&binary)), Err(BootstrapTagError::InvalidIndex(..))));
         assert_eq!(fs::read(store.index_path())?, bytes);
     }
     let missing = super::Index { latest: None, ..index };
-    fs::write(store.index_path(), super::index::encode(&missing, alloc)?.as_bytes())?;
-    assert!(matches!(store.resolve(&latest, None, alloc), Err(BootstrapTagError::InvalidIndex(..))));
-    assert_eq!(store.resolve(&latest, target, alloc)?, installed);
+    fs::write(store.index_path(), super::index::encode(&missing)?.as_bytes())?;
+    assert!(matches!(store.resolve(&latest, None), Err(BootstrapTagError::InvalidIndex(..))));
+    assert_eq!(store.resolve(&latest, target)?, installed);
     Ok(())
 }
 
 #[test]
 fn target_latest_breaks_timestamp_ties_by_publication_order() -> TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     let base = tempfile::Builder::new().prefix("bootstrap-target-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
     let binary = base.path().join("blaze");
     let mac = scratch(&binary);
     fs::write(&binary, b"first")?;
-    let first = store.publish(&mac, alloc)?;
+    let first = store.publish(&mac)?;
     fs::write(&binary, b"second")?;
-    let second = store.publish(&mac, alloc)?;
+    let second = store.publish(&mac)?;
     fs::write(&binary, b"older")?;
     let older = PublishBootstrapRequest { published_at_epoch_s: 999, ..scratch(&binary) };
-    let third = store.publish(&older, alloc)?;
+    let third = store.publish(&older)?;
     fs::write(&binary, b"linux")?;
     let linux = PublishBootstrapRequest { target_triple: "x86_64-unknown-linux-gnu", ..scratch(&binary) };
-    let global = store.publish(&linux, alloc)?;
+    let global = store.publish(&linux)?;
     let latest = BootstrapSelector::parse("latest")?;
     assert_ne!(first, second);
     assert_ne!(third, second);
-    assert_eq!(store.resolve(&latest, None, alloc)?, global);
-    assert_eq!(store.resolve(&latest, Some(mac.target_triple), alloc)?, second);
+    assert_eq!(store.resolve(&latest, None)?, global);
+    assert_eq!(store.resolve(&latest, Some(mac.target_triple))?, second);
     Ok(())
 }
 
 #[test]
 fn registry_rejects_symlinks_even_when_their_contents_are_valid() -> TestResult {
-    let alloc = blaze_own::testing::heap().alloc();
     let base = tempfile::Builder::new().prefix("bootstrap-links-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
     let binary = base.path().join("compiler");
@@ -289,7 +281,7 @@ fn registry_rejects_symlinks_even_when_their_contents_are_valid() -> TestResult 
         fact_shim_path: Some(&shim),
         ..scratch(&binary)
     };
-    let published = store.publish(&request, alloc)?;
+    let published = store.publish(&request)?;
     let latest = BootstrapSelector::parse("latest")?;
     let root = store.tags_root();
     let lock = root.join(".lock");
@@ -312,19 +304,19 @@ fn registry_rejects_symlinks_even_when_their_contents_are_valid() -> TestResult 
         if path == store.store_dir() || path == root || path == index || path == lock
             || path == root.join(super::BOOTSTRAP_TAGS_BLOBS)
         {
-            assert!(store.list(alloc).is_err(), "listed through {path:?}");
+            assert!(store.list().is_err(), "listed through {path:?}");
         }
-        assert!(store.resolve(&latest, None, alloc).is_err(), "resolved through {path:?}");
-        assert!(store.publish(&request, alloc).is_err(), "published through {path:?}");
+        assert!(store.resolve(&latest, None).is_err(), "resolved through {path:?}");
+        assert!(store.publish(&request).is_err(), "published through {path:?}");
         assert_eq!(fs::read_link(&path)?, moved);
         assert_eq!(fs::read(&index)?, bytes);
         fs::remove_file(&path)?;
         fs::rename(&moved, &path)?;
-        assert_eq!(store.resolve(&latest, None, alloc)?, published);
+        assert_eq!(store.resolve(&latest, None)?, published);
     }
     fs::remove_file(&lock)?;
-    assert!(matches!(store.list(alloc), Err(BootstrapTagError::InvalidIndex(..))));
-    assert!(matches!(store.resolve(&latest, None, alloc), Err(BootstrapTagError::InvalidIndex(..))));
+    assert!(matches!(store.list(), Err(BootstrapTagError::InvalidIndex(..))));
+    assert!(matches!(store.resolve(&latest, None), Err(BootstrapTagError::InvalidIndex(..))));
     assert!(!lock.try_exists()?);
     Ok(())
 }

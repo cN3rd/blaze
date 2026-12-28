@@ -9,7 +9,6 @@ use std::io::Write as _;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use blaze_own::Alloc;
 use serde::{Deserialize, Serialize};
 use blaze_paths::{BLAZE_BIN, FACT_SHIM_BIN, LAUNCHER_BIN};
 use crate::bin_shelf::{self as shelf, BinShelfError, ShelfRoot};
@@ -435,7 +434,7 @@ impl BootstrapTagStore {
         self.blob_dir(binary_digest).join(BLAZE_BIN)
     }
 
-    fn read_index(&self, alloc: Alloc<'_>) -> Result<Index, Error> {
+    fn read_index(&self) -> Result<Index, Error> {
         if !check_path(&self.store_dir, fs::Metadata::is_dir)? {
             return Ok(Index::default());
         }
@@ -471,12 +470,12 @@ impl BootstrapTagStore {
         if bytes.len() > limit {
             return Err(oversized());
         }
-        index::decode(&bytes, alloc)
+        index::decode(&bytes)
     }
 
     #[cfg(unix)]
-    fn write_index(&self, index: &Index, alloc: Alloc<'_>) -> Result<(), Error> {
-        let json = index::encode(index, alloc)?;
+    fn write_index(&self, index: &Index) -> Result<(), Error> {
+        let json = index::encode(index)?;
         let limit = MAX_INDEX_BYTES;
         if json.len() > limit {
             return Err(Error::Json(format!("index.json is {} bytes, limit is {limit}", json.len())));
@@ -560,8 +559,8 @@ impl BootstrapTagStore {
         })
     }
 
-    pub fn list(&self, alloc: Alloc<'_>) -> Result<(Vec<TaggedBootstrapBin>, Option<String>), Error> {
-        let index = self.read_index(alloc)?;
+    pub fn list(&self) -> Result<(Vec<TaggedBootstrapBin>, Option<String>), Error> {
+        let index = self.read_index()?;
         let _ = index.latest_entry()?;
         Ok((index.entries, index.latest))
     }
@@ -570,9 +569,8 @@ impl BootstrapTagStore {
         &self,
         selector: &BootstrapSelector,
         target_triple: Option<&str>,
-        alloc: Alloc<'_>,
     ) -> Result<ResolvedBootstrapBin, Error> {
-        let index = self.read_index(alloc)?;
+        let index = self.read_index()?;
         self.verify(index.select(selector, target_triple)?)
     }
 
@@ -580,7 +578,6 @@ impl BootstrapTagStore {
     pub fn publish(
         &self,
         _: &PublishBootstrapRequest<'_>,
-        _: Alloc<'_>,
     ) -> Result<ResolvedBootstrapBin, Error> {
         Err(Error::UnsupportedPlatform)
     }
@@ -589,7 +586,6 @@ impl BootstrapTagStore {
     pub fn publish(
         &self,
         req: &PublishBootstrapRequest<'_>,
-        alloc: Alloc<'_>,
     ) -> Result<ResolvedBootstrapBin, Error> {
         let (bundle, entry) = Bundle::read(req)?;
         let root = self.tags_root();
@@ -603,7 +599,7 @@ impl BootstrapTagStore {
         lock.lock().map_err(|e| io_error(&path, e))?;
         ensure_directory(&root, &blobs)?;
 
-        let mut index = self.read_index(alloc)?;
+        let mut index = self.read_index()?;
         let _ = index.latest_entry()?;
         let dir = self.blob_dir(&entry.binary_digest);
         for prior in &index.entries {
@@ -631,7 +627,7 @@ impl BootstrapTagStore {
         if stored.is_none() {
             index.entries.push(entry);
         }
-        self.write_index(&index, alloc)?;
+        self.write_index(&index)?;
         Ok(resolved)
     }
 }

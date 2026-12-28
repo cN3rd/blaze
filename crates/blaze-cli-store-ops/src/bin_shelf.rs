@@ -10,7 +10,6 @@ use std::string::String;
 use std::vec::Vec;
 
 use serde_json::{Map, Value};
-use blaze_own::Alloc;
 #[cfg(all(test, unix))]
 use std::string::String as CapString;
 use blaze_paths::home::names::{BINS, BIN, BINS_CURRENT, BINS_PREVIOUS, BINS_GENERATIONS, BINS_META};
@@ -230,8 +229,8 @@ pub(crate) fn json_object<const N: usize>(fields: [(&str, Value); N]) -> Value {
     Value::Object(map)
 }
 
-pub fn json_encode<'a>(value: &Value, alloc: Alloc<'a>) -> Result<blaze_own::String<Alloc<'a>>, BinShelfError> {
-    serde_json::to_string(value).map(|json| blaze_own::String::from_str_in(&json, alloc))
+pub fn json_encode(value: &Value) -> Result<String, BinShelfError> {
+    serde_json::to_string(value)
         .map_err(|e| BinShelfError::Json(e.to_string()))
 }
 
@@ -515,7 +514,6 @@ pub(crate) fn sync_dir(_: &Path) -> Result<(), BinShelfError> {
 fn write_generations<'a>(
     root: &ShelfRoot,
     gens: impl IntoIterator<Item = &'a GenerationRecord>,
-    alloc: Alloc<'_>,
 ) -> Result<(), BinShelfError> {
     let path = root.generations_path();
     let bins = root.bins_dir();
@@ -523,7 +521,7 @@ fn write_generations<'a>(
     let mut file = fs::File::create_new(&tmp).map_err(|e| io_err("creating temporary history", &tmp, e))?;
     let write = || -> Result<(), BinShelfError> {
         for generation in gens {
-            let line = json_encode(&generation.to_json(), alloc)?;
+            let line = json_encode(&generation.to_json())?;
             file.write_all(line.as_bytes()).and_then(|()| file.write_all(b"\n"))
                 .map_err(|e| io_err("writing history", &tmp, e))?;
         }
@@ -561,7 +559,6 @@ fn stage_snapshot(
     binary: &[u8],
     launcher: Option<&[u8]>,
     shim: Option<&[u8]>,
-    alloc: Alloc<'_>,
 ) -> Result<(), BinShelfError> {
     let bins = root.bins_dir();
     let dst = root.snapshot(generation.hash());
@@ -575,7 +572,7 @@ fn stage_snapshot(
         if let Some(bytes) = shim {
             write_snapshot_file(&stage, FACT_SHIM_BIN, bytes, 0o555)?;
         }
-        let meta = json_encode(&generation.to_json(), alloc)?;
+        let meta = json_encode(&generation.to_json())?;
         write_snapshot_file(&stage, BINS_META, meta.as_bytes(), 0o444)?;
         sync_dir(&stage)?;
         fs::rename(&stage, &dst).map_err(|e| io_err("publishing snapshot", &dst, e))?;
@@ -703,7 +700,7 @@ pub(crate) fn read_binary(path: &Path) -> Result<Vec<u8>, BinShelfError> {
     fs::read(path).map_err(|e| io_err("reading binary", path, e))
 }
 
-pub fn promote_generation(root: &ShelfRoot, opts: PromoteOpts<'_>, alloc: Alloc<'_>) -> Result<PromoteOutcome, BinShelfError> {
+pub fn promote_generation(root: &ShelfRoot, opts: PromoteOpts<'_>) -> Result<PromoteOutcome, BinShelfError> {
     let binary = read_binary(opts.blaze)?;
     let launcher = opts.launcher.map(read_binary).transpose()?;
     let shim = opts.fact_shim.map(read_binary).transpose()?;
@@ -756,9 +753,9 @@ pub fn promote_generation(root: &ShelfRoot, opts: PromoteOpts<'_>, alloc: Alloc<
     };
 
     if !exists {
-        stage_snapshot(root, &generation, &binary, launcher.as_deref(), shim.as_deref(), alloc)?;
+        stage_snapshot(root, &generation, &binary, launcher.as_deref(), shim.as_deref())?;
     }
-    write_generations(root, gens.iter().chain(core::iter::once(&generation)), alloc)?;
+    write_generations(root, gens.iter().chain(core::iter::once(&generation)))?;
     activate(root, &short_hash, current.as_ref(), SwitchFault::None)?;
     Ok(PromoteOutcome { generation, already_present: false })
 }
@@ -806,11 +803,11 @@ pub struct ShelfGc {
 }
 
 impl ShelfGc {
-    pub fn for_home(home: blaze_tool_rt::home::HomeRoot<'_>, dry_run: bool, alloc: Alloc<'_>) -> Result<Self, BinShelfError> {
-        Self::prepare(&ShelfRoot::from_blaze_dir(home.store_dir()), DEFAULT_KEEP_RECENT, dry_run, alloc)
+    pub fn for_home(home: blaze_tool_rt::home::HomeRoot<'_>, dry_run: bool) -> Result<Self, BinShelfError> {
+        Self::prepare(&ShelfRoot::from_blaze_dir(home.store_dir()), DEFAULT_KEEP_RECENT, dry_run)
     }
 
-    fn prepare(root: &ShelfRoot, keep_verified: usize, dry_run: bool, alloc: Alloc<'_>) -> Result<Self, BinShelfError> {
+    fn prepare(root: &ShelfRoot, keep_verified: usize, dry_run: bool) -> Result<Self, BinShelfError> {
         // A dry run must not create either the shelf or a writer lock.
         let lock = if dry_run { None } else { Some(root.lock()?) };
         let current = root.current()?;
@@ -822,7 +819,7 @@ impl ShelfGc {
         let plan = plan_gc_retention(&history, current.as_ref(), previous.as_ref(), keep_verified);
         // Commit history first. An interrupted sweep leaves only unreferenced directories.
         if !dry_run && !plan.evicted_gens.is_empty() {
-            write_generations(root, plan.kept_gens, alloc)?;
+            write_generations(root, plan.kept_gens)?;
         }
         Ok(Self { _lock: lock, retained_hashes: plan.retained_hashes, evicted_generations: plan.evicted_gens.len() })
     }
@@ -832,8 +829,8 @@ impl ShelfGc {
     }
 }
 
-pub fn gc_generations(root: &ShelfRoot, keep_verified: usize, dry_run: bool, alloc: Alloc<'_>) -> Result<GcOutcome, BinShelfError> {
-    let gc = ShelfGc::prepare(root, keep_verified, dry_run, alloc)?;
+pub fn gc_generations(root: &ShelfRoot, keep_verified: usize, dry_run: bool) -> Result<GcOutcome, BinShelfError> {
+    let gc = ShelfGc::prepare(root, keep_verified, dry_run)?;
     let bins = root.bins_dir();
     let mut evicted_hashes: Vec<_> = snapshot_dirs(&bins)?.into_iter().map(|(name, _)| name)
         .filter(|name| !gc.retains(name)).collect();
@@ -864,7 +861,6 @@ pub fn gc_generations(root: &ShelfRoot, keep_verified: usize, dry_run: bool, all
 fn resolve_canonical_blaze(
     blaze_exe: &str,
     home_root: blaze_tool_rt::home::HomeRoot<'_>,
-    _alloc: Alloc<'_>,
 ) -> CapString {
     let copy = str::to_owned;
     let exe_path = std::path::Path::new(blaze_exe);
@@ -911,40 +907,17 @@ fn resolve_canonical_blaze(
 /// Builds the synthetic `blaze build` argv used by `blaze self upgrade`.
 pub fn self_upgrade_build_argv<'a>(
     dir: Option<&'a str>,
-    hot: bool,
     fast_dev: bool,
-    pgo_profile: Option<&'a str>,
     output: &'a str,
-    alloc: Alloc<'a>,
-) -> blaze_tool_rt::guarded::Scratch<&'a str> {
-    {
-        let mut words = blaze_tool_rt::guarded::Scratch::with_capacity(14, alloc);
-        words.push("blaze");
-        words.push("build");
-        if let Some(d) = dir {
-            words.push(d);
-        }
-        words.push("-p");
-        words.push("blaze-cli");
-        words.push("--bin");
-        words.push("blaze");
-        if hot {
-            words.push("--bundle=hot");
-            words.push("--fast-dev");
-        } else {
-            words.push("--bundle=all");
-            if fast_dev {
-                words.push("--fast-dev");
-            }
-        }
-        if let Some(pgo) = pgo_profile {
-            words.push("--pgo-profile");
-            words.push(pgo);
-        }
-        words.push("-o");
-        words.push(output);
-        words
+) -> Vec<&'a str> {
+    let mut words = vec!["blaze", "build"];
+    words.extend(dir);
+    words.extend(["-p", "blaze-cli", "--bin", "blaze", "--bundle=all"]);
+    if fast_dev {
+        words.push("--fast-dev");
     }
+    words.extend(["-o", output]);
+    words
 }
 
 /// Staging path scoped to a single self-upgrade build.
@@ -1078,7 +1051,7 @@ mod tests {
     use blaze_sim::{Broke, Config as SimConfig, Tape};
 
     use super::{
-        Alloc, BINS_CURRENT, BINS_META, BINS_PREVIOUS, BLAZE_BIN, BinShelfError, DEFAULT_KEEP_RECENT,
+        BINS_CURRENT, BINS_META, BINS_PREVIOUS, BLAZE_BIN, BinShelfError, DEFAULT_KEEP_RECENT,
         GenerationRecord, LAUNCHER_BIN, Path, PathBuf, PromoteOpts, PromoteOutcome, SNAPSHOT_HASH_HEX_LEN,
         ShelfGc, ShelfRoot, String, SwitchFault, Vec, fs, gc_generations, hash_str, list_generations,
         promote_generation, read_link_hash, resolve_canonical_blaze, resolve_selector, rollback_generation,
@@ -1086,10 +1059,6 @@ mod tests {
     };
 
     type TestResult = Result<(), std::boxed::Box<dyn core::error::Error>>;
-
-    fn test_alloc() -> Alloc<'static> {
-        blaze_own::testing::heap().alloc()
-    }
 
     fn write_bin(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
         let path = dir.join(name);
@@ -1120,7 +1089,6 @@ mod tests {
                 verified,
                 pinned,
             },
-            test_alloc(),
         )
     }
 
@@ -1290,7 +1258,6 @@ mod tests {
 
     #[test]
     fn gc_keep_2_protects_current_pinned_and_last_two_verified_generations() -> TestResult {
-        let alloc = test_alloc();
         let base = tempfile::Builder::new().prefix("blaze-bin-shelf-gc-").tempdir().unwrap();
         let home = base.path().join("home");
         let root = ShelfRoot::from_user_home(&home);
@@ -1318,12 +1285,12 @@ mod tests {
         }
 
         // Dry run predicts eviction without deleting anything.
-        let dry = gc_generations(&root, 2, true, alloc)?;
+        let dry = gc_generations(&root, 2, true)?;
         assert!(dry.evicted_hashes.as_slice() == [hashes[1].as_str()]);
         assert!(root.snapshot(&hashes[1]).is_dir());
 
         // Real GC evicts ONLY #2, strictly protecting #5 (current), #1 (pinned), #3 & #4 (last 2 verified).
-        let gc = gc_generations(&root, 2, false, alloc)?;
+        let gc = gc_generations(&root, 2, false)?;
         assert!(gc.evicted_hashes.as_slice() == [hashes[1].as_str()]);
         assert!(gc.evicted_generations == 1);
         assert!(root.snapshot(&hashes[0]).is_dir(), "pinned #1 must remain");
@@ -1332,7 +1299,7 @@ mod tests {
         assert!(root.snapshot(&hashes[3]).is_dir(), "last-2 verified #4 must remain");
         assert!(root.snapshot(&hashes[4]).is_dir(), "current #5 must remain");
 
-        let retained = gc_generations(&root, 2, true, alloc)?.retained_hashes;
+        let retained = gc_generations(&root, 2, true)?.retained_hashes;
         assert!(retained.contains(&hashes[0]));
         assert!(retained.contains(&hashes[2]));
         assert!(retained.contains(&hashes[3]));
@@ -1343,7 +1310,6 @@ mod tests {
 
     #[test]
     fn custom_home_gc_keeps_previous_activation_and_distinct_rollback_target() -> TestResult {
-        let alloc = test_alloc();
         let base = tempfile::Builder::new().prefix("blaze-bin-shelf-previous-").tempdir().unwrap();
         let dir = base.path().join("custom");
         let home = blaze_tool_rt::home::HomeRoot::BlazeHome(dir.to_str().ok_or("utf8 home")?);
@@ -1356,12 +1322,12 @@ mod tests {
         }
         let previous = use_generation(&root, "#1")?;
         let current = use_generation(&root, "#3")?;
-        let gc = ShelfGc::for_home(home, false, alloc)?;
+        let gc = ShelfGc::for_home(home, false)?;
         assert!(gc.retains(previous.hash()));
         assert!(gc.retains(current.hash()));
         assert_eq!(gc.evicted_generations, 1); // Only #4 is unreferenced.
         drop(gc);
-        gc_generations(&root, DEFAULT_KEEP_RECENT, false, alloc)?;
+        gc_generations(&root, DEFAULT_KEEP_RECENT, false)?;
         assert!(root.snapshot(previous.hash()).is_dir());
         assert_eq!(read_link_hash(&root.bins_dir(), BINS_PREVIOUS)?, Some(previous.short_hash));
         assert_eq!(rollback_generation(&root)?.gen_id, 2);
@@ -1401,7 +1367,6 @@ mod tests {
 
     #[test]
     fn bin_shelf_dst_invariants_across_random_operations() {
-        let alloc = test_alloc();
         blaze_sim::check(SimConfig::cases(24), |tape: &Tape| -> Result<(), Broke> {
             let base = tempfile::Builder::new().prefix("blaze-bin-shelf-dst-").tempdir().unwrap();
             let root = ShelfRoot::from_user_home(base.path().join("home").as_path());
@@ -1422,9 +1387,7 @@ mod tests {
                             .map_err(|e| Broke::Harness(std::format!("write binary: {e}")))?;
                         let verified = tape.coin("verified");
                         let pinned = tape.coin("pinned");
-                        let out = promote_generation(
-                            &root,
-                            PromoteOpts {
+                        let out = promote_generation(&root, PromoteOpts {
                                 blaze: &bin_path,
                                 launcher: None,
                                 fact_shim: None,
@@ -1434,9 +1397,7 @@ mod tests {
                                 created_at,
                                 verified,
                                 pinned,
-                            },
-                            alloc,
-                        )
+                            })
                         .map_err(|e| Broke::Oracle(std::format!("promote failed: {e}")))?;
                         expected_bytes.entry(String::from(out.generation.hash())).or_insert(payload);
                     }
@@ -1457,11 +1418,11 @@ mod tests {
                     }
                     4 => {
                         let keep = tape.index(4, "keep");
-                        let _ = gc_generations(&root, keep, false, alloc)
+                        let _ = gc_generations(&root, keep, false)
                             .map_err(|e| Broke::Oracle(std::format!("gc failed: {e}")))?;
                     }
                     _ => {
-                        let _ = gc_generations(&root, 2, true, alloc)
+                        let _ = gc_generations(&root, 2, true)
                             .map_err(|e| Broke::Oracle(std::format!("gc dry-run failed: {e}")))?;
                     }
                 }
@@ -1503,36 +1464,34 @@ mod tests {
         let promoted = promote_test(&root, &mutable_blaze, None, "0.2-dev", "src-canon", 42, true, false)?;
         let expected = fs::canonicalize(root.snapshot(promoted.generation.hash()).join(BLAZE_BIN))?;
 
-        let alloc = test_alloc();
         let home_str = home.to_str().ok_or("utf8 home")?;
         let home_root = blaze_tool_rt::home::HomeRoot::UserHome(home_str);
 
         let current_bin = home.join(blaze_paths::home::BINS_CURRENT).join(BLAZE_BIN);
-        let from_current = resolve_canonical_blaze(current_bin.to_str().ok_or("utf8")?, home_root, alloc);
+        let from_current = resolve_canonical_blaze(current_bin.to_str().ok_or("utf8")?, home_root);
         assert!(from_current.as_str() == expected.to_str().ok_or("utf8")?);
 
-        let from_mutable = resolve_canonical_blaze(mutable_blaze.to_str().ok_or("utf8")?, home_root, alloc);
+        let from_mutable = resolve_canonical_blaze(mutable_blaze.to_str().ok_or("utf8")?, home_root);
         assert!(from_mutable.as_str() == expected.to_str().ok_or("utf8")?);
 
         let blaze_dir_str = root.blaze_dir.to_str().ok_or("utf8 blaze_dir")?;
         let from_blaze_home =
-            resolve_canonical_blaze(mutable_blaze.to_str().ok_or("utf8")?, blaze_tool_rt::home::HomeRoot::BlazeHome(blaze_dir_str), alloc);
+            resolve_canonical_blaze(mutable_blaze.to_str().ok_or("utf8")?, blaze_tool_rt::home::HomeRoot::BlazeHome(blaze_dir_str));
         assert!(from_blaze_home.as_str() == expected.to_str().ok_or("utf8")?);
         Ok(())
     }
 
     #[test]
-    fn self_upgrade_argv_composes_bundle_hot_and_fast_dev_flags() {
-        let alloc = test_alloc();
-        let hot = self_upgrade_build_argv(Some("/repo"), true, false, Some("pgo.blzpgo"), "/tmp/out", alloc);
+    fn self_upgrade_argv_composes_bundle_all_and_fast_dev_flags() {
+        let fast = self_upgrade_build_argv(Some("/repo"), true, "/tmp/out");
         assert_eq!(
-            hot.as_slice(),
+            fast.as_slice(),
             &[
                 "blaze", "build", "/repo", "-p", "blaze-cli", "--bin", "blaze",
-                "--bundle=hot", "--fast-dev", "--pgo-profile", "pgo.blzpgo", "-o", "/tmp/out",
+                "--bundle=all", "--fast-dev", "-o", "/tmp/out",
             ]
         );
-        let full = self_upgrade_build_argv(None, false, false, None, "/tmp/out2", alloc);
+        let full = self_upgrade_build_argv(None, false, "/tmp/out2");
         assert_eq!(
             full.as_slice(),
             &["blaze", "build", "-p", "blaze-cli", "--bin", "blaze", "--bundle=all", "-o", "/tmp/out2"]

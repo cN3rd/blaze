@@ -65,20 +65,17 @@
 //! ONE PATH: a row made this command is encoded and then OPENED from its own bytes, as a stored
 //! one is; the phase reads only opened rows, so a restore equals a fresh build in bytes.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_drive::{Input, Key, Name, Tool};
 use blaze_id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
-use blaze_ladder::Covariant;
 use blaze_ladder::front2::project::BodyRef;
 use blaze_ladder::front2::project_records::{Listing, list_with};
 use blaze_ladder::front2::source::{NamesSource, Records};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_surface::ItemIndex;
-use blaze_tool_rt::guarded::{Scratch, dedup_sorted};
+use blaze_tool_rt::guarded::{dedup_sorted};
 
 use crate::covered::{self, InBlocksError};
 use crate::expansion_texts::ExpansionTexts;
@@ -199,14 +196,14 @@ pub struct MemberRow<'r> {
 /// per-file slicing, per-entry lookup, and ancestor `taken_above` checks run in `O(log W)` while
 /// preserving exact `written_by` order within each `(file, entry)` (rule 25).
 pub struct WrittenIndex<'r> {
-    sorted: Scratch<(u32, u32, usize, Written<'r>)>,
+    sorted: Vec<(u32, u32, usize, Written<'r>)>,
 }
 
-impl<'r, 'a> WrittenIndex<'r> {
+impl<'r> WrittenIndex<'r> {
     /// Builds the sorted index over `written` in `O(W log W)`.
-    pub fn build(written: &[Written<'r>], alloc: Alloc<'a>) -> Self {
+    pub fn build(written: &[Written<'r>]) -> Self {
         let mut sorted = {
-            let mut sorted = Scratch::with_capacity(written.len(), alloc);
+            let mut sorted = Vec::with_capacity(written.len());
             sorted.extend(written.iter().enumerate().map(|(orig, &w)| (w.top.0, w.top.1.0, orig, w)));
             sorted
         };
@@ -247,8 +244,8 @@ impl<'s, 'r> WrittenFileSlice<'s, 'r> {
 impl<'r> MemberRow<'r> {
     /// Builds a [`WrittenIndex`] over this row's written bodies once per member (`O(W log W)`),
     /// avoiding repeated `O(F * W)` per-file scans and `O(W)` per-entry linear searches.
-    pub fn written_index<'a>(&self, alloc: Alloc<'a>) -> WrittenIndex<'r> {
-        WrittenIndex::build(&self.written, alloc)
+    pub fn written_index(&self) -> WrittenIndex<'r> {
+        WrittenIndex::build(&self.written)
     }
 
     /// Brute-force reference iterator over written bodies in `file` (retained as test oracle).
@@ -266,24 +263,19 @@ fn body_name<'n>(records: &'n Records<'n>, body: BodyRef<'n>) -> &'n str {
     }
 }
 
-/// `args` written once into `frame`, kept for the frame's life (the row's labels live as long as
-/// the phase's other labels).
-fn kept_text<'a>(frame: &'a blaze_mem::Frame, args: fmt::Arguments<'_>) -> &'a str {
-    blaze_own::text::format(frame, args).into_bump_str()
-}
-
-/// The row of the member whose own crate's records are `records` (crate 0) and whose expansion
+/// Builds the encoded row of the member whose records are `records` (crate 0) and whose expansion
 /// texts are `texts` (`None`: its crate has none), from its WHOLE listing: what the Bodies phase
 /// took from that listing each command (module doc, THE ROW), derived exactly as it was there.
-pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, frame: &'n blaze_mem::Frame, alloc: Alloc<'n>) -> MemberRow<'n> {
+pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>) -> Vec<u8> {
+    let labels = elsa::FrozenVec::<alloc::string::String>::new();
     // Only walk the crate's full listing when expansion texts exist: `written_by` and `in_blocks`
     // are both empty when `texts` is `None`.
     let (written, blocks) = match texts {
         Some(texts) => {
-            let listed = list_with(records, Listing::FnsAndInitializers, alloc);
-            (covered::written_by(records, texts, &listed, alloc), covered::in_blocks(records, texts, &listed, alloc))
+            let listed = list_with(records, Listing::FnsAndInitializers, alloc::alloc::Global);
+            (covered::written_by(records, texts, &listed), covered::in_blocks(records, texts, &listed))
         }
-        None => { (Scratch::new(alloc), Ok(Scratch::new(alloc))) },
+        None => { (Vec::new(), Ok(Vec::new())) },
     };
     // The bodies a macro wrote that no entry covers: neither at a file entry nor in a block's
     // module (counted only when the blocks were told apart, as before).
@@ -292,7 +284,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
     if let Ok(blocks) = blocks.as_ref() {
         if written.iter().any(|w| w.top.is_err()) {
             let mut block_keys = {
-                let mut keys = Scratch::with_capacity(blocks.len(), alloc);
+                let mut keys = Vec::with_capacity(blocks.len());
                 keys.extend(blocks.iter().map(|one| one.key));
                 keys
             };
@@ -302,7 +294,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
                 if !key.map_or(false, |key| block_keys.binary_search(&key).is_ok()) {
                     uncovered = uncovered.saturating_add(1);
                     if named.len() < MOST_UNCOVERED_NAMED {
-                        named.push(kept_text(frame, format_args!("{}", covered::written_label(records, w))));
+                        named.push(labels.push_get(alloc::format!("{}", covered::written_label(records, w))));
                     }
                 }
             }
@@ -316,7 +308,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
                 top,
                 key: covered::body_key(records, w.listed.body),
                 by: w.by,
-                label: kept_text(frame, format_args!("{}", covered::written_label(records, w))),
+                label: labels.push_get(alloc::format!("{}", covered::written_label(records, w))),
             });
         }
         placed
@@ -343,7 +335,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
         if let Some(texts) = texts.filter(|_| !block_locals.is_empty()) {
             let krate = items.key();
             let mut stop_blocks = {
-                let mut keys = Scratch::with_capacity(items.items(), alloc);
+                let mut keys = Vec::with_capacity(items.items());
                 for idx in 0..items.items() {
                     if let Ok(Some(id)) = items.identity_at(idx) {
                         keys.push(covered::block_key(krate, id.key));
@@ -374,7 +366,10 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
         block_locals.sort_unstable();
         dedup_sorted(&mut block_locals);
     }
-    MemberRow { uncovered, named, written: placed, blocks, block_locals }
+    let row = MemberRow { uncovered, named, written: placed, blocks, block_locals };
+    let mut bytes = Vec::new();
+    encode(&row, &mut |chunk| bytes.extend_from_slice(chunk));
+    bytes
 }
 
 /// `row`'s bytes appended to `into` (module doc, THE FORM).
@@ -520,9 +515,9 @@ impl<'r> Cursor<'r> {
     }
 }
 
-/// The row in `bytes`, its texts read in place and its lists in `alloc`: every length and tag
+/// The row in `bytes`, with borrowed text and owned lists: every length and tag
 /// checked here once, nothing after the end (module doc, THE FORM).
-pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r>, RowRefused> {
+pub fn open<'r>(bytes: &'r [u8]) -> Result<MemberRow<'r>, RowRefused> {
     let mut c = Cursor { bytes, at: 0 };
     if c.take(MAGIC.len(), "magic").map_err(|_| RowRefused::Magic)? != &MAGIC[..] {
         return Err(RowRefused::Magic);
@@ -600,10 +595,9 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r>, 
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use super::{
-        Alloc, Block, ContentId, Covariant, FileHead, InBlocksError, Input, ItemIndex, ItemKey, Key,
-        MAGIC, MemberRow, Name, RowKey, RowRefused, Scratch, Tool, VERSION, Vec, Written, encode, open, row_key,
+        Block, ContentId, FileHead, InBlocksError, Input, ItemIndex, ItemKey, Key,
+        MAGIC, MemberRow, Name, RowKey, RowRefused, Tool, VERSION, Vec, Written, encode, open, row_key,
     };
     use blaze_drive::Kind;
 
@@ -613,7 +607,7 @@ use super::{
 
     /// A row with every part: uncovered bodies named, written bodies with and without a key, and
     /// bodies of blocks.
-    fn full<'a>(alloc: Alloc<'a>) -> MemberRow<'static> {
+    fn full() -> MemberRow<'static> {
         let mut named = Vec::new();
         named.push("{the expansion of `m!`}::a");
         named.push("{the expansion of `m!`}::b");
@@ -628,8 +622,8 @@ use super::{
         MemberRow { uncovered: 3, named, written, blocks: Ok(blocks), block_locals }
     }
 
-    fn bytes_of<'a>(row: &MemberRow<'_>, alloc: Alloc<'a>) -> Scratch<u8> {
-        let mut out = { Scratch::new(alloc) };
+    fn bytes_of(row: &MemberRow<'_>) -> Vec<u8> {
+        let mut out = { Vec::new() };
         encode(row, &mut |chunk| { out.extend_from_slice(chunk) });
         out
     }
@@ -640,13 +634,11 @@ use super::{
     /// comparison sees a change in the part most easily lost.
     #[test]
     fn a_row_with_every_part_round_trips_in_bytes() {
-        let heap = blaze_own::testing::heap();
-        let g = heap.alloc();
-        let row = { let alloc = g; full(alloc) };
-        let bytes = bytes_of(&row, g);
-        let back = open(&bytes, g).unwrap_or_else(|e| panic!("the row failed to open: {e}"));
+        let row = {  full() };
+        let bytes = bytes_of(&row);
+        let back = open(&bytes).unwrap_or_else(|e| panic!("the row failed to open: {e}"));
         assert_eq!(back, row, "the opened row is the row encoded");
-        assert_eq!(&bytes_of(&back, g)[..], &bytes[..], "restore equals fresh in bytes");
+        assert_eq!(&bytes_of(&back)[..], &bytes[..], "restore equals fresh in bytes");
         for why in InBlocksError::ALL {
             let refused = MemberRow {
                 uncovered: 0,
@@ -655,13 +647,13 @@ use super::{
                 blocks: Err(why),
                 block_locals: Vec::new(),
             };
-            let bytes = bytes_of(&refused, g);
-            assert_eq!(open(&bytes, g).unwrap_or_else(|e| panic!("a refused row failed to open: {e}")).blocks, Err(why), "the cause is kept");
+            let bytes = bytes_of(&refused);
+            assert_eq!(open(&bytes).unwrap_or_else(|e| panic!("a refused row failed to open: {e}")).blocks, Err(why), "the cause is kept");
         }
         // CONTROL.
-        let mut other = { let alloc = g; full(alloc) };
+        let mut other = {  full() };
         other.written[1].key = Some(key(9));
-        assert_ne!(&bytes_of(&other, g)[..], &bytes[..], "a moved key is another row's bytes");
+        assert_ne!(&bytes_of(&other)[..], &bytes[..], "a moved key is another row's bytes");
     }
 
     /// Every length is checked once at open: a row one byte short of each of its ends, a count
@@ -669,50 +661,46 @@ use super::{
     /// whole row opens, so each refusal is the cut's.
     #[test]
     fn a_row_short_or_long_is_refused_at_open() {
-        let heap = blaze_own::testing::heap();
-        let g = heap.alloc();
-        let row = { let alloc = g; full(alloc) };
-        let bytes = bytes_of(&row, g);
-        assert!(open(&bytes, g).is_ok(), "CONTROL: the whole row opens");
+        let row = {  full() };
+        let bytes = bytes_of(&row);
+        assert!(open(&bytes).is_ok(), "CONTROL: the whole row opens");
         for cut in 0..bytes.len() {
-            assert!(open(&bytes[..cut], g).is_err(), "a row cut at byte {cut} of {} is refused", bytes.len());
+            assert!(open(&bytes[..cut]).is_err(), "a row cut at byte {cut} of {} is refused", bytes.len());
         }
-        let mut long = { let alloc = g; Scratch::new(alloc) };
+        let mut long = {  Vec::new() };
         { 
             long.extend_from_slice(&bytes);
             long.push(0);
         }
-        assert!(matches!(open(&long, g), Err(RowRefused::Trailing { left: 1, .. })), "a trailing byte is refused");
+        assert!(matches!(open(&long), Err(RowRefused::Trailing { left: 1, .. })), "a trailing byte is refused");
         // The written count (after magic, version, uncovered, named count and two named texts)
         // set past what the bytes hold.
         let named_end = 8 + 4 + 4 + 4 + (4 + row.named[0].len()) + (4 + row.named[1].len());
-        let mut counted = { let alloc = g; Scratch::new(alloc) };
+        let mut counted = {  Vec::new() };
         {  counted.extend_from_slice(&bytes); }
         counted[named_end..named_end + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(matches!(open(&counted, g), Err(RowRefused::Count { what: "written bodies", .. })), "a count past the bytes is refused before any list is reserved");
+        assert!(matches!(open(&counted), Err(RowRefused::Count { what: "written bodies", .. })), "a count past the bytes is refused before any list is reserved");
         // Another form on either side of today's, derived from the constant (never a literal: a
         // bump of `VERSION` must not make the planted form the current one).
         for found in [VERSION.wrapping_sub(1), VERSION.wrapping_add(1)] {
-            let mut version = { let alloc = g; Scratch::new(alloc) };
+            let mut version = {  Vec::new() };
             {  version.extend_from_slice(&bytes); }
             version[8..12].copy_from_slice(&found.to_le_bytes());
-            assert_eq!(open(&version, g), Err(RowRefused::Version { found }), "another form ({found}, today's {VERSION}) is refused, never read");
+            assert_eq!(open(&version), Err(RowRefused::Version { found }), "another form ({found}, today's {VERSION}) is refused, never read");
         }
     }
 
     #[test]
     fn open_rejects_descending_blocks_and_repeated_or_descending_locals() {
-        let heap = blaze_own::testing::heap();
-        let g = heap.alloc();
-        let mut row = { let alloc = g; full(alloc) };
+        let mut row = {  full() };
         if let Ok(blocks) = &mut row.blocks {
             blocks.reverse();
         }
-        assert!(matches!(open(&bytes_of(&row, g), g), Err(RowRefused::Order { what: "blocks", .. })));
+        assert!(matches!(open(&bytes_of(&row)), Err(RowRefused::Order { what: "blocks", .. })));
         for local in [(key(5), key(6)), (key(5), key(4))] {
-            let mut row = { let alloc = g; full(alloc) };
+            let mut row = {  full() };
             {  row.block_locals.push(local); }
-            assert!(matches!(open(&bytes_of(&row, g), g), Err(RowRefused::Order { what: "block locals", .. })));
+            assert!(matches!(open(&bytes_of(&row)), Err(RowRefused::Order { what: "block locals", .. })));
         }
     }
 
@@ -720,9 +708,7 @@ use super::{
     /// cleanly as [`RowRefused::Version`], never misread as v3.
     #[test]
     fn previous_version_2_is_refused() {
-        let heap = blaze_own::testing::heap();
-        let g = heap.alloc();
-        let mut v2 = { let alloc = g; Scratch::new(alloc) };
+        let mut v2 = {  Vec::new() };
         { 
             v2.extend_from_slice(&MAGIC);
             v2.extend_from_slice(&2u32.to_le_bytes());
@@ -733,7 +719,7 @@ use super::{
             v2.extend_from_slice(&0u32.to_le_bytes()); // owned
             v2.extend_from_slice(&0u32.to_le_bytes()); // groups
         }
-        assert_eq!(open(&v2, g), Err(RowRefused::Version { found: 2 }));
+        assert_eq!(open(&v2), Err(RowRefused::Version { found: 2 }));
     }
 
     /// A key's parts over `files`, every other part fixed.
@@ -788,8 +774,6 @@ use super::{
     /// `(file, entry)` (rule 25).
     #[test]
     fn written_index_matches_brute_force_and_preserves_order() {
-        let heap = blaze_own::testing::heap();
-        let g = heap.alloc();
         let mut written = Vec::new();
         // Intentionally unsorted by file and entry, with multiple bodies sharing `(2, 5)`.
         { 
@@ -807,10 +791,10 @@ use super::{
             blocks: Ok(Vec::new()),
             block_locals: Vec::new(),
         };
-        let idx = row.written_index(g);
+        let idx = row.written_index();
         for file in 0..4u32 {
-            let brute_file: Scratch<Written<'_>> = { let alloc = g;
-                let mut v = Scratch::new(alloc);
+            let brute_file: Vec<Written<'_>> = {
+                let mut v = Vec::new();
                 v.extend(row.written_in(file).copied());
                 v
             };
@@ -822,13 +806,13 @@ use super::{
                 let indexed_by = indexed_entries.first().map(|e| e.3.by);
                 assert_eq!(indexed_by, brute_by, "first `by` mismatch at ({file}, {entry})");
 
-                let brute_all: Scratch<Written<'_>> = { let alloc = g;
-                    let mut v = Scratch::new(alloc);
+                let brute_all: Vec<Written<'_>> = {
+                    let mut v = Vec::new();
                     v.extend(brute_file.iter().filter(|w| w.top == top).copied());
                     v
                 };
-                let indexed_all: Scratch<Written<'_>> = { let alloc = g;
-                    let mut v = Scratch::new(alloc);
+                let indexed_all: Vec<Written<'_>> = {
+                    let mut v = Vec::new();
                     v.extend(indexed_entries.iter().map(|e| e.3));
                     v
                 };

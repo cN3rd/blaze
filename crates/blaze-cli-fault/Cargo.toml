@@ -14,6 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+arrayvec.workspace = true
 blaze-code.workspace = true
 const-hex.workspace = true
 blaze-ladder.workspace = true

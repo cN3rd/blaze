@@ -345,16 +345,15 @@ mod tests {
 
     #[test]
     fn form_seven_accepts_directory_magic_in_a_flat_key() -> Result<(), CellsError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut key = [0; 16];
         key[..4].copy_from_slice(&DIRECTORY_MAGIC);
-        let directory = CellDirectory::build_from_rows(&[(key, [1; 16]), ([255; 16], [2; 16])], alloc)?;
+        let directory = CellDirectory::build_from_rows(&[(key, [1; 16]), ([255; 16], [2; 16])])?;
         let root = directory.current_root();
-        let flat = directory.write_flat_rows(root, alloc)?;
+        let flat = directory.write_flat_rows(root)?;
         let verified = VerifiedFlatTable::check(&flat)?;
         assert_eq!(verified.rows(), 2);
-        let encoded = directory.encode_at(root, alloc)?;
-        let payload = write(0, [&[], &[], &[], &[], &[], &[], &[], &flat], alloc);
+        let encoded = directory.encode_at(root)?;
+        let payload = write(0, [&[], &[], &[], &[], &[], &[], &[], &flat], alloc::alloc::Global);
         for (cell, expected) in [
             (Cell(key), Seen::Is(expand_digest([1; 16]))),
             (Cell([255; 16]), Seen::Is(expand_digest([2; 16]))),
@@ -373,10 +372,9 @@ mod tests {
 
     #[test]
     fn corrupt_sibling_refuses_absence_at_the_root() -> Result<(), CellsError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let rows = [([0x00; 16], [1; 16]), ([0x01; 16], [2; 16]), ([0xf0; 16], [3; 16])];
-        let directory = CellDirectory::build_from_rows(&rows, alloc)?;
-        let mut bytes = directory.encode_at(directory.current_root(), alloc)?;
+        let directory = CellDirectory::build_from_rows(&rows)?;
+        let mut bytes = directory.encode_at(directory.current_root())?;
         let verified = VerifiedDirectory::check(&bytes)?;
         assert_eq!(verified.rows(), 3);
         for (key, digest) in rows {
@@ -398,9 +396,8 @@ mod tests {
 
     #[test]
     fn malformed_directory_never_proves_absence() -> Result<(), CellsError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let directory = CellDirectory::build_from_rows(&[([0; 16], [1; 16]), ([1; 16], [2; 16])], alloc)?;
-        let mut bytes = directory.encode_at(directory.current_root(), alloc)?;
+        let directory = CellDirectory::build_from_rows(&[([0; 16], [1; 16]), ([1; 16], [2; 16])])?;
+        let mut bytes = directory.encode_at(directory.current_root())?;
         let absent = Cell([255; 16]);
         for end in 0..bytes.len() {
             assert!(cell_of_directory(&bytes[..end], absent).is_err());

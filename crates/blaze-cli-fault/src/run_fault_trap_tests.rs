@@ -10,8 +10,6 @@ use blaze_code::trap;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::fault::{Fault, Placed, Signal, Spot};
 use blaze_launch::wire::run::Symbol;
-use blaze_own::Erased;
-use blaze_own::Inline;
 use alloc::vec::Vec;
 use blaze_tier::record::{Emitted, Sealed, encode, seal};
 use blaze_typeck::ItemKey;
@@ -45,8 +43,8 @@ impl Places<Box<str>> for World {
 
 /// The record: `nop`, then `brk #0xff02` at 4, 8 and 12; trap rows at 4 (a `match`, sited) and
 /// 8 (a `let`-`else`, no site); none at 12.
-fn trap_record(alloc: blaze_own::Alloc<'_>) -> Sealed<'_> {
-    let mut record = Emitted::new_in(alloc);
+fn trap_record() -> Sealed {
+    let mut record = Emitted::new();
     let brk = 0xd420_0000 | (trap::UNREACHABLE << 5);
     for word in [0xd503_201fu32, brk, brk, brk] {
         record.code.extend_from_slice(&word.to_le_bytes());
@@ -64,10 +62,8 @@ fn said(offset: u64, placing: bool, bytes: &[u8]) -> alloc::string::String {
 
 #[test]
 fn an_unreachable_is_said_by_the_construct_it_ends() {
-    let inline = Inline::<4096>::new();
-    let erased = Erased::new(&inline);
     let mut bytes = Vec::new();
-    encode(&trap_record(erased.handle()), &mut bytes);
+    encode(&trap_record(), &mut bytes);
 
     let placed = said(4, true, &bytes);
     assert!(placed.contains("in fn `core::fmt::write`"), "{placed}");

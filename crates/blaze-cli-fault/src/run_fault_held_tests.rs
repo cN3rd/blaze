@@ -2,7 +2,7 @@
 //! row whose held value is `x9`, with the child's registers, says "it read 0x3 (x9)" and names
 //! the enum with the discriminants its row keeps, `..` and the count when it has more; without
 //! registers it says the register and that none were sent; a row whose value is not known says
-//! no value. The line is written into a buffer on the stack (no heap in this file).
+//! no value. The line is written into a bounded buffer on the stack.
 
 use alloc::boxed::Box;
 use core::fmt::{self, Write as _};
@@ -12,8 +12,6 @@ use blaze_code::trap;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::fault::{Arm64, Fault, Placed, Regs, Signal, Spot};
 use blaze_launch::wire::run::Symbol;
-use blaze_own::Erased;
-use blaze_own::Inline;
 use alloc::vec::Vec;
 use blaze_tier::record::{Emitted, Sealed, encode, seal};
 use blaze_typeck::ItemKey;
@@ -74,8 +72,8 @@ fn alignment_enum() -> Subject {
 
 /// `brk #0xff02` at 4, 8 and 12: AlignmentEnum's copy (held in x9, sited), a two-variant enum's
 /// (held in x9, no site), a `match` whose value is not known.
-fn trap_record(alloc: blaze_own::Alloc<'_>) -> Sealed<'_> {
-    let mut record = Emitted::new_in(alloc);
+fn trap_record() -> Sealed {
+    let mut record = Emitted::new();
     let brk = 0xd420_0000 | (trap::UNREACHABLE << 5);
     {
         for word in [0xd503_201fu32, brk, brk, brk] {
@@ -104,10 +102,8 @@ fn said(line: &mut Line, offset: u64, regs: Option<Regs>, bytes: &[u8]) {
 
 #[test]
 fn a_discriminant_trap_says_the_value_it_read_and_the_enum() {
-    let inline = Inline::<8192>::new();
-    let erased = Erased::new(&inline);
     let mut bytes = Vec::new();
-    encode(&trap_record(erased.handle()), &mut bytes);
+    encode(&trap_record(), &mut bytes);
     let mut line = Line { bytes: [0; 2048], len: 0 };
 
     said(&mut line, 4, Some(regs(0x3)), &bytes);

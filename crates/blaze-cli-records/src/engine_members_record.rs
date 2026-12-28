@@ -64,10 +64,8 @@ use core::fmt;
 
 use blaze_drive::{Key, Name, Tool};
 use blaze_ids::ContentId;
-use blaze_ladder::Covariant;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use blaze_tool_rt::guarded::{Scratch, dedup_sorted, dedup_sorted_by_key};
+use blaze_tool_rt::guarded::{dedup_sorted, dedup_sorted_by_key};
 
 use crate::unit::Unit;
 
@@ -132,7 +130,7 @@ pub struct Member<'r> {
     pub state: MemberState<'r>,
     /// Each file its module tree reaches that it does not hold (for [`MemberState::Held`], its
     /// `NotHeld` claims in order; for [`MemberState::Refused`], its entire reached module tree).
-    pub not_held: Scratch<Name>,
+    pub not_held: Vec<Name>,
 }
 
 /// Whether a recorded member was read whole and kept a row, had a cut check scope, or was
@@ -290,13 +288,12 @@ const _: () = assert!(core::mem::size_of::<DirEntry>() == 12);
 
 /// The record written one member at a time, in the crate list's order; [`Writer::finish`] emits
 /// the header, member directory, sorted [`MemberOffset`] index, and contiguous member payloads.
-pub struct Writer<'w> {
+pub struct Writer {
     header: Header,
-    payloads: Scratch<u8>,
-    dir: Scratch<DirEntry>,
-    offsets: Scratch<MemberOffset>,
+    payloads: Vec<u8>,
+    dir: Vec<DirEntry>,
+    offsets: Vec<MemberOffset>,
     last: Option<u32>,
-    alloc: Alloc<'w>,
 }
 
 /// Where the member count is in the form: after the magic, the graph's out, the tool and the
@@ -326,15 +323,14 @@ fn canonicalize_offsets(offsets: &mut Vec<MemberOffset>) {
     dedup_sorted_by_key(offsets, |entry| (entry.key, entry.at));
 }
 
-impl<'w> Writer<'w> {
-    pub fn new(header: &Header, alloc: Alloc<'w>) -> Writer<'w> {
+impl Writer {
+    pub fn new(header: &Header) -> Writer {
         Writer {
             header: *header,
-            payloads: Scratch::new(alloc),
-            dir: Scratch::new(alloc),
-            offsets: Scratch::new(alloc),
+            payloads: Vec::new(),
+            dir: Vec::new(),
+            offsets: Vec::new(),
             last: None,
-            alloc,
         }
     }
 
@@ -359,7 +355,7 @@ impl<'w> Writer<'w> {
             into.extend_from_slice(&name.subject.0);
         }
         {
-            let into = &mut *self.payloads;
+            let into = &mut self.payloads;
             into.extend_from_slice(&m.at.to_le_bytes());
             name(into, m.unit.name);
             into.extend_from_slice(&m.unit.prefix);
@@ -416,7 +412,7 @@ impl<'w> Writer<'w> {
     }
 
     /// The record's canonical deterministic bytes (rule 25).
-    pub fn finish(mut self) -> Scratch<u8> {
+    pub fn finish(mut self) -> Vec<u8> {
         canonicalize_offsets(&mut self.offsets);
 
         let dir_bytes = self.dir.len().saturating_mul(MEMBER_DIR_ENTRY);
@@ -426,8 +422,8 @@ impl<'w> Writer<'w> {
         let member_count = u32::try_from(self.dir.len()).unwrap_or(u32::MAX);
         let index_count = u32::try_from(self.offsets.len()).unwrap_or(u32::MAX);
 
-        { let alloc = self.alloc;
-            let mut out = Scratch::with_capacity(payload_start.saturating_add(self.payloads.len()), alloc);
+        {
+            let mut out = Vec::with_capacity(payload_start.saturating_add(self.payloads.len()));
             out.extend_from_slice(&MAGIC);
             out.extend_from_slice(&self.header.graph_out.0);
             out.extend_from_slice(&self.header.tool.0.0);
@@ -599,7 +595,7 @@ fn lower_bound_index(index_bytes: &[u8], count: usize, needle: &[u8; NAME_LEN]) 
 }
 
 /// Decodes one member from `c` (shared by [`View::open`] and [`IndexedView`] selective decode).
-fn decode_one_member<'r>(c: &mut Cursor<'r>, alloc: Alloc<'r>) -> Result<Member<'r>, MembersRefused> {
+fn decode_one_member<'r>(c: &mut Cursor<'r>) -> Result<Member<'r>, MembersRefused> {
     let at = c.read_u32("a member's place")?;
     let unit_name = c.name("a member's unit")?;
     let mut prefix = [0u8; 8];
@@ -652,7 +648,7 @@ fn decode_one_member<'r>(c: &mut Cursor<'r>, alloc: Alloc<'r>) -> Result<Member<
         byte => return Err(MembersRefused::State { at: state_at, byte }),
     };
     let not_n = c.count(NAME_LEN, "a member's reached files it does not hold")?;
-    let mut not_held = Scratch::with_capacity(not_n, alloc);
+    let mut not_held = Vec::with_capacity(not_n);
     for _ in 0..not_n {
         not_held.push(c.name("a reached file it does not hold")?);
     }
@@ -755,11 +751,11 @@ impl<'r> IndexedView<'r> {
 
     /// Binary searches the sorted [`MemberOffset`] header index in `O(log I + hits)` and returns
     /// every owning member offset matching `key` (a file outline or member unit [`Name`]).
-    pub fn lookup_offsets_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Result<Scratch<MemberOffset>, MembersRefused> {
+    pub fn lookup_offsets_by_key(&self, key: Name) -> Result<Vec<MemberOffset>, MembersRefused> {
         let needle = encode_name_bytes(key);
         let index_bytes = self.index_bytes();
         let start = lower_bound_index(index_bytes, self.index_count, &needle);
-        let mut out = { Scratch::new(alloc) };
+        let mut out = { Vec::new() };
         let mut idx = start;
         while idx < self.index_count {
             let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
@@ -773,7 +769,7 @@ impl<'r> IndexedView<'r> {
         Ok(out)
     }
 
-    fn decode_slice(&self, offset: u32, len: u32, expected_at: u32, alloc: Alloc<'r>) -> Result<Member<'r>, MembersRefused> {
+    fn decode_slice(&self, offset: u32, len: u32, expected_at: u32) -> Result<Member<'r>, MembersRefused> {
         let start = usize::try_from(offset).unwrap_or(usize::MAX);
         let length = usize::try_from(len).unwrap_or(usize::MAX);
         let end = start.checked_add(length).ok_or(MembersRefused::IndexBounds { at: self.index_start })?;
@@ -782,7 +778,7 @@ impl<'r> IndexedView<'r> {
         }
         let slice = self.bytes.get(start..end).ok_or(MembersRefused::IndexBounds { at: self.index_start })?;
         let mut c = Cursor { bytes: slice, at: 0, base: start };
-        let member = { decode_one_member(&mut c, alloc)? };
+        let member = { decode_one_member(&mut c)? };
         if member.at != expected_at {
             return Err(MembersRefused::IndexBounds { at: start });
         }
@@ -794,7 +790,7 @@ impl<'r> IndexedView<'r> {
 
     /// Looks up the first member owning or matching `key` (file outline or member unit [`Name`])
     /// in `O(log I)` and decodes ONLY that single member slice.
-    pub fn lookup_member_by_key(&self, key: Name, alloc: Alloc<'r>) -> Result<Option<Member<'r>>, MembersRefused> {
+    pub fn lookup_member_by_key(&self, key: Name) -> Result<Option<Member<'r>>, MembersRefused> {
         let needle = encode_name_bytes(key);
         let index_bytes = self.index_bytes();
         let idx = lower_bound_index(index_bytes, self.index_count, &needle);
@@ -806,24 +802,24 @@ impl<'r> IndexedView<'r> {
             return Ok(None);
         }
         let entry = decode_member_offset_entry(index_bytes, idx, self.index_start)?;
-        self.decode_slice(entry.offset, entry.len, entry.at, alloc).map(Some)
+        self.decode_slice(entry.offset, entry.len, entry.at).map(Some)
     }
 
     /// Looks up ALL members owning or reaching `key` in `O(log I + hits)` and decodes ONLY those
     /// matching member slices (handles multi-holder files cleanly).
-    pub fn lookup_members_by_key(&self, key: Name, alloc: Alloc<'r>) -> Result<Scratch<Member<'r>>, MembersRefused> {
-        let offsets = self.lookup_offsets_by_key(key, alloc)?;
-        let mut out = { Scratch::with_capacity(offsets.len(), alloc) };
+    pub fn lookup_members_by_key(&self, key: Name) -> Result<Vec<Member<'r>>, MembersRefused> {
+        let offsets = self.lookup_offsets_by_key(key)?;
+        let mut out = { Vec::with_capacity(offsets.len()) };
         for entry in offsets.iter() {
-            out.push(self.decode_slice(entry.offset, entry.len, entry.at, alloc)?);
+            out.push(self.decode_slice(entry.offset, entry.len, entry.at)?);
         }
         Ok(out)
     }
 
     /// Batch `O(k log I)` lookup for `k` edited file or unit keys: locates all owning members via
     /// binary search, deduplicates by `at`, and decodes ONLY those distinct affected members.
-    pub fn lookup_members_by_keys(&self, keys: &[Name], alloc: Alloc<'r>) -> Result<Scratch<Member<'r>>, MembersRefused> {
-        let mut spans = { Scratch::new(alloc) };
+    pub fn lookup_members_by_keys(&self, keys: &[Name]) -> Result<Vec<Member<'r>>, MembersRefused> {
+        let mut spans = { Vec::new() };
         let index_bytes = self.index_bytes();
         for &key in keys {
             let needle = encode_name_bytes(key);
@@ -841,9 +837,9 @@ impl<'r> IndexedView<'r> {
         spans.sort_unstable();
         dedup_sorted(&mut spans);
         {
-            let mut out = Scratch::with_capacity(spans.len(), alloc);
+            let mut out = Vec::with_capacity(spans.len());
             for &(at, offset, len) in spans.iter() {
-                out.push(self.decode_slice(offset, len, at, alloc)?);
+                out.push(self.decode_slice(offset, len, at)?);
             }
             Ok(out)
         }
@@ -851,7 +847,7 @@ impl<'r> IndexedView<'r> {
 
     /// Looks up a member by its crate list index `at` in `O(log M)` via the sorted member
     /// directory and decodes ONLY that single member slice.
-    pub fn decode_member_at(&self, at: u32, alloc: Alloc<'r>) -> Result<Option<Member<'r>>, MembersRefused> {
+    pub fn decode_member_at(&self, at: u32) -> Result<Option<Member<'r>>, MembersRefused> {
         let dir = self.dir_bytes();
         let mut lo = 0usize;
         let mut hi = self.member_count;
@@ -875,7 +871,7 @@ impl<'r> IndexedView<'r> {
         if found_at != at {
             return Ok(None);
         }
-        self.decode_slice(offset, len, found_at, alloc).map(Some)
+        self.decode_slice(offset, len, found_at).map(Some)
     }
 }
 
@@ -892,10 +888,10 @@ pub struct View<'r> {
 }
 
 impl<'r> View<'r> {
-    /// The record in `bytes`, its lists in `alloc`: every length, kind byte, directory span,
+    /// The record in `bytes`, with owned lists: every length, kind byte, directory span,
     /// [`MemberOffset`] entry, and member order checked here once (rule 74), nothing read after
     /// the end.
-    pub fn open(bytes: &'r [u8], alloc: Alloc<'r>) -> Result<View<'r>, MembersRefused> {
+    pub fn open(bytes: &'r [u8]) -> Result<View<'r>, MembersRefused> {
         let indexed = IndexedView::open(bytes)?;
         let dir_bytes = indexed.dir_bytes();
         let index_bytes = indexed.index_bytes();
@@ -903,7 +899,7 @@ impl<'r> View<'r> {
         let mut members = {
             Vec::with_capacity(indexed.member_count)
         };
-        let mut expected = { Scratch::new(alloc) };
+        let mut expected = { Vec::new() };
 
         // Validate and decode the member directory: strictly ascending `at`, contiguous spans covering
         //    `payload_start..bytes.len()`.
@@ -927,7 +923,7 @@ impl<'r> View<'r> {
             if expected_off > bytes.len() {
                 return Err(MembersRefused::IndexBounds { at: entry_pos });
             }
-            let member = indexed.decode_slice(offset, len, at, alloc)?;
+            let member = indexed.decode_slice(offset, len, at)?;
             index_member(&mut expected, &member, (offset, len));
             members.push(member);
         }
@@ -982,10 +978,10 @@ impl<'r> View<'r> {
     }
 
     /// Looks up ALL members owning or reaching `key` in `O(log I + hits * log M)`.
-    pub fn lookup_members_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Scratch<&Member<'r>> {
+    pub fn lookup_members_by_key(&self, key: Name) -> Vec<&Member<'r>> {
         let needle = encode_name_bytes(key);
         let mut idx = lower_bound_index(self.index_bytes, self.index_count, &needle);
-        let mut out = { Scratch::new(alloc) };
+        let mut out = { Vec::new() };
         while idx < self.index_count {
             let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
             if self.index_bytes.get(off..off.saturating_add(NAME_LEN)) != Some(&needle[..]) {
@@ -1002,10 +998,10 @@ impl<'r> View<'r> {
     }
 
     /// Returns all sorted [`MemberOffset`] index entries matching `key` in `O(log I + hits)`.
-    pub fn lookup_offsets_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Scratch<MemberOffset> {
+    pub fn lookup_offsets_by_key(&self, key: Name) -> Vec<MemberOffset> {
         let needle = encode_name_bytes(key);
         let mut idx = lower_bound_index(self.index_bytes, self.index_count, &needle);
-        let mut out = { Scratch::new(alloc) };
+        let mut out = { Vec::new() };
         while idx < self.index_count {
             let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
             if self.index_bytes.get(off..off.saturating_add(NAME_LEN)) != Some(&needle[..]) {
@@ -1112,9 +1108,9 @@ impl<'r> View<'r> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONTENT_STABLE_SERIAL, COUNT_AT, ContentId, Covariant, CutScopeMember, Header, Held, HeldMember,
+        CONTENT_STABLE_SERIAL, COUNT_AT, ContentId, CutScopeMember, Header, Held, HeldMember,
         IndexedView, Key, MEMBER_OFFSET_ENTRY, Member, MemberState, MembersRefused, NAME_LEN, Name,
-        RefusedWhy, Scratch, Tool, Unit, Vec, View, Writer,
+        RefusedWhy, Tool, Unit, Vec, View, Writer,
     };
 
     fn name(kind: blaze_drive::Kind, b: u8) -> Name {
@@ -1130,24 +1126,23 @@ mod tests {
     /// held file, a moved reached file, another serial, a cut byte, an old version.
     #[test]
     fn a_members_record_round_trips_and_stands_by_its_read_list() {
-        let alloc = blaze_own::testing::heap().alloc();
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 10), name(kind, 11), name(kind, 12));
         let mut named = Vec::new();
         named.push("a body a macro wrote");
         let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries: ContentId([4; 32]) });
-        let mut not_held = { Scratch::new(alloc) };
+        let mut not_held = { Vec::new() };
         not_held.push(reached);
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: false };
         let names = name(blaze_drive::Kind::CrateScope, 7);
         let names_out = ContentId([9; 32]);
         let row = Key(ContentId([8; 32]));
         let member = Member { at: 3, unit, state: MemberState::Held(HeldMember { names, names_out, row, uncovered: 1, named, held }), not_held };
-        let mut writer = Writer::new(&header(9), alloc);
+        let mut writer = Writer::new(&header(9));
         writer.member(&member);
         let bytes = writer.finish();
-        let view = View::open(&bytes, alloc).unwrap_or_else(|e| panic!("the record opens: {e}"));
+        let view = View::open(&bytes).unwrap_or_else(|e| panic!("the record opens: {e}"));
         assert_eq!(view.header, header(9));
         assert_eq!(view.len(), 1);
         let Some(got) = view.standing(3, &header(9), &[other]) else { panic!("a member none of whose files moved stands") };
@@ -1157,7 +1152,7 @@ mod tests {
         assert_eq!(got_held.held[0].path, b"c5/src/lib.rs");
         assert_eq!(&got.not_held[..], &[reached]);
         // Written again from what was read: the same bytes (a standing member is copied whole).
-        let mut again = Writer::new(&header(9), alloc);
+        let mut again = Writer::new(&header(9));
         again.member(got);
         assert_eq!(&again.finish()[..], &bytes[..], "a member read and written again is the same bytes");
         assert!(view.standing(3, &header(9), &[held_slot]).is_none(), "CONTROL: a moved held file");
@@ -1166,13 +1161,13 @@ mod tests {
         assert!(view.standing(4, &header(9), &[]).is_none(), "a member the record does not hold");
         // The last byte is in the last reached name: cutting it makes the member directory's
         // payload span exceed the truncated record, refused as `IndexBounds`.
-        assert!(matches!(View::open(&bytes[..bytes.len() - 1], alloc), Err(MembersRefused::IndexBounds { .. })), "CONTROL: a cut byte");
+        assert!(matches!(View::open(&bytes[..bytes.len() - 1]), Err(MembersRefused::IndexBounds { .. })), "CONTROL: a cut byte");
         // A cut in the header is short of its field.
-        assert!(matches!(View::open(&bytes[..COUNT_AT + 2], alloc), Err(MembersRefused::Short { what: "members", need: 2, .. })), "CONTROL: a cut header");
-        let mut old = { Scratch::new(alloc) };
+        assert!(matches!(View::open(&bytes[..COUNT_AT + 2]), Err(MembersRefused::Short { what: "members", need: 2, .. })), "CONTROL: a cut header");
+        let mut old = { Vec::new() };
         old.extend_from_slice(&bytes);
         old[7] = 3;
-        assert!(matches!(View::open(&old, alloc), Err(MembersRefused::Magic)), "CONTROL: v3 version refused");
+        assert!(matches!(View::open(&old), Err(MembersRefused::Magic)), "CONTROL: v3 version refused");
     }
 
     /// CUT-SCOPE MEMBERS ROUND-TRIP AND STANDING RULES: `MemberState::CutScope` round-trips
@@ -1180,12 +1175,11 @@ mod tests {
     /// heads, and stops standing if either a held file or a reached file moved.
     #[test]
     fn cut_scope_members_round_trip_and_stand_by_their_read_list() {
-        let alloc = blaze_own::testing::heap().alloc();
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 30), name(kind, 31), name(kind, 32));
         let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"b/src/lib.rs", entries: ContentId([7; 32]) });
-        let mut not_held = { Scratch::new(alloc) };
+        let mut not_held = { Vec::new() };
         not_held.push(reached);
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 11), prefix: [12; 8], test: false };
         let own_names = name(blaze_drive::Kind::CrateScope, 11);
@@ -1203,17 +1197,17 @@ mod tests {
             }),
             not_held,
         };
-        let mut writer = Writer::new(&header(5), alloc);
+        let mut writer = Writer::new(&header(5));
         writer.member(&member);
         let bytes = writer.finish();
-        let view = View::open(&bytes, alloc).unwrap_or_else(|e| panic!("the record opens: {e}"));
+        let view = View::open(&bytes).unwrap_or_else(|e| panic!("the record opens: {e}"));
         let Some(got) = view.standing(1, &header(5), &[other]) else { panic!("CutScope stands when no file moved") };
         let MemberState::CutScope(got_cut) = &got.state else { panic!("expected CutScope") };
         assert_eq!((got.unit, got_cut.names, got_cut.names_out, got_cut.missing, got_cut.missing_failed), (unit, own_names, own_out, missing, true));
         assert_eq!(got_cut.held.len(), 1);
         assert_eq!(got_cut.held[0].slot, held_slot);
         assert_eq!(&got.not_held[..], &[reached]);
-        let mut again = Writer::new(&header(5), alloc);
+        let mut again = Writer::new(&header(5));
         again.member(got);
         assert_eq!(&again.finish()[..], &bytes[..], "CutScope round-trips byte-for-byte");
         assert!(view.standing(1, &header(5), &[held_slot]).is_none(), "CONTROL: moved held file breaks CutScope stand");
@@ -1227,25 +1221,24 @@ mod tests {
     /// `standing_below_heads` both return `None`).
     #[test]
     fn refused_members_round_trip_and_respect_standing_rules() {
-        let alloc = blaze_own::testing::heap().alloc();
         let kind = blaze_drive::Kind::FileItems;
         let (f0, f1, f2, other) = (name(kind, 20), name(kind, 21), name(kind, 22), name(kind, 23));
         let unit = |b: u8| Unit { name: name(blaze_drive::Kind::CrateScope, b), prefix: [b; 8], test: false };
-        let mut r0 = { Scratch::new(alloc) };
+        let mut r0 = { Vec::new() };
         r0.push(f0);
-        let mut r1 = { Scratch::new(alloc) };
+        let mut r1 = { Vec::new() };
         r1.push(f1);
-        let mut r2 = { Scratch::new(alloc) };
+        let mut r2 = { Vec::new() };
         r2.push(f2);
         let m0 = Member { at: 0, unit: unit(1), state: MemberState::Refused(RefusedWhy::ScopeFailed), not_held: r0 };
         let m1 = Member { at: 1, unit: unit(2), state: MemberState::Refused(RefusedWhy::NoNamesTask), not_held: r1 };
         let m2 = Member { at: 2, unit: unit(3), state: MemberState::Refused(RefusedWhy::Unstood), not_held: r2 };
-        let mut writer = Writer::new(&header(4), alloc);
+        let mut writer = Writer::new(&header(4));
         writer.member(&m0);
         writer.member(&m1);
         writer.member(&m2);
         let bytes = writer.finish();
-        let view = View::open(&bytes, alloc).unwrap_or_else(|e| panic!("the record opens: {e}"));
+        let view = View::open(&bytes).unwrap_or_else(|e| panic!("the record opens: {e}"));
         assert_eq!(view.len(), 3);
         let Some(g0) = view.standing(0, &header(4), &[other]) else { panic!("ScopeFailed stands when no file moved") };
         assert!(matches!(g0.state, MemberState::Refused(RefusedWhy::ScopeFailed)));
@@ -1261,18 +1254,18 @@ mod tests {
         assert!(matches!(g2.state, MemberState::Refused(RefusedWhy::Unstood)));
         assert_eq!(&g2.not_held[..], &[f2]);
         // Re-written byte-identical.
-        let mut again = Writer::new(&header(4), alloc);
+        let mut again = Writer::new(&header(4));
         again.member(g0);
         again.member(g1);
         again.member(g2);
         assert_eq!(&again.finish()[..], &bytes[..], "refused members round-trip byte-for-byte");
         // Corrupt state tag byte is refused with `MembersRefused::State`.
-        let mut bad = { Scratch::new(alloc) };
+        let mut bad = { Vec::new() };
         bad.extend_from_slice(&bytes);
         let indexed = IndexedView::open(&bytes).unwrap_or_else(|e| panic!("v4 header opens: {e}"));
         let first_state_tag = indexed.payload_start + 4 + 33 + 8 + 1;
         bad[first_state_tag] = 99;
-        assert!(matches!(View::open(&bad, alloc), Err(MembersRefused::State { byte: 99, .. })));
+        assert!(matches!(View::open(&bad), Err(MembersRefused::State { byte: 99, .. })));
     }
 
     /// THE STAND BELOW THE HEADS (`View::standing_below_heads`): a member whose moved held file
@@ -1281,13 +1274,12 @@ mod tests {
     /// moved (a whole stand, `View::standing`'s, not this one's).
     #[test]
     fn a_member_stands_below_its_heads_only_when_its_moved_files_keep_their_entries() {
-        let alloc = blaze_own::testing::heap().alloc();
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 10), name(kind, 11), name(kind, 12));
         let entries = ContentId([4; 32]);
         let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries });
-        let mut not_held = { Scratch::new(alloc) };
+        let mut not_held = { Vec::new() };
         not_held.push(reached);
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: true };
         let member = Member {
@@ -1303,10 +1295,10 @@ mod tests {
             }),
             not_held,
         };
-        let mut writer = Writer::new(&header(9), alloc);
+        let mut writer = Writer::new(&header(9));
         writer.member(&member);
         let bytes = writer.finish();
-        let view = View::open(&bytes, alloc).unwrap_or_else(|e| panic!("the record opens: {e}"));
+        let view = View::open(&bytes).unwrap_or_else(|e| panic!("the record opens: {e}"));
         let same = |_: Name| Some(entries);
         assert!(view.standing_below_heads(3, &header(9), &[held_slot], same).is_some(), "a held file moved below its heads");
         assert!(view.standing_below_heads(3, &header(9), &[held_slot], |_| Some(ContentId([5; 32]))).is_none(), "CONTROL: its entries moved");
@@ -1323,7 +1315,6 @@ mod tests {
     /// rewriting its bytes, while still refusing a changed `graph_out` or `tool`.
     #[test]
     fn content_stable_members_record_stands_across_serials_and_refuses_graph_or_tool_change() {
-        let alloc = blaze_own::testing::heap().alloc();
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, other) = (name(kind, 40), name(kind, 41));
         let entries = ContentId([11; 32]);
@@ -1340,12 +1331,12 @@ mod tests {
                 named: Vec::new(),
                 held,
             }),
-            not_held: { Scratch::new(alloc) },
+            not_held: { Vec::new() },
         };
-        let mut writer = Writer::new(&header(CONTENT_STABLE_SERIAL), alloc);
+        let mut writer = Writer::new(&header(CONTENT_STABLE_SERIAL));
         writer.member(&member);
         let bytes = writer.finish();
-        let view = View::open(&bytes, alloc).unwrap_or_else(|e| panic!("opens: {e}"));
+        let view = View::open(&bytes).unwrap_or_else(|e| panic!("opens: {e}"));
         assert!(view.standing(0, &header(1), &[other]).is_some(), "stands at serial 1");
         assert!(view.standing(0, &header(42), &[other]).is_some(), "stands at serial 42");
         assert!(view.standing_below_heads(0, &header(99), &[held_slot], |_| Some(entries)).is_some(), "stands below heads at serial 99");
@@ -1366,7 +1357,6 @@ mod tests {
     ///   the corrupted unrelated member's payload!
     #[test]
     fn indexed_view_opens_in_o1_and_looks_up_k_members_in_o_k_log_m() {
-        let alloc = blaze_own::testing::heap().alloc();
         let file_kind = blaze_drive::Kind::FileItems;
         let scope_kind = blaze_drive::Kind::CrateScope;
         let shared_file = Name::new(file_kind, ContentId::of("test shared file", b"shared/common.rs"));
@@ -1374,9 +1364,9 @@ mod tests {
         let missing_file = Name::new(file_kind, ContentId::of("test missing file", b"no/such/file.rs"));
 
         let total_members: u32 = 256;
-        let mut writer = Writer::new(&header(CONTENT_STABLE_SERIAL), alloc);
-        let mut unique_files: Scratch<Name> = { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0), alloc) };
-        let mut unit_names: Scratch<Name> = { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0), alloc) };
+        let mut writer = Writer::new(&header(CONTENT_STABLE_SERIAL));
+        let mut unique_files: Vec<Name> = { Vec::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
+        let mut unit_names: Vec<Name> = { Vec::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
 
         for m in 0..total_members {
             let file_name = Name::new(file_kind, ContentId::of("test member file", &m.to_le_bytes()));
@@ -1400,7 +1390,7 @@ mod tests {
                     entries: ContentId::of("test shared entries", b"shared"),
                 });
             }
-            let mut not_held = { Scratch::new(alloc) };
+            let mut not_held = { Vec::new() };
             if m == 99 {
                 not_held.push(reached_file);
             }
@@ -1423,7 +1413,7 @@ mod tests {
         }
 
         let bytes = writer.finish();
-        let full = View::open(&bytes, alloc).unwrap_or_else(|e| panic!("full view opens: {e}"));
+        let full = View::open(&bytes).unwrap_or_else(|e| panic!("full view opens: {e}"));
         let indexed = IndexedView::open(&bytes).unwrap_or_else(|e| panic!("indexed view opens in O(1): {e}"));
         assert_eq!(full.len(), 256);
         assert_eq!(indexed.len(), 256);
@@ -1433,63 +1423,63 @@ mod tests {
         // Single-file lookup by unique held file and by unit name.
         let target_at = 193usize;
         let Some(by_file) = indexed
-            .lookup_member_by_key(unique_files[target_at], alloc)
+            .lookup_member_by_key(unique_files[target_at])
             .unwrap_or_else(|e| panic!("indexed file lookup: {e}"))
         else { panic!("missing member 193") };
         assert_eq!(by_file.at, 193);
         assert_eq!(full.lookup_member_by_key(unique_files[target_at]).map(|m| m.at), Some(193));
         assert_eq!(
-            indexed.lookup_member_by_key(unit_names[42], alloc).unwrap_or_else(|e| panic!("unit lookup: {e}")).map(|m| m.at),
+            indexed.lookup_member_by_key(unit_names[42]).unwrap_or_else(|e| panic!("unit lookup: {e}")).map(|m| m.at),
             Some(42)
         );
         assert_eq!(full.lookup_member_by_key(unit_names[42]).map(|m| m.at), Some(42));
-        assert!(indexed.lookup_member_by_key(missing_file, alloc).unwrap_or_else(|e| panic!("missing lookup: {e}")).is_none());
+        assert!(indexed.lookup_member_by_key(missing_file).unwrap_or_else(|e| panic!("missing lookup: {e}")).is_none());
         assert!(full.lookup_member_by_key(missing_file).is_none());
 
         // Multi-holder file lookup returns both owning members in sorted `at` order.
-        let shared_members = indexed.lookup_members_by_key(shared_file, alloc).unwrap_or_else(|e| panic!("multi-holder lookup: {e}"));
+        let shared_members = indexed.lookup_members_by_key(shared_file).unwrap_or_else(|e| panic!("multi-holder lookup: {e}"));
         assert_eq!(shared_members.len(), 2);
         assert_eq!((shared_members[0].at, shared_members[1].at), (17, 211));
-        let full_shared = full.lookup_members_by_key(shared_file, alloc);
+        let full_shared = full.lookup_members_by_key(shared_file);
         assert_eq!(full_shared.len(), 2);
         assert_eq!((full_shared[0].at, full_shared[1].at), (17, 211));
 
         // Reached `not_held` file lookup locates member 99.
         let Some(reached_member) = indexed
-            .lookup_member_by_key(reached_file, alloc)
+            .lookup_member_by_key(reached_file)
             .unwrap_or_else(|e| panic!("reached lookup: {e}"))
         else { panic!("missing member 99") };
         assert_eq!(reached_member.at, 99);
 
         // Batch `O(k log M)` lookup deduplicates overlapping keys cleanly.
         let batch = indexed
-            .lookup_members_by_keys(&[unique_files[17], shared_file, reached_file, missing_file], alloc)
+            .lookup_members_by_keys(&[unique_files[17], shared_file, reached_file, missing_file])
             .unwrap_or_else(|e| panic!("batch lookup: {e}"));
         assert_eq!(batch.len(), 3);
         assert_eq!((batch[0].at, batch[1].at, batch[2].at), (17, 99, 211));
 
         // Direct `decode_member_at` in `O(log M)`.
-        let Some(decoded_200) = indexed.decode_member_at(200, alloc).unwrap_or_else(|e| panic!("at 200: {e}")) else { panic!("missing member 200") };
+        let Some(decoded_200) = indexed.decode_member_at(200).unwrap_or_else(|e| panic!("at 200: {e}")) else { panic!("missing member 200") };
         assert_eq!(decoded_200.at, 200);
-        assert!(indexed.decode_member_at(999, alloc).unwrap_or_else(|e| panic!("missing at: {e}")).is_none());
+        assert!(indexed.decode_member_at(999).unwrap_or_else(|e| panic!("missing at: {e}")).is_none());
 
         // CONTROL (rule 23): corrupt member 5's state tag byte. Full `View::open` catches it,
         // while `IndexedView::lookup_member_by_key` for member 193's file NEVER decodes member 5.
-        let mut damaged = { Scratch::new(alloc) };
+        let mut damaged = { Vec::new() };
         damaged.extend_from_slice(&bytes);
-        let m5_offsets = indexed.lookup_offsets_by_key(unit_names[5], alloc).unwrap_or_else(|e| panic!("m5 offset: {e}"));
+        let m5_offsets = indexed.lookup_offsets_by_key(unit_names[5]).unwrap_or_else(|e| panic!("m5 offset: {e}"));
         assert_eq!(m5_offsets.len(), 1);
         let m5_state_tag = usize::try_from(m5_offsets[0].offset).unwrap_or(0) + 4 + 33 + 8 + 1;
         damaged[m5_state_tag] = 77;
-        assert!(matches!(View::open(&damaged, alloc), Err(MembersRefused::State { byte: 77, .. })));
+        assert!(matches!(View::open(&damaged), Err(MembersRefused::State { byte: 77, .. })));
         let damaged_indexed = IndexedView::open(&damaged).unwrap_or_else(|e| panic!("header still valid in O(1): {e}"));
         let Some(ok_193) = damaged_indexed
-            .lookup_member_by_key(unique_files[193], alloc)
+            .lookup_member_by_key(unique_files[193])
             .unwrap_or_else(|e| panic!("unaffected member 193 still decodes cleanly: {e}"))
         else { panic!("missing unaffected member 193") };
         assert_eq!(ok_193.at, 193);
         assert!(matches!(
-            damaged_indexed.lookup_member_by_key(unit_names[5], alloc),
+            damaged_indexed.lookup_member_by_key(unit_names[5]),
             Err(MembersRefused::State { byte: 77, .. })
         ));
     }
@@ -1498,10 +1488,9 @@ mod tests {
     /// `(offset, len)` spans, and mismatched `payload_start` are refused by name.
     #[test]
     fn member_offset_index_order_and_bounds_corruption_refused() {
-        let alloc = blaze_own::testing::heap().alloc();
         let file_kind = blaze_drive::Kind::FileItems;
         let scope_kind = blaze_drive::Kind::CrateScope;
-        let mut writer = Writer::new(&header(1), alloc);
+        let mut writer = Writer::new(&header(1));
         for m in 0..2u32 {
             let mut held = Vec::new();
             held.push(Held {
@@ -1521,7 +1510,7 @@ mod tests {
                     named: Vec::new(),
                     held,
                 }),
-                not_held: { Scratch::new(alloc) },
+                not_held: { Vec::new() },
             });
         }
         let bytes = writer.finish();
@@ -1529,14 +1518,14 @@ mod tests {
         assert!(indexed.index_len() >= 4);
 
         // 1. Corrupt `payload_start` -> refused with `IndexBounds`.
-        let mut bad_start = { Scratch::new(alloc) };
+        let mut bad_start = { Vec::new() };
         bad_start.extend_from_slice(&bytes);
         let wrong_start = u32::try_from(indexed.payload_start + 1).unwrap_or(u32::MAX);
         bad_start[88..92].copy_from_slice(&wrong_start.to_le_bytes());
         assert!(matches!(IndexedView::open(&bad_start), Err(MembersRefused::IndexBounds { .. })));
 
         // 2. Swap first two sorted `MemberOffset` entries -> refused with `Order` by `View::open`.
-        let mut bad_order = { Scratch::new(alloc) };
+        let mut bad_order = { Vec::new() };
         bad_order.extend_from_slice(&bytes);
         let a0 = indexed.index_start;
         let a1 = a0 + MEMBER_OFFSET_ENTRY;
@@ -1545,22 +1534,22 @@ mod tests {
         tmp.copy_from_slice(&bad_order[a0..a1]);
         bad_order.copy_within(a1..a2, a0);
         bad_order[a1..a2].copy_from_slice(&tmp);
-        assert!(matches!(View::open(&bad_order, alloc), Err(MembersRefused::Order { .. })));
+        assert!(matches!(View::open(&bad_order), Err(MembersRefused::Order { .. })));
 
         // 3. Corrupt an index entry's offset -> refused with `IndexBounds`.
-        let mut bad_off = { Scratch::new(alloc) };
+        let mut bad_off = { Vec::new() };
         bad_off.extend_from_slice(&bytes);
         let off_field = a0 + NAME_LEN + 4;
         bad_off[off_field..off_field + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(matches!(View::open(&bad_off, alloc), Err(MembersRefused::IndexBounds { .. })));
+        assert!(matches!(View::open(&bad_off), Err(MembersRefused::IndexBounds { .. })));
 
         // An invented first key still sorts before its peers and points to a real member.
-        let mut invented = { Scratch::new(alloc) };
+        let mut invented = { Vec::new() };
         invented.extend_from_slice(&bytes);
         if let Some(subject) = invented.get_mut(a0 + 1..a0 + NAME_LEN) {
             subject.fill(0);
         }
-        assert_eq!(View::open(&invented, alloc).err(), Some(MembersRefused::IndexBounds { at: a0 }));
+        assert_eq!(View::open(&invented).err(), Some(MembersRefused::IndexBounds { at: a0 }));
     }
 
     /// A members record carrying the previous `BLZMEMB\x03` magic is refused as
@@ -1568,16 +1557,15 @@ mod tests {
     /// (rule persisted-state-round-trips).
     #[test]
     fn rejects_previous_magic() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let bytes = Writer::new(&header(1), alloc).finish();
+        let bytes = Writer::new(&header(1)).finish();
         assert!(IndexedView::open(&bytes).is_ok(), "control: current BLZMEMB v4 header opens");
-        assert!(View::open(&bytes, alloc).is_ok(), "control: current BLZMEMB v4 record opens");
+        assert!(View::open(&bytes).is_ok(), "control: current BLZMEMB v4 record opens");
 
-        let mut old = { Scratch::new(alloc) };
+        let mut old = { Vec::new() };
         old.extend_from_slice(&bytes);
         assert_eq!(&old[..8], b"BLZMEMB\x04".as_slice());
         old[..8].copy_from_slice(b"BLZMEMB\x03");
         assert_eq!(IndexedView::open(&old).err(), Some(MembersRefused::Magic));
-        assert_eq!(View::open(&old, alloc).err(), Some(MembersRefused::Magic));
+        assert_eq!(View::open(&old).err(), Some(MembersRefused::Magic));
     }
 }

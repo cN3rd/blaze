@@ -12,11 +12,10 @@
 //! - Pinned libzstd 0.13 output with `XXH64` content checksum and
 //!   strict caller `max_bytes` bounds checked before allocation (rules 18, 21, 26).
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::AllocFailure;
+use std::collections::TryReserveError;
 use std::vec::Vec;
 use zstd::zstd_safe;
 
@@ -154,7 +153,7 @@ pub enum RecordCodecError {
     /// Underlying zstd compression or decompression failure (including checksum mismatch).
     Zstd(std::string::String),
     /// Caller's allocator refused an allocation.
-    Alloc(AllocFailure),
+    Alloc(TryReserveError),
 }
 
 impl From<std::io::Error> for RecordCodecError {
@@ -163,8 +162,8 @@ impl From<std::io::Error> for RecordCodecError {
     }
 }
 
-impl From<AllocFailure> for RecordCodecError {
-    fn from(error: AllocFailure) -> Self {
+impl From<TryReserveError> for RecordCodecError {
+    fn from(error: TryReserveError) -> Self {
         RecordCodecError::Alloc(error)
     }
 }
@@ -232,9 +231,10 @@ fn write_envelope<A: Allocator + Copy>(
     let [m0, m1, m2, m3] = MAGIC;
     let [l0, l1, l2, l3] = raw_len.to_le_bytes();
     let header: [u8; HEADER_LEN] = [m0, m1, m2, m3, VERSION, codec.to_byte(), 0, 0, l0, l1, l2, l3];
-    let mut out = Vec::try_with_capacity_in(total, alloc).map_err(blaze_own::AllocFailure::from)?;
-    out.try_extend_from_slice(&header)?;
-    out.try_extend_from_slice(body)?;
+    let mut out = Vec::new_in(alloc);
+    out.try_reserve_exact(total)?;
+    out.extend_from_slice(&header);
+    out.extend_from_slice(body);
     Ok(out)
 }
 
@@ -369,7 +369,8 @@ fn decode_envelope_impl<'a, A: Allocator + Copy>(
         }
         Codec::Zstd => {
             let plain = decompress(body, declared)?;
-            let mut decoded = Vec::try_with_capacity_in(plain.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+            let mut decoded = Vec::new_in(alloc);
+            decoded.try_reserve_exact(plain.len())?;
             decoded.extend_from_slice(&plain);
             if check_len && decoded.len() != declared {
                 return Err(RecordCodecError::LengthMismatch { declared, actual: decoded.len() });
@@ -405,7 +406,7 @@ mod tests {
     /// `BZR0` magic) and non-zero reserved header bytes are refused by name.
     #[test]
     fn previous_bzr1_layout_is_refused_by_name() -> Result<(), RecordCodecError> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let raw = b"BZCHKD07 sample record payload";
         let valid = encode_envelope_in(raw, alloc)?;
 
@@ -447,10 +448,10 @@ mod tests {
 
     #[test]
     fn selective_compression_shrinks_large_structured_records_and_skips_small_or_incompressible() -> Result<(), RecordCodecError> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
 
         // 1. Small (< 4 KiB) record stays untouched Raw (zero overhead, zero copy on decode).
-        let mut small = blaze_run::guarded::GuardedVec::with_capacity_in(2048, alloc);
+        let mut small = Vec::with_capacity(2048);
         small.extend_from_slice(b"BZCHKD07");
         for i in 0..2040usize {
             small.push(u8::try_from(i % 17).unwrap_or(0));
@@ -463,7 +464,7 @@ mod tests {
         assert_eq!(dec_small.as_slice(), small.as_slice());
 
         // 2. Large structured record (32 KiB, realistic TypedBody-like column layout) compresses > 50%.
-        let mut structured = blaze_run::guarded::GuardedVec::with_capacity_in(32768, alloc);
+        let mut structured = Vec::with_capacity(32768);
         structured.extend_from_slice(b"BZCHKD07");
         for i in 0..8190u32 {
             let tag = i % 12;
@@ -485,7 +486,7 @@ mod tests {
         assert_eq!(dec_struct.as_slice(), structured.as_slice());
 
         // 3. Large incompressible random-like payload (16 KiB BLAKE3 stream) stays raw (<85% gate).
-        let mut incomp = blaze_run::guarded::GuardedVec::with_capacity_in(16384, alloc);
+        let mut incomp = Vec::with_capacity(16384);
         incomp.extend_from_slice(b"BZCHKD07");
         let mut state = 0x9e37_79b9_7f4a_7c15u64;
         while incomp.len() < 16384 {
@@ -506,11 +507,11 @@ mod tests {
     /// and truncations loudly, and respects `max_bytes` before allocation.
     #[test]
     fn bzr1_deterministic_roundtrip_and_corruption_rejection_dst() {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         blaze_sim::check(Config::cases(128), |tape| -> Result<(), String> {
             let kind = tape.below(4, "payload kind");
             let len = usize::try_from(tape.int_in(0..=16_384, "payload len")).unwrap_or(0);
-            let mut raw = blaze_run::guarded::GuardedVec::with_capacity_in(len, alloc);
+            let mut raw = Vec::with_capacity(len);
             let mut x = tape.next_u64("seed") | 1;
             match kind {
                 0 => {
@@ -598,11 +599,11 @@ mod tests {
 
     #[test]
     fn bzfz_and_blzl_magics_round_trip_selectively_and_never_collide_with_bzr1() -> Result<(), RecordCodecError> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         for magic in [&b"BZFZ"[..], &b"BLZLSTJ\x01"[..], &b"BLZLSTP\x01"[..]] {
             assert_ne!(&magic[..4], MAGIC.as_slice(), "inner magic must be disjoint from BZR1");
             // Small payload stays raw and borrows zero-copy on decode.
-            let mut small = blaze_run::guarded::GuardedVec::with_capacity_in(128, alloc);
+            let mut small = Vec::with_capacity(128);
             small.extend_from_slice(magic);
             small.resize(128, 0x2a);
             let enc_small = encode_selective_in(small.as_slice(), DEFAULT_MAX_DECODED_BYTES, alloc)?;
@@ -612,7 +613,7 @@ mod tests {
             assert_eq!(dec_small.as_slice(), small.as_slice());
 
             // Large structured payload compresses into BZR1 and round-trips byte-identical.
-            let mut large = blaze_run::guarded::GuardedVec::with_capacity_in(16 << 10, alloc);
+            let mut large = Vec::with_capacity(16 << 10);
             large.extend_from_slice(magic);
             while large.len() < (16 << 10) {
                 large.extend_from_slice(b"struct_item_row_payload_entry\0\0\0");
@@ -633,11 +634,11 @@ mod tests {
     /// below their size (rules 3, 18, 26).
     #[test]
     fn bzr1_large_payload_over_64_mib_round_trips_and_bounded_encode_enforces_symmetry() -> Result<(), RecordCodecError> {
-        let alloc = blaze_own::testing::heap().alloc();
+        let alloc = std::alloc::Global;
         let big_len: usize = 65 << 20;
         let high_cap: usize = 512 << 20;
 
-        let mut big = blaze_run::guarded::GuardedVec::with_capacity_in(big_len, alloc);
+        let mut big = Vec::with_capacity(big_len);
         big.extend_from_slice(b"BEFC");
         big.resize(big_len, 0x3cu8);
         // Touch the tail so length and end-of-stream integrity are verified end-to-end.
