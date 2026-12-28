@@ -4,11 +4,11 @@
 //! (`BZEX01`) without touching the filesystem or clock:
 //!
 //! - **Case 1 (`CertMatch::Today` — unchanged rerun):** Even when `sota_slot_count == 0`, if
-//!   `target_abi_digest`, `pgo_digest`, and `sota_tier_epoch` match, emits
+//!   `target_abi_digest`, `sota_tier_epoch`, and `sota_root` match, emits
 //!   [`WarmLaunchAction::DirectMmap`] with `skip_body_ids: true`, `skip_sota_cas_rescan: true`,
 //!   and `skip_image_rewrite: true` — **zero re-JIT, zero SOTA CAS rescan, zero image rewrite,
 //!   zero heap allocations**.
-//! - **Case 2 (`CertMatch::Other` or changed `pgo_digest` / `sota_tier_epoch`):** Diffs
+//! - **Case 2 (`CertMatch::Other` or changed optimizer code identity):** Diffs
 //!   `prev_image.slots` against `current_slots` by `(symbol_digest, code_key)` in deterministic
 //!   ascending `symbol_digest` order (Rule 25). Every unchanged slot is carried forward
 //!   ([`SlotDisposition::CarryForwardFromPrevImage`]), preserving its compiled Fast/SOTA machine
@@ -25,12 +25,12 @@
 
 use alloc::vec::Vec as CapVec;
 
-/// Target ABI, `.blzpgo` profile digest, and optimizer-tier epoch identifying a persisted warm image.
+/// Target ABI, optimizer-tier epoch, and published optimizer code root identifying a warm image.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WarmImageIdentity {
     pub target_abi_digest: [u8; 32],
-    pub pgo_digest: [u8; 32],
     pub sota_tier_epoch: u32,
+    pub sota_root: Option<[u8; 32]>,
 }
 
 /// A full image key commits to the certificate and ordered symbol/code-key manifest.
@@ -196,7 +196,7 @@ pub enum WarmLaunchAction {
     /// Unchanged rerun: map the previous warm image directly without re-JIT, SOTA CAS rescan,
     /// or image rewrite.
     DirectMmap { skip_body_ids: bool, skip_sota_cas_rescan: bool, skip_image_rewrite: bool },
-    /// Incremental edit or PGO/epoch update: carry forward unchanged slots and compile/promote only deltas.
+    /// Incremental edit or optimizer-root/epoch update: carry forward unchanged slots and compile/promote only deltas.
     PatchImage {
         carry_forward: CapVec<PlannedSlot>,
         recompile: CapVec<PlannedSlot>,
@@ -255,8 +255,8 @@ pub enum WarmReusePlant {
     None,
     /// Omits the `sota_tier_epoch` equality check on `DirectMmap` and SOTA carry-forward.
     IgnoreSotaTierEpoch,
-    /// Omits the `pgo_digest` equality check on `DirectMmap`.
-    IgnorePgoDigest,
+    /// Omits the SOTA code root equality check on `DirectMmap`.
+    IgnoreSotaRoot,
     /// Legacy bug: refuses `DirectMmap` when `prev_image.sota_slot_count() == 0`.
     RequireNonZeroSotaForDirectMmap,
     /// Legacy bug: discards all previous slots on `CertMatch::Other` instead of carrying them forward.
@@ -270,7 +270,7 @@ pub enum WarmReusePlant {
 enum WarmReusePlant {
     None,
     IgnoreSotaTierEpoch,
-    IgnorePgoDigest,
+    IgnoreSotaRoot,
     RequireNonZeroSotaForDirectMmap,
     DiscardSlotsOnHeldOther,
     IgnoreTargetAbi,
@@ -322,12 +322,12 @@ fn plan_warm_launch_planted(
 
     let epoch_matches = (plant == WarmReusePlant::IgnoreSotaTierEpoch)
         || prev.identity.sota_tier_epoch == current_identity.sota_tier_epoch;
-    let pgo_matches = (plant == WarmReusePlant::IgnorePgoDigest)
-        || prev.identity.pgo_digest == current_identity.pgo_digest;
+    let root_matches = (plant == WarmReusePlant::IgnoreSotaRoot)
+        || prev.identity.sota_root == current_identity.sota_root;
 
-    // Case 1: Unchanged rerun (`Held::Today`) with matching ABI, PGO digest, and SOTA tier epoch.
+    // Case 1: Unchanged rerun (`Held::Today`) with matching ABI, SOTA tier epoch, and code root.
     // Even when `prev.sota_slot_count() == 0`, skip body IDs, SOTA CAS rescan, and image rewrite.
-    if current_cert_hit == CertMatch::Today && epoch_matches && pgo_matches {
+    if current_cert_hit == CertMatch::Today && epoch_matches && root_matches {
         let blocked_by_legacy_zero_sota_bug = (plant
             == WarmReusePlant::RequireNonZeroSotaForDirectMmap)
             && prev.sota_slot_count() == 0;
@@ -483,7 +483,7 @@ mod tests {
         ExpectedColdBuildOnAbiMismatch,
         ExpectedDirectMmapOnMatchingToday,
         UnexpectedDirectMmapOnStaleEpoch,
-        UnexpectedDirectMmapOnStalePgo,
+        UnexpectedDirectMmapOnStaleRoot,
         PatchSlotsDivergedFromOracle,
         InputOrderChangedPlan,
     }
@@ -500,8 +500,8 @@ mod tests {
                 WarmReuseBroken::UnexpectedDirectMmapOnStaleEpoch => {
                     write!(f, "DirectMmap was emitted despite changed sota_tier_epoch")
                 }
-                WarmReuseBroken::UnexpectedDirectMmapOnStalePgo => {
-                    write!(f, "DirectMmap was emitted despite changed pgo_digest")
+                WarmReuseBroken::UnexpectedDirectMmapOnStaleRoot => {
+                    write!(f, "DirectMmap was emitted despite changed sota_root")
                 }
                 WarmReuseBroken::PatchSlotsDivergedFromOracle => {
                     write!(f, "PatchImage slot dispositions diverged from reference oracle")
@@ -586,15 +586,15 @@ mod tests {
     ) -> Result<(), Broken<WarmReuseBroken>> {
         let n_slots = must_ok(usize::try_from(tape.range(1..20, "n_slots")), "small");
         let abi_same = tape.below(4, "abi_same") != 0;
-        let pgo_same = tape.below(3, "pgo_same") != 0;
+        let root_same = tape.below(3, "root_same") != 0;
         let epoch_same = tape.below(3, "epoch_same") != 0;
         let cert = if tape.coin("cert_other") { CertMatch::Other } else { CertMatch::Today };
         let all_fast_prev = tape.coin("all_fast_prev");
 
         let prev_identity = WarmImageIdentity {
             target_abi_digest: digest_u32(1, 100),
-            pgo_digest: digest_u32(2, 200),
             sota_tier_epoch: 5,
+            sota_root: tape.coin("has_sota_root").then(|| digest_u32(2, 200)),
         };
         let cur_identity = WarmImageIdentity {
             target_abi_digest: if abi_same {
@@ -602,8 +602,8 @@ mod tests {
             } else {
                 digest_u32(1, 101)
             },
-            pgo_digest: if pgo_same { prev_identity.pgo_digest } else { digest_u32(2, 201) },
             sota_tier_epoch: if epoch_same { prev_identity.sota_tier_epoch } else { 6 },
+            sota_root: if root_same { prev_identity.sota_root } else { Some(digest_u32(2, 201)) },
         };
 
         let mut prev_slots = GuardedVec::with_capacity(n_slots);
@@ -654,8 +654,8 @@ mod tests {
                 return Ok(());
             }
 
-            // 2. CertMatch::Today + matching PGO + matching epoch MUST yield DirectMmap (even if sota_slot_count == 0).
-            if cert == CertMatch::Today && pgo_same && epoch_same {
+            // 2. CertMatch::Today + matching root and epoch MUST yield DirectMmap.
+            if cert == CertMatch::Today && root_same && epoch_same {
                 match &plan.action {
                     WarmLaunchAction::DirectMmap {
                         skip_body_ids: true,
@@ -672,13 +672,13 @@ mod tests {
                 }
             }
 
-            // 3. Stale epoch or stale PGO MUST NOT yield DirectMmap.
+            // 3. Stale epoch or code root MUST NOT yield DirectMmap.
             if plan.is_direct_mmap() {
                 if !epoch_same {
                     return Err(Broken::Oracle(WarmReuseBroken::UnexpectedDirectMmapOnStaleEpoch));
                 }
-                if !pgo_same {
-                    return Err(Broken::Oracle(WarmReuseBroken::UnexpectedDirectMmapOnStalePgo));
+                if !root_same {
+                    return Err(Broken::Oracle(WarmReuseBroken::UnexpectedDirectMmapOnStaleRoot));
                 }
             }
 
@@ -739,7 +739,7 @@ mod tests {
         check(Config::cases(256), |tape| warm_reuse_dst_case(tape, WarmReusePlant::None));
         for (plant, expected) in [
             (WarmReusePlant::IgnoreSotaTierEpoch, "changed sota_tier_epoch"),
-            (WarmReusePlant::IgnorePgoDigest, "changed pgo_digest"),
+            (WarmReusePlant::IgnoreSotaRoot, "changed sota_root"),
             (WarmReusePlant::RequireNonZeroSotaForDirectMmap, "did not produce DirectMmap"),
             (WarmReusePlant::DiscardSlotsOnHeldOther, "slot dispositions diverged"),
             (WarmReusePlant::IgnoreTargetAbi, "did not produce ColdBuild"),
@@ -758,7 +758,7 @@ mod tests {
     fn warm_reuse_unchanged_rerun_direct_mmap_zero_and_nonzero_sota() {
         let id = WarmImageIdentity {
             target_abi_digest: digest_u32(1, 1),
-            pgo_digest: digest_u32(2, 1),
+            sota_root: None,
             sota_tier_epoch: 3,
         };
 
@@ -845,7 +845,7 @@ mod tests {
     fn warm_reuse_1_function_edit_in_500_carries_forward_499_and_recompiles_1() {
         let id = WarmImageIdentity {
             target_abi_digest: digest_u32(1, 7),
-            pgo_digest: digest_u32(2, 7),
+            sota_root: Some(digest_u32(2, 7)),
             sota_tier_epoch: 9,
         };
         let mut prev_slots = GuardedVec::with_capacity(500);
@@ -892,15 +892,15 @@ mod tests {
     }
 
     #[test]
-    fn warm_reuse_fresh_ci_blzpgo_promotes_only_newly_hot_functions() {
+    fn warm_reuse_changed_sota_root_promotes_only_newly_hot_functions() {
         let old_id = WarmImageIdentity {
             target_abi_digest: digest_u32(1, 1),
-            pgo_digest: digest_u32(2, 10),
+            sota_root: Some(digest_u32(2, 10)),
             sota_tier_epoch: 4,
         };
         let new_id = WarmImageIdentity {
             target_abi_digest: digest_u32(1, 1),
-            pgo_digest: digest_u32(2, 11), // Fresh CI `.blzpgo` pulled!
+            sota_root: Some(digest_u32(2, 11)),
             sota_tier_epoch: 4,
         };
 
@@ -943,7 +943,7 @@ mod tests {
             CurrentSlotSpec {
                 symbol_digest: sym_newly_hot,
                 code_key: digest_u32(0x40, 2),
-                desired_tier: PlacedTier::Sota, // Promoted by fresh CI `.blzpgo`!
+                desired_tier: PlacedTier::Sota,
             },
         ];
 
@@ -952,14 +952,14 @@ mod tests {
         {
             let plan = must_ok(
                 plan_warm_launch(Some(prev), CertMatch::Today, &cur_slots, new_id),
-                "fresh blzpgo patch",
+                "changed code root",
             );
             assert!(plan.carry_forward_count() == 2);
             assert!(plan.recompile_count() == 0);
             assert!(plan.promote_count() == 1);
 
             let WarmLaunchAction::PatchImage { carry_forward, promote, .. } = &plan.action else {
-                panic!("expected PatchImage on fresh pgo_digest");
+                panic!("expected PatchImage on a changed code root");
             };
             assert!(promote.as_slice()[0].symbol_digest == sym_newly_hot);
             assert!(promote.as_slice()[0].disposition == SlotDisposition::PromoteToSota);
@@ -982,7 +982,7 @@ mod tests {
     fn warm_reuse_cold_and_duplicate_symbol_errors() {
         let id = WarmImageIdentity {
             target_abi_digest: digest_u32(1, 1),
-            pgo_digest: digest_u32(2, 1),
+            sota_root: None,
             sota_tier_epoch: 1,
         };
 

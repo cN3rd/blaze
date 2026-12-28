@@ -48,7 +48,6 @@ pub mod judge;
 pub mod offer;
 pub mod oscall;
 pub mod parent;
-pub mod pgo_warmup;
 pub mod plan;
 pub mod postings;
 pub mod promote;
