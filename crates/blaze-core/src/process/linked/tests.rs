@@ -44,7 +44,7 @@ fn socket_pair() -> (OwnedFd, OwnedFd) {
     #[cfg(not(target_os = "linux"))]
     let flags = SocketFlags::empty();
     let ends = crate::ok(crate::raw::retry_intr(|| socketpair(AddressFamily::UNIX, SocketType::STREAM, flags, None)));
-    let pair = (ends.0.into(), ends.1.into());
+    let pair: (OwnedFd, OwnedFd) = (ends.0.into(), ends.1.into());
     #[cfg(not(target_os = "linux"))]
     for end in [&pair.0, &pair.1] {
         crate::ok(crate::net::set_cloexec(end.as_raw_fd()));

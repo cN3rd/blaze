@@ -193,7 +193,6 @@ fn write_all_fd(fd: i32, mut bytes: &[u8]) {
 }
 
 fn recv_one_frame(fd: i32, inbox: &mut Vec<u8>) -> Vec<u8> {
-    let alloc = inbox.get().1;
     // SAFETY: callers hold this descriptor open until the frame is received.
     let f = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
     let mut tmp = [0u8; 4096];

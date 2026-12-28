@@ -1244,7 +1244,7 @@ fn environment<'a>(
     // this thread exists. ExitOnUnwind keeps the null-terminated table
     // and NUL-terminated strings alive through process exit.
     unsafe {
-        *proc::_NSGetEnviron() = table;
+        *libc::_NSGetEnviron() = table;
     }
     #[cfg(target_os = "linux")]
     {

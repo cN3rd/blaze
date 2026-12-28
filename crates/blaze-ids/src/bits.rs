@@ -23,9 +23,7 @@
 
 use core::{fmt, hash, iter::FusedIterator, marker::PhantomData, ops::Range};
 
-#[cfg(blaze_check)]
-use blaze_check::sync::atomic::{AtomicU64, Ordering};
-#[cfg(not(blaze_check))]
+
 use core::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(test)]

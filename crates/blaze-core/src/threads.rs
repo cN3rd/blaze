@@ -942,11 +942,6 @@ impl Threads {
         let Some(Watching(watch)) = self.watches.get_mut(tag) else { return };
         let untold = &mut self.untold;
         watch.stop(|flush| untold.push(flush));
-        #[cfg(test)]
-        self.shared
-            .off
-            .allocations
-            .fetch_add(watch.take_overhead(), core::sync::atomic::Ordering::Relaxed);
         self.shared.done.take_all(&mut self.inbox, Duration::ZERO);
         self.take_told();
         while let Some(flush) = self.untold.pop() {

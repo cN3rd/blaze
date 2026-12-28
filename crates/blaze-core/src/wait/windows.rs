@@ -98,7 +98,7 @@ fn wait_one(handle: RawHandle, ms: u32) -> u32 {
 
 /// Sleeps until `deadline` on `clock`, each call a `Sleep` of what is left, rounded up to a
 /// millisecond; one that ends before the deadline on `clock` sleeps again for what is left.
-pub(crate) fn sleep_until(
+pub fn sleep_until(
     what: &'static str,
     deadline: Deadline,
     clock: &impl Clock,

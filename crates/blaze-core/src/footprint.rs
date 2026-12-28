@@ -5,14 +5,48 @@
 //! address space every process reserves, and setting one would need a `fork` where the
 //! process is started with `posix_spawn`.
 //!
-//! The watched processes sit in a [`Slab`] tagged [`MemTag::Io`], each [`Watch`] naming its
+//! The watched processes sit in a [`Slab`], each [`Watch`] naming its
 //! entry by handle: starting and stopping a watch allocates nothing once the slab has grown to
 //! the most watched at once, and a handle to an entry taken out names nothing, even once its
 //! slot is another process's.
 
 use std::{io, time::Duration};
 
-use blaze_mem::{Slab, Tag as MemTag};
+use std::collections::BTreeMap;
+
+/// The watched processes, by a handle that is never reused.
+struct Slab {
+    next: u64,
+    map: BTreeMap<u64, Entry>,
+}
+
+impl Slab {
+    fn new() -> Slab {
+        Slab { next: 0, map: BTreeMap::new() }
+    }
+
+    fn try_insert(&mut self, entry: Entry) -> io::Result<u64> {
+        if self.map.len() >= MOST as usize {
+            return Err(io::Error::other("the footprint sampler watches its most processes"));
+        }
+        let id = self.next;
+        self.next += 1;
+        self.map.insert(id, entry);
+        Ok(id)
+    }
+
+    fn remove(&mut self, id: u64) -> Option<Entry> {
+        self.map.remove(&id)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&u64, &Entry)> {
+        self.map.iter()
+    }
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = (&u64, &mut Entry)> {
+        self.map.iter_mut()
+    }
+}
 use libc::pid_t;
 use parking_lot::{Mutex, MutexGuard, Condvar};
 
@@ -37,18 +71,18 @@ struct Entry {
 /// out, nothing signals its pid.
 struct Sampler {
     /// Made with the first watch.
-    entries: Mutex<Option<Slab<Entry>>>,
+    entries: Mutex<Option<Slab>>,
     wake: Condvar,
 }
 
 static SAMPLER: Sampler = Sampler { entries: Mutex::new(None), wake: Condvar::new() };
 
-fn entries() -> MutexGuard<'static, Option<Slab<Entry>>> {
+fn entries() -> MutexGuard<'static, Option<Slab>> {
     SAMPLER.entries.lock()
 }
 
 pub(crate) struct Watch {
-    id: blaze_mem::Handle<Entry>,
+    id: u64,
     pid: pid_t,
 }
 
@@ -65,15 +99,14 @@ impl Watch {
         let slab = match &mut *entries {
             Some(slab) => slab,
             absent @ None => {
-                let slab = Slab::new(MOST, MemTag::Io).map_err(io::Error::other)?;
+                let slab = Slab::new();
                 std::thread::Builder::new()
                     .name("blaze-footprint".into()) // alloc: setup, once per process.
                     .spawn(sample)?;
                 absent.insert(slab)
             }
         };
-        let id = slab.try_insert(Entry { pid, limit, seen: 0, done: false })
-            .map_err(io::Error::other)?;
+        let id = slab.try_insert(Entry { pid, limit, seen: 0, done: false })?;
         drop(entries);
         SAMPLER.wake.notify_one();
         Ok(Watch { id, pid })
@@ -267,7 +300,7 @@ mod tests {
         let live = crate::ok(Watch::start(second, 1 << 30));
         assert_eq!(late.remove(), 0, "a stale handle");
         drop(late);
-        assert!(crate::some(entries().as_ref()).contains(live.id), "the live watch is left as it is");
+        assert!(crate::some(entries().as_ref()).map.contains_key(&live.id), "the live watch is left as it is");
         let (status, peak) = end(second, live);
         assert!(!proc::WIFSIGNALED(status) && peak > 0);
     }

@@ -695,7 +695,7 @@ mod macos {
     use core::ffi::{c_int, c_void};
     use core::ptr::NonNull;
 
-    use super::{Errno, SysError, thread};
+    use super::{Errno, SysError};
 
     /// A Mach port name (`mach_port_t`).
     pub(super) type Port = u32;
@@ -776,7 +776,8 @@ mod macos {
     }
 
     pub(super) fn task() -> Port {
-        thread::mach_task_self()
+        // SAFETY: reads this task's own port name; no arguments.
+        unsafe { libc::mach_task_self() }
     }
 
     /// The `kern_return_t` `code` of `call` about `at..at + len`, as a result.
@@ -932,7 +933,8 @@ mod macos {
     /// rather than the kernel killing the process at the first instruction it fetches.
     pub(super) fn unsigned_code_runs(len: usize) -> Result<(), SysError> {
         let mut flags: u32 = 0;
-        let pid = thread::getpid();
+        // SAFETY: getpid has no preconditions.
+        let pid = unsafe { libc::getpid() };
         // SAFETY: `CS_OPS_STATUS` writes this process's 4-byte status to `flags`, which is a
         // live local of that size.
         let asked = unsafe { csops(pid, CS_OPS_STATUS, (&raw mut flags).cast(), size_of::<u32>()) };
@@ -1656,15 +1658,16 @@ pub fn stack() -> Result<(usize, usize), SysError> {
         const CALL: &str = "pthread_get_stackaddr_np";
         #[cfg(target_os = "linux")]
         const CALL: &str = "pthread_attr_getstack";
+        // pthread_get_stackaddr_np is the stack's high end on macOS; the stack grows down.
         #[cfg(target_os = "macos")]
-        let range = thread::this_thread_stack().map_err(|err| SysError {
-            call: CALL,
-            errno: err.raw().into(),
-            at: 0,
-            len: 0,
-        })?;
-        #[cfg(target_os = "macos")]
-        let (low, high) = (range.low, range.high);
+        let (low, high) = {
+            // SAFETY: the calling thread's own handle; the calls read its stack bounds.
+            let (top, size) = unsafe {
+                let me = libc::pthread_self();
+                (libc::pthread_get_stackaddr_np(me) as usize, libc::pthread_get_stacksize_np(me))
+            };
+            (top.saturating_sub(size), top)
+        };
         if high <= low {
             return Err(SysError {
                 call: CALL,

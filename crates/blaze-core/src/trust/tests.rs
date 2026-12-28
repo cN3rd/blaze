@@ -67,7 +67,7 @@ fn this_macs_store_gives_roots_and_is_read_only_when_asked() {
 #[cfg(target_os = "windows")]
 #[test]
 fn this_windows_store_gives_roots_and_is_read_only_when_asked() {
-    let alloc = blaze_own::testing::heap().alloc();
+    let alloc = Global;
     let roots = super::system(super::Places::default(), alloc).unwrap_or_else(|e| panic!("{e}"));
     assert!(!roots.is_empty(), "Windows CryptoAPI ROOT store returned 0 roots");
     assert_eq!(roots.reads(), 1);

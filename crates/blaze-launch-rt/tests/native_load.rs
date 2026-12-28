@@ -204,9 +204,9 @@ fn image() -> Image<'static> {
 /// The library record filed as the parent files it: `<folder>/<the record's 64 hex>`, in a
 /// folder of this test's own under the system's temporary folder.
 fn filed(test: &str) -> std::path::PathBuf {
-    let img = { let alloc = a; image() };
+    let img = image();
     let mut file = Vec::new();
-    ({ let alloc = a; write(&img, IDENT, &mut file) }).expect("the writer accepts the image");
+    write(&img, IDENT, &mut file).expect("the writer accepts the image");
     let folder = std::env::temp_dir().join(format!("blaze-native-load-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
     let mut path = [0u8; PATH_MOST];
@@ -220,12 +220,12 @@ fn filed(test: &str) -> std::path::PathBuf {
 /// act it asks the driver to carry.
 fn told(mode: &mut RunMode) {
     let mut acts = Vec::<Act>::new();
-    mode.start(ENTRY, &mut *acts).expect("the entry is numbered");
+    mode.start(ENTRY, &mut acts).expect("the entry is numbered");
     let mut frame = Vec::<u8>::new();
     let pairs = [Declared { symbol: RUST_WORD, slot: Slot(1) }];
-    Down::Native { library: LIBRARY, words: List::of(&pairs) }.encode(1, &mut *frame).expect("Native encodes");
+    Down::Native { library: LIBRARY, words: List::of(&pairs) }.encode(1, &mut frame).expect("Native encodes");
     acts.clear();
-    mode.on(Event::Frame(&frame), &mut *acts).expect("Native is read");
+    mode.on(Event::Frame(&frame), &mut acts).expect("Native is read");
     assert!(acts.iter().any(|act| matches!(act, Act::Native { record } if *record == LIBRARY)), "the driver is asked to load it: {:?}", acts.as_slice());
 }
 

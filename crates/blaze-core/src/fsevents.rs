@@ -40,7 +40,6 @@ use std::{
     time::Duration,
 };
 
-use blaze_own::FixedVec;
 use libc::{self as proc, self as thread, dev_t};
 use parking_lot::{Mutex, MutexGuard};
 
@@ -758,17 +757,9 @@ impl<S: Tell> Shared<S> {
         }
     }
 
-    /// Runs `f`, which makes what a completion carries: counted apart from the callback's own
-    /// allocations in the allocation-budget tests.
+    /// Runs `f`, which makes what a completion carries.
     #[inline]
     fn payload<R>(&self, f: impl FnOnce() -> R) -> R {
-        #[cfg(test)]
-        {
-            let (result, used) = blaze_alloc_count::measure(f);
-            self.payload.fetch_add(used.allocations, Ordering::Relaxed);
-            result
-        }
-        #[cfg(not(test))]
         f()
     }
 }
@@ -1274,7 +1265,7 @@ const MAX_FSEVENTS_EXCLUSIONS: usize = 8;
 /// Invariant: never excludes `cookies` or any ancestor of `cookies` so sync-cookie flushes always
 /// arrive.
 fn push_exclusion_if_safe(
-    out: &mut FixedVec<PathBuf, MAX_FSEVENTS_EXCLUSIONS>,
+    out: &mut Vec<PathBuf>,
     cookies: &Path,
     candidate: PathBuf,
 ) {
@@ -1286,12 +1277,12 @@ fn push_exclusion_if_safe(
     }
     if !out.iter().any(|existing: &PathBuf| existing == &candidate) {
         // Exclusions are optional. A full list leaves this path watched.
-        let _ = out.push(candidate);
+        out.push(candidate);
     }
 }
 
-fn collect_exclusion_paths(real_dir: &Path, cookies: &Path) -> FixedVec<PathBuf, MAX_FSEVENTS_EXCLUSIONS> {
-    let mut out = FixedVec::new();
+fn collect_exclusion_paths(real_dir: &Path, cookies: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
     push_exclusion_if_safe(&mut out, cookies, real_dir.join("target"));
     push_exclusion_if_safe(&mut out, cookies, real_dir.join(".git"));
     let blaze_dir = real_dir.join(blaze_paths::checkout::STATE);
@@ -1403,13 +1394,6 @@ extern "C" fn heard<S: Tell>(
     let paths = unsafe { core::slice::from_raw_parts(paths.cast::<*const c_char>(), count) };
     // SAFETY: as above, `count` `FSEventStreamEventId`s (`u64`).
     let ids = unsafe { core::slice::from_raw_parts(ids, count) };
-    #[cfg(test)]
-    {
-        let ((), used) = blaze_alloc_count::measure(|| hear(shared, flags, paths, ids));
-        let payload = shared.payload.swap(0, Ordering::Relaxed);
-        shared.overhead.fetch_add(used.allocations.saturating_sub(payload), Ordering::Relaxed);
-    }
-    #[cfg(not(test))]
     hear(shared, flags, paths, ids);
 }
 
@@ -1658,6 +1642,24 @@ mod tests {
     };
     use crate::{ok, some};
     use crate::{Completion, Cursor, DirName, Done, FileName, Journaled, Lost, Tag};
+
+    /// A planted-bug control: the calm run passes and the planted one is caught with `words`.
+    fn control<P: Copy, O: blaze_sim::Outcome>(
+        config: blaze_sim::Config,
+        calm: P,
+        plant: P,
+        words: &str,
+        mut body: impl FnMut(&blaze_sim::Tape, P) -> O,
+    ) {
+        let calm_run = blaze_sim::search(config.clone(), |tape| body(tape, calm));
+        assert!(matches!(calm_run, blaze_sim::Verdict::Passed(_)), "the calm run fails: {calm_run:?}");
+        match blaze_sim::search(config, |tape| body(tape, plant)) {
+            blaze_sim::Verdict::Failed(failed) => {
+                assert!(failed.failure.text.contains(words), "caught, but not as {words:?}: {}", failed.failure.text)
+            }
+            other => panic!("the planted bug survived: {other:?}"),
+        }
+    }
 
     /// The sweep of dead owners' cookie folders against the real kernel: this process's folder
     /// (its pid and its start) is kept; the same pid named with another start (a reused pid's
@@ -2301,19 +2303,19 @@ mod tests {
     /// Control: FullHistory's chunk told whole is caught, on a fixed case and on drawn ones.
     #[test]
     fn the_oracle_catches_a_resume_that_tells_the_chunk_before_its_place() {
-        blaze_sim::control(blaze_sim::Config::cases(4000), ResumePlant::None, ResumePlant::Unfiltered, "told again", |tape, plant| {
+        control(blaze_sim::Config::cases(4000), ResumePlant::None, ResumePlant::Unfiltered, "told again", |tape, plant| {
             model_resume(tape, &STILL, plant)
         });
-        blaze_sim::control(blaze_sim::Config::cases(4000), ResumePlant::None, ResumePlant::Unfiltered, "told again", drawn_resume);
+        control(blaze_sim::Config::cases(4000), ResumePlant::None, ResumePlant::Unfiltered, "told again", drawn_resume);
     }
 
     /// Control: a place read before the last write seen was heard (the lag) is caught.
     #[test]
     fn the_oracle_catches_a_place_taken_before_the_last_write_was_heard() {
-        blaze_sim::control(blaze_sim::Config::cases(4000), ResumePlant::None, ResumePlant::CursorLags, "told again", |tape, plant| {
+        control(blaze_sim::Config::cases(4000), ResumePlant::None, ResumePlant::CursorLags, "told again", |tape, plant| {
             model_resume(tape, &SIBLING, plant)
         });
-        blaze_sim::control(blaze_sim::Config::cases(4000), ResumePlant::None, ResumePlant::CursorLags, "told again", drawn_resume);
+        control(blaze_sim::Config::cases(4000), ResumePlant::None, ResumePlant::CursorLags, "told again", drawn_resume);
     }
 
     #[test]

@@ -371,7 +371,6 @@ fn a_ranked_set_has_no_bit_past_its_end() {
 
 /// blaze-cas' flags: set from many threads, every one lands.
 #[test]
-#[cfg(not(blaze_check))]
 fn atomic_bits_set_from_many_threads_all_land() {
     let bits = Arc::new(AtomicBits::new(64 * 64));
     let threads: Vec<_> = (0..8usize)
@@ -398,7 +397,6 @@ fn atomic_bits_set_from_many_threads_all_land() {
 
 /// blaze-cas' rotation: what was read becomes read before, over words held elsewhere.
 #[test]
-#[cfg(not(blaze_check))]
 fn a_slice_moves_its_bits_into_another() {
     let (read, before) = (AtomicBits::new(200), AtomicBits::new(200));
     before.insert(7, Ordering::Relaxed);
@@ -416,7 +414,6 @@ fn a_slice_moves_its_bits_into_another() {
 /// Reads and in-place writes: a lookup, an insert into room it has, an
 /// iteration, a union, a matrix row.
 #[test]
-#[cfg(not(blaze_check))]
 fn reads_and_writes_agree() {
     let mut a = BitSet::<u32>::new(1000);
     let mut b = BitSet::<u32>::new(1000);

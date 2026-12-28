@@ -230,7 +230,7 @@ impl LtHashMap {
     }
 }
 
-#[cfg(all(test, not(blaze_check)))]
+#[cfg(test)]
 mod tests {
 
     use super::{ContentId, LtHash16, LtHashMap, LtHashSet};

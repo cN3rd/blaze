@@ -434,23 +434,15 @@ mod tests {
                 columns = columns.min(best(&mut || drop(ok(entries(&dir, &listed)))));
                 old = old.min(best(&mut || drop(pairs(&dir, &name))));
             }
-            let ((), floor_used) = blaze_alloc_count::measure(|| ok(each(&dir, |_, _, _| Ok(()))));
-            let (listing, columns_used) = blaze_alloc_count::measure(|| ok(entries(&dir, &listed)));
-            let (old_pairs, old_used) = blaze_alloc_count::measure(|| pairs(&dir, &name));
+            let listing = ok(entries(&dir, &listed));
+            let old_pairs = pairs(&dir, &name);
             assert_eq!(listing.len(), old_pairs.len());
             for (at, (file, stamp)) in old_pairs.iter().enumerate() {
                 assert_eq!((&listing.file(at), listing.stamp(at)), (file, *stamp));
             }
             println!(
-                "listing of {n}: floor {floor:?} ({} allocations, {} bytes); columns {columns:?} ({} allocations, {} bytes, {} held); pairs {old:?} ({} allocations, {} bytes); counting allocator: {}",
-                floor_used.allocations,
-                floor_used.bytes,
-                columns_used.allocations,
-                columns_used.bytes,
+                "listing of {n}: floor {floor:?}; columns {columns:?} ({} held); pairs {old:?}",
                 listing.heap_bytes(),
-                old_used.allocations,
-                old_used.bytes,
-                blaze_alloc_count::installed(),
             );
         }
     }

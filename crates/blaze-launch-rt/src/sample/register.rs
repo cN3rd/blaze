@@ -32,7 +32,7 @@ pub trait Register: Sync {
 }
 
 #[cfg(target_os = "macos")]
-impl Register for Native<'_> {
+impl Register for Native {
     fn enter(&self, index: u32) -> Result<Ticket, SampleError> {
         self.register_current(index)
     }

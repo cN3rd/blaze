@@ -1845,12 +1845,22 @@ pub fn lower_this_thread() -> Result<(), StoreError> {
     {
         // A class that cannot be read is an error, not "lower it anyway": that could raise a
         // thread already below utility (background) to utility.
-        let (current, _) = blaze_core::threads::qos::this_thread().map_err(|e| StoreError::Os { call: e.call, what: "the calling thread's QoS class", errno: e.errno })?;
-        if !current.above(blaze_core::threads::qos::Qos::Utility) {
+        let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+        let mut relative = 0;
+        // SAFETY: the calling thread's own handle; both locals are written by the call.
+        let rc = unsafe { libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut relative) };
+        if rc != 0 {
+            return Err(StoreError::Os { call: "pthread_get_qos_class_np", what: "the calling thread's QoS class", errno: rc });
+        }
+        use libc::qos_class_t::{QOS_CLASS_BACKGROUND, QOS_CLASS_UTILITY};
+        if matches!(class, QOS_CLASS_UTILITY | QOS_CLASS_BACKGROUND) {
             return Ok(());
         }
-        blaze_core::threads::qos::set_this_thread(blaze_core::threads::qos::Qos::Utility, 0)
-            .map_err(|e| StoreError::Os { call: "pthread_set_qos_class_self_np(QOS_CLASS_UTILITY)", what: "the calling thread", errno: e.errno })?;
+        // SAFETY: sets the calling thread's own class; no memory is passed.
+        let rc = unsafe { libc::pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) };
+        if rc != 0 {
+            return Err(StoreError::Os { call: "pthread_set_qos_class_self_np(QOS_CLASS_UTILITY)", what: "the calling thread", errno: rc });
+        }
     }
     #[cfg(target_os = "linux")]
     {

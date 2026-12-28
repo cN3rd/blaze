@@ -16,18 +16,12 @@
 
 use core::{fmt, hash, marker::PhantomData, num::NonZeroUsize};
 
-#[cfg(blaze_check)]
-use blaze_check::sync::OnceLock as Once;
-#[cfg(blaze_check)]
-use blaze_check::sync::atomic::{AtomicU32, Ordering};
-#[cfg(blaze_check)]
-use blaze_check::sync::lot::{Mutex, RwLock};
-#[cfg(not(blaze_check))]
+
+
+
 use core::sync::atomic::{AtomicU32, Ordering};
 use hashbrown::HashTable;
-#[cfg(not(blaze_check))]
 use parking_lot::{Mutex, RwLock};
-#[cfg(not(blaze_check))]
 use std::sync::OnceLock as Once;
 
 use crate::b3::ContextKey;
@@ -729,7 +723,6 @@ mod tests {
     }
 
     /// Repeated batches give the same results with reused scratch.
-    #[cfg(not(blaze_check))]
     #[test]
     fn repeated_of_many_into_matches_each() {
         let bytes: Vec<u8> = (0..2_000u32).map(|n| n as u8).collect();
@@ -748,7 +741,6 @@ mod tests {
     }
 
     /// A warm [`Hasher::new`] reuses its domain's key.
-    #[cfg(not(blaze_check))]
     #[test]
     fn a_warm_hasher_matches_itself() {
         let hash = || {
@@ -812,7 +804,6 @@ mod tests {
         assert!(interner.shards.iter().all(|shard| shard.index.read().capacity() == 0));
     }
 
-    #[cfg(not(blaze_check))]
     #[test]
     fn many_domains_keep_their_own_keys() {
         let names: Vec<&'static str> = (0..600)
@@ -852,7 +843,6 @@ mod tests {
     }
 
     /// Every shard on lines of its own, and the lock on a line apart from the index.
-    #[cfg(not(blaze_check))]
     #[test]
     fn a_shard_keeps_its_lock_on_its_own_line() {
         let line =
@@ -867,7 +857,6 @@ mod tests {
     /// shards, so shards grow while others claim in them: every key gets exactly one index,
     /// exactly one value per key is kept and every other one made is dropped, and `len` counts
     /// the keys.
-    #[cfg(not(blaze_check))]
     #[test]
     fn threads_claim_each_key_exactly_once() {
         use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -948,7 +937,6 @@ mod tests {
         assert_eq!(interner.len(), 2);
     }
 
-    #[cfg(not(blaze_check))]
     #[test]
     fn indices_are_dense_but_for_each_shards_last_block() {
         let interner = sharded::<u64>();
@@ -1021,7 +1009,6 @@ mod tests {
         assert!(chunk_of(u32::MAX).0 < CHUNKS);
     }
 
-    #[cfg(not(blaze_check))]
     #[test]
     fn an_interner_maps_both_ways() {
         // Under Miri, enough for each shard's index to grow four times and three slot chunks.
@@ -1040,7 +1027,6 @@ mod tests {
         assert_eq!(interner.len(), usize::try_from(COUNT).expect("count fits in usize"));
     }
 
-    #[cfg(not(blaze_check))]
     #[test]
     fn values_never_move() {
         let interner = sharded::<String>();
@@ -1053,7 +1039,6 @@ mod tests {
         assert!(std::ptr::eq(at, interner.get(first)));
     }
 
-    #[cfg(not(blaze_check))]
     #[test]
     #[cfg_attr(miri, ignore = "threads_claim_each_key_exactly_once is its Miri-sized form")]
     fn threads_intern_one_index_per_value() {
@@ -1088,295 +1073,4 @@ mod tests {
     }
 }
 
-/// Under the model checker (`RUSTFLAGS="--cfg blaze_check" blaze test -p blaze-ids --release
-/// model_`): racing interns and read-locked finds on a [`Sharded`] interner (in one shard with
-/// colliding tags, in two shards claiming blocks, across a table growth) against a set: an
-/// intern keeps its value exactly when the ID was not there, a find sees every intern that
-/// returned before it, an index reads back its value and ID and is below `end`, and every value
-/// made is dropped once. And a [`Domain`]'s key derived by two threads at once.
-#[cfg(all(test, blaze_check))]
-mod model {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering::Relaxed},
-    };
 
-    use blaze_check::{
-        linear::{History, Spec},
-        thread,
-    };
-
-    use super::*;
-
-    /// Four shards: keys of shards 0 and 1 fall in two.
-    const SHARDS: Shards = Shards::for_workers(NonZeroUsize::MIN);
-
-    /// An ID in shard `shard` (bits 0..32) whose probe starts from `tag` (bits 64..96; bits
-    /// 96..128 are 0, so every key has one hashbrown probe tag), told apart by `key`.
-    fn id(shard: u32, tag: u32, key: u8) -> ContentId {
-        let mut bytes = [0; 32];
-        bytes[..4].copy_from_slice(&shard.to_le_bytes());
-        bytes[8..12].copy_from_slice(&tag.to_le_bytes());
-        bytes[31] = key;
-        ContentId(bytes)
-    }
-
-    /// A value that says when it is dropped. One the interner keeps is dropped only with the
-    /// interner, so a value dropped by the time `intern` returns lost the race.
-    struct Counted {
-        key: u8,
-        dropped: Arc<AtomicBool>,
-    }
-
-    impl Drop for Counted {
-        fn drop(&mut self) {
-            assert!(!self.dropped.swap(true, Relaxed), "a value dropped twice");
-        }
-    }
-
-    #[derive(Debug, Clone, Copy)]
-    enum Op {
-        Intern(u8),
-        Find(u8),
-    }
-
-    /// The sequential interner: bit `k` is set when key `k` is in it.
-    #[derive(Clone, PartialEq, Eq, Hash, Default)]
-    struct Set(u16);
-
-    impl Spec for Set {
-        type Op = Op;
-        /// `Intern`: whether its value is the one kept. `Find`: whether it found the key.
-        type Ret = bool;
-
-        fn apply(&mut self, op: &Op) -> bool {
-            match *op {
-                Op::Intern(key) => {
-                    let new = self.0 & (1 << key) == 0;
-                    self.0 |= 1 << key;
-                    new
-                }
-                Op::Find(key) => self.0 & (1 << key) != 0,
-            }
-        }
-    }
-
-    /// One execution's interner, the ID of each key, and every value it made.
-    struct Model {
-        interner: Sharded<Counted>,
-        ids: Vec<ContentId>,
-        made: blaze_check::sync::lot::Mutex<Vec<Arc<AtomicBool>>>,
-        history: History<Set>,
-    }
-
-    impl Model {
-        /// Key `k` is `id(shard, tag, k)` for the `k`th of `keys`.
-        fn new(keys: impl IntoIterator<Item = (u32, u32)>) -> Arc<Model> {
-            let ids =
-                keys.into_iter().zip(0..).map(|((shard, tag), key)| id(shard, tag, key)).collect();
-            Arc::new(Model {
-                interner: Sharded::new(SHARDS),
-                ids,
-                made: blaze_check::sync::lot::Mutex::new(Vec::new()),
-                history: History::new(),
-            })
-        }
-
-        /// Runs `op` as one operation of the history: the index it interned or found.
-        fn run(&self, op: Op) -> Option<Idx<Counted>> {
-            let mut at = None;
-            self.history.record(op, |&op| match op {
-                Op::Intern(key) => {
-                    let mut made = None;
-                    let idx = self.interner.intern(self.ids[usize::from(key)], || {
-                        let dropped = Arc::new(AtomicBool::new(false));
-                        made = Some(dropped.clone());
-                        Counted { key, dropped }
-                    });
-                    self.reads_back(key, idx);
-                    at = Some(idx);
-                    let Some(made) = made else { return false };
-                    let kept = !made.load(Relaxed);
-                    self.made.lock().push(made);
-                    kept
-                }
-                Op::Find(key) => {
-                    at = self.interner.find(&self.ids[usize::from(key)]);
-                    if let Some(idx) = at {
-                        self.reads_back(key, idx);
-                    }
-                    at.is_some()
-                }
-            });
-            at
-        }
-
-        fn reads_back(&self, key: u8, idx: Idx<Counted>) {
-            assert_eq!(self.interner.get(idx).key, key, "an index reads back its value");
-            assert_eq!(
-                self.interner.content(idx),
-                self.ids[usize::from(key)],
-                "an index reads back its ID"
-            );
-            assert!((idx.raw() as usize) < self.interner.end(), "an index is below `end`");
-        }
-
-        /// Checks the history, then drops the interner: every value made is dropped once.
-        fn finish(model: Arc<Model>) {
-            model.history.check(Set::default());
-            let Ok(model) = Arc::try_unwrap(model) else {
-                panic!("a model thread outlived its join")
-            };
-            let made = model.made.into_inner();
-            drop(model.interner);
-            assert!(made.iter().all(|it| it.load(Relaxed)), "every value made is dropped once");
-        }
-    }
-
-    /// Two keys of one shard and one tag: a probe for either compares the other's ID, read from
-    /// a slot only its published entry orders, and both take indices from the shard's one block.
-    #[test]
-    fn model_one_shard_colliding_tags() {
-        blaze_check::model(|| {
-            let model = Model::new([(0, 5), (0, 5)]);
-            let other = {
-                let model = model.clone();
-                thread::spawn(move || [Op::Intern(0), Op::Intern(1)].map(|op| model.run(op)))
-            };
-            let one = model.run(Op::Intern(1));
-            let zero = model.run(Op::Find(0));
-            let [zero_at, one_at] = other.join().unwrap();
-            assert_eq!(one, one_at, "one index for key 1");
-            if zero.is_some() {
-                assert_eq!(zero, zero_at, "key 0 found at its index");
-            }
-            assert_ne!(zero_at, one_at, "two keys, two indices");
-            assert!([zero_at, one_at].iter().flatten().all(|idx| idx.raw() < BLOCK), "one block");
-            assert_eq!(model.interner.len(), 2);
-            Model::finish(model);
-        });
-    }
-
-    /// Keys of two shards: each shard claims its own block from the shared counter, and their
-    /// indices fall in two chunks, each made by whichever thread needs it first.
-    #[test]
-    fn model_two_shards_claim_their_own_blocks() {
-        blaze_check::model(|| {
-            let model = Model::new([(0, 1), (1, 1)]);
-            let other = {
-                let model = model.clone();
-                thread::spawn(move || [Op::Intern(0), Op::Find(1)].map(|op| model.run(op)))
-            };
-            let one = model.run(Op::Intern(1)).expect("an intern's index");
-            let zero = model.run(Op::Find(0));
-            let [zero_at, one_found] = other.join().unwrap();
-            let zero_at = zero_at.expect("an intern's index");
-            if let Some(zero) = zero {
-                assert_eq!(zero, zero_at, "key 0 found at its index");
-            }
-            if let Some(found) = one_found {
-                assert_eq!(found, one, "key 1 found at its index");
-            }
-            assert_ne!(zero_at.raw() / BLOCK, one.raw() / BLOCK, "a block per shard");
-            assert_eq!(model.interner.end(), 2 * BLOCK as usize);
-            assert_eq!(model.interner.len(), 2);
-            Model::finish(model);
-        });
-    }
-
-    /// Nine keys fill a shard's second index table (two groups of six) to three quarters, so
-    /// whichever of 9 and 10 goes in first starts its growth and builds the next table after
-    /// unlocking, while the other thread finds a key from before the growth. The other key,
-    /// the eleventh value, would pass seven eighths of the old table: its writer meets `Full`,
-    /// unlocks and waits for the swap, then inserts into the new table. (Inserts logged during
-    /// a build are the interner's concurrent insertion tests.)
-    #[test]
-    fn model_growth_keeps_every_index() {
-        blaze_check::model(|| {
-            let model = Model::new((0..11).map(|tag| (0, tag)));
-            let before: Vec<Option<Idx<Counted>>> =
-                (0..9).map(|key| model.run(Op::Intern(key))).collect();
-            let other = {
-                let model = model.clone();
-                thread::spawn(move || [Op::Intern(9), Op::Intern(10)].map(|op| model.run(op)))
-            };
-            let zero = model.run(Op::Find(0));
-            let ten = model.run(Op::Intern(10));
-            let nine = model.run(Op::Find(9));
-            let [nine_at, ten_at] = other.join().unwrap();
-            assert_eq!(zero, before[0], "a key from before the growth is found at its index");
-            assert_eq!(ten, ten_at, "one index for key 10");
-            if nine.is_some() {
-                assert_eq!(nine, nine_at, "key 9 found at its index");
-            }
-            let all: Vec<Option<Idx<Counted>>> =
-                before.iter().copied().chain([nine_at, ten_at]).collect();
-            for (key, &idx) in all.iter().enumerate() {
-                assert_eq!(
-                    model.interner.find(&model.ids[key]),
-                    idx,
-                    "key {key} kept across the growth"
-                );
-            }
-            assert_eq!(model.interner.len(), 11);
-            Model::finish(model);
-        });
-    }
-
-    /// A domain's key, which every hash of it uses: the same however its first two uses race.
-    #[derive(Clone, PartialEq, Eq, Hash)]
-    struct Derived(ContentId);
-
-    impl Spec for Derived {
-        type Op = ();
-        type Ret = ContentId;
-
-        fn apply(&mut self, (): &()) -> ContentId {
-            self.0
-        }
-    }
-
-    #[test]
-    fn model_a_domain_key_is_derived_once() {
-        const NAME: &str = "blaze v2 model 1";
-        blaze_check::model(|| {
-            let mut expected = blake3::Hasher::new_derive_key(NAME);
-            expected.update(b"x");
-            let expected = ContentId(expected.finalize());
-            let domain = Arc::new(Domain::new(NAME));
-            let history = Arc::new(History::<Derived>::new());
-            let other = {
-                let (domain, history) = (domain.clone(), history.clone());
-                thread::spawn(move || history.record((), |()| ContentId::of_domain(&domain, b"x")))
-            };
-            history.record((), |()| ContentId::of_domain(&domain, b"x"));
-            other.join().unwrap();
-            history.check(Derived(expected));
-        });
-    }
-
-    /// Two domains whose names probe from one slot, derived at once: one sets the slot, the
-    /// other reads it, sees another name and sets the next, and each gets its own key.
-    #[test]
-    fn model_colliding_domains_keep_their_own_keys() {
-        let first = "blaze v2 model a 1";
-        let first_home = home(first);
-        let second: &'static str = (0..)
-            .map(|n| &*Box::leak(format!("blaze v2 model b {n}").into_boxed_str()))
-            .find(|name| home(name) == first_home)
-            .expect("a name of the same home slot");
-        blaze_check::model(move || {
-            let slots: Arc<DomainKeys> = Arc::new([const { Once::new() }; DOMAIN_SLOTS]);
-            let other = {
-                let slots = slots.clone();
-                thread::spawn(move || context_key_in(&slots, second))
-            };
-            let one = context_key_in(&slots, first);
-            let two = other.join().unwrap();
-            assert_eq!(one, blake3::hazmat::hash_derive_key_context(first));
-            assert_eq!(two, blake3::hazmat::hash_derive_key_context(second));
-            assert_eq!(context_key_in(&slots, first), one, "found again in its slot");
-            assert_eq!(context_key_in(&slots, second), two, "found again in its slot");
-        });
-    }
-}

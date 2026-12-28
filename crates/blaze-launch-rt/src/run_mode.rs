@@ -3493,7 +3493,7 @@ const ARG_GETTER_BYTES: usize = 32;
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 impl<B> DarwinArgs<B> {
-    fn install(&mut self, mapping: &mut BatchedCode<'_>, offset: usize, cells: [usize; 2]) -> Result<(), RunModeError> {
+    fn install(&mut self, mapping: &mut BatchedCode, offset: usize, cells: [usize; 2]) -> Result<(), RunModeError> {
         let mut code = [0u8; ARG_GETTER_BYTES];
         for (getter, cell) in code.chunks_exact_mut(16).zip(cells) {
             let (instructions, literal) = getter.split_at_mut(8);
@@ -5563,7 +5563,6 @@ struct ReaderGuard<'a, F: FnOnce()> {
 impl<F: FnOnce()> Drop for ReaderGuard<'_, F> {
     fn drop(&mut self) {
         self.shared.stop();
-        #[cfg(target_os = "linux")]
         // SAFETY: this reader retains the socket through the join below.
         let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(self.fd) };
         match rustix::net::shutdown(fd, rustix::net::Shutdown::Read) {
@@ -8486,7 +8485,6 @@ mod boot_image_native_tests {
 
     #[test]
     fn bzex01_with_eager_and_lazy_native_empty_and_nonempty_words() {
-        let shared_alloc = heap.shared();
         let page = crate::sys::page().expect("page size");
         let layout = Layout::of(page).expect("layout");
         let area_start = (layout.area + OBSERVE_VENEERS_BYTES).next_multiple_of(4096);
@@ -8529,10 +8527,9 @@ mod boot_image_native_tests {
 
             let loaded = std::thread::scope(|scope| {
                 let handle = scope.spawn(|| {
-                    let local_alloc = shared_alloc.local();
                     let mut memory = make_memory();
-                    let mut mode = RunMode::new(local_alloc);
-                    let mut acts = guard(Vec::new(), local_alloc);
+                    let mut mode = RunMode::new();
+                    let mut acts = Vec::new();
                     mode.start(ENTRY_SYM, &mut acts).expect("start");
                     let mut open_gate = EagerOpenGate { bridge: Some((&open_ask, &open_ans)) };
 

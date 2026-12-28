@@ -78,7 +78,7 @@ pub(super) fn fill_slots(key: &ContextKey, inputs: &[&[u8]], out: &mut [ContentI
     }
 }
 
-#[cfg(all(test, not(blaze_check)))]
+#[cfg(test)]
 mod tests {
     use blaze_sim::{Config, Tape};
 
