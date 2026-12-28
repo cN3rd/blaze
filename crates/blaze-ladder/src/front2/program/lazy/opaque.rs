@@ -148,9 +148,9 @@ enum Index {
 }
 
 pub(super) struct Owners {
-    crates: HashMap<usize, Index, foldhash::fast::FixedState, std::alloc::Global>,
-    seen: HashMap<ItemKey, (), foldhash::fast::FixedState, std::alloc::Global>,
-    twins: HashMap<ItemKey, ItemKey, foldhash::fast::FixedState, std::alloc::Global>,
+    crates: HashMap<usize, Index, foldhash::fast::FixedState>,
+    seen: HashMap<ItemKey, (), foldhash::fast::FixedState>,
+    twins: HashMap<ItemKey, ItemKey, foldhash::fast::FixedState>,
 }
 
 impl<'n> Owners {

@@ -266,7 +266,7 @@ enum Why {
 struct Weakly {
     world: weak::World,
     /// The address of each cell's word; a cell's number is its place.
-    words: Vec<usize, Global>,
+    words: Vec<usize>,
 }
 
 impl Weakly {
@@ -320,11 +320,11 @@ struct Baton {
     /// The schedule ended (or the scheduler failed): every thread waiting for a step unwinds.
     stop: bool,
     /// (thread, word): asleep in a wait of the word, newest first, as the Lean list.
-    asleep: Vec<(Who, usize), Global>,
+    asleep: Vec<(Who, usize)>,
     /// (thread, word): woken by a wake, its wait not yet returned, newest first.
-    woken: Vec<(Who, usize), Global>,
+    woken: Vec<(Who, usize)>,
     /// The words the run's threads touched, each once.
-    used: Vec<usize, Global>,
+    used: Vec<usize>,
     /// Whether an operation of the run's threads had an ordering that is not `SeqCst`.
     weak: bool,
     refused: Option<Refused>,
@@ -333,7 +333,7 @@ struct Baton {
     clock: u128,
     /// The readings [`now`] has still to take, in nanoseconds, the next one last (taken by
     /// `pop`).
-    script: Vec<u128, Global>,
+    script: Vec<u128>,
     /// A run of [`two_weak`]: its world, which holds the sleepers, the woken, the clock and
     /// its script in place of the fields above; `None`: a run of [`two`].
     weakly: Option<Weakly>,
@@ -381,7 +381,7 @@ enum Exit<T> {
 /// One of a run's threads, as the thread itself knows it.
 #[derive(Clone)]
 struct Member {
-    run: Arc<Run, Global>,
+    run: Arc<Run>,
     who: Who,
 }
 
@@ -410,7 +410,7 @@ fn here() -> Option<Member> {
 
 impl Run {
     /// A run of `memory` whose clock starts at 0 with `script` (the next reading last).
-    fn new(script: Vec<u128, Global>, memory: Memory) -> Run {
+    fn new(script: Vec<u128>, memory: Memory) -> Run {
         let (script, weakly) = match memory {
             Memory::Sequential => (script, None),
             Memory::Weak => {
@@ -763,7 +763,7 @@ impl Drop for Stopper<'_> {
 /// Thread `who` of the run, running `body`.
 fn start<'scope, 'env, T: Send + 'scope>(
     scope: &'scope Scope<'scope, 'env>,
-    run: &Arc<Run, Global>,
+    run: &Arc<Run>,
     who: Who,
     body: impl FnOnce() -> T + Send + 'scope,
 ) -> ScopedJoinHandle<'scope, Exit<T>> {

@@ -35,7 +35,7 @@ fn let_stmt(pat: PatId, init: ExprId) -> Stmt {
 
 /// `(G{1}, G{2}, ..)` of the given `x`s.
 fn g_tuple(b: &mut BodyBuf, xs: &[u128]) -> ExprId {
-    let mut elems: Vec<ExprId, Global> = Vec::new();
+    let mut elems: Vec<ExprId> = Vec::new();
     for &x in xs {
         elems.push(g_lit(b, x));
     }
@@ -57,12 +57,12 @@ enum Form {
 
 /// `fn main() { <form> }` built, and run natively with the glue of `G`, `N` and `E`: the order
 /// of the drops (each `G`'s `x`; 9 is `k`).
-fn drops(form: Form) -> Result<Vec<i32, Global>, String> {
+fn drops(form: Form) -> Result<Vec<i32>, String> {
     let mut w = TestWorld::new();
     let (g, n, e) = match_world(&mut w);
     w.strukt(140, "S", &[("p", g), ("q", g)]);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
     match form {
         Form::IfLetLocal => {
             let Ok(e_ty) = b.types.intern(e) else { panic!("a type interns") };
@@ -174,7 +174,7 @@ enum Param {
 
 /// `fn main() { f(..); }` and `f` of `param` built in one table and run natively with the glue
 /// of `G`, `(G, G)` and `((G, G), G)`: the order of the drops (each `G`'s `x`).
-fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
+fn param_drops(param: Param) -> Result<Vec<i32>, String> {
     let mut w = TestWorld::new();
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
@@ -187,9 +187,9 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
     };
     w.func(F.0, "f", inputs, UNIT);
     let mut fb = BodyBuf::new();
-    let mut fstmts: Vec<Stmt, Global> = Vec::new();
+    let mut fstmts: Vec<Stmt> = Vec::new();
     let mut mb = BodyBuf::new();
-    let args: Vec<ExprId, Global> = match param {
+    let args: Vec<ExprId> = match param {
         Param::Wild => {
             let w0 = fb.pat(Pat::Wild);
             { let alloc = alloc::alloc::Global;
@@ -267,7 +267,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
         let Ok(nested_fields) = ground.intern_list(&[pt, gt]) else { panic!("intern") };
         let nested = PNode::Tuple(nested_fields);
         let types = [g, pair, nested];
-        let mut glues: Vec<(List, Built<Global>), Global> = Vec::new();
+        let mut glues: Vec<(List, Built<Global>)> = Vec::new();
         for &t in types.iter() {
             let Ok(ty) = ground.intern(t) else { panic!("intern") };
             let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
@@ -288,7 +288,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
                 }
             }
         }
-        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new();
+        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
         for (args, built) in glues.iter() {
             fns.push((DROP_IN_PLACE, Some(*args), built));
         }
@@ -354,7 +354,7 @@ fn a_let_without_an_initializer_declares_each_binding_of_its_pattern() {
     let (a, bb) = (b.bind("a"), b.bind("b"));
     let elems = b.pats_list(&[a, bb]);
     let pat = b.pat(Pat::Tuple { elems, rest: None });
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
     stmts.push(Stmt::Let { pat, ty: Some(pair), init: None, else_: None });
     for (binding, x) in [(bb, 2), (a, 1)] {
         let lhs = b.local(binding);
@@ -388,12 +388,12 @@ enum Order {
 /// `fn main() { <order> }` built, and run natively with the glue of `G`, `N` and `E`: the
 /// order of the drops (each `G`'s `x`). The struct is named `Trio`, not `P`: tests.rs
 /// `match_world` already has a variant `P`, and variants resolve by their own name.
-fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
+fn order_drops(order: Order) -> Result<Vec<i32>, String> {
     let mut w = TestWorld::new();
     let (g, n, e) = match_world(&mut w);
     w.strukt(141, "Trio", &[("x", g), ("y", g), ("z", g)]);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
     match order {
         Order::MatchTuple | Order::IfLetTuple | Order::LetTuple => {
             let value = g_tuple(&mut b, &[1, 2]);
@@ -934,7 +934,7 @@ struct RegionDrop {
 
 fn region_drops(
     body: &BodyBuf, root: ExprId, blocks: &[ExprId], provider_key: ItemKey, exit: RegionExit,
-) -> Result<Vec<RegionDrop, Global>, BuildError> {
+) -> Result<Vec<RegionDrop>, BuildError> {
     use blaze_typeck::{UsingCap, UsingParam};
 
     let alloc = alloc::alloc::Global;

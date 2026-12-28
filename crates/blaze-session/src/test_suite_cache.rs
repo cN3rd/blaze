@@ -186,8 +186,8 @@ struct LazyVerifyingMaker<'a, 'h> {
     maker: &'a mut Option<SuiteSerialMaker<'h>>,
     // Keep the walk's digest without constructing the serial maker until make starts.
     checked_body_digest: Option<blaze_ids::ContentId>,
-    verified_closed: &'a mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
-    verified_workspace: &'a mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    verified_closed: &'a mut Set<([u8; 32], [u8; 32]), FixedState>,
+    verified_workspace: &'a mut Set<([u8; 32], [u8; 32]), FixedState>,
     verified_dirty: &'a mut bool,
 }
 
@@ -398,8 +398,8 @@ pub(crate) enum SpeculativeStep {
 /// Per-child tracking of which statics/vtables and inline record bytes have been sent to THIS
 /// child process.
 pub(crate) struct ChildSent {
-    told: Set<[u8; 32], BuildKeyHasher, std::alloc::Global>,
-    sent_records: Set<[u8; 32], BuildKeyHasher, std::alloc::Global>,
+    told: Set<[u8; 32], BuildKeyHasher>,
+    sent_records: Set<[u8; 32], BuildKeyHasher>,
     /// Index into `SuiteCache::warm_order` already pre-published to this impure child.
     pub(crate) warm_cursor: usize,
 }
@@ -441,26 +441,26 @@ pub(crate) struct SuiteCache<'h> {
     scratch: Scratch,
     list: DeclaredList,
     maker: Option<SuiteSerialMaker<'h>>,
-    verified_closed: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
-    verified_workspace: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    verified_closed: Set<([u8; 32], [u8; 32]), FixedState>,
+    verified_workspace: Set<([u8; 32], [u8; 32]), FixedState>,
     verified_dirty: bool,
     /// Non-toolchain CAS keys reached or written via `HomeCodeStore` during this command so
     /// `TestCache::commit` pins special non-pointer entries (`getter`/`ender`/personality/datums)
     /// alongside verified `(code_key, content_key)` pairs under `test.<suite_id>`.
-    code_keys: Set<[u8; 32], FixedState, std::alloc::Global>,
+    code_keys: Set<[u8; 32], FixedState>,
     /// Toolchain-class CAS keys written via `HomeCodeStore` during this command so
     /// `TestCache::commit` roots them under `tool.<toolchain_id>` (`roots::keep_toolchain`).
-    toolchain_keys: Set<[u8; 32], FixedState, std::alloc::Global>,
+    toolchain_keys: Set<[u8; 32], FixedState>,
     code_keys_dirty: bool,
-    pubs: Map<[u8; 32], CachedPub, BuildKeyHasher, std::alloc::Global>,
-    datums: Map<[u8; 32], CachedDatum, BuildKeyHasher, std::alloc::Global>,
-    by_record: Map<[u8; 32], CachedRecord, BuildKeyHasher, std::alloc::Global>,
+    pubs: Map<[u8; 32], CachedPub, BuildKeyHasher>,
+    datums: Map<[u8; 32], CachedDatum, BuildKeyHasher>,
+    by_record: Map<[u8; 32], CachedRecord, BuildKeyHasher>,
     warm_order: std::vec::Vec<Symbol>,
     /// Rows currently being compiled on `CodePool` workers (`How::Making`), keyed by walk row.
-    in_flight: Map<usize, InFlight, FixedState, std::alloc::Global>,
+    in_flight: Map<usize, InFlight, FixedState>,
     /// Entry bytes for `How::Done(Stepped::Unkeyed(_))` rows finished by a worker before their
     /// `CachedPub` / `CachedDatum` has been finalized (unkeyed rows are not stored in CAS).
-    unkeyed_entries: Map<usize, std::vec::Vec<u8>, FixedState, std::alloc::Global>,
+    unkeyed_entries: Map<usize, std::vec::Vec<u8>, FixedState>,
     next_epoch: u64,
 }
 
@@ -503,8 +503,8 @@ impl<'h> SuiteCache<'h> {
     pub(crate) fn verified_sets_mut(
         &mut self,
     ) -> (
-        &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
-        &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+        &mut Set<([u8; 32], [u8; 32]), FixedState>,
+        &mut Set<([u8; 32], [u8; 32]), FixedState>,
     ) {
         (&mut self.verified_closed, &mut self.verified_workspace)
     }
@@ -733,7 +733,7 @@ impl<'h> SuiteCache<'h> {
             entry: std::vec::Vec<u8>,
         }
         let mut staged = { std::vec::Vec::new() };
-        let mut seen_statics: Set<[u8; 32], FixedState, std::alloc::Global> = Set::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut seen_statics: Set<[u8; 32], FixedState> = Set::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut next = 0usize;
         while let Some(&at) = static_work.get(next) {
             next += 1;
@@ -2253,7 +2253,7 @@ impl Resolve for ChildResolver<'_, '_> {
 /// `Down::ThreadLocals`, and `Down::Publish`/`Down::Positioned` — WITHOUT mutating `child`.
 fn preflight_entry_wire_bytes(
     entry: &CachedPub,
-    datums: &Map<[u8; 32], CachedDatum, BuildKeyHasher, std::alloc::Global>,
+    datums: &Map<[u8; 32], CachedDatum, BuildKeyHasher>,
     child: &ChildSent,
     scratch_alloc: std::alloc::Global,
 ) -> usize {
@@ -2273,9 +2273,9 @@ fn preflight_entry_wire_bytes(
         len.saturating_add(parts.saturating_mul(BYTES_PART_OVERHEAD))
     };
 
-    let mut seen_told: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> =
+    let mut seen_told: Set<[u8; 32], BuildKeyHasher> =
         Set::with_hasher_in(BuildKeyHasher::default(), scratch_alloc);
-    let mut seen_records: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> =
+    let mut seen_records: Set<[u8; 32], BuildKeyHasher> =
         Set::with_hasher_in(BuildKeyHasher::default(), scratch_alloc);
     let mut work_named: std::vec::Vec<Symbol> = { let alloc = scratch_alloc; std::vec::Vec::with_capacity(entry.named.len()) };
     {  work_named.extend_from_slice(entry.named.as_slice()); }
@@ -2408,7 +2408,7 @@ mod preflight_tests {
 
         let mut d1_named = { std::vec::Vec::new() };
         d1_named.push(d2_sym);
-        let mut datums: Map<[u8; 32], CachedDatum, BuildKeyHasher, std::alloc::Global> =
+        let mut datums: Map<[u8; 32], CachedDatum, BuildKeyHasher> =
             Map::with_hasher_in(BuildKeyHasher::default(), alloc);
         datums.insert(
             d1_sym.0,

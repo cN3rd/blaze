@@ -1000,9 +1000,7 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
 
         let mut any_failed = inject_scope_err;
         let mut raw_parts: Vec<
-            Option<Result<Vec<(usize, u64)>, &'static str>>,
-            std::alloc::Global,
-        > = Vec::with_capacity(worker_count);
+            Option<Result<Vec<(usize, u64)>, &'static str>>> = Vec::with_capacity(worker_count);
         for w in workers {
             if let Some(err) = w.failed {
                 any_failed = true;
@@ -1012,9 +1010,7 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
             }
         }
         let mut shuffled_parts: Vec<
-            Result<Vec<(usize, u64)>, &'static str>,
-            std::alloc::Global,
-        > = Vec::with_capacity(worker_count);
+            Result<Vec<(usize, u64)>, &'static str>> = Vec::with_capacity(worker_count);
         for idx in order {
             if let Some(part) = raw_parts[idx].take() {
                 shuffled_parts.push(part);

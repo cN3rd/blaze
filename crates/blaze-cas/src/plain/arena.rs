@@ -427,13 +427,13 @@ impl Arena {
 
 /// What a snapshot sees of a slab.
 struct SlabView {
-    arena: Arc<Arena, Global>,
+    arena: Arc<Arena>,
     runs: u32,
     blocks: u32,
 }
 
 impl SlabView {
-    fn of(arena: &Arc<Arena, Global>) -> Self {
+    fn of(arena: &Arc<Arena>) -> Self {
         // The runs first: a run's records' blocks were published before it was sealed.
         let runs = arena.runs();
         let blocks = arena.blocks();
@@ -443,7 +443,7 @@ impl SlabView {
 
 enum ArenaViewSlabs {
     One(SlabView),
-    Many(Vec<SlabView, Global>),
+    Many(Vec<SlabView>),
 }
 
 /// What a snapshot sees of its shared slabs at the take, in creation order.
@@ -453,7 +453,7 @@ pub(super) struct ArenaView {
 
 impl ArenaView {
     pub(super) fn of_slabs(
-        slabs: &[Arc<Arena, Global>],
+        slabs: &[Arc<Arena>],
         alloc: Global,
     ) -> Result<Option<Self>, LentError> {
         let slabs = match slabs {

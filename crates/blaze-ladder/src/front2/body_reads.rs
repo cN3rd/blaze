@@ -142,7 +142,7 @@ pub(crate) struct ReadsDiff {
     pub(crate) first_only: u32,
     /// The checked body, by path, and each `second_only` row's item, by path (rule 19): filled
     /// where the store is at hand ([`check_body_asked`]), else empty.
-    pub(crate) shown: Vec<Box<str, Global>>,
+    pub(crate) shown: Vec<Box<str>>,
 }
 
 /// The most differing rows a [`ReadsDiff`] names.
@@ -457,7 +457,7 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
     asked: Option<&mut super::reads::Asked>,
-    root_keys: Option<&mut std::vec::Vec<u64, Global>>,
+    root_keys: Option<&mut std::vec::Vec<u64>>,
 ) -> Result<(tc::Checked<'static>, super::check::CallReport), CheckFail> {
     r.store.provisional_used.borrow_mut().clear();
     // Defer auto-trait goals on async futures whose superset interior fails, then decide them on

@@ -96,7 +96,7 @@ fn calls_left(view: View<'_>) -> usize {
     (0..view.len()).filter(|&at| view.op(at) == Op::Call).count()
 }
 
-fn returned(outcome: Outcome<alloc::alloc::Global>) -> Vec<Val, alloc::alloc::Global> {
+fn returned(outcome: Outcome<alloc::alloc::Global>) -> Vec<Val> {
     match outcome {
         Outcome::Returned(values) => values,
         other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {

@@ -217,7 +217,7 @@ pub(crate) struct JobTexts<'n> {
     pub(crate) envs: Option<&'n dyn EnvsByNeed<'n>>,
     /// Each checkout path asked (tree 0, after `/0/`), in the order first asked, with its text
     /// or `None` when there is no such file.
-    pub(crate) read: RefCell<std::vec::Vec<(&'n str, Option<&'n str>), Global>>,
+    pub(crate) read: RefCell<std::vec::Vec<(&'n str, Option<&'n str>)>>,
     /// Each checkout path [`SourceTexts::source`] answered `Unknown` (there, and not read as
     /// module text: not UTF-8, or the file system's error), with its cause, in the order asked.
     /// A read of the file all the same: the job's answer, a failure too, lists it as a read
@@ -228,10 +228,10 @@ pub(crate) struct JobTexts<'n> {
     /// `read` (a reader wants its bytes' digest, never its `Surface`: data_include.rs). Each
     /// with what the reader was handed ([`SourceTexts::read_data`]), `None` when it had nothing:
     /// the body digests it in the domain of the cell it reads (engine_bodies.rs `data_read`).
-    pub(crate) data: RefCell<std::vec::Vec<(&'n str, &'n str, Option<&'n [u8]>), Global>>,
+    pub(crate) data: RefCell<std::vec::Vec<(&'n str, &'n str, Option<&'n [u8]>)>>,
     /// Each include told to have left its own package inside the workspace (D111), in the order
     /// told: filed as warning findings at their calls (names/include_outside.rs).
-    pub(crate) left: RefCell<std::vec::Vec<crate::names::include_outside::Left<'n>, Global>>,
+    pub(crate) left: RefCell<std::vec::Vec<crate::names::include_outside::Left<'n>>>,
     /// The command's proc-macro runner (proc_runner.rs), lent read-only, or its maker by need
     /// ([`Procs`]). [`Procs::None`]: no runner, so a proc-macro crate gets no key and a
     /// proc-macro call is refused by name where lowered.

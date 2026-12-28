@@ -345,7 +345,7 @@ impl SourceSnapshot {
 // concurrent checkouts at the same path must match the exact edition-bound source digest.
 struct SourceBucket {
     bytes: usize,
-    entries: Vec<(ContentId, SourceSnapshot), std::alloc::Global>,
+    entries: Vec<(ContentId, SourceSnapshot)>,
 }
 
 const BUCKET_BYTES: usize = 1 << 20;

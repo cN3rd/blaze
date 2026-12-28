@@ -42,35 +42,35 @@ pub enum Why {
     /// (rule 19): its kind, its name as written and the body it is declared in (heads.rs
     /// `Store::named_local`), since its key names nothing a person can find. The construct
     /// first, so a census groups it with [`Why::Unsupported`]'s class.
-    UnsupportedIn(&'static str, Box<str, Global>, Range),
+    UnsupportedIn(&'static str, Box<str>, Range),
     /// The program is refused for what it says.
-    Program(Box<str, Global>, Range),
+    Program(Box<str>, Range),
     /// The names library could not resolve the path.
     Resolve(ResolveError, Range),
     /// A builtin type the names library resolved that the checker has no type for, by name
     /// (blaze's arbitrary-width integers, `i80`: blaze-typeck's `IntTy` has the standard
     /// widths only).
-    NoCheckerType(Box<str, Global>, Range),
+    NoCheckerType(Box<str>, Range),
     /// `T::X` (the Reference, "Paths in types": `<T as Tr>::X` for the one trait among `T`'s
     /// bounds, supertraits included, that declares `X`): no bound declares it (the language's
     /// "associated type not found").
-    AssocNotFound(Box<str, Global>, Range),
+    AssocNotFound(Box<str>, Range),
     /// `T::X` that more than one trait of `T`'s bounds declares (the language's ambiguity
     /// error), with those traits.
-    AssocAmbiguous(Box<str, Global>, Vec<LibKey, Global>, Range),
+    AssocAmbiguous(Box<str>, Vec<LibKey>, Range),
     /// `dyn A + B` with two non-auto traits (the Reference, "Trait object types": "There may
     /// not be more than one non-auto trait"): both.
     TwoPrincipals(LibKey, LibKey, Range),
     /// A macro call in type position that is not core's built-in `pattern_type!`, by its path
     /// as written (type macros are expanded by the item layer, not here).
-    TypeMacro(Box<str, Global>, Range),
+    TypeMacro(Box<str>, Range),
     /// `pattern_type!(T is PAT)` refused by the checker lane's reader or builder, or its base
     /// text refused by `blaze_zir::body::lower_type_text`: what was said.
-    PatternType(Box<str, Global>, Range),
+    PatternType(Box<str>, Range),
     /// A pattern type's range end or an array length that is a constant expression other than
     /// a literal (`HALF_USIZE`, `u32::MAX`, `N * 2`): its value needs the constant evaluator,
     /// which has no world over front2's type builder yet.
-    ConstPath(Box<str, Global>, Range),
+    ConstPath(Box<str>, Range),
     /// An array length that names the constant item `key` (`[u8; HELD]`): its value must be
     /// evaluated first ([`Heads::const_len`]); the driver that has the evaluator does so and
     /// tries the item again, as for [`Why::Need`].
@@ -85,7 +85,7 @@ pub enum Why {
 /// from a frozen head record (head_record.rs `K_ALIAS_REFUSED`, which holds the text only). Its
 /// `Debug` is that text, so a message naming the refusal reads alike either way.
 pub struct AliasGap {
-    pub text: Box<str, Global>,
+    pub text: Box<str>,
     /// The builder's own `Why`; `None` for a refusal filed from a record.
     pub why: Option<Why>,
 }
@@ -642,7 +642,7 @@ pub(super) const PRIMS: [(&str, PNode); 19] = [
 pub(crate) struct SmallPath<T: Copy, const N: usize = 8> {
     inline: [T; N],
     len: usize,
-    spill: Option<Vec<T, Global>>,
+    spill: Option<Vec<T>>,
 }
 
 impl<T: Copy, const N: usize> SmallPath<T, N> {

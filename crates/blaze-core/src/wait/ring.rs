@@ -232,8 +232,8 @@ struct WaitRing {
     arg: WaitArg,
     /// What a `waitid` writes of its child, and a sleep's absolute time: the kernel's until
     /// the request ends.
-    info: Box<siginfo_t, Global>,
-    sleep: Box<Timespec, Global>,
+    info: Box<siginfo_t>,
+    sleep: Box<Timespec>,
     /// A cancel or wake left a request unresolved. Drop the ring before reusing it.
     lost: bool,
     _rings: Map,

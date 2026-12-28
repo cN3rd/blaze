@@ -1002,7 +1002,7 @@ struct Inotify {
 pub(crate) struct Room {
     /// Each directory watched, by its watch, relative to the root ("" for the root), in
     /// `names`.
-    dirs: Map<i32, Span, FixedState, Global>,
+    dirs: Map<i32, Span, FixedState>,
     names: Strings,
     root: Vec<u8>,
     /// The watched directory. inotify watches an inode, not a name: once it is deleted or
@@ -1341,9 +1341,9 @@ mod tests {
             let mut rng =
                 <crate::sim::Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed);
             let mut strings = ok(Strings::new());
-            let mut ours: Map<u32, Span, FixedState, Global> =
+            let mut ours: Map<u32, Span, FixedState> =
                 Map::with_hasher_in(FixedState::default(), Global);
-            let mut theirs: Map<u32, String, FixedState, Global> =
+            let mut theirs: Map<u32, String, FixedState> =
                 Map::with_hasher_in(FixedState::default(), Global);
             for step in 0..4_000u32 {
                 let key = ok(u32::try_from(crate::sim::random::below(&mut rng, 64)));

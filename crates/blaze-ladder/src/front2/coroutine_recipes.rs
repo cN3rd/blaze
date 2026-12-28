@@ -64,7 +64,7 @@ pub(crate) fn recipes_of<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
 }
 
 /// `rows` sorted by (owner, ordinal) for [`find`].
-pub(crate) fn sort(rows: &mut Vec<RecipeRow, Global>) {
+pub(crate) fn sort(rows: &mut Vec<RecipeRow>) {
     rows.sort_unstable_by_key(|r| (r.0, r.1));
 }
 

@@ -2917,7 +2917,7 @@ mod dst_tests {
     struct SimBackend {
         bin_count: usize,
         /// Shared per-binary verified `(instance_key, content_key)` pairs persisted via `BZTV`.
-        verified: Vec<Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>>,
+        verified: Vec<Set<([u8; 32], [u8; 32]), FixedState>>,
         /// Shared per-binary warm symbol count populated across concurrent peers.
         warm_counts: Vec<usize>,
         /// Fault injection: trigger a typed `ParentError` on the next serve when set.
@@ -3134,7 +3134,7 @@ mod dst_tests {
         let mut listen_queue: Vec<bool> = { Vec::new() };
 
         // Oracle persisted BZTV set per binary (checked across simulated restarts).
-        let mut oracle_bztv: Vec<Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>> =
+        let mut oracle_bztv: Vec<Set<([u8; 32], [u8; 32]), FixedState>> =
             { Vec::with_capacity(BIN_COUNT) };
         for _ in 0..BIN_COUNT {
             oracle_bztv.push(Set::with_hasher_in(FixedState::default(), alloc));
@@ -3593,9 +3593,9 @@ mod dst_tests {
                     let today = *cert_today.bytes();
                     let stale = *cert_stale.bytes();
                     encode_verified(today, today, pairs.as_slice(), &[], &mut bytes);
-                    let mut reloaded_closed: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global> =
+                    let mut reloaded_closed: Set<([u8; 32], [u8; 32]), FixedState> =
                         Set::with_hasher_in(FixedState::default(), alloc);
-                    let mut reloaded_ws: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global> =
+                    let mut reloaded_ws: Set<([u8; 32], [u8; 32]), FixedState> =
                         Set::with_hasher_in(FixedState::default(), alloc);
                     match decode_verified_status(bytes.as_slice(), today, today, &mut reloaded_closed, &mut reloaded_ws) {
                         VerifiedDecode::Loaded(n, 0) if n == oset.len() => {
@@ -3609,9 +3609,9 @@ mod dst_tests {
                             return Err("BZTV round-trip failed under matching certificate");
                         }
                     }
-                    let mut stale_closed: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global> =
+                    let mut stale_closed: Set<([u8; 32], [u8; 32]), FixedState> =
                         Set::with_hasher_in(FixedState::default(), alloc);
-                    let mut stale_ws: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global> =
+                    let mut stale_ws: Set<([u8; 32], [u8; 32]), FixedState> =
                         Set::with_hasher_in(FixedState::default(), alloc);
                     if decode_verified_status(bytes.as_slice(), stale, stale, &mut stale_closed, &mut stale_ws)
                         != VerifiedDecode::StaleCertificate
@@ -3623,9 +3623,9 @@ mod dst_tests {
                     }
                     let truncated = bytes.len().saturating_sub(1);
                     bytes.truncate(truncated);
-                    let mut corrupt_closed: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global> =
+                    let mut corrupt_closed: Set<([u8; 32], [u8; 32]), FixedState> =
                         Set::with_hasher_in(FixedState::default(), alloc);
-                    let mut corrupt_ws: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global> =
+                    let mut corrupt_ws: Set<([u8; 32], [u8; 32]), FixedState> =
                         Set::with_hasher_in(FixedState::default(), alloc);
                     if decode_verified_status(bytes.as_slice(), today, today, &mut corrupt_closed, &mut corrupt_ws)
                         != VerifiedDecode::Corrupt

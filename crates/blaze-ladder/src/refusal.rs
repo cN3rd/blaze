@@ -52,7 +52,7 @@ pub struct Refusal {
     pub(crate) end: u32,
     pub(crate) secondary: Option<(u32, u32)>,
     pub(crate) construct: Option<&'static str>,
-    pub(crate) message: Box<str, Global>,
+    pub(crate) message: Box<str>,
 }
 
 /// The sentence a refused construct gets.

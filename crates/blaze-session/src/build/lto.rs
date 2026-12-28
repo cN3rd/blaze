@@ -663,9 +663,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
             // Run one worker inline on the calling thread so all `worker_count` cores saturate at
             // `t = 0` without waiting on deque stealing.
             let mut parts: Vec<
-                Result<Vec<(usize, T)>, &'static str>,
-                std::alloc::Global,
-            > = Vec::with_capacity(worker_count);
+                Result<Vec<(usize, T)>, &'static str>> = Vec::with_capacity(worker_count);
             parts.push(run_lto_par_map_worker(
                 next_ref,
                 single_prefix,
@@ -1459,9 +1457,7 @@ impl ExportLirBuilder for NoFallbackLirBuilder<'_> {
             (
                 blaze_ladder::run::make_one::BuiltLir<std::alloc::Global>,
                 Vec<(ItemKey, Vec<u8>)>,
-            ),
-            std::alloc::Global,
-        >,
+            )>,
         blaze_ladder::run::make_one::export_lto::ExportLtoError,
     > {
         let symbol = rows.first().map_or([0u8; 32], |&row| self.walk.symbol(row).0);

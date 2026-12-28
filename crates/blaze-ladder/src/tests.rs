@@ -13,7 +13,7 @@ const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", sh
 
 /// The refusals of the program of `files` (crate root `src/main.rs`): none when it builds, else
 /// its build's error as findings ([`crate::run::RunError::refusals`]).
-fn refusals(files: &[SourceFile<'_>]) -> Vec<Refusal, Global> {
+fn refusals(files: &[SourceFile<'_>]) -> Vec<Refusal> {
     match build_new(files, "src/main.rs", NEW, std::alloc::Global) {
         Ok(_) => Vec::new(),
         Err(error) => error.refusals(),

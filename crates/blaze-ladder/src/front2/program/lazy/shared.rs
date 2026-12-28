@@ -98,7 +98,7 @@ pub(crate) const SINGLEFLIGHT_LEASE: Duration = Duration::from_millis(250);
 
 /// Immutable shared byte buffer allocated in [`SharedAlloc`], returned from shard lookups with an
 /// O(1) atomic refcount increment so shard locks are dropped immediately.
-pub type SharedBytes = Arc<std::vec::Vec<u8>, std::alloc::Global>;
+pub type SharedBytes = Arc<std::vec::Vec<u8>>;
 
 /// Keep the CLI's backing-store representation at this boundary.
 pub(crate) fn shared_bytes(bytes: &[u8], alloc: std::alloc::Global) -> SharedBytes {
@@ -305,7 +305,7 @@ fn count_put(inserted: bool, puts: &AtomicU64) -> bool {
 }
 
 struct MapShard<K, V> {
-    map: RwLock<Map<K, V, FixedState, std::alloc::Global>>,
+    map: RwLock<Map<K, V, FixedState>>,
     count: AtomicUsize,
 }
 
@@ -441,7 +441,7 @@ struct InFlightEntry {
 }
 
 struct SingleflightShard<K> {
-    state: Mutex<Map<K, InFlightEntry, FixedState, std::alloc::Global>>,
+    state: Mutex<Map<K, InFlightEntry, FixedState>>,
     active: AtomicUsize,
     waiters: AtomicUsize,
     sig: Condvar,
@@ -748,7 +748,7 @@ pub(super) struct SharedMemberRow {
 /// Immutable per-crate member index shared via `Arc` across all workers and worker epochs,
 /// eliminating 128× redundant crate-wide `each_item` / `each_member_matching` scans.
 pub(super) struct SharedMemberIndex {
-    rows: Map<ItemKey, Option<SharedMemberRow>, FixedState, std::alloc::Global>,
+    rows: Map<ItemKey, Option<SharedMemberRow>, FixedState>,
     names: OwnString,
     pub(crate) containers: u32,
 }

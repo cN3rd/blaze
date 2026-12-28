@@ -116,7 +116,7 @@ fn match_on_deref_with_ref_binding() {
     let e_ty = PNode::Adt(ItemKey(40), List::EMPTY);
 
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
     // let e = A(G { x: 4 }); let r = &e;
     let e = b.bind("e");
     let g4 = g_lit(&mut b, 4);

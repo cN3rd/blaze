@@ -554,7 +554,7 @@ pub enum Failure {
     /// that reads it), which the front end must refuse by name. For makers demanded of a unit
     /// not asked: `items` are the maker demanded and the demanded maker that waits on it,
     /// itself waiting (through others, or at once) on the first.
-    MadeCycle { unit: u32, items: Vec<StableId, Global> },
+    MadeCycle { unit: u32, items: Vec<StableId> },
     /// The record of item `item` of unit `unit` ([`SURFACE_ITEM`] for its surface) holds fact
     /// `id`, of kind byte `kind` (a [`record::FactKind`]'s, or none), which it may not make: a
     /// body a fact that is no made fact of its own unit, a surface a made fact. No table would

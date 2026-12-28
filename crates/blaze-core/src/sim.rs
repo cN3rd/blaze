@@ -752,7 +752,7 @@ pub struct Sim {
     /// The generator boots are drawn from: the seed's own, apart from `rng`, so that drawing a
     /// boot moves no other draw of a seed's run.
     boots: Rng,
-    files: Map<FileName, SimFile, FixedState, Global>,
+    files: Map<FileName, SimFile, FixedState>,
     /// The changes of names no sync of their directory has covered, oldest first: a crash may
     /// undo any of them, with every later one that shares a name ([`Sim::crash`]). A name is
     /// durable only once its directory is synced; a file's sync makes its bytes durable,
@@ -767,7 +767,7 @@ pub struct Sim {
     above: Vec<SimAbove>,
     /// Whose a file or directory is and who else can write it, where a test said it is not
     /// the user's alone ([`Sim::set_access`]).
-    access: Map<FileName, Access, FixedState, Global>,
+    access: Map<FileName, Access, FixedState>,
     /// Effects in flight by the tick of the virtual clock they are ready at. The clock ends
     /// some 584 years in ([`wheel::ticks`]): one due later is due at its end.
     pending: Wheel<Pending>,
@@ -785,7 +785,7 @@ pub struct Sim {
     told: Vec<Told>,
     /// What a poll left in `told`, swapped with it: both keep their room.
     later: Vec<Told>,
-    programs: Map<PathBuf, Program, FixedState, Global>,
+    programs: Map<PathBuf, Program, FixedState>,
     listens: Tagged<Address>,
     ends: Ends,
     /// Receives waiting for bytes or a hang-up.
@@ -832,12 +832,12 @@ pub struct Sim {
     room: Option<(FileName, u64)>,
     /// Who holds each file's lock ([`Effect::Lock`]), by the tag that took it, in the order
     /// taken; a file no one holds has no entry.
-    locks: Map<FileName, Vec<(Tag, LockMode)>, FixedState, Global>,
+    locks: Map<FileName, Vec<(Tag, LockMode)>, FixedState>,
     /// Locks held of files removed or replaced since: still held, so an unlock lets them go,
     /// but of a file no name leads to, so they exclude no one.
     unlinked: Vec<Tag>,
     /// The locks another process holds ([`Sim::hold_lock`]).
-    outside: Map<FileName, LockMode, FixedState, Global>,
+    outside: Map<FileName, LockMode, FixedState>,
     /// The tags of each [`Effect::Pressure`] in flight, in the order asked: each is told of
     /// the memory pressure a test makes ([`Sim::press`]).
     pressures: Vec<Tag>,
@@ -914,7 +914,7 @@ pub(crate) type Drawn = std::sync::Arc<parking_lot::Mutex<Option<Vec<u8>>>>;
 
 /// The file `name` of the simulated disk, made empty if it is not there.
 fn file_mut<'a>(
-    files: &'a mut Map<FileName, SimFile, FixedState, Global>,
+    files: &'a mut Map<FileName, SimFile, FixedState>,
     name: &FileName,
 ) -> &'a mut SimFile {
     files.entry(name.clone()).or_default()
@@ -5982,7 +5982,7 @@ mod tests {
                 options: crate::sockopt::Tcp::DEFAULT,
                 tag: Tag(1),
             }]);
-            let mut model: Map<usize, Old, FixedState, Global> =
+            let mut model: Map<usize, Old, FixedState> =
                 Map::with_hasher_in(FixedState::default(), Global);
             let mut conns: Vec<Conn> = Vec::new();
             let mut rng =

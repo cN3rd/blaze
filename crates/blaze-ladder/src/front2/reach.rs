@@ -112,7 +112,7 @@ pub(crate) fn key_crate(r: &Records<'_, '_>, k: ItemKey) -> Option<usize> {
 }
 
 /// The fns of `fns` by crate (`usize::MAX`: no crate known), most first, then by crate.
-pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(usize, usize), Global> {
+pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(usize, usize)> {
     let _alloc = std::alloc::Global;
     let mut crates = {
         let mut crates = CapVec::with_capacity(fns.len());
@@ -120,7 +120,7 @@ pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(
         crates
     };
     crates.sort_unstable();
-    let mut out: Vec<(usize, usize), Global> = Vec::new();
+    let mut out: Vec<(usize, usize)> = Vec::new();
     for &c in crates.iter() {
         match out.last_mut() {
             Some((last, n)) if *last == c => *n += 1,
@@ -206,13 +206,13 @@ pub enum Reached {
 
 /// The walk's outcome: every fn reached, in the order first reached.
 pub struct Census<'n> {
-    pub fns: Vec<(ItemKey, Reached), Global>,
+    pub fns: Vec<(ItemKey, Reached)>,
     /// Each [`Reached::Checked`] fn's lowering and checked body, in the order checked: what a
     /// program's table is made of, so no body is lowered or checked twice (rule 77).
-    pub(crate) bodies: Vec<(Body<'n>, Checked<'static>), Global>,
+    pub(crate) bodies: Vec<(Body<'n>, Checked<'static>)>,
     /// The state recipe of every async block of each checked body (coroutine_recipes.rs), made
     /// with its check from the same lowering and record (rule 77).
-    pub(crate) recipes: Vec<super::coroutine_recipes::RecipeRow, Global>,
+    pub(crate) recipes: Vec<super::coroutine_recipes::RecipeRow>,
     /// Whether the cap ([`Census::cap`]) stopped the walk.
     pub(crate) capped: bool,
     /// The fns still waiting in the work list when the cap stopped it (0 when it ended).
@@ -224,7 +224,7 @@ pub struct Census<'n> {
     pub(crate) items: usize,
     pub(crate) forced: bool,
     /// When capped: the next [`MOST_WAITING`] fns the walk would have read, the next first.
-    pub(crate) waiting: Vec<ItemKey, Global>,
+    pub(crate) waiting: Vec<ItemKey>,
     /// The calls of bodies that did not check which only their types could name (a method
     /// call, a path through a type, a trait's fn, a qualified path): not followed.
     pub(crate) not_followed: usize,
@@ -233,11 +233,11 @@ pub struct Census<'n> {
     /// `Drop::drop`, an overloaded index, a held future's `poll`) is queued from [`AMBIENT`],
     /// and an impl fn an instance resolves to from the trait's fn decided at the call. What a
     /// test's static reach is read from (program/suite.rs `Suite::reach_of`, test.md piece 13).
-    pub edges: Vec<(ItemKey, ItemKey), Global>,
+    pub edges: Vec<(ItemKey, ItemKey)>,
     /// The `(trait fn, self shape)` pairs the instance questions asked, sorted
     /// (reach/instances.rs): exactly the pairs the walk met, never every trait fn times every
     /// shape.
-    pub instance_pairs: Vec<(ItemKey, tc::Shape), Global>,
+    pub instance_pairs: Vec<(ItemKey, tc::Shape)>,
 }
 
 /// The source of every edge the walk takes for the builder's own account (no body names the
@@ -253,7 +253,7 @@ pub(crate) struct Start<'a, 'c, 'n, 's> {
 }
 
 /// Files each fn queued, and each outcome filed, since `from` was read as an edge from it.
-fn note_edges(edges: &mut Vec<(ItemKey, ItemKey), Global>, from: ItemKey, queued: &[(ItemKey, Option<Reached>)], filed: &[(ItemKey, Reached)]) {
+fn note_edges(edges: &mut Vec<(ItemKey, ItemKey)>, from: ItemKey, queued: &[(ItemKey, Option<Reached>)], filed: &[(ItemKey, Reached)]) {
     for &(to, _) in queued {
         if to != from {
             edges.push((from, to));
@@ -282,7 +282,7 @@ pub enum First<'a, 'c, 'n> {
 /// without the body's types); each call only its types could name (a method call, a path
 /// through a type or a qualified path, a trait's fn, which needs `Self`) is counted in
 /// `not_followed`. The records a path's resolution needs are made as the checker makes them.
-fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>, queue: &mut Vec<(ItemKey, Option<Reached>), Global>, not_followed: &mut usize) {
+fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>, queue: &mut Vec<(ItemKey, Option<Reached>)>, not_followed: &mut usize) {
     // Names only: the body's expressions, paths and segments, never a type (the records are
     // made between rounds, so no view of `r.store.tys` is held across them). A type read
     // through this view would be refused as past an empty table, never answered wrong.
@@ -539,7 +539,7 @@ fn diags_failed(r: &Records<'_, '_>, k: ItemKey, e: &CheckFail) -> Reached {
 /// Queues what each call in `c` (checked as `owner`, written at `scope`) runs: a body to walk,
 /// or an outcome decided at the site (a ctor; a trait method on a parameter or on `dyn`; a
 /// failed selection, kept under the callee's key).
-fn queue_targets(r: &mut Records<'_, '_>, scope: &BodyScope<'_>, owner: ItemKey, c: &mut Checked<'_>, queue: &mut Vec<(ItemKey, Option<Reached>), Global>) {
+fn queue_targets(r: &mut Records<'_, '_>, scope: &BodyScope<'_>, owner: ItemKey, c: &mut Checked<'_>, queue: &mut Vec<(ItemKey, Option<Reached>)>) {
     for i in 0..c.callees.len() {
         let Some((&item, &args)) = c.callees.column::<1>().get(i).zip(c.callees.column::<2>().get(i)) else {
             queue.push((owner, Some(Reached::Failed {
@@ -584,7 +584,7 @@ pub fn reach<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, owner: ItemKey, f
 /// reached what. `also` are roots with no body read here (a test's `Termination::report` fn,
 /// test_entry.rs), walked like any queued fn. `within` limits the crates walked (a fn of
 /// another is filed as [`OUTSIDE`], from its head only) and may set the cap.
-pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, starts: Vec<Start<'_, '_, '_, '_>, Global>, also: &[ItemKey], within: Within<'_>) -> Census<'n> {
+pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, starts: Vec<Start<'_, '_, '_, '_>>, also: &[ItemKey], within: Within<'_>) -> Census<'n> {
     let items = items_held(r.names);
     let cap = within.most_fns.unwrap_or_else(|| cap_of(items));
     let alloc = std::alloc::Global;
@@ -593,7 +593,7 @@ pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, starts
     for s in starts.iter() {
         seen.insert(s.owner);
     }
-    let mut queue: Vec<(ItemKey, Option<Reached>), Global> = Vec::new();
+    let mut queue: Vec<(ItemKey, Option<Reached>)> = Vec::new();
     let mut instances = Instances::default();
     let mut census = Census { fns: Vec::new(), bodies: Vec::new(), recipes: Vec::new(), capped: false, queued: 0, cap, items, forced: within.most_fns.is_some(), waiting: Vec::new(), not_followed: 0, edges: Vec::new(), instance_pairs: Vec::new() };
     for l in FnLang::ALL {

@@ -771,12 +771,12 @@ pub struct LazyProgram<'n, S: NamesSource<'n> = &'n Names<'n>> {
     /// The object table of each `dyn` principal a checked body's types name, and of every
     /// supertrait under it, made once per trait: the seam's `object_trait` (fill.rs
     /// `body_objects`).
-    objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, std::alloc::Global>,
+    objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState>,
     /// Each async block's state recipe, made with its owner body's check (front2
     /// coroutine_recipes.rs `recipes_of`, as `Front2Program` makes them), sorted by (owner,
     /// ordinal): the seam's `coroutine_recipe`. Kept past `done` (a later instance's state of the
     /// same block is laid from it); a few words a block.
-    recipes: Vec<crate::front2::coroutine_recipes::RecipeRow, Global>,
+    recipes: Vec<crate::front2::coroutine_recipes::RecipeRow>,
     /// Where the process starts (front2 start.rs `Entry2`), decided by [`LazyProgram::decide_start`]
     /// (program.rs `start_of`, the one start rule): the seam's `rust_start`. `None` until then.
     start: Option<crate::front2::start::Entry2>,
@@ -786,10 +786,10 @@ pub struct LazyProgram<'n, S: NamesSource<'n> = &'n Names<'n>> {
     entry_key: Option<ItemKey>,
     projection_why: RefCell<Option<Box<str>>>,
     /// What the instance questions' worlds asked and found unmade (the seam's `make_asked`).
-    asked: RefCell<Vec<crate::front2::world_items::Fill, Global>>,
+    asked: RefCell<Vec<crate::front2::world_items::Fill>>,
     /// What the instance questions' worlds could not answer and no fill makes (a refused
     /// candidate impl, by name): `make_asked`'s refusal when no fill is left (rule 19).
-    asked_gaps: RefCell<Vec<crate::front2::world_items::Gap, Global>>,
+    asked_gaps: RefCell<Vec<crate::front2::world_items::Gap>>,
     /// Each crate's `#[define_opaque]` definers, read once per crate (tait.rs `Definers`).
     definers: crate::front2::tait::Definers,
     /// Each internal-symbol declaration bound to its definition once (front_end.rs
@@ -810,23 +810,23 @@ pub struct LazyProgram<'n, S: NamesSource<'n> = &'n Names<'n>> {
     /// Each crate's members keyed as their containers' heads key them, made the first time a
     /// key of the crate is asked that the key map and targeted container probes do not know
     /// (lazy/locate.rs).
-    member_rows: RefCell<Map<usize, locate::MemberIndex<'n>, foldhash::fast::FixedState, std::alloc::Global>>,
+    member_rows: RefCell<Map<usize, locate::MemberIndex<'n>, foldhash::fast::FixedState>>,
     /// Retain the immutable complete index after the first shared lookup. Subsequent
     /// member resolutions need no shard lock, even after shared cache saturation.
-    shared_members: RefCell<Map<usize, locate::SharedIndex, foldhash::fast::FixedState, std::alloc::Global>>,
+    shared_members: RefCell<Map<usize, locate::SharedIndex, foldhash::fast::FixedState>>,
     opaque_owners: opaque::Owners,
     /// Inactive inference caches. The current crate's cache lives in Store so
     /// check::RoundCx can replay reads and roll back incomplete rounds.
-    facts_by_crate: Map<usize, tc::infer::FactCache, foldhash::fast::FixedState, std::alloc::Global>,
+    facts_by_crate: Map<usize, tc::infer::FactCache, foldhash::fast::FixedState>,
     free_live: CapVec<u32>,
     /// Per-crate targeted member index over `#[lang]` containers alone, built lazily before
     /// falling back to a full crate-wide `member_rows` scan so `core`/`std` lang trait methods
     /// (e.g. `PartialEq::eq` in `assert_eq!`) resolve in O(lang items) with zero `each_item` scan.
-    lang_member_rows: RefCell<Map<usize, locate::MemberIndex<'n>, foldhash::fast::FixedState, std::alloc::Global>>,
+    lang_member_rows: RefCell<Map<usize, locate::MemberIndex<'n>, foldhash::fast::FixedState>>,
     /// Per-crate cache of body-local item derivation chains built once on the first unhinted
     /// `locate_local` miss in a crate (lazy/locate.rs), turning repeated O(crate_fns) lex-scans
     /// into O(1) lookups.
-    local_rows: Map<usize, locate::LocalIndex<'n>, foldhash::fast::FixedState, std::alloc::Global>,
+    local_rows: Map<usize, locate::LocalIndex<'n>, foldhash::fast::FixedState>,
     /// Monomorphized specializations of generic `inline for` functions (`FrontEnd::specialized_row`,
     /// `FrontEnd::specialize_inline_for`), created on demand per `(orig, concrete_args)`.
     inline_for_specs: CapVec<crate::front2::inline_for::SpecRow>,

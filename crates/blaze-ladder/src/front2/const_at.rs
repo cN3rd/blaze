@@ -133,7 +133,7 @@ pub(crate) struct Needs {
     args: Vec<PTy>,
     /// Hash index from `(ConstNeed, &[PTy])` digest to the head row index in `rows`, paired with
     /// `next` for collision chaining (`u32::MAX` terminates a chain), giving O(1) dedup in `push`.
-    by_hash: Map<u64, u32, FixedState, std::alloc::Global>,
+    by_hash: Map<u64, u32, FixedState>,
     next: Vec<u32>,
 }
 
@@ -335,7 +335,7 @@ pub(crate) fn plain_needs_of(done: &Checked<'_>, out: &mut Needs) -> Result<(), 
 /// table, interned: equal types have one id): filled by [`pull`] before each instance's walk,
 /// read by the builder's `Adts` during it.
 pub(crate) struct ConstTable {
-    rows: Map<ConstNeed, Vec<(Vec<PTy>, DataRecord<Global>)>, FixedState, std::alloc::Global>,
+    rows: Map<ConstNeed, Vec<(Vec<PTy>, DataRecord<Global>)>, FixedState>,
     alloc: std::alloc::Global,
 }
 
@@ -476,7 +476,7 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
     if args.is_empty() {
         return into.intern_list(&[]).map_err(|_| CopyFail::Full);
     }
-    let mut mapped: Map<PTy, PTy, FixedState, std::alloc::Global> =
+    let mut mapped: Map<PTy, PTy, FixedState> =
         Map::with_capacity_and_hasher_in(args.len(), FixedState::default(), scratch);
     let mut stack: Vec<PTy> = Vec::with_capacity(args.len());
     let mut order: Vec<PTy> = Vec::with_capacity(args.len());
@@ -510,7 +510,7 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
                 into.register_record_schema(s, names).map_err(|_| CopyFail::Full)?;
             }
         }
-        let map_list = |l: List, list: &mut Vec<PTy>, mapped: &Map<PTy, PTy, FixedState, std::alloc::Global>, into: &mut PortableTys<'_>| -> Result<List, CopyFail> {
+        let map_list = |l: List, list: &mut Vec<PTy>, mapped: &Map<PTy, PTy, FixedState>, into: &mut PortableTys<'_>| -> Result<List, CopyFail> {
             list.clear();
             for t in from.list(l).map_err(|_| CopyFail::Malformed)? {
                 let id = mapped.get(t).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)?;
@@ -518,7 +518,7 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
             }
             into.intern_list(list).map_err(|_| CopyFail::Full)
         };
-        let m = |t: PTy, mapped: &Map<PTy, PTy, FixedState, std::alloc::Global>| {
+        let m = |t: PTy, mapped: &Map<PTy, PTy, FixedState>| {
             mapped.get(&t).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)
         };
         if let PNode::Record(s, l) = raw_node {

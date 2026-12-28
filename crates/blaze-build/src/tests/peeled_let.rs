@@ -49,7 +49,7 @@ fn let_struct_and_tuple_patterns_over_a_reference() {
     w.func(1, "main", &[], U32);
     w.strukt(9, "S", &[("a", U32), ("b", U32)]);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
 
     // let s = S { a: 3, b: 4 };
     let s = b.bind("s");
@@ -181,7 +181,7 @@ fn let_ref_bind_over_reference_param_local_double_ref_and_explicit_ref_pat() {
     // fn main() -> u32
     let mut b = BodyBuf::new();
     b.edition = Edition::E2021;
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
 
     // let s = S { a: 1, b: 2 };
     let s = b.bind("s");
@@ -266,7 +266,7 @@ fn let_ref_mut_bind_over_mut_reference_place() {
     w.strukt(9, "S", &[("a", U32), ("b", U32)]);
     let mut b = BodyBuf::new();
     b.edition = Edition::E2021;
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
 
     // let mut s = S { a: 3, b: 4 };
     let s = b.bind("s");
@@ -332,7 +332,7 @@ fn let_nested_tuple_struct_peeled_refs_and_at_subpattern() {
     w.strukt(9, "S", &[("a", U32), ("b", U32)]);
     let mut b = BodyBuf::new();
     b.edition = Edition::E2021;
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
 
     // let s = S { a: 2, b: 3 };
     let s = b.bind("s");

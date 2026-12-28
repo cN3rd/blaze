@@ -175,7 +175,7 @@ pub(crate) fn crates_of<A: core::alloc::Allocator>(
 
 /// Every crate of `list` by its key's prefix, sorted. [`RequestTable::mount`]
 /// fills the closed crates' names keys once it knows which units are immutable.
-pub(crate) fn crates_unasked(list: &CrateList<'_>) -> std::vec::Vec<CrateAt, Global> {
+pub(crate) fn crates_unasked(list: &CrateList<'_>) -> std::vec::Vec<CrateAt> {
     let mut crates = std::vec::Vec::with_capacity(CrateGraph::len(list));
     each_crate_by(list, &|_: Name| None::<Key>, &mut |one| crates.push(one));
     close(list, &mut crates);
@@ -924,7 +924,7 @@ pub(crate) struct RequestTable<'p> {
     /// Each head task's entry: built, or found on its first ask (rule 78).
     heads: HeadEntries<'p>,
     /// The request's crates (as [`crates_of`] lists them; [`crates_unasked`] on the ready driver).
-    crates: std::vec::Vec<CrateAt, Global>,
+    crates: std::vec::Vec<CrateAt>,
     /// Where a crate's names record key is read: [`CrateNames`] (rule 78's seam).
     names: CrateNames<'p>,
     tool: Tool,
@@ -973,7 +973,7 @@ impl<'p> RequestTable<'p> {
     pub(crate) fn paged<'m, D: Driver, S: Sharing>(
         store: &mut CommandStore<'m, '_, D, S>,
         heads: PagedHeads<'p>,
-        (crates, names): (std::vec::Vec<CrateAt, Global>, crate::engine_names::NamesKeys<'p>),
+        (crates, names): (std::vec::Vec<CrateAt>, crate::engine_names::NamesKeys<'p>),
         root: &str,
         tool: Tool,
         heap: std::alloc::Global,
@@ -1003,7 +1003,7 @@ impl<'p> RequestTable<'p> {
         planned: &[Planned],
         view: View<'_, blaze_engine::Answer<'_>>,
         records: &crate::engine_check::RecordKeys<'_>,
-        crates: std::vec::Vec<CrateAt, Global>,
+        crates: std::vec::Vec<CrateAt>,
         root: &str,
         tool: Tool,
         heap: std::alloc::Global,
@@ -1040,7 +1040,7 @@ impl<'p> RequestTable<'p> {
     fn of<'m, D: Driver, S: Sharing>(
         store: &mut CommandStore<'m, '_, D, S>,
         heads: HeadEntries<'p>,
-        (crates, names): (std::vec::Vec<CrateAt, Global>, CrateNames<'p>),
+        (crates, names): (std::vec::Vec<CrateAt>, CrateNames<'p>),
         root: &str,
         tool: Tool,
         heap: std::alloc::Global,
@@ -1691,7 +1691,7 @@ pub(crate) struct StretchHeads<'t, 's: 'n, 'n> {
     owners: RefCell<Owners<'s>>,
     /// Stretch-local memo of resolved cells in `g` (0 bytes in stretch `frame`, dropped with the
     /// stretch, capped at [`MOST_CELLS`] per rule 18).
-    memo: RefCell<hashbrown::HashMap<[u8; WANT_BYTES], CachedKnown<'t>, foldhash::fast::FixedState, std::alloc::Global>>,
+    memo: RefCell<hashbrown::HashMap<[u8; WANT_BYTES], CachedKnown<'t>, foldhash::fast::FixedState>>,
     g: std::alloc::Global,
 }
 

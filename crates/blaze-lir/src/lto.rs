@@ -1872,7 +1872,7 @@ struct ParDagBodies<'a> {
     node_scc: &'a [u32],
     base_bodies: &'a [ModuleBody<alloc::alloc::Global>],
     completed: &'a dyn DagOutputs<DagTaskResult>,
-    id_to_index: &'a Map<BodyId, usize, FixedState, alloc::alloc::Global>,
+    id_to_index: &'a Map<BodyId, usize, FixedState>,
     external: &'a (dyn Bodies + Sync),
 }
 
@@ -1955,7 +1955,7 @@ struct ParDagSummaries<'a> {
     node_scc: &'a [u32],
     phase1_summaries: &'a [FnSummary],
     completed: &'a dyn DagOutputs<DagTaskResult>,
-    id_to_index: &'a Map<BodyId, usize, FixedState, alloc::alloc::Global>,
+    id_to_index: &'a Map<BodyId, usize, FixedState>,
 }
 
 impl SummaryLookup for ParDagSummaries<'_> {
@@ -2359,7 +2359,7 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
                     completed,
                     id_to_index: id_to_index_ref,
                 };
-                let mut local_sums: Map<BodyId, FnSummary, FixedState, alloc::alloc::Global> =
+                let mut local_sums: Map<BodyId, FnSummary, FixedState> =
                     Map::with_hasher_in(FixedState::default(), scratch);
                 let inlined = inline_guided_with_base_cache(
                     phase1_view,

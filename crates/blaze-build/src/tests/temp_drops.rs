@@ -79,7 +79,7 @@ fn a_match_temporary_inside_an_expression_drops_at_the_statements_end() {
 
 /// `fn main() { let <pat> = A(G{1}, G{2}) else { let z = G{8}; return }; let k = G{9}; }`,
 /// the order of the drops.
-fn let_else_drops(matched: bool) -> Vec<i32, Global> {
+fn let_else_drops(matched: bool) -> Vec<i32> {
     let mut w = TestWorld::new();
     let (g, n, e) = match_world(&mut w);
     let mut b = BodyBuf::new();

@@ -3425,7 +3425,7 @@ use hashbrown::HashSet as Set;
     const TINY_CAP: u64 = 32 << 10;
     const TINY_TIERS: Tiers = Tiers::capped(TINY_FLOOR, TINY_CAP, TierPlant::None);
 
-    fn local_ids(rows: &[super::format::Segment]) -> Set<u64, BuildKeyHasher, Global> {
+    fn local_ids(rows: &[super::format::Segment]) -> Set<u64, BuildKeyHasher> {
         let mut ids = Set::with_capacity_and_hasher_in(rows.len(), BuildKeyHasher::default(), Global);
         ids.extend(rows.iter().filter(|row| row.local).map(|row| row.id));
         ids
@@ -3434,7 +3434,7 @@ use hashbrown::HashSet as Set;
     // If the output reused a candidate id, bound the slice by the largest open tier.
     fn max_input_tier(
         before: &[(u64, u64, bool)],
-        after: &Set<u64, BuildKeyHasher, Global>,
+        after: &Set<u64, BuildKeyHasher>,
     ) -> usize {
         let mut removed = None;
         let mut open = 0;

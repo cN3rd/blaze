@@ -198,7 +198,7 @@ pub(crate) fn defining_fn<'n, S: NamesSource<'n>>(definers: &Definers, names: S,
 /// [`defining_fn`] asks about one of the crate's aliases (or why the crate could not be read).
 /// One per command, held by the program (program.rs `Front2Program`, lazy `LazyProgram`).
 pub(crate) struct Definers {
-    crates: core::cell::RefCell<Vec<(usize, Result<Vec<(LibKey, LibKey)>, DefinerMiss>), std::alloc::Global>>,
+    crates: core::cell::RefCell<Vec<(usize, Result<Vec<(LibKey, LibKey)>, DefinerMiss>)>>,
     alloc: std::alloc::Global,
 }
 

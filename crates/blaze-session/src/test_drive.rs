@@ -2330,7 +2330,7 @@ fn entry_roots<'a>(harness: bool, names: NamesRecords<'_>, test: LibKey, exports
 /// test and avoiding a per-test `Frame::new` allocation in `EntryCheck`. Borrowed strictly
 /// synchronously, never across `.await` (rule 27).
 pub(crate) struct RootsCache<T = Roots> {
-    rows: hashbrown::HashMap<u32, T, foldhash::fast::FixedState, std::alloc::Global>,
+    rows: hashbrown::HashMap<u32, T, foldhash::fast::FixedState>,
 }
 
 impl<'a, T> RootsCache<T> {

@@ -124,7 +124,7 @@ pub(crate) enum Resolution {
         d189: Option<crate::engine_names::D189Sidecar>,
     },
     /// It needs these crates' records first.
-    Need(std::vec::Vec<CrateItemKey, Global>),
+    Need(std::vec::Vec<CrateItemKey>),
     /// A planned source changed before the worker read it. Publish no answer.
     Stale(String),
     /// Its solve panicked (its message went to the error stream): it fails alone (rule 20) as
@@ -685,7 +685,7 @@ fn resolve_single_pass(
     };
     // The drive names a module file by its slot (`x.rs` for `x/mod.rs` too, sweep.rs): a
     // read of either place is a read of the slot's `Surface`.
-    let (mut read, mut lacked): (std::vec::Vec<String, Global>, std::vec::Vec<String, Global>) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let (mut read, mut lacked): (std::vec::Vec<String>, std::vec::Vec<String>) = (std::vec::Vec::new(), std::vec::Vec::new());
     for (path, text) in texts.read.into_inner() {
         match text {
             Some(_) => read.push(String::from(path)),
@@ -711,7 +711,7 @@ fn resolve_single_pass(
     absent.retain(|path| files.binary_search(path).is_err());
     // Each file read as data, with the slot of the file whose call read it: that file's
     // outline lists it as a data part, so it is the home its want names.
-    let mut data: std::vec::Vec<(String, String), Global> =
+    let mut data: std::vec::Vec<(String, String)> =
         texts.data.into_inner().into_iter().map(|(path, from, _)| (String::from(path), slot_of(String::from(from), looked))).collect();
     data.sort_unstable();
     data.dedup();

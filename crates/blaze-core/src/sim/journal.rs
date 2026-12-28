@@ -70,7 +70,7 @@ pub(super) struct Disk {
     wall_ns: u64,
     next_ino: u64,
     /// Every file and directory there, by name.
-    inodes: Map<FileName, Inode, FixedState, Global>,
+    inodes: Map<FileName, Inode, FixedState>,
     /// The journal's ID, the sequence number of its oldest entry kept, and its entries.
     id: u64,
     first: u64,
@@ -86,7 +86,7 @@ pub(super) struct Disk {
 /// directory is.
 #[derive(Clone, Copy)]
 pub(super) struct Tree<'a> {
-    pub(super) files: &'a Map<FileName, SimFile, FixedState, Global>,
+    pub(super) files: &'a Map<FileName, SimFile, FixedState>,
     /// Sorted.
     pub(super) dirs: &'a [FileName],
 }
@@ -349,7 +349,7 @@ impl Disk {
         }
         // Each entry directly in `dir`, once: a file's or a directory's own name, or the first
         // part of a deeper one (a directory).
-        let mut firsts: Vec<&str, Global> = Vec::new();
+        let mut firsts: Vec<&str> = Vec::new();
         let under = tree.files.keys().chain(tree.dirs.iter());
         for it in under.filter(|it| Some(*it) != dir.name() && dir.holds(it)) {
             let rest = it

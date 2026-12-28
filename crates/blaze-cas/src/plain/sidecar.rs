@@ -501,7 +501,7 @@ struct MappedRecords {
     corrupt_slots: SegQueue<(usize, ContentId)>,
 }
 
-pub(crate) struct SidecarMapped(Arc<MappedRecords, Global>);
+pub(crate) struct SidecarMapped(Arc<MappedRecords>);
 
 const _: fn() = || {
     fn send_sync<T: Send + Sync>() {}
@@ -521,7 +521,7 @@ impl SidecarOwned {
 
 pub(crate) enum SnapshotSidecar {
     Mapped(SidecarRef),
-    Owned(Arc<SidecarOwned, Global>),
+    Owned(Arc<SidecarOwned>),
 }
 
 impl SnapshotSidecar {
@@ -624,7 +624,7 @@ pub(super) fn probe_segment(accel: Option<SealedAccel<'_>>, run: &[u8], key: &Ke
     }
 }
 
-type DigestMap<T> = Map<[u8; 32], T, BuildKeyHasher, Global>;
+type DigestMap<T> = Map<[u8; 32], T, BuildKeyHasher>;
 
 fn digest_map<T>() -> DigestMap<T> {
     Map::with_hasher_in(BuildKeyHasher::default(), SIDECAR_ALLOC)
@@ -784,7 +784,7 @@ impl Coverage {
 // Most keys have one owner. Avoid a heap allocation per leaf in that case.
 enum Witnesses {
     One(ContentId),
-    Shared { roots: std::vec::Vec<ContentId, Global>, positions: DigestMap<usize> },
+    Shared { roots: std::vec::Vec<ContentId>, positions: DigestMap<usize> },
 }
 
 impl Witnesses {

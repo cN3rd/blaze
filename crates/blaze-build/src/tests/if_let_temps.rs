@@ -72,7 +72,7 @@ fn a_bind(b: &mut BodyBuf, name: &str) -> PatId {
 /// `P(_)` the branch is taken: `t` (7) at its block's end, then `s` at main's end drops its
 /// `P(G5)`: [7, 5]. With `Q` not taken: only `s`: [5]. A place taken for a temporary shows 5
 /// twice or 5 before 7.
-fn place_scrutinee(taken: bool) -> Vec<i32, Global> {
+fn place_scrutinee(taken: bool) -> Vec<i32> {
     let mut w = TestWorld::new();
     let (g, n, _) = match_world(&mut w);
     w.strukt(120, "S", &[("failed", n), ("len", U32)]);
@@ -138,7 +138,7 @@ fn an_if_let_on_a_field_behind_a_pointer_is_tested_in_place_and_drops_nothing() 
 ///   again); then `k` (9): [7, 1, 2, 9].
 /// - not taken: `B(G3)` drops before `else` (3), then `u` (8), then `k`: [3, 8, 9]. (The 2021
 ///   rule would give [8, 3, 9]; these bodies are 2024.)
-fn if_let_value(taken: bool) -> Vec<i32, Global> {
+fn if_let_value(taken: bool) -> Vec<i32> {
     let mut w = TestWorld::new();
     let (g, n, e) = match_world(&mut w);
     let mut b = BodyBuf::new();
@@ -181,7 +181,7 @@ fn an_if_let_temporary_drops_after_the_consequent_or_before_the_else_block() {
 ///   once: [1, 11, 2, 12, 9].
 /// - no `break` (stop 0): iterations 1 to 3, then `C` misses and the loop ends:
 ///   [1, 11, 2, 12, 3, 13, 9].
-fn while_let(stop: u128) -> Vec<i32, Global> {
+fn while_let(stop: u128) -> Vec<i32> {
     let mut w = TestWorld::new();
     let (g, n, e) = match_world(&mut w);
     let mut b = BodyBuf::new();
@@ -207,7 +207,7 @@ fn while_let(stop: u128) -> Vec<i32, Global> {
     let pat = a_bind(&mut b, "d");
     let cond = b.e(Expr::Let { pat, init: value });
     // The body: `if i == stop { break; } i += 1;` (`break`'s target is set below).
-    let mut body: Vec<Stmt, Global> = Vec::new();
+    let mut body: Vec<Stmt> = Vec::new();
     // Made only when used: an expression no statement reaches is refused by the checker.
     let brk = (stop != 0).then(|| b.e(Expr::Missing));
     if let Some(brk) = brk {
@@ -261,7 +261,7 @@ enum Chain {
 ///   [1, 2, 8, 9].
 /// - the first fails (`B(G3)`): it drops whole (3), the second is never made; then 8, 9:
 ///   [3, 8, 9].
-fn chain(c: Chain) -> Vec<i32, Global> {
+fn chain(c: Chain) -> Vec<i32> {
     let mut w = TestWorld::new();
     let (g, n, e) = match_world(&mut w);
     let mut b = BodyBuf::new();

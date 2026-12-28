@@ -42,7 +42,7 @@ use std::vec::Vec;
 use crate::sorted::dedup_sorted;
 pub(crate) use crate::code_records::PanicStrategy;
 
-pub(super) type CodeInputs = hashbrown::HashMap<usize, UnitInputs, foldhash::fast::FixedState, std::alloc::Global>;
+pub(super) type CodeInputs = hashbrown::HashMap<usize, UnitInputs, foldhash::fast::FixedState>;
 
 /// Keep the edges too. A second reflected function in this evaluation should
 /// not decode the crate's aliases and expansion inventory again.

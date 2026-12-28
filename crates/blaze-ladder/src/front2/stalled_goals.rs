@@ -265,7 +265,7 @@ pub(crate) enum Decision {
     /// The goals that fail there: an E0277 each, as the check files a diagnostic.
     Findings(CapVec<BodyDiagnostic>),
     /// The decision asked questions the world cannot answer yet (as a check's gaps).
-    Gaps(Vec<Gap, Global>),
+    Gaps(Vec<Gap>),
     /// Not decided: `INTERIOR_GAP` for a future whose body was not lowered, or why.
     Refused(Refused),
     /// The decision's read list named no fact.

@@ -88,9 +88,9 @@ pub struct BodyScope<'s> {
 pub enum CheckFail {
     /// The world could not answer questions yet, each by the item it is about; every distinct
     /// gap of every round, sorted by its `Debug` text (never by the round it was met in).
-    Gap { owner: ItemKey, gaps: Vec<Gap, Global> },
+    Gap { owner: ItemKey, gaps: Vec<Gap> },
     /// The checker needed records and the world noted nothing to make.
-    NothingToFill { owner: ItemKey, questions: Vec<Question, Global> },
+    NothingToFill { owner: ItemKey, questions: Vec<Question> },
     /// The store could not make a record.
     Head { owner: ItemKey, error: HeadError },
     Buckets { owner: ItemKey, error: Unfilled },
@@ -108,18 +108,18 @@ pub enum CheckFail {
     /// `Self: Trait<First>` from `Because::Bound`, else its `because`, `found` and `expected`.
     /// `filed`, one per diagnostic: where it is filed (front2 expansion_origin.rs): in expanded
     /// text, at the user's tokens or at the call; elsewhere [`Filed::Own`](super::expansion_origin::Filed::Own).
-    Diags { owner: ItemKey, diags: Vec<(tc::DiagCode, tc::Range, Box<str>), Global>, filed: Vec<super::expansion_origin::Filed, Global> },
+    Diags { owner: ItemKey, diags: Vec<(tc::DiagCode, tc::Range, Box<str>)>, filed: Vec<super::expansion_origin::Filed> },
     /// Still `Need` after `rounds` rounds (bounded by [`MOST_ROUNDS`] when stalled, or
     /// [`MOST_PROGRESS_ROUNDS`] while discovering new holes). `last`: the last round's HOLES (the
     /// questions it had no answer to, never every question it asked: rt-loop a1750's
     /// `tempo_main_with` printed 4,200 asked questions and no hole). `shown`: what stopped, by
     /// path (rule 19), made by [`rounds_fail`]: the loop, the records it made, the holes left and
     /// the first of them with its item's path.
-    Rounds { owner: ItemKey, rounds: u32, last: Vec<Question, Global>, shown: Box<str, Global> },
+    Rounds { owner: ItemKey, rounds: u32, last: Vec<Question>, shown: Box<str> },
     /// The constant `key` an array length in a head names has no value: the evaluator's
     /// refusal, or [`ConstFail::Nested`] for one met while another constant is evaluated.
     /// `shown` is what `key` names ([`key_shown`]: rule 19), beside the key tools grep.
-    Const { owner: ItemKey, key: LibKey, shown: Box<str, Global>, error: Box<ConstFail, Global> },
+    Const { owner: ItemKey, key: LibKey, shown: Box<str>, error: Box<ConstFail> },
     /// Instance resolution of the call of `item` in `owner` failed (no impl, overlap, not
     /// ground, or a question the world could not make a record for).
     Resolve { owner: ItemKey, item: ItemKey, error: tc::ResolveError, args: Box<str> },
@@ -248,7 +248,7 @@ pub fn check_body_metered<'n, S: NamesSource<'n>>(
     scope: &BodyScope<'_>,
     tally: &mut tc::Tally,
     clock: &dyn tc::Clock,
-    root_keys: &mut Vec<u64, Global>,
+    root_keys: &mut Vec<u64>,
 ) -> Result<tc::Checked<'static>, CheckFail> {
     super::body_reads::check_body_keyed(r, body, scope, Some((tally, clock)), None, Some(root_keys)).map(|(done, _)| done)
 }
@@ -264,7 +264,7 @@ fn signature_misses<'r, 'n, S: NamesSource<'n>>(r: &'r Records<'_, 'n, S>, owner
 
 /// The body `owner` finished with the findings `diags`: each filed where its tokens came from,
 /// before it leaves the task that made it (drive.md), in `alloc` (the store's).
-pub(super) fn said<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, diags: Vec<(tc::DiagCode, tc::Range, Box<str>), Global>, alloc: std::alloc::Global) -> CheckFail {
+pub(super) fn said<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, diags: Vec<(tc::DiagCode, tc::Range, Box<str>)>, alloc: std::alloc::Global) -> CheckFail {
     let lib = r.keys.library_in(r.names, owner);
     // A member of a trait or an impl has no library key (keys.rs `library_in`): it is placed by
     // its container's, its text found in the container's (expansion_origin.rs
@@ -764,7 +764,7 @@ enum RoundStep {
     Done(tc::Checked<'static>, CallReport),
     DoneDiags(tc::Checked<'static>),
     DoneGaps(tc::Checked<'static>),
-    Need { needs: Needs, fills: Vec<Fill, Global> },
+    Need { needs: Needs, fills: Vec<Fill> },
     CheckErr(tc::CheckError),
 }
 
@@ -781,8 +781,8 @@ fn run_one_round<'r, 'n, S: NamesSource<'n>>(
     hints: &Needs,
     count: &mut Option<(&mut tc::Tally, &dyn tc::Clock)>,
     stalls: super::stalled_goals::Stalls,
-    root_keys: &mut Option<&mut Vec<u64, Global>>,
-    all_gaps: &mut Vec<Gap, Global>,
+    root_keys: &mut Option<&mut Vec<u64>>,
+    all_gaps: &mut Vec<Gap>,
     alloc: std::alloc::Global,
     round_alloc: std::alloc::Global,
     capture_trace: Option<blaze_solve::witness::TraceAsk>,
@@ -911,7 +911,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     mut count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
     mut asked: Option<&mut super::reads::Asked>,
     stalls: super::stalled_goals::Stalls,
-    mut root_keys: Option<&mut Vec<u64, Global>>,
+    mut root_keys: Option<&mut Vec<u64>>,
 ) -> Result<(tc::Checked<'static>, CallReport), CheckFail> {
     let allow_diags = r.store.inline_for_probe;
     let owner = body.typeck.owner;
@@ -936,7 +936,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     let mut hints = Needs::new_in();
     // The records made between rounds, for a refusal past the last ([`rounds_fail`]).
     let mut made = 0u64;
-    let mut all_gaps: Vec<Gap, Global> = Vec::new();
+    let mut all_gaps: Vec<Gap> = Vec::new();
     // The opaques whose hidden types this check reads, grown only by its own gaps
     // (front2/opaque_auto.rs): its answers never depend on what was checked before it.
     let mut leaks = r.store.hidden.new_leaks();
@@ -1327,7 +1327,7 @@ impl RoundHoles {
 /// kind and its item's path ([`key_shown`]). Few records over many rounds is a chain of needs
 /// each found only once the one before it is made (a round per link); many is a body that
 /// needs many records.
-pub(crate) fn rounds_fail<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, what: &str, made: u64, rounds: u32, last: Vec<Question, Global>) -> CheckFail {
+pub(crate) fn rounds_fail<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, what: &str, made: u64, rounds: u32, last: Vec<Question>) -> CheckFail {
     use core::fmt::Write as _;
     let mut shown = String::new();
     let _ = write!(shown, "{what} of {} made {made} records over {rounds} rounds, and its last round met {} holes", key_shown(r, owner), last.len());
@@ -1356,7 +1356,7 @@ const MOST_HOLES_SHOWN: usize = 4;
 /// [`head_error_shown`](super::item_shown::head_error_shown), the one printer of a head error by
 /// path; issue #3043 printed `Head { owner: ItemKey(..), error: Item(ItemKey(..` cut short).
 /// Every other variant still its `Debug` (not yet said by path).
-pub(crate) fn check_fail_shown<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, e: &CheckFail) -> Box<str, Global> {
+pub(crate) fn check_fail_shown<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, e: &CheckFail) -> Box<str> {
     match e {
         CheckFail::Rounds { .. } => format!("{e}").into_boxed_str(),
         CheckFail::Head { owner, error } => {
@@ -1422,7 +1422,7 @@ pub(crate) fn item_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, k: Item
 /// text as filed in `store.fns` (front2/anon.rs `file_asked`), a member's container's path
 /// and its name, a body-local item's declared name and the item whose body declares it; else
 /// that the store gives no path. An item named by its library key is [`lib_shown`]'s.
-pub(crate) fn key_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, k: ItemKey) -> Box<str, Global> {
+pub(crate) fn key_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, k: ItemKey) -> Box<str> {
     key_shown_in(r.names, &*r.keys, &*r.store, k)
 }
 
@@ -1484,7 +1484,7 @@ fn synthetic_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, trait_fn: Ite
 
 /// [`key_shown`] over the parts a body's world holds (`BodyWorld`: its names, key map and
 /// store), for a gap that names an item (front2 foreign_closures.rs).
-pub(crate) fn key_shown_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> Box<str, Global> {
+pub(crate) fn key_shown_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> Box<str> {
     let path_of = |lib: LibKey| -> Option<String> {
         let name = names.name_of(lib)?;
         Some(match names.home_of(lib).and_then(|m| names.module_path(m)) {
@@ -1534,7 +1534,7 @@ pub(crate) fn key_shown_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store:
 /// through the member owners table: its container (a trait's path, an impl's header as
 /// written) and its name ([`super::item_shown::ItemShown::of_lib`]), a member a macro wrote
 /// included (`impl u32 { uint_impl! { .. } }`: its rows are in that table too).
-pub(crate) fn lib_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, lib: LibKey) -> Box<str, Global> {
+pub(crate) fn lib_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, lib: LibKey) -> Box<str> {
     let k = checker_of(lib);
     if r.keys.origin(k).is_some() || r.store.locals.head(k).is_some() {
         return key_shown(r, k);
@@ -3070,7 +3070,7 @@ fn holds_param(v: tc::PTys<'_>, args: tc::List, alloc: std::alloc::Global) -> Re
 struct TypeWork {
     top: u32,
     seen: u64,
-    distant: hashbrown::HashSet<tc::PTy, foldhash::fast::FixedState, std::alloc::Global>,
+    distant: hashbrown::HashSet<tc::PTy, foldhash::fast::FixedState>,
     pending: arrayvec::ArrayVec<tc::PTy, 16>,
     spill: Vec<tc::PTy>,
 }

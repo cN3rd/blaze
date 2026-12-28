@@ -80,7 +80,7 @@ impl Tables {
     /// coercions (`coerced`: the bodies' and the initializers') make, and files each slot fn's
     /// coerced shapes for [`Tables::shapes_of`]. The round merges the pushed `Met`s by key with
     /// the fns met at calls.
-    pub(super) fn add(&mut self, r: &mut Records<'_, '_>, coerced: [&Coerced; 2], fns: &mut Vec<Met, Global>) {
+    pub(super) fn add(&mut self, r: &mut Records<'_, '_>, coerced: [&Coerced; 2], fns: &mut Vec<Met>) {
         for v in self.shapes.values_mut() {
             v.clear();
         }
@@ -142,7 +142,7 @@ impl Tables {
 /// Files in `named` the principal of every `dyn` a body's types `t` hold: the tables the
 /// program can make from that body ([`Tables::add`] reads them when a coercion could not be
 /// read).
-pub(super) fn name_principals(t: tc::PTys<'_>, named: &mut HashMap<ItemKey, (), foldhash::fast::FixedState, Global>) {
+pub(super) fn name_principals(t: tc::PTys<'_>, named: &mut HashMap<ItemKey, (), foldhash::fast::FixedState>) {
     for n in t.nodes() {
         if let PNode::Dynamic(l) = *n {
             if let Some(p) = tc::object_principal(t, l) {

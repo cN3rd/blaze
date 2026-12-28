@@ -2048,7 +2048,7 @@ impl MethodViews {
 /// Solved and bare record worlds have no table recorder. One Store owns their session.
 /// A nested async witness must never wait for another worker's pending view.
 pub(super) struct LocalMethodViews {
-    local: hashbrown::HashMap<tc::ItemKey, Summary, foldhash::fast::FixedState, std::alloc::Global>,
+    local: hashbrown::HashMap<tc::ItemKey, Summary, foldhash::fast::FixedState>,
     active: Vec<tc::ItemKey>,
     #[cfg(test)]
     checks: usize,

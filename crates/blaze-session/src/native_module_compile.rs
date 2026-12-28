@@ -101,7 +101,7 @@ impl CompileMode {
     }
 }
 
-type SharedEntryBytes = OwnArc<[u8], std::alloc::Global>;
+type SharedEntryBytes = OwnArc<[u8]>;
 
 /// Binary magic and safety caps for persisted `<store>/native-code-v2/` pure host-toolchain and
 /// per-dep content-addressed code & scope caches (Rule 18, Rule 21, Rule 51, Rule 74).
@@ -142,13 +142,13 @@ struct CachedPointer {
 
 struct SharedNativeCodeInner {
     /// Cached pure `CodeRecord` entries: `(bytes, persistence_shard)`.
-    entries: Map<CodeKey, (SharedEntryBytes, CodeShard), FixedState, std::alloc::Global>,
-    pointers: Map<CodeKey, CachedPointer, FixedState, std::alloc::Global>,
+    entries: Map<CodeKey, (SharedEntryBytes, CodeShard), FixedState>,
+    pointers: Map<CodeKey, CachedPointer, FixedState>,
     /// Distinct cache file paths already loaded into this partition.
     loaded_paths: std::vec::Vec<PathBuf>,
     /// Monotonically incremented per persistable [`CodeShard`] whenever an entry or pointer in
     /// that shard changes.
-    dirty_gens: Map<CodeShard, u64, FixedState, std::alloc::Global>,
+    dirty_gens: Map<CodeShard, u64, FixedState>,
     /// Last `dirty_gen` durably published per cache file path.
     saved_path_gens: std::vec::Vec<(PathBuf, u64)>,
 }
@@ -203,7 +203,7 @@ impl SharedNativeCodeCache {
         self.disk_saved_shards.load(core::sync::atomic::Ordering::Relaxed)
     }
 
-    fn bump_dirty(dirty_gens: &mut Map<CodeShard, u64, FixedState, std::alloc::Global>, shard: CodeShard) -> u64 {
+    fn bump_dirty(dirty_gens: &mut Map<CodeShard, u64, FixedState>, shard: CodeShard) -> u64 {
         if matches!(shard, CodeShard::WaveOnly | CodeShard::Context) {
             return 0;
         }
@@ -678,7 +678,7 @@ impl blaze_core::wait::Clock for ModuleWaitClock {
 struct CompileGateInner {
     active_workers: usize,
     warmed: bool,
-    waiters: OwnVec<OwnArc<blaze_core::wait::Parker, std::alloc::Global>>,
+    waiters: OwnVec<OwnArc<blaze_core::wait::Parker>>,
 }
 
 struct CompileGate {
@@ -789,7 +789,7 @@ impl CompileGate {
             blaze_core::wait::Clock::now(&wait_clock),
             wait,
         );
-        let mut parker: Option<OwnArc<blaze_core::wait::Parker, std::alloc::Global>> = None;
+        let mut parker: Option<OwnArc<blaze_core::wait::Parker>> = None;
         loop {
             let p = {
                 let mut inner = self.state.lock();
@@ -944,7 +944,7 @@ fn open_dep_linux_native_run(
     heap: std::alloc::Global,
     shared: std::alloc::Global,
     require_clang_shelf: bool,
-) -> Result<OwnArc<DepLinuxNativeRun, std::alloc::Global>, DepLinuxNativeRunError> {
+) -> Result<OwnArc<DepLinuxNativeRun>, DepLinuxNativeRunError> {
     fn setup_error(
         shared: std::alloc::Global,
         prefix: &str,
@@ -1148,7 +1148,7 @@ fn encode_cached_dep_scope(
 fn decode_cached_dep_scope(
     bytes: &[u8],
     shared: std::alloc::Global,
-) -> Option<OwnArc<CachedDepScope, std::alloc::Global>> {
+) -> Option<OwnArc<CachedDepScope>> {
     if bytes.len() < 8 + 32 || bytes.len() > MAX_NATIVE_DEP_SCOPE_CACHE_BYTES {
         return None;
     }
@@ -1231,7 +1231,7 @@ fn decode_cached_dep_scope(
 fn load_cached_dep_scope_from_disk(
     path: &Path,
     shared: std::alloc::Global,
-) -> Option<OwnArc<CachedDepScope, std::alloc::Global>> {
+) -> Option<OwnArc<CachedDepScope>> {
     let bytes = std::fs::read(path).ok()?;
     decode_cached_dep_scope(bytes.as_slice(), shared)
 }
@@ -1268,10 +1268,8 @@ struct WaveDepScopeCache {
     inner: Mutex<
         Map<
             CrateItemKey,
-            OwnArc<CachedDepScope, std::alloc::Global>,
-            FixedState,
-            std::alloc::Global,
-        >,
+            OwnArc<CachedDepScope>,
+            FixedState>,
     >,
 }
 
@@ -1283,12 +1281,12 @@ impl WaveDepScopeCache {
         }
     }
 
-    fn get(&self, key: CrateItemKey) -> Option<OwnArc<CachedDepScope, std::alloc::Global>> {
+    fn get(&self, key: CrateItemKey) -> Option<OwnArc<CachedDepScope>> {
         let guard = self.inner.lock();
         guard.get(&key).map(OwnArc::clone)
     }
 
-    fn insert(&self, key: CrateItemKey, scope: OwnArc<CachedDepScope, std::alloc::Global>) {
+    fn insert(&self, key: CrateItemKey, scope: OwnArc<CachedDepScope>) {
         let mut guard = self.inner.lock();
         guard.entry(key).or_insert(scope);
     }
@@ -1299,7 +1297,7 @@ impl WaveDepScopeCache {
 /// [`crate::native_sysroot::ResolvedHostSysrootKept`] (for host toolchain crates `tc_base..`).
 struct WaveResolveKept<'a, 's> {
     sysroot: crate::native_sysroot::ResolvedHostSysrootKept<'s>,
-    hits: OwnVec<Option<OwnArc<CachedDepScope, std::alloc::Global>>>,
+    hits: OwnVec<Option<OwnArc<CachedDepScope>>>,
     made_blobs: Mutex<
         OwnVec<Option<(SharedEntryBytes, SharedEntryBytes, SharedEntryBytes)>>,
     >,
@@ -1416,17 +1414,17 @@ struct NativeWaveCache {
     /// Lazily initialized wave-scoped Linux host native runner used ONLY when a cold proc-macro
     /// dependency build script runs on Linux and the command deferred `env.linux_sysroot` (Rule 51).
     linux_native_run: std::sync::OnceLock<
-        Result<OwnArc<DepLinuxNativeRun, std::alloc::Global>, DepLinuxNativeRunError>,
+        Result<OwnArc<DepLinuxNativeRun>, DepLinuxNativeRunError>,
     >,
     /// Lightweight clang-free Linux host native runner for pure-Rust `VerifiedSafe` dependency
     /// build scripts when the 1.83 GiB clang archive is not yet unpacked on disk (Rule 3, Rule 51).
     safe_linux_native_run: std::sync::OnceLock<
-        Result<OwnArc<DepLinuxNativeRun, std::alloc::Global>, DepLinuxNativeRunError>,
+        Result<OwnArc<DepLinuxNativeRun>, DepLinuxNativeRunError>,
     >,
     /// Wave-shared scanned host stdlib `staged_api` feature rows so multiple proc-macro compiles
     /// in the same wave do not re-scan every toolchain pack (Rule 77).
     host_feature_rows: std::sync::OnceLock<
-        Result<OwnArc<[blaze_build_script::probe::Row], std::alloc::Global>, String>,
+        Result<OwnArc<[blaze_build_script::probe::Row]>, String>,
     >,
 }
 
@@ -1507,7 +1505,7 @@ impl NativeWaveCache {
         host_env: NativeHostEnv<'_>,
         heap: std::alloc::Global,
         can_skip_clang_shelf: bool,
-    ) -> Result<OwnArc<DepLinuxNativeRun, std::alloc::Global>, SelfCompileError> {
+    ) -> Result<OwnArc<DepLinuxNativeRun>, SelfCompileError> {
         let shared = std::alloc::Global;
         if let Some(Ok(run)) = self.linux_native_run.get() {
             return Ok(OwnArc::clone(run));
@@ -1620,7 +1618,7 @@ fn wave_cache_key(
 /// subsequent proc-macros and build scripts, then reclaim 100% of memory when `ScriptQueue` drops
 /// (Rule 51, Rule 70).
 pub(crate) struct NativeWaveLease {
-    _wave: OwnArc<NativeWaveCache, std::alloc::Global>,
+    _wave: OwnArc<NativeWaveCache>,
 }
 
 /// Acquires a command-scoped strong [`NativeWaveLease`] for `inputs` when compiling against an
@@ -1634,7 +1632,7 @@ pub(crate) fn acquire_wave_lease(inputs: CompileInputs<'_>) -> Option<NativeWave
 fn acquire_wave_cache(
     key: ContentId,
     heap: std::alloc::Global,
-) -> OwnArc<NativeWaveCache, std::alloc::Global> {
+) -> OwnArc<NativeWaveCache> {
     let mut guard = ACTIVE_WAVE.lock();
     if let Some(existing) = guard.active.as_ref()
         .filter(|(active_key, _)| *active_key == key)
@@ -6176,7 +6174,7 @@ struct WaveCodeStore<'s, 'a> {
     toolchain: &'s SharedNativeCodeCache,
     overlay: &'s SharedNativeCodeCache,
     ids: &'s NativeToolchainBodyIds,
-    pinned: RefCell<Map<CodeKey, &'a [u8], FixedState, std::alloc::Global>>,
+    pinned: RefCell<Map<CodeKey, &'a [u8], FixedState>>,
     entries: &'a elsa::FrozenVec<SharedEntryBytes>,
     publication: Publication,
     owner_name: std::vec::Vec<u8>,
@@ -6470,7 +6468,7 @@ fn compile_err_display(shared: std::alloc::Global, prefix: &str, err: &dyn core:
 }
 
 type NativePosition = Result<(u32, u32), PositionError>;
-type NativePositionSlot = OwnArc<std::sync::OnceLock<NativePosition>, std::alloc::Global>;
+type NativePositionSlot = OwnArc<std::sync::OnceLock<NativePosition>>;
 type NativePositionKey = (Option<CrateItemKey>, ItemKey, u32);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -6494,7 +6492,7 @@ impl core::fmt::Display for PositionError {
 /// function of immutable `FrozenKeptRecords`, keeping output 100% deterministic; Rule 25).
 struct SharedNativePosCache {
     shared: std::alloc::Global,
-    shards: [Mutex<Map<NativePositionKey, NativePositionSlot, FixedState, std::alloc::Global>>;
+    shards: [Mutex<Map<NativePositionKey, NativePositionSlot, FixedState>>;
         NATIVE_POS_CACHE_SHARDS],
 }
 
@@ -6840,7 +6838,7 @@ impl<'r, P: NativePosSource> NativeAssembly<'_, 'r, '_, P> {
         &'w self,
         storage: Option<&'w NativePosStorage<'w>>,
         worker: &mut Option<P::Worker<'w>>,
-        local: &mut Map<(ItemKey, u32), (u32, u32), FixedState, std::alloc::Global>,
+        local: &mut Map<(ItemKey, u32), (u32, u32), FixedState>,
         mut emit: impl FnMut(usize, NativeRowResult<'r>),
     ) -> Result<bool, SelfCompileError> {
         let claim = self.next.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
@@ -7520,7 +7518,7 @@ fn emit_native_from_records<'a, 'p>(
     let mut data = { std::vec::Vec::new() };
     ({ functions.try_reserve(results.len().saturating_add(2)) })
         .map_err(|why| SelfCompileError::StoreError(std::format!("reserving native functions: {why:?}")))?;
-    let mut seen_data: Set<Target, FixedState, std::alloc::Global> =
+    let mut seen_data: Set<Target, FixedState> =
         Set::with_capacity_and_hasher_in(results.len() / 4 + 8, FixedState::default(), alloc);
 
     for assembled in &ok_rows {
@@ -9194,9 +9192,7 @@ use crate::own_process::TestValue;
             let mut local_caches: [hashbrown::HashMap<
                 (ItemKey, u32),
                 (u32, u32),
-                foldhash::fast::FixedState,
-                std::alloc::Global,
-            >; 4] = core::array::from_fn(|_| {
+                foldhash::fast::FixedState>; 4] = core::array::from_fn(|_| {
                 hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), shared)
             });
             let mut locals: [super::NativeRowPart<'_>; 4] = core::array::from_fn(|_| OwnVec::new());

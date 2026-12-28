@@ -94,7 +94,7 @@ fn published_exec<'a, P: FrontEnd>(
 /// A function a stage refused: its path, for the words, and where its item is, for the finding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Named {
-    pub path: Box<str, Global>,
+    pub path: Box<str>,
     pub at: At,
 }
 
@@ -110,7 +110,7 @@ pub enum RunError {
     /// The front end refused the program: each refusal as a finding (file, byte range, rule,
     /// words). `shown` is their plain rendering, one line each and [`RUNS_TODAY`] last, until
     /// the CLI's `print.rs` draws `refusals` through blaze-report; then it goes.
-    Lower { refusals: std::vec::Vec<Refusal, Global>, shown: Box<str, Global> },
+    Lower { refusals: std::vec::Vec<Refusal>, shown: Box<str> },
     /// More instances than a slot index holds.
     TooManyInstances,
     /// A record walk asked for a walk with one overflow setting and records keyed by the other
@@ -219,12 +219,12 @@ pub enum RunError {
     /// The new front end's crates: the toolchain or a pack.
     Crates(CratesError),
     /// The package's edition is none the names library knows.
-    Edition { written: Box<str, Global> },
+    Edition { written: Box<str> },
     /// The names library refused the program's crates (its error, as shown).
-    Names { shown: Box<str, Global> },
+    Names { shown: Box<str> },
     /// The package's manifest does not say what the run needs of it (its name, its edition):
     /// the command's reader's words (blaze-cli program.rs `package`).
-    Manifest { why: Box<str, Global> },
+    Manifest { why: Box<str> },
     /// The program ran and called a function this build could not make (its slot held a stub,
     /// crate::stub): the program was stopped at that call. `refusal` is why that function was
     /// not built; `not_built` of the `reached` instances the program reaches have a stub.
@@ -374,7 +374,7 @@ impl RunError {
     /// This error as findings: the front end's refusals as they are; a later stage's as one
     /// refusal at the item of the function it names, under `ladder:program` (the build, its
     /// checker or its backend refused the program); none for a failure of placing or running.
-    pub fn refusals(self) -> std::vec::Vec<Refusal, Global> {
+    pub fn refusals(self) -> std::vec::Vec<Refusal> {
         let mut out = std::vec::Vec::new();
         // A construct the build does not take yet, at its place: a `RefusalRule::Unsupported`
         // finding naming the construct.
@@ -575,7 +575,7 @@ struct Bodies<'a> {
 struct BuiltParts {
     owner: ItemKey,
     ordinal: u32,
-    args: Vec<PTy, Global>,
+    args: Vec<PTy>,
     parts: [Option<blaze_build::Built<Global>>; 3],
     /// The state it was built into, its full lay digested (code_reads.rs `laid_answer`): each
     /// part's `Laid` row.
@@ -852,7 +852,7 @@ struct FrontConsts<'a, P> {
     checked: &'a [Option<Checked<'static>>],
     // Infallible ConstWorld queries defer missing-row errors until the end of this step.
     missing: core::cell::Cell<Option<usize>>,
-    store: Vec<ConstRecord<std::alloc::Global>, Global>,
+    store: Vec<ConstRecord<std::alloc::Global>>,
 }
 
 /// As [`FrontAdts`]'s facts: the front end's ADTs and reprs.
@@ -987,7 +987,7 @@ fn eval_consts<P: FrontEnd>(
     static_instances: &mut Map<InstanceKey, Instance, foldhash::fast::FixedState>,
     static_vtables: &mut Map<VtableKey, VtableRef, foldhash::fast::FixedState>,
     alloc: std::alloc::Global,
-) -> Result<Vec<(ItemKey, DataRecord<Global>), Global>, RunError> {
+) -> Result<Vec<(ItemKey, DataRecord<Global>)>, RunError> {
     let mut world = FrontConsts { program, checked, missing: core::cell::Cell::new(None), store: Vec::new() };
     let mut layout = Layouts::with_target_layout_in(target, alloc);
     let mut codes = Codes::new_in(alloc);
@@ -1520,9 +1520,9 @@ pub(crate) enum Start {
 
 /// A program built and ready to place: each reached instance's code, the entry's first.
 pub struct Built {
-    bodies: Vec<Body, Global>,
+    bodies: Vec<Body>,
     /// Every vtable a body names, once each (`Body::vtables` index it).
-    vtables: Vec<VtableImage, Global>,
+    vtables: Vec<VtableImage>,
     start: Start,
     start_fn: Named,
     /// Every static's first bytes, the thread-locals' templates and descriptor among them.
@@ -1533,7 +1533,7 @@ pub struct Built {
     ender: Option<u32>,
     /// By stub number: why the instance in that stub's slot was not built (crate::stub).
     /// Empty unless the build stubbed its refusals ([`build_stubbed`]).
-    refused: Vec<RunError, Global>,
+    refused: Vec<RunError>,
     /// The instances the entry reaches, built or not: the slots before the getter's.
     reached: u32,
     /// Each fn instance a static points at, sorted by key, and its slot ([`static_fn_slots`]):
@@ -1543,7 +1543,7 @@ pub struct Built {
     /// placement writes the table's address into the static's word.
     static_vtables: GlobalSlots<(VtableKey, u32)>,
     /// Each slot's function path, by slot: what a trap's line names (crate::trap).
-    paths: Vec<Box<str, Global>, Global>,
+    paths: Vec<Box<str>>,
 }
 
 // Global slot tables can outlive the build allocator and cross threads.
@@ -1612,7 +1612,7 @@ const TLS_DESC: ItemKey = ItemKey(u128::from_be_bytes(*b"blaze-ladder dsc"));
 fn static_image<P: FrontEnd>(
     program: &P,
     values: &[(ItemKey, DataRecord<Global>)],
-    refused: Option<&mut Vec<(Box<str>, Box<str>), Global>>,
+    refused: Option<&mut Vec<(Box<str>, Box<str>)>>,
 ) -> Result<(Option<StaticImage<Global>>, Option<TlsVars>), RunError> {
     let _alloc = std::alloc::Global;
     let mut keys = CapVec::new();
@@ -1999,7 +1999,7 @@ pub fn build_records_for_unit(
 pub struct SurveyCounts {
     pub built: usize,
     pub tried: usize,
-    pub(crate) no_instance: Vec<Box<str>, Global>,
+    pub(crate) no_instance: Vec<Box<str>>,
 }
 
 /// What the back half builds of a program, never run: EVERY clean fn, not only what the entry
@@ -2008,7 +2008,7 @@ pub struct SurveyCounts {
 /// is built as the run builds it, but a refusal (the builder's, a callee's resolution or
 /// absence, the emitter's) is filed in `refused` (the fn, the refusal's typed name) and the
 /// walk goes on, so one refusal hides nothing behind it but the callees of the refused fn.
-pub fn build_survey<P: FrontEnd>(program: &mut P, refused: &mut Vec<(Box<str>, Box<str>), Global>, overflow: OverflowChecks, alloc: std::alloc::Global) -> Result<SurveyCounts, RunError> {
+pub fn build_survey<P: FrontEnd>(program: &mut P, refused: &mut Vec<(Box<str>, Box<str>)>, overflow: OverflowChecks, alloc: std::alloc::Global) -> Result<SurveyCounts, RunError> {
     let mut counts = SurveyCounts { built: 0, tried: 0, no_instance: Vec::new() };
     // As the in-process run builds (D91): Abort, until run.md piece 13.
     let plan = BuildPlan { entry: BuildEntry::Program, stub_refusals: false, overflow, ub: IN_PROCESS_UB, panic: blaze_build::Panic::Abort };
@@ -2134,8 +2134,8 @@ pub(crate) enum VtableFail {
 
 /// The program's vtables, each made once: `refs[n]` is what `images[n]` is the table of.
 struct Tables {
-    refs: Vec<VtableRef, Global>,
-    images: Vec<VtableImage, Global>,
+    refs: Vec<VtableRef>,
+    images: Vec<VtableImage>,
 }
 
 /// Builds `want` (and any supertrait tables off its first chain) into `tables`, reaching each
@@ -2256,12 +2256,12 @@ fn build_vtable_in_tables<P: FrontEnd>(
 /// Slots are append-only. Slot `n` is `instances[n]`, of fn `tabled[n]`. Only resolved
 /// instances have keys, so unresolved stubs never alias another slot.
 struct Reached {
-    instances: Vec<Instance, Global>,
-    tabled: Vec<usize, Global>,
+    instances: Vec<Instance>,
+    tabled: Vec<usize>,
     by_key: Map<InstanceKey, u32, foldhash::fast::FixedState>,
     /// The stub build's unresolved references ([`Reached::unresolved`]): each one's slot and
     /// refusal, in slot order; the walk takes a slot's refusal when it comes to that slot.
-    pre: Vec<(usize, Option<RunError>), Global>,
+    pre: Vec<(usize, Option<RunError>)>,
     /// How many of `pre` the walk has passed.
     pre_taken: usize,
 }
@@ -2349,7 +2349,7 @@ fn reached_indexes_first_slots_across_growth_and_unresolved_stubs() {
 /// Where the walk of [`build_from`] puts a refusal it can go on from ([`filed`]): nowhere (a
 /// strict build stops at it), a survey's list, or the stub build's table.
 struct Sink<'a> {
-    survey: Option<&'a mut Vec<(Box<str>, Box<str>), Global>>,
+    survey: Option<&'a mut Vec<(Box<str>, Box<str>)>>,
     /// The stubs of a build that runs (the stub build's and a strict one's): a strict build
     /// keeps only the stops no build can avoid yet (an unwind's raise, D91).
     stubs: Option<Stubs>,
@@ -2362,7 +2362,7 @@ struct Sink<'a> {
 /// its FIRST refusal, and its slot holds a stub with that refusal's number (crate::stub).
 struct Stubs {
     /// By stub number ([`Built::refused`]).
-    refused: Vec<RunError, Global>,
+    refused: Vec<RunError>,
     /// The slot the walk is at.
     slot: usize,
     /// The slot `refused`'s last is of.
@@ -2592,27 +2592,27 @@ enum StepResolve {
 }
 
 struct StepTargets {
-    via: Vec<Via, Global>,
-    targets: Vec<Target, Global>,
-    table_of: Vec<u32, Global>,
+    via: Vec<Via>,
+    targets: Vec<Target>,
+    table_of: Vec<u32>,
 }
 
 struct EmittedCode {
     code: Code<Global>,
-    tls_at: Vec<u32, Global>,
+    tls_at: Vec<u32>,
 }
 
 struct BuildState<'a, 'c, P: FrontEnd> {
     program: &'a mut P,
     entry: Option<usize>,
-    consts: Vec<(ItemKey, DataRecord<Global>), Global>,
+    consts: Vec<(ItemKey, DataRecord<Global>)>,
     langs: BackLangs,
     clones: crate::clone_shim::Clones,
     checked_bodies: Bodies<'c>,
     ground: PortableTys<'static>,
     layouts: Layouts<std::alloc::Global>,
     query_cache: core::cell::RefCell<make_one::QueryCache>,
-    coroutine_stash: Vec<BuiltParts, Global>,
+    coroutine_stash: Vec<BuiltParts>,
     reached: Reached,
     tables: Tables,
     builtins: crate::front2::builtins_shim::Builtins,
@@ -2623,8 +2623,8 @@ struct BuildState<'a, 'c, P: FrontEnd> {
     tls_rows: u32,
     foreign_static_fns: Map<InstanceKey, CapString, foldhash::fast::FixedState>,
     static_vtables: GlobalSlots<(VtableKey, u32)>,
-    bodies: Vec<Body, Global>,
-    args: Vec<PTy, Global>,
+    bodies: Vec<Body>,
+    args: Vec<PTy>,
     const_needs: crate::front2::const_at::Needs,
     survey: Sink<'a>,
     at: usize,
@@ -3935,7 +3935,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
 
 fn build_from<P: FrontEnd>(
     program: &mut P,
-    surveyed: Option<(&mut Vec<(Box<str>, Box<str>), Global>, &mut SurveyCounts)>,
+    surveyed: Option<(&mut Vec<(Box<str>, Box<str>)>, &mut SurveyCounts)>,
     mut records: Option<&mut crate::code_records::RecordRun<'_>>,
     plan: BuildPlan,
     // The caller's, for the build's tables (ground types, layouts, closures, coroutines) and
@@ -4223,7 +4223,7 @@ fn static_fn_slots(
     by_key: &Map<InstanceKey, u32, foldhash::fast::FixedState>,
     foreign_fns: &Map<InstanceKey, CapString, foldhash::fast::FixedState>,
     stubs: &mut Stubs,
-    bodies: &mut Vec<Body, Global>,
+    bodies: &mut Vec<Body>,
 ) -> Result<GlobalSlots<(InstanceKey, place::StaticFnPlace)>, RunError> {
     let mut out: GlobalSlots<(InstanceKey, place::StaticFnPlace)> = global_slots();
     let alloc = std::alloc::Global;

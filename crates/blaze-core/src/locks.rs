@@ -28,7 +28,7 @@ pub(crate) fn failed(error: &io::Error) -> Done {
 
 /// The locks a driver holds, each by the tag of the [`crate::Effect::Lock`] that took it.
 pub(crate) struct Locks {
-    held: Map<Tag, File, FixedState, Global>,
+    held: Map<Tag, File, FixedState>,
 }
 
 impl Drop for Locks {

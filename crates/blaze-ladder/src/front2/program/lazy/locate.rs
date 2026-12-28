@@ -68,7 +68,7 @@ impl MemberRow<'_> {
 /// What a crate's member rows were keyed to: each member's checker key, `None` where two
 /// members' keys are one (rule 21: refused when asked), and how many containers were read.
 pub(super) struct MemberIndex<'n> {
-    pub(crate) rows: Map<ItemKey, Option<MemberRow<'n>>, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(crate) rows: Map<ItemKey, Option<MemberRow<'n>>, foldhash::fast::FixedState>,
     pub(crate) containers: u32,
 }
 
@@ -83,7 +83,7 @@ pub(super) struct LocalEntry<'n> {
 /// Per-crate cache of body-local item derivation chains built once on the first unhinted
 /// `locate_local` miss in a crate, eliminating repeated O(crate_fns) lex scans.
 pub(super) struct LocalIndex<'n> {
-    pub(crate) by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(crate) by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState>,
     pub(crate) after_call: Vec<LocalEntry<'n>>,
     pub(crate) after_call_next: usize,
     pub(crate) nested_queue: Vec<Chain<'n>>,
@@ -247,7 +247,7 @@ enum ChainEdge {
     Member(usize, ItemKey),
 }
 
-fn first_chain(seen: &mut Map<ChainEdge, (usize, bool), foldhash::fast::FixedState, std::alloc::Global>, chain: &[LowerTarget]) -> Option<bool> {
+fn first_chain(seen: &mut Map<ChainEdge, (usize, bool), foldhash::fast::FixedState>, chain: &[LowerTarget]) -> Option<bool> {
     let mut parent = 0;
     for (i, &target) in chain.iter().enumerate() {
         let edge = match target {
@@ -679,7 +679,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         if self.names_failed() {
             return Err(LazyRefusal::Unanswered { question: "local item records", item: self.crate_shown(krate) });
         }
-        let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, std::alloc::Global> = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState> = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut after_call: Vec<LocalEntry<'n>> = Vec::new();
         let mut seen_chains = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut read = 0usize;

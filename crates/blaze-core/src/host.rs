@@ -273,7 +273,7 @@ use hashbrown::HashMap as Map;
         /// Made with the first effect that waits.
         shared: Option<Arc<Shared>>,
         /// Each socket bound, by its [`Dgram`].
-        socks: Map<u64, Arc<Bound>, FixedState, Global>,
+        socks: Map<u64, Arc<Bound>, FixedState>,
         /// The next socket's name: from 1, never named twice.
         next: u64,
         /// The queues of the threads that write the standard output and error, and read the

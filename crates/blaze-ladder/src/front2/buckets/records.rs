@@ -2005,8 +2005,8 @@ pub struct SharedAnyFilter {
     krate_ids: Vec<(u128, [u8; 16])>,
     all_unread_reads: Vec<BucketRead>,
     unread_positions: Vec<usize>,
-    by_trait_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState, std::alloc::Global>,
-    by_bucket_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState, std::alloc::Global>,
+    by_trait_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState>,
+    by_bucket_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState>,
 }
 
 impl SharedAnyFilter {
@@ -2034,15 +2034,11 @@ impl SharedAnyFilter {
         let mut by_trait_mark: hashbrown::HashMap<
             u64,
             Vec<usize>,
-            foldhash::fast::FixedState,
-            std::alloc::Global,
-        > = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut by_bucket_mark: hashbrown::HashMap<
             u64,
             Vec<usize>,
-            foldhash::fast::FixedState,
-            std::alloc::Global,
-        > = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
 
         for (pos, &(key, _)) in linked.iter().enumerate() {
             let filter = read_no_impls_of(&tables, key)?;

@@ -137,7 +137,7 @@ impl<'n> Front2Program<'n> {
         frame: &'n crate::front2::locals::LocalSources,
         user: &[SourceFile<'_>],
         tests: &TestsRecord<'r>,
-        left_out: Option<&mut Vec<(Box<str>, super::LeftOut), Global>>,
+        left_out: Option<&mut Vec<(Box<str>, super::LeftOut)>>,
         alloc: std::alloc::Global,
     ) -> Result<Suite<'n, 'r>, SuiteError> {
         // The roots: every `#[test]` row, in the record's (path) order; a bench is not entered.

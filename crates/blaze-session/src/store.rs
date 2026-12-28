@@ -182,14 +182,12 @@ pub(crate) struct StoreSnapshot {
     expansion_demands: crossbeam_utils::CachePadded<AtomicU64>,
 }
 
-pub(crate) type SharedSnapshot = Arc<StoreSnapshot, std::alloc::Global>;
+pub(crate) type SharedSnapshot = Arc<StoreSnapshot>;
 
 type PackChecks = hashbrown::HashMap<
     (usize, usize),
-    Arc<crate::front_load::FileItemsCheck, std::alloc::Global>,
-    foldhash::fast::FixedState,
-    std::alloc::Global,
->;
+    Arc<crate::front_load::FileItemsCheck>,
+    foldhash::fast::FixedState>;
 
 /// Only get_pack can pair these bytes with their owning mapping's checks.
 pub(crate) struct SnapshotPack<'a> {
@@ -515,7 +513,7 @@ pub(crate) struct Clash {
     pub(crate) payload_at: Option<usize>,
     /// When the read lists differ: the names only the held record read and only the put one
     /// did, so a read list that is not a function of the key's inputs shows which reads moved.
-    pub(crate) apart: Option<std::boxed::Box<Apart, Global>>,
+    pub(crate) apart: Option<std::boxed::Box<Apart>>,
     /// The file a whole record's own path entry names.
     pub(crate) path: Option<String>,
     pub(crate) label: Option<String>,
@@ -536,7 +534,7 @@ pub(crate) struct Apart {
 
 impl Apart {
     /// `held` and `put`, each sorted by name (a record's reads are): one merge.
-    fn of(held: impl Iterator<Item = Name>, put: impl Iterator<Item = Name>) -> std::boxed::Box<Apart, Global> {
+    fn of(held: impl Iterator<Item = Name>, put: impl Iterator<Item = Name>) -> std::boxed::Box<Apart> {
         let mut apart = Apart { held: arrayvec::ArrayVec::new(), put: arrayvec::ArrayVec::new(), more_held: 0, more_put: 0 };
         let keep = |list: &mut arrayvec::ArrayVec<Name, APART_NAMES>, more: &mut usize, name: Name| {
             if list.try_push(name).is_err() {
@@ -975,7 +973,7 @@ pub(crate) fn old_home<D: Driver>(home: &Home, root: &std::path::Path, checkout:
         .map_err(|_| CliError::Text { what: "old checkout root id exceeds its hex buffer" })?;
     checkout_root.push_str(digits);
     let mut found = 0u32;
-    let mut items: std::vec::Vec<std::string::String, Global> = std::vec::Vec::new();
+    let mut items: std::vec::Vec<std::string::String> = std::vec::Vec::new();
     if !lent.has_root(OLD_HOME_LOOKED) {
         for folder in OLD_HOME {
             match std::fs::symlink_metadata(home.dir.join(folder)) {
@@ -999,7 +997,7 @@ pub(crate) fn old_home<D: Driver>(home: &Home, root: &std::path::Path, checkout:
     if !items.is_empty() {
         let noun = if items.len() == 1 { "folder" } else { "folders" };
         let headline = std::format!("{} old store {noun} unused by this blaze", items.len());
-        let rows: std::vec::Vec<(&str, &str), Global> = items.iter().map(|p| (p.as_str(), "unused")).collect();
+        let rows: std::vec::Vec<(&str, &str)> = items.iter().map(|p| (p.as_str(), "unused")).collect();
         let rendered = blaze_report::ui::Theme::PLAIN.notice_group(
             "note",
             blaze_report::palette::Token::Warning,
@@ -1035,7 +1033,7 @@ pub(crate) trait Sharing {
 /// (D78). Anything not a drive record (a certificate, a root, a page) is not public.
 pub(crate) struct ToolchainCrates {
     /// Sorted, without repeats.
-    subjects: std::vec::Vec<ContentId, Global>,
+    subjects: std::vec::Vec<ContentId>,
 }
 
 impl ToolchainCrates {

@@ -518,7 +518,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
                 render(format_args!("{shown} (in an expansion)  `{snippet}`"), alloc)
             }
         };
-        let mut details: HashMap<(usize, u32), ItemDetail, foldhash::fast::FixedState, std::alloc::Global> =
+        let mut details: HashMap<(usize, u32), ItemDetail, foldhash::fast::FixedState> =
             HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         details.extend(recs.iter().map(|r| (r.id, r.detail)));
         // An item inside an impl or a trait is associated: no impl selection here.
@@ -526,8 +526,8 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
             r.parent.and_then(|p| details.get(&p)).is_some_and(|d| matches!(d, ItemDetail::Impl | ItemDetail::Trait))
         };
         let mut w = World::new();
-        let mut declared: HashMap<(usize, u32), Result<ItemKey, Skip>, foldhash::fast::FixedState, std::alloc::Global> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut discs: HashMap<((usize, u32), Range), ItemKey, foldhash::fast::FixedState, std::alloc::Global> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut declared: HashMap<(usize, u32), Result<ItemKey, Skip>, foldhash::fast::FixedState> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut discs: HashMap<((usize, u32), Range), ItemKey, foldhash::fast::FixedState> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         // Types first, then values and fns, which name them.
         for pass in 0..2 {
             for r in recs.iter().filter(|r| r.what == What::Signature) {
@@ -679,7 +679,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
             todo.reserve(1);
             todo.push((kind, key, at));
         }
-        let mut failed: HashMap<ItemKey, Skip, foldhash::fast::FixedState, std::alloc::Global> =
+        let mut failed: HashMap<ItemKey, Skip, foldhash::fast::FixedState> =
             HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         failed.extend(w.try_build());
         todo.reverse();

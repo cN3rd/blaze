@@ -335,7 +335,7 @@ pub(crate) fn command_parts(
     keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>,
     env: &FetchEnv<'_>,
     probes: &SharedCommandProbes,
-) -> Result<std::vec::Vec<(Name, ContentId), Global>, CliError> {
+) -> Result<std::vec::Vec<(Name, ContentId)>, CliError> {
     let mut keys = keys.peekable();
     if keys.peek().is_none() {
         return Ok(std::vec::Vec::new());
@@ -353,7 +353,7 @@ fn darwin_parts(
     keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>,
     id: blaze_apple_sdk::SdkId,
     tree: &str,
-) -> std::vec::Vec<(Name, ContentId), Global> {
+) -> std::vec::Vec<(Name, ContentId)> {
     let bound = keys.map(|(subject, crate_key, ran_as)| {
         let mut h = blaze_ids::Hasher::new("blaze-cli script crate and Darwin SDK tree 1");
         (subject, h.id(&crate_key).part(tree.as_bytes()).finish(), ran_as)
@@ -365,7 +365,7 @@ fn darwin_parts(
 /// run's subject and its reading crate's world key, named with the crates' `CrateScope` parts),
 /// for a command whose target sysroot is `sdk` ([`sdk_identity`]): one a subject, sorted and
 /// without repeats (two crates of one subject read one run, and have one crate key: ruling D115 (3)).
-pub(crate) fn parts(keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>, sdk: Option<NativeSysrootId>) -> std::vec::Vec<(Name, ContentId), Global> {
+pub(crate) fn parts(keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>, sdk: Option<NativeSysrootId>) -> std::vec::Vec<(Name, ContentId)> {
     let mut parts = std::vec::Vec::new();
     // Piece 2c (ruling D115 (5), (c)): no module listing in a run's source. Its module is a
     // read (script_modules.rs); its crate's world key holds the package's identity and its
@@ -1846,7 +1846,7 @@ fn tree_of(files: &Files<'_>, checkout: Option<&RealRoot>, package: &str) -> Res
 pub(crate) enum Prepared<'j> {
     Ready(ScriptJob<'j>),
     /// The inputs it lacks: the graph, or a `links` input's record.
-    Need(std::vec::Vec<Want, Global>),
+    Need(std::vec::Vec<Want>),
     /// It fails with these words; `hole` when the cause is outside its key (asked again).
     Said { what: &'static str, words: &'j str, hole: bool },
     /// A need of it failed this command (its module's lookup, a `links` producer): it fails

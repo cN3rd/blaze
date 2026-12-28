@@ -75,7 +75,7 @@ pub enum StaticMade<'a> {
     Foreign { kind: blaze_build::StaticItem },
 }
 
-fn file_static<T>(rows: &mut Vec<(ItemKey, T), Global>, key: ItemKey, value: T) {
+fn file_static<T>(rows: &mut Vec<(ItemKey, T)>, key: ItemKey, value: T) {
     if let Err(at) = rows.binary_search_by_key(&key, |(k, _)| *k) {
         rows.insert(at, (key, value));
     }

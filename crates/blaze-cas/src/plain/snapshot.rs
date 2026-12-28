@@ -494,7 +494,7 @@ struct SnapshotExtent {
     checked: bool,
 }
 
-type SnapshotExtents = Map<[u8; 32], SnapshotExtent, BuildKeyHasher, Global>;
+type SnapshotExtents = Map<[u8; 32], SnapshotExtent, BuildKeyHasher>;
 
 /// Translate generation-bound locations to this snapshot's namespace-filtered order.
 /// The temporary join uses full digests, never the file name's 64-bit prefix.

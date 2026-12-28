@@ -95,7 +95,7 @@ pub struct LaneId(usize);
 /// table (the global heap: shared with the commit, which borrows its batches).
 struct Lane {
     open: Vec<Held>,
-    flushing: Option<Arc<Vec<Held>, Global>>,
+    flushing: Option<Arc<Vec<Held>>>,
 }
 
 impl Lane {

@@ -103,7 +103,7 @@ pub(super) enum Selection {
     Selected { item: ItemKey, args: List },
     /// The world noted records to make (`fills`) or questions it cannot answer (`gaps`): the
     /// answer is not taken; the caller makes the fills and asks again, or refuses the gaps.
-    Asked { fills: Vec<Fill, Global>, gaps: Vec<Gap, Global> },
+    Asked { fills: Vec<Fill>, gaps: Vec<Gap> },
     /// The solver selected nothing, by name.
     Refused(ConstSelectRefused),
 }

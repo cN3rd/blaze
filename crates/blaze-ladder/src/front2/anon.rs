@@ -209,9 +209,9 @@ pub struct Ask {
     /// Originating crate's Rust edition for lexing `text` (PR #3072 / `#3043`).
     pub(crate) edition: parser::Edition,
     /// Its member name under the module: the type's name, then the text.
-    pub(crate) name: Box<str, Global>,
+    pub(crate) name: Box<str>,
     /// The expression as written, trimmed.
-    pub(crate) text: Box<str, Global>,
+    pub(crate) text: Box<str>,
     /// What `Self` is in the expression, for one that names it where `Self` is a ground type
     /// ([`Ask::of_self`]): a type of the store's table (the enclosing head's own self type,
     /// made before the ask). `None`: the expression names no `Self`.

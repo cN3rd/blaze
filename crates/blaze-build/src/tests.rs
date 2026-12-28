@@ -329,7 +329,7 @@ struct Fun {
     /// Its own generic parameters, `Param(0..generics)` in its types.
     generics: u32,
     inputs: CapVec<PTy>,
-    labels: Vec<Option<Name>, Global>,
+    labels: Vec<Option<Name>>,
     defaults: &'static [bool],
     output: PTy,
     /// Its `#[rustc_legacy_const_generics(..)]` positions (`FnSig::legacy_const_generics`,
@@ -378,10 +378,10 @@ struct TestWorld {
     /// The `static` items a path may name.
     statics: alloc::vec::Vec<(ItemKey, StaticItem)>,
     /// The `const` items and their evaluated values (`None`: the evaluator gave none).
-    consts: Vec<(ItemKey, Option<DataRecord<Global>>), Global>,
+    consts: Vec<(ItemKey, Option<DataRecord<Global>>)>,
     const_block: Option<(ItemKey, ExprId, DataRecord<Global>)>,
     /// The promoted borrows and their evaluated values (`None`: the evaluator gave none).
-    promoted: Vec<(ExprId, Option<DataRecord<Global>>), Global>,
+    promoted: Vec<(ExprId, Option<DataRecord<Global>>)>,
     /// Every item's const generic parameters (`World::const_params`), by index, their types of
     /// this world's table, and the one-segment names that resolve to them as `Def::TyParam`
     /// (tests/const_paths.rs).
@@ -406,7 +406,7 @@ struct TestWorld {
     /// both types of this world's table (tests/projections.rs).
     projs: alloc::vec::Vec<(PTy, PTy)>,
     /// A fn's where-clauses (`T: Deref`), their types of this world's table.
-    where_clauses: Vec<(ItemKey, Vec<PClause, Global>), Global>,
+    where_clauses: Vec<(ItemKey, Vec<PClause>)>,
     /// `#[lang = "index"] trait Index<Idx> { type Output; }` (`INDEX`) and its one impl
     /// (`INDEX_IMPL`): `impl Index<idx> for <self> { type Output = <out>; }`: the self type and
     /// the trait's arguments after `Self` (`[idx]`), of this world's table (tests/index.rs).
@@ -437,7 +437,7 @@ struct TestWorld {
     /// The fns declared `#[unsafe(naked)]` (`Adts::fn_attrs`; tests/asm.rs).
     naked: alloc::vec::Vec<ItemKey>,
     /// Per-ADT field default constant keys (`World::field_defaults`).
-    field_defaults: Vec<(ItemKey, Vec<Option<ItemKey>, Global>), Global>,
+    field_defaults: Vec<(ItemKey, Vec<Option<ItemKey>>)>,
 }
 
 /// Where the call in the tracked-caller test is written (tests/track_caller.rs).
@@ -1104,7 +1104,7 @@ fn emits(built: &Built<Global>, refused: &[blaze_lir::Op]) {
 }
 
 /// Runs a built function, expecting it to return.
-fn run(built: &Built<Global>, args: &[Val]) -> Result<Vec<Val, Global>, String> {
+fn run(built: &Built<Global>, args: &[Val]) -> Result<Vec<Val>, String> {
     match blaze_lir::eval::run_in(built.func.view(), args, 10_000_000, Global) {
         Ok(Run::Returned(vals)) => Ok(vals),
         Ok(Run::Trapped(t)) => Err(format!("trapped: {t:?}")),
@@ -1866,7 +1866,7 @@ fn arithmetic(tape: &Tape) -> Result<(), Broke> {
     w.func(1, "main", &[], node);
     let mut b = BodyBuf::new();
     // (expression, value, the literal it is if it is one)
-    let mut stack: Vec<(ExprId, u128, Option<u128>), Global> = Vec::new();
+    let mut stack: Vec<(ExprId, u128, Option<u128>)> = Vec::new();
     let steps = tape.range(1..40, "steps");
     for _ in 0..steps {
         if stack.len() < 2 || tape.coin("literal") {
@@ -1935,7 +1935,7 @@ const USIZE: PNode = PNode::Uint(UintTy::Usize);
 const SU32: Option<IntSuffix> = Some(IntSuffix::Uint(UintTy::U32));
 
 /// A signature's parameter and result types.
-fn sig_tys(built: &Built<Global>, sig: SigId) -> (Vec<Ty, Global>, Vec<Ty, Global>) {
+fn sig_tys(built: &Built<Global>, sig: SigId) -> (Vec<Ty>, Vec<Ty>) {
     let view = built.func.view();
     let s = view.sig(sig);
     let mut params = Vec::new();
@@ -1946,7 +1946,7 @@ fn sig_tys(built: &Built<Global>, sig: SigId) -> (Vec<Ty, Global>, Vec<Ty, Globa
 }
 
 /// The function's own signature.
-fn own_sig(built: &Built<Global>) -> (Vec<Ty, Global>, Vec<Ty, Global>) {
+fn own_sig(built: &Built<Global>) -> (Vec<Ty>, Vec<Ty>) {
     sig_tys(built, SigId(built.func.view().head.sig))
 }
 
@@ -2046,7 +2046,7 @@ fn a_struct_is_returned_through_the_result_pointer() {
     assert!(refused.contains("op: Call"), "{refused}");
 }
 
-fn vec_of(tys: &[Ty]) -> Vec<Ty, Global> {
+fn vec_of(tys: &[Ty]) -> Vec<Ty> {
     let mut v = Vec::new();
     v.extend_from_slice(tys);
     v
@@ -2633,7 +2633,7 @@ fn a_fn_returning_never_loops() {
 }
 
 /// The kinds and exts of signature `sig`'s parameters.
-fn param_kinds(built: &Built<Global>, sig: SigId) -> Vec<(u8, u8), Global> {
+fn param_kinds(built: &Built<Global>, sig: SigId) -> Vec<(u8, u8)> {
     let view = built.func.view();
     let mut out = Vec::new();
     out.extend(view.sig(sig).params.iter().map(|p| (p.kind, p.ext)));
@@ -2892,7 +2892,7 @@ fn drop_glue_runs_the_impl_then_the_fields_in_order() {
     assert_eq!(calls_of(&built, 0), 1, "{text}");
     assert_eq!(calls_of(&built, 1), 2, "g, then g2:\n{text}");
     // The calls in order: the impl's, then g's at offset 0, then g2's at offset 8.
-    let order: Vec<&str, Global> = {
+    let order: Vec<&str> = {
         let mut v = Vec::new();
         v.extend(text.lines().filter(|l| l.contains("call")));
         v
@@ -3547,7 +3547,7 @@ fn a_c_variadic_fn_pointer_reads_signature_from_ground_table() {
     let mut ground = PortableTys::new_in();
     let g_i32 = fixture_ok(ground.intern(I32), "intern i32");
     for n in 1..=16usize {
-        let mut dummy: Vec<PTy, Global> = Vec::new();
+        let mut dummy: Vec<PTy> = Vec::new();
         dummy.resize(n, g_i32);
         if let Err(err) = ground.intern_list(&dummy) {
             panic!("intern dummy list: {err:?}");
@@ -3709,7 +3709,7 @@ struct Tables<'a> {
     impls: &'a [(ItemKey, PTy, ItemKey)],
     sizes: &'a [(PTy, u64, u64, Option<ItemKey>)],
     ground: &'a mut PortableTys<'static>,
-    placed: Vec<(crate::vtable::VtableRef, u64), Global>,
+    placed: Vec<(crate::vtable::VtableRef, u64)>,
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -4601,7 +4601,7 @@ fn scrut_value(b: &mut BodyBuf, s: Scrut) -> ExprId {
 }
 
 fn arm_list(b: &mut BodyBuf, arms: Arms) -> List {
-    let mut list: Vec<Arm, Global> = Vec::new();
+    let mut list: Vec<Arm> = Vec::new();
     let mut push = |b: &mut BodyBuf, pat: PatId, ret: bool| {
         let body = if ret { b.e(Expr::Return { value: None }) } else { b.block(&[], None) };
         list.push(Arm { pat, guard: None, body });
@@ -4679,14 +4679,14 @@ fn arm_list(b: &mut BodyBuf, arms: Arms) -> List {
 
 /// `fn main() { let x = s; match x { arms }; let k = G { x: 9 }; }`, or with `temp`
 /// `match s { arms }; ..`: built, and with its glue run natively, the order of the drops.
-fn match_drops(s: Scrut, arms: Arms, temp: bool) -> Result<Vec<i32, Global>, String> {
+fn match_drops(s: Scrut, arms: Arms, temp: bool) -> Result<Vec<i32>, String> {
     let mut w = TestWorld::new();
     let (g, n, e) = match_world(&mut w);
     let mut b = BodyBuf::new();
     let e_ty = fixture_ok(b.types.intern(e), "a type interns");
     let value = scrut_value(&mut b, s);
     let list = arm_list(&mut b, arms);
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
     let scrutinee = if temp {
         value
     } else {
@@ -4710,7 +4710,7 @@ fn match_drops(s: Scrut, arms: Arms, temp: bool) -> Result<Vec<i32, Global>, Str
 /// `main` (body `b` from `root`, in `match_world`'s world `w`) built, and run natively with
 /// the drop glue of `types` (`G`, `N`, `E`): the order the `G`s were dropped in (each `G`'s
 /// `x`). Off aarch64: built only, and nothing seen.
-fn g_drops(w: &TestWorld, b: &BodyBuf, root: ExprId, types: [PNode; 3]) -> Result<Vec<i32, Global>, String> {
+fn g_drops(w: &TestWorld, b: &BodyBuf, root: ExprId, types: [PNode; 3]) -> Result<Vec<i32>, String> {
     let mut ground = PortableTys::new_in();
     let main = build_instance(w, b, MAIN, root, &[], &mut ground)?;
     #[cfg(not(target_arch = "aarch64"))]
@@ -4736,7 +4736,7 @@ fn g_drops(w: &TestWorld, b: &BodyBuf, root: ExprId, types: [PNode; 3]) -> Resul
         // Every other type whose glue `main` names (a tuple of `G`s an `if let`'s failure edge
         // drops whole, lets.rs `link_fail`, though an irrefutable pattern never takes it): its
         // glue is built and placed too, so the run places every callee the code names.
-        let mut more: Vec<PNode, Global> = Vec::new();
+        let mut more: Vec<PNode> = Vec::new();
         {
             let v = ground.view();
             for r in main.refs.iter().filter(|r| r.item == DROP_IN_PLACE) {
@@ -4758,7 +4758,7 @@ fn g_drops(w: &TestWorld, b: &BodyBuf, root: ExprId, types: [PNode; 3]) -> Resul
         let (g_args, g_glue) = glue(g);
         let (n_args, n_glue) = glue(n);
         let (e_args, e_glue) = glue(e);
-        let more: Vec<(List, Built<Global>), Global> = {
+        let more: Vec<(List, Built<Global>)> = {
             let mut out = Vec::new();
             for &t in more.iter() {
                 out.push(glue(t));
@@ -4766,7 +4766,7 @@ fn g_drops(w: &TestWorld, b: &BodyBuf, root: ExprId, types: [PNode; 3]) -> Resul
             out
         };
         // The three first: a glue of another type calls theirs, and is placed before `main`.
-        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new();
+        let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
         fns.push((DROP_IN_PLACE, Some(g_args), &g_glue));
         fns.push((DROP_IN_PLACE, Some(n_args), &n_glue));
         fns.push((DROP_IN_PLACE, Some(e_args), &e_glue));
@@ -4872,22 +4872,22 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     let mut w = TestWorld::new();
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
-    let names: Vec<String, Global> = {
+    let names: Vec<String> = {
         let mut v = Vec::new();
         v.extend((0..65).map(|i| i.to_string()));
         v
     };
-    let mut fields: Vec<(&str, PNode), Global> = Vec::new();
+    let mut fields: Vec<(&str, PNode)> = Vec::new();
     fields.extend(names.iter().map(|n| (n.as_str(), g)));
     w.enum_(130, &[("M", CtorKind::Tuple, &fields)]);
     let v = PNode::Adt(ItemKey(130), List::EMPTY);
     let mut b = BodyBuf::new();
-    let mut args: Vec<ExprId, Global> = Vec::new();
+    let mut args: Vec<ExprId> = Vec::new();
     for i in 0..65 {
         args.push(g_lit(&mut b, i));
     }
     let value = b.call("M", &args);
-    let mut subs: Vec<PatId, Global> = Vec::new();
+    let mut subs: Vec<PatId> = Vec::new();
     for _ in 0..64 {
         subs.push(b.pat(Pat::Wild));
     }
@@ -4930,7 +4930,7 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(&[(G_DROP, host_address::<extern "C" fn(*mut i32)>(host_g_drop))], &[(DROP_IN_PLACE, Some(g_args), &g_glue), (MAIN, None, &main)]);
         let seen = DROPPED.with(|d| d.borrow().clone());
-        let mut want: Vec<i32, Global> = Vec::new();
+        let mut want: Vec<i32> = Vec::new();
         want.push(64);
         want.extend(0..64);
         assert_eq!(seen.as_slice(), want.as_slice(), "65-field enum drops moved 64 first, then remaining 0..64");
@@ -4941,13 +4941,13 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     let mut w = TestWorld::new();
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
-    let vnames: Vec<String, Global> = {
+    let vnames: Vec<String> = {
         let mut s = Vec::new();
         s.extend((0..20).map(|i| format!("V{i}")));
         s
     };
     let four = [("0", g), ("1", g), ("2", g), ("3", g)];
-    let mut vdefs: Vec<(&str, CtorKind, &[(&str, PNode)]), Global> = Vec::new();
+    let mut vdefs: Vec<(&str, CtorKind, &[(&str, PNode)])> = Vec::new();
     for vn in vnames.iter() {
         vdefs.push((vn.as_str(), CtorKind::Tuple, &four));
     }
@@ -5002,22 +5002,22 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     let mut w = TestWorld::new();
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
-    let names: Vec<String, Global> = {
+    let names: Vec<String> = {
         let mut v = Vec::new();
         v.extend((0..257).map(|i| i.to_string()));
         v
     };
-    let mut fields: Vec<(&str, PNode), Global> = Vec::new();
+    let mut fields: Vec<(&str, PNode)> = Vec::new();
     fields.extend(names.iter().map(|n| (n.as_str(), g)));
     w.enum_(132, &[("M", CtorKind::Tuple, &fields)]);
     let v257 = PNode::Adt(ItemKey(132), List::EMPTY);
     let mut b = BodyBuf::new();
-    let mut args: Vec<ExprId, Global> = Vec::new();
+    let mut args: Vec<ExprId> = Vec::new();
     for i in 0..257 {
         args.push(g_lit(&mut b, i));
     }
     let value = b.call("M", &args);
-    let mut subs: Vec<PatId, Global> = Vec::new();
+    let mut subs: Vec<PatId> = Vec::new();
     for _ in 0..256 {
         subs.push(b.pat(Pat::Wild));
     }

@@ -1344,7 +1344,7 @@ fn hash_adj_callees_into(
     h: &mut blaze_ids::Hasher,
     self_sym: Symbol,
     adj_callee_syms: &[Symbol],
-    alias_map: Option<&Map<[u8; 32], Symbol, FixedState, std::alloc::Global>>,
+    alias_map: Option<&Map<[u8; 32], Symbol, FixedState>>,
     _alloc: std::alloc::Global,
 ) -> bool {
     let mut mapped = CapVec::with_capacity(adj_callee_syms.len());
@@ -1377,7 +1377,7 @@ fn hash_adj_callees_into(
 struct DedupHasher<'a> {
     h: blaze_ids::Hasher,
     self_sym: Symbol,
-    alias_map: Option<&'a Map<[u8; 32], Symbol, FixedState, std::alloc::Global>>,
+    alias_map: Option<&'a Map<[u8; 32], Symbol, FixedState>>,
     c_text: &'a [u8],
     is_self_recursive: bool,
     used_alias: bool,
@@ -1390,7 +1390,7 @@ impl<'a> DedupHasher<'a> {
         self_sym: Symbol,
         is_workspace: bool,
         is_lir_only: bool,
-        alias_map: Option<&'a Map<[u8; 32], Symbol, FixedState, std::alloc::Global>>,
+        alias_map: Option<&'a Map<[u8; 32], Symbol, FixedState>>,
     ) -> Option<Self> {
         let mut h = blaze_ids::Hasher::new(PRE_EMIT_LIR_DEDUP_DOMAIN);
         h.update(&[u8::from(is_workspace), u8::from(is_lir_only)]);
@@ -1461,7 +1461,7 @@ pub(super) fn hash_built_lir_for_dedup(
     is_workspace: bool,
     is_lir_only: bool,
     adj_callee_syms: &[Symbol],
-    alias_map: Option<&Map<[u8; 32], Symbol, FixedState, std::alloc::Global>>,
+    alias_map: Option<&Map<[u8; 32], Symbol, FixedState>>,
     scratch: std::alloc::Global,
 ) -> Option<PreEmitLirHash> {
     let func_bytes = blaze_lir::persist::to_bytes_in(&built.func.view(), scratch);
@@ -1515,7 +1515,7 @@ pub(super) fn hash_blzlir02_bytes_for_dedup(
     is_workspace: bool,
     is_lir_only: bool,
     adj_callee_syms: &[Symbol],
-    alias_map: Option<&Map<[u8; 32], Symbol, FixedState, std::alloc::Global>>,
+    alias_map: Option<&Map<[u8; 32], Symbol, FixedState>>,
     scratch: std::alloc::Global,
 ) -> Option<PreEmitLirHash> {
     let view = BuiltLirView::open(bytes).ok()?;
@@ -1560,14 +1560,14 @@ pub struct LtoBodyOut {
     /// `materialize_positionless`).
     pub record: Vec<u8>,
     /// Encoded vtable datums referenced by this body or any of its inlined callees.
-    pub vtable_data: Vec<(Symbol, Vec<u8>), std::alloc::Global>,
+    pub vtable_data: Vec<(Symbol, Vec<u8>)>,
     /// Any `SoftFloat` routines that legalization called during emission, as `(tabled, name_bytes)`.
-    pub extra_declared: Vec<(ItemKey, Vec<u8>), std::alloc::Global>,
+    pub extra_declared: Vec<(ItemKey, Vec<u8>)>,
     /// Count of callee bodies spliced into this function.
     pub inlined_bodies: usize,
 }
 
-type SymIndexMap = Map<[u8; 32], usize, FixedState, std::alloc::Global>;
+type SymIndexMap = Map<[u8; 32], usize, FixedState>;
 
 #[inline]
 fn find_body_idx(by_sym: &SymIndexMap, sym: [u8; 32]) -> Option<usize> {
@@ -2512,7 +2512,7 @@ mod tests {
         c_statics.push(BuiltForeignStatic { item: ItemKey(0x1122_3344_5566_7788), start: 9, len: 11, weak: true });
         let mut vtables: Vec<Symbol> = Vec::new();
         vtables.push(Symbol::of_name("vt_0"));
-        let mut vtable_data: Vec<(Symbol, Vec<u8>), std::alloc::Global> = Vec::new();
+        let mut vtable_data: Vec<(Symbol, Vec<u8>)> = Vec::new();
         let mut vt_payload: Vec<u8> = Vec::new();
         vt_payload.extend_from_slice(&[1, 2, 3, 4, 5]);
         vtable_data.push((Symbol::of_name("vt_0"), vt_payload));

@@ -35,7 +35,7 @@ mod drawn {
 
     /// Which test descriptors are open, by the open that made them.
     struct Ledger {
-        open: std::vec::Vec<AtomicBool, Global>,
+        open: std::vec::Vec<AtomicBool>,
     }
 
     /// A test descriptor: open until its last hold drops.

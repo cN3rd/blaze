@@ -64,14 +64,14 @@ struct Post {
     at: Duration,
     // dyn: a test's act, given once per message and run once.
     // `Send`: a simulated world crosses to bstd's pool workers inside its `Io`.
-    post: Box<dyn FnOnce() + Send, Global>,
+    post: Box<dyn FnOnce() + Send>,
 }
 
 /// Another process on the machine ([`Sim::other_process`]).
 struct Other {
     tags: Range<u64>,
     // dyn: a test's process, given once and called once per completion of its own.
-    step: Box<dyn FnMut(Duration, Completion, &mut Vec<Effect>) + Send, Global>,
+    step: Box<dyn FnMut(Duration, Completion, &mut Vec<Effect>) + Send>,
 }
 
 /// The simulation's waker and what acts beside its poller.
@@ -81,10 +81,10 @@ pub(super) struct Wakes {
     /// its deadline, as a native driver's does.
     given: core::cell::Cell<bool>,
     /// In the order due, the order given among those due at once.
-    posts: Vec<Post, Global>,
+    posts: Vec<Post>,
     /// A wake that lands while the poll is parked ends nothing (the planted fault).
     lose_parked: bool,
-    others: Vec<Other, Global>,
+    others: Vec<Other>,
     landed: Landed,
 }
 
@@ -312,7 +312,7 @@ mod tests {
             return Err(Broke::Harness("Sim::give_wakers gave no waker".to_owned()));
         };
         // Locked: another thread's act is `Send` (`Sim::wake_at`).
-        let inbox: Arc<Mutex<Vec<(usize, Duration), Global>>, Global> =
+        let inbox: Arc<Mutex<Vec<(usize, Duration)>>> =
             Arc::new_in(Mutex::new(Vec::new()), Global);
         let gaps = tape.vec(1..=12, "posts", |tape| {
             Duration::from_micros(tape.int_in(0..=30_000u64, "gap us"))

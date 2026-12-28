@@ -2998,7 +2998,7 @@ fn reads_from<'n, 's: 'n>(
     if heads.is_empty() {
         return Ok(());
     }
-    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState, std::alloc::Global> = hashbrown::HashSet::with_capacity_and_hasher_in(heads.len() + 1, foldhash::fast::FixedState::default(), g);
+    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState> = hashbrown::HashSet::with_capacity_and_hasher_in(heads.len() + 1, foldhash::fast::FixedState::default(), g);
     seen.insert(want_bytes(want));
     let mut next: Vec<Want> = { let alloc = g; Vec::with_capacity(heads.len()) };
     {  next.extend_from_slice(heads); }
@@ -3066,7 +3066,7 @@ fn cover<'j, 'n, 's: 'n>(job: &JobCx<'j, '_, 'n, '_>, owners: &mut Owners<'s>, w
     let g = job.g;
     let mut cells: Vec<CellId> = { let alloc = g; Vec::new() };
     let mut members: Vec<Want> = { let alloc = g; Vec::new() };
-    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState, std::alloc::Global> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
+    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
     let mut next: Vec<Want> = { let alloc = g; Vec::new() };
     {  next.push(w); }
     while let Some(x) = next.pop() {

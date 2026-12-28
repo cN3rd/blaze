@@ -81,8 +81,8 @@ impl core::fmt::Display for ProjectionRefused {
 /// (`ConstsWorld::project`), read once after the step by [`ProjectAsk::into_asked`].
 pub(super) struct ProjectAsk<'w> {
     buckets: Option<&'w Buckets>,
-    fills: RefCell<Vec<Fill, Global>>,
-    gaps: RefCell<Vec<Gap, Global>>,
+    fills: RefCell<Vec<Fill>>,
+    gaps: RefCell<Vec<Gap>>,
     refused: Cell<Option<ProjectionRefused>>,
 }
 
@@ -90,8 +90,8 @@ pub(super) struct ProjectAsk<'w> {
 /// make, then questions this front end cannot answer, then the solver's refusal.
 pub(super) enum Asked {
     Nothing,
-    Fills(Vec<Fill, Global>),
-    Gaps(Vec<Gap, Global>),
+    Fills(Vec<Fill>),
+    Gaps(Vec<Gap>),
     Refused(ProjectionRefused),
 }
 
@@ -110,7 +110,7 @@ impl<'w> ProjectAsk<'w> {
 
     /// The fills and gaps a selection inside the step noted (consts.rs `ConstsWorld::resolve`
     /// through const_select.rs): kept with the projections' own, made or refused by [`answer`].
-    pub(super) fn note(&self, fills: Vec<Fill, Global>, gaps: Vec<Gap, Global>) {
+    pub(super) fn note(&self, fills: Vec<Fill>, gaps: Vec<Gap>) {
         self.fills.borrow_mut().extend(fills);
         self.gaps.borrow_mut().extend(gaps);
     }

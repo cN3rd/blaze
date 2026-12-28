@@ -115,11 +115,11 @@ pub(super) struct Indexed {
     /// Each (crate, bucket) filed, with its digest.
     filed: Map<(usize, BucketKey), u64, foldhash::fast::FixedState>,
     /// Each crate whose unfiled list is filed, with the list's digest.
-    pub(super) unfiled: HashMap<usize, u64, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(super) unfiled: HashMap<usize, u64, foldhash::fast::FixedState>,
     /// The incoherent fact's digest, once `BucketIndex::crate_state` holds it.
     pub(super) incoherent: Option<u64>,
-    pub(super) trait_reads: HashMap<(ItemKey, Shape), TraitReads, foldhash::fast::FixedState, std::alloc::Global>,
-    pub(super) inherent_reads: HashMap<Shape, InherentReads, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(super) trait_reads: HashMap<(ItemKey, Shape), TraitReads, foldhash::fast::FixedState>,
+    pub(super) inherent_reads: HashMap<Shape, InherentReads, foldhash::fast::FixedState>,
     /// How many impls were filed from a bucket: no impl row decoded, no text opened.
     pub(super) from_index: u32,
     /// How many (crate, bucket) were looked up in a crate's record ([`Buckets::bucket_lookups`]).
@@ -457,8 +457,8 @@ impl BucketIndex {
 
     /// Every question answered by bucket, sorted: what a real check asked, to be asked again
     /// of another source (tests/front2_tables_core.rs).
-    pub(crate) fn asked(&self) -> Vec<Ask, Global> {
-        let mut out: Vec<Ask, Global> = Vec::with_capacity(self.indexed.trait_reads.len() + self.indexed.inherent_reads.len());
+    pub(crate) fn asked(&self) -> Vec<Ask> {
+        let mut out: Vec<Ask> = Vec::with_capacity(self.indexed.trait_reads.len() + self.indexed.inherent_reads.len());
         out.extend(self.indexed.trait_reads.keys().map(|(t, s)| Ask::Trait(*t, *s)));
         out.extend(self.indexed.inherent_reads.keys().map(|s| Ask::Inherent(*s)));
         out.sort_unstable();

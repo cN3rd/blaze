@@ -672,7 +672,7 @@ pub(super) struct ImageOptScan<'s, 'f> {
     pub(super) storage: &'f ImageOptStorage,
     pub(super) scratch: &'s mut CapVec<u8>,
     pub(super) roots: &'s mut CapVec<(CasKey, CasKey)>,
-    pub(super) overrides: &'s mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(super) overrides: &'s mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState>,
 }
 
 /// Start with actual first answers. Resolve the selected optimized records
@@ -682,7 +682,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver>(
     needs: &mut Needs<'_>,
     storage: &'f ImageOptStorage,
     roots: &mut CapVec<(CasKey, CasKey)>,
-    overrides: &mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState, std::alloc::Global>,
+    overrides: &mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState>,
 ) -> Result<bool, ParentError> {
     let alloc = std::alloc::Global;
     let mut rows = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
@@ -702,7 +702,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver>(
 pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver>(
     lazy: &mut Lazy<'r, TierUpFront<'m, F, D>, Chosen<'r>>,
     probes: impl Iterator<Item = [u8; 32]>,
-    rows: &mut ByHash<[u8; 32], start_list::Row, foldhash::fast::FixedState, std::alloc::Global>,
+    rows: &mut ByHash<[u8; 32], start_list::Row, foldhash::fast::FixedState>,
     mut live: Option<&mut Needs<'_>>,
     scan: ImageOptScan<'_, 'f>,
 ) -> Result<bool, ParentError> {

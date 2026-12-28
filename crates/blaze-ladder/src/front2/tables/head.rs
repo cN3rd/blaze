@@ -1779,7 +1779,7 @@ struct ImportPlan {
 impl ImportPlan {
     fn new(
         cell: Want,
-        heads: &[(HeadAt, std::boxed::Box<Head<'_>, std::alloc::Global>)],
+        heads: &[(HeadAt, std::boxed::Box<Head<'_>>)],
         frozen: Option<&FrozenHead<'_>>,
         scratch: std::alloc::Global,
         alloc: std::alloc::Global,
@@ -1978,7 +1978,7 @@ fn field_defaults_for_plan<A: core::alloc::Allocator + Copy>(
     container: ItemKey,
     row: &crate::front2::heads::AdtRow,
     field_defaults: &[Option<ItemKey>],
-    heads: &[(HeadAt, std::boxed::Box<Head<'_>, std::alloc::Global>)],
+    heads: &[(HeadAt, std::boxed::Box<Head<'_>>)],
     scratch: std::alloc::Global,
     defaults: &mut Vec<(ItemKey, String)>,
     alloc: A,

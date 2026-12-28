@@ -197,8 +197,8 @@ pub(crate) struct Exports<'j> {
 /// `Effect::StartProgram` through run_names.rs), dropped with the store before its `Lent` is
 /// committed and let go: nothing of `'r` lives in a stage.
 pub(crate) struct EngineRecords<'r> {
-    read: Map<(Name, Key), CrateRecords<'r>, FixedState, std::alloc::Global>,
-    exports_cache: Map<(Name, Key), Exports<'r>, FixedState, std::alloc::Global>,
+    read: Map<(Name, Key), CrateRecords<'r>, FixedState>,
+    exports_cache: Map<(Name, Key), Exports<'r>, FixedState>,
     counts: ReadCounts,
     /// The crate (by its name) a test plants unreadable for a check scope's read
     /// ([`EngineRecords::scope_records`]; engine_check.rs `Opts::unreadable`, rule 23). The

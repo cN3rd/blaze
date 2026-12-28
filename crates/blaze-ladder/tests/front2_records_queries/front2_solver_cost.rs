@@ -253,7 +253,7 @@ fn the_solver_s_cost_per_real_body() {
     let mut lines = String::new();
     let (mut clean, mut ground_sum, mut ground_per_body) = (0usize, 0usize, 0usize);
     let mut ground_all: BTreeSet<u64> = BTreeSet::new();
-    let mut root_keys: Vec<u64, Global> = Vec::new();
+    let mut root_keys: Vec<u64> = Vec::new();
     for (i, key) in fns.iter().enumerate() {
         let body = match lower_fn(records, prepared, &mut front.keys, &mut store, *key) {
             Ok(body) => body,

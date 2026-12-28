@@ -98,9 +98,9 @@ impl Initializers {
         firsts: &[&Checked<'_>],
         bodies: &mut B,
         needs: &mut BackNeeds,
-        queue: &mut Vec<(ItemKey, Option<Reached>), Global>,
-        fns: &mut Vec<(ItemKey, Reached), Global>,
-        edges: &mut Vec<(ItemKey, ItemKey), Global>,
+        queue: &mut Vec<(ItemKey, Option<Reached>)>,
+        fns: &mut Vec<(ItemKey, Reached)>,
+        edges: &mut Vec<(ItemKey, ItemKey)>,
     ) -> bool
     where
         B: core::ops::Deref<Target = [(Body<'n>, Checked<'static>)]> + Extend<(Body<'n>, Checked<'static>)>,

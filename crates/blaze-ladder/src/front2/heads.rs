@@ -184,7 +184,7 @@ impl fmt::Write for VariantName<'_, '_> {
 pub enum Infrastructure {
     Rows(RowsError),
     Narrowed(core::num::TryFromIntError),
-    Lowering { item: LibKey, atoms: Vec<Range, Global> },
+    Lowering { item: LibKey, atoms: Vec<Range> },
     BodySource { item: LibKey, cause: blaze_zir::body::TextAt },
     BodyTable { item: LibKey, cause: Box<tc::CheckError> },
     ImplTables { owner: ItemKey, cause: Box<super::buckets::TablesReadError> },
@@ -339,7 +339,7 @@ pub enum HeadError {
     /// The item is no struct, enum, union, trait, impl or fn.
     NotAHead(LibKey, &'static str),
     /// Each item needs the next's head and the last the first's.
-    Cycle(Vec<LibKey, Global>),
+    Cycle(Vec<LibKey>),
     /// `by` needs `need`, which was just made, yet its lookup still fails: a lookup asking for
     /// a want that does not make what it reads.
     NeedMade { dependency: Box<Dependency> },
@@ -785,18 +785,18 @@ pub struct Maps {
     pub(crate) trait_aliases: Rows<LibKey, TraitAliasHead>,
     /// Each `usize` constant item a head's array length names, by its value
     /// ([`Why::NeedConst`]): filled by the driver that has the constant evaluator.
-    pub const_lens: HashMap<LibKey, u64, foldhash::fast::FixedState, std::alloc::Global>,
+    pub const_lens: HashMap<LibKey, u64, foldhash::fast::FixedState>,
     /// Each evaluated constant a head names, by its value's bits in its OWN type's width (an
     /// `i8` of -8 is `0xf8`; a `u128` or `i128` whole), as blaze-consteval writes them and as
     /// `PNode::ConstValue` holds them: the reader knows the type and extends by its sign.
     /// Keyed by a constant item's key or an anonymous constant's need key
     /// ([`super::anon::need_key`]); filled by `check::eval_len` beside `const_lens`, which
     /// holds only those that fit 64 bits.
-    pub const_bits: HashMap<LibKey, u128, foldhash::fast::FixedState, std::alloc::Global>,
+    pub const_bits: HashMap<LibKey, u128, foldhash::fast::FixedState>,
     /// The evaluated primitive type (`bool`, `char`, `Int`, `Uint`) of each constant in
     /// `const_bits`, when known; used to stamp the concrete type onto inferred anonymous
     /// constants (`const _: _ = ...`) rather than leaving `PNode::Infer`.
-    pub const_tys: HashMap<LibKey, PNode, foldhash::fast::FixedState, std::alloc::Global>,
+    pub const_tys: HashMap<LibKey, PNode, foldhash::fast::FixedState>,
     /// The current body's defining-text reads. A store shared across body tasks
     /// also keeps the source reads of values it can hand to a subsequent task.
     pub(super) const_text_reads: Option<Recorder<'static>>,
@@ -807,7 +807,7 @@ pub struct Maps {
     pub anon_asked: core::cell::RefCell<Vec<super::anon::Ask>>,
     /// Each anonymous constant the evaluator refused, by its need key, with the refusal as
     /// printed ([`Heads::anon_failed`]): the head that wrote it is refused naming both.
-    pub(crate) anon_failed: HashMap<LibKey, Box<str, Global>, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(crate) anon_failed: HashMap<LibKey, Box<str>, foldhash::fast::FixedState>,
     /// The qualified constant leaves the type builder asked for (`<B4 as Spec>::BITS`:
     /// [`Heads::ask_qpath`]) and each answered one's type; answered by
     /// [`super::const_qpath::eval_asked`], which `check::eval_len` calls. A value is in
@@ -4040,7 +4040,7 @@ pub struct Store<'n> {
     /// Resolved concrete return types (in `self.tys`) for functions whose written return
     /// signature contained one or more `_` placeholders (`-> _`, `-> Option<_>`, `-> Result<T, _>`),
     /// populated once each function's body has been checked.
-    pub(crate) inferred_outputs: HashMap<ItemKey, PTy, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(crate) inferred_outputs: HashMap<ItemKey, PTy, foldhash::fast::FixedState>,
     /// Active worklist stack of functions whose return-type `_` placeholders are currently being
     /// inferred (used to detect mutual recursion cycles without native recursion).
     pub(crate) inferring_output_stack: Vec<ItemKey>,
@@ -4166,7 +4166,7 @@ struct FrameLowering<'n> {
     pending_adt: Option<(Box<AdtRow>, PTy)>,
 }
 
-fn cycle(stack: &[HeadFrame<'_>]) -> Vec<LibKey, Global> {
+fn cycle(stack: &[HeadFrame<'_>]) -> Vec<LibKey> {
     let mut out = Vec::with_capacity(stack.len());
     out.extend(stack.iter().map(|f| f.want.key()));
     out

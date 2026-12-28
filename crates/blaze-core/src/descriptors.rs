@@ -158,7 +158,7 @@ struct Owned<H> {
     /// Each entry in `files` owns exactly one outstanding table hold. Thus a
     /// removal releases its hold without a separate counter update on any exit.
     opened: u64,
-    files: Map<Key, Arc<H>, FixedState, Global>,
+    files: Map<Key, Arc<H>, FixedState>,
 }
 
 /// A miss's open begun: what the table had forgotten when it began ([`Table::opening`]).

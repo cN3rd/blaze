@@ -2448,7 +2448,7 @@ const SIZED_BIT: u32 = 1u32 << 31;
 
 /// Shared reachability map type (store-tagged [`Kept`] allocator so `Arc::share()` works across
 /// any store allocator `A` with zero `Global` heap).
-type ReachOwner = std::sync::Arc<Map<[u8; 32], u32, BuildKeyHasher, Global>, Global>;
+type ReachOwner = std::sync::Arc<Map<[u8; 32], u32, BuildKeyHasher>>;
 
 /// Cached root reachability and marginal live-byte accounting for one `(roots, leases, touched)`
 /// state and wall-clock interval `[valid_from_ns, valid_until_ns)`. Reused across
@@ -3605,7 +3605,7 @@ pub struct Plain<A: Allocator + Clone + core::alloc::AllocatorClone> {
     /// awaiting flip.
     pending_sidecar: CapVec<(ContentId, SidecarRecord)>,
     /// Slots follow the ordered records through live-prefix partitioning and retention.
-    pending_sidecar_slots: Map<[u8; 32], usize, BuildKeyHasher, Global>,
+    pending_sidecar_slots: Map<[u8; 32], usize, BuildKeyHasher>,
     /// Optional probe-order hints for [`Plain::reused`]: old index keys replaced by this commit's
     /// root edits. Verified against live unexpired roots before probing, so hints can only speed
     /// up `reused` and never affect soundness.
@@ -5184,7 +5184,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         }
     }
 
-    fn staged_digests(segments: &[StagedSegment]) -> Map<[u8; 32], (), BuildKeyHasher, Global> {
+    fn staged_digests(segments: &[StagedSegment]) -> Map<[u8; 32], (), BuildKeyHasher> {
         let mut digests = Map::with_capacity_and_hasher_in(
             segments.len(),
             BuildKeyHasher::default(),
@@ -5241,7 +5241,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
 
         // A dropped id excludes the old segment but can be supplied anew by
         // this commit. Track both states in one table, preserving first writer.
-        let mut projected: Map<u64, bool, BuildKeyHasher, Global> =
+        let mut projected: Map<u64, bool, BuildKeyHasher> =
             Map::with_capacity_and_hasher_in(
                 if rewrite { self.manifest.segments.len() } else { drop_candidates.len() },
                 BuildKeyHasher::default(),
@@ -9717,7 +9717,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 let mut fifo_ghosts = CapVec::new();
                 self.fate_order(&mut order, &mut fates, &mut fifo_moves, &mut fifo_ghosts);
                 let entry_overhead = (ENTRY as u64);
-                let mut owner: Map<[u8; 32], u32, BuildKeyHasher, Global> =
+                let mut owner: Map<[u8; 32], u32, BuildKeyHasher> =
                     Map::with_hasher_in(BuildKeyHasher::default(), SIDECAR_ALLOC);
                 let mut followed: Map<[u8; 32], (), BuildKeyHasher, &A> =
                     Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
@@ -11405,7 +11405,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     fn live_of(
         &self,
         seg: &Segment,
-        owner: &Map<[u8; 32], u32, BuildKeyHasher, Global>,
+        owner: &Map<[u8; 32], u32, BuildKeyHasher>,
     ) -> (u64, u64) {
         let Some(&at) = self.by_id.get(&seg.id) else { return (seg.file_len(), seg.file_len()) };
         let Some(mapped) = self.maps.get(at) else { return (seg.file_len(), seg.file_len()) };

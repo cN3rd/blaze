@@ -126,7 +126,7 @@ pub(crate) mod tagged {
 
     pub(crate) struct Tagged<T> {
         slab: SlotMap<DefaultKey, Option<Entry<T>>>,
-        by_tag: Map<Tag, Id<T>, FixedState, Global>,
+        by_tag: Map<Tag, Id<T>, FixedState>,
     }
 
     impl<T> Tagged<T> {
@@ -239,7 +239,7 @@ pub(crate) mod tagged {
             for seed in 0..50 {
                 let mut rng = <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed);
                 let mut tagged = Tagged::new(4);
-                let mut model: Map<Tag, u64, FixedState, Global> =
+                let mut model: Map<Tag, u64, FixedState> =
                     Map::with_hasher_in(FixedState::default(), Global);
                 let mut ids = Vec::new();
                 for step in 0..2000u64 {

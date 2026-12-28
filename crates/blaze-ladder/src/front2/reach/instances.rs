@@ -101,7 +101,7 @@ pub(super) struct Coerced {
     tables: Set<(ItemKey, Shape), foldhash::fast::FixedState>,
     /// The principal of every `dyn` the read bodies' types hold: the tables whose slots are
     /// asked as at an instance when a coercion could not be read (`open_all`).
-    named: HashMap<ItemKey, (), foldhash::fast::FixedState, Global>,
+    named: HashMap<ItemKey, (), foldhash::fast::FixedState>,
     open: CapVec<ItemKey>,
     /// A coercion that could not be read (a type the record does not hold, the step bound):
     /// every trait fn met on `dyn` is asked as at an instance.
@@ -215,7 +215,7 @@ pub(super) struct Instances {
     shapes: Set<Shape, foldhash::fast::FixedState>,
     /// The trait fns decided at the site ([`Reached::AtInstance`], [`Reached::AtObject`]) and
     /// not walked as a body yet. Remember the source already followed for auto hooks.
-    pub(super) declared: HashMap<ItemKey, Option<ItemKey>, foldhash::fast::FixedState, Global>,
+    pub(super) declared: HashMap<ItemKey, Option<ItemKey>, foldhash::fast::FixedState>,
     /// A failed filing can have the same key as an already walked function.
     key_failures: Vec<KeyClash>,
     /// Every trait fn a call site decided at an instance or on `dyn` (bits of [`Met::how`]),
@@ -307,7 +307,7 @@ impl Instances {
                 census.fns.push((clash.key, failed));
             }
         }
-        let mut out: Vec<(ItemKey, Shape), Global> = Vec::with_capacity(self.asked.len());
+        let mut out: Vec<(ItemKey, Shape)> = Vec::with_capacity(self.asked.len());
         out.extend(self.asked.iter().copied());
         out.sort_unstable();
         census.instance_pairs = out;
@@ -317,7 +317,7 @@ impl Instances {
     /// fn queued is an edge ([`Census::edges`]) from the trait's fn decided at the call, or from
     /// [`AMBIENT`] for a question the builder asks on its own (drop glue, an overloaded index or
     /// dereference, `.await`). `inits` holds the coercions the reached initializers make.
-    pub(super) fn round(&mut self, r: &mut Records<'_, '_>, firsts: &[&Checked<'_>], census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced, queue: &mut Vec<(ItemKey, Option<Reached>), Global>) -> bool {
+    pub(super) fn round(&mut self, r: &mut Records<'_, '_>, firsts: &[&Checked<'_>], census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced, queue: &mut Vec<(ItemKey, Option<Reached>)>) -> bool {
         let alloc = std::alloc::Global;
         let add = |tys: tc::PTys<'_>, shapes: &mut Set<Shape, foldhash::fast::FixedState>| {
             for i in (0..=u32::MAX).take(tys.len()) {
@@ -488,7 +488,7 @@ impl Instances {
     /// The trait fns to ask about this round, each once, sorted by key, with how each was met.
     fn met(&mut self, r: &mut Records<'_, '_>, census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced) -> CapVec<Met> {
         let _alloc = std::alloc::Global;
-        let mut fns: Vec<Met, Global> = Vec::new();
+        let mut fns: Vec<Met> = Vec::new();
         for (k, outcome) in census.fns.iter() {
             let how = match outcome {
                 Reached::AtInstance => AT_INSTANCE,

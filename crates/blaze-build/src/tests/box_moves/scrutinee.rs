@@ -43,7 +43,7 @@ fn s_world() -> TestWorld {
 
 /// box_moves.rs `run`, with `S`'s glue placed too (a local `S` with no field flags drops by
 /// it).
-fn run_s(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32, Global> {
+fn run_s(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let mut b = BodyBuf::new();
     let root = body(&mut b);
     let mut ground = PortableTys::new_in();
@@ -57,7 +57,7 @@ fn run_s(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32, G
     let sg = fixture_ok(ground.intern(PNode::Adt(S, List::EMPTY)), "intern");
     // Callees before their callers: G's glue, P's, the box's, S's.
     let glues = [glue(w, &mut ground, gg), glue(w, &mut ground, pg), glue(w, &mut ground, bp), glue(w, &mut ground, sg)];
-    let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new();
+    let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
     for (args, built) in glues.iter() {
         fns.push((DROP_IN_PLACE, Some(*args), built));
     }
@@ -128,7 +128,7 @@ fn g_times_ten(b: &mut BodyBuf, x: PatId) -> ExprId {
 /// let k = G { x: y * 10 }; }`.
 fn match_star_b(by_ref: bool, guard: Option<u128>) -> impl FnOnce(&mut BodyBuf) -> ExprId {
     move |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new();
+        let mut stmts: Vec<Stmt> = Vec::new();
         let bx = let_mk(b, &mut stmts, "b", "mk_p", &[5, 6]);
         let s = star(b, bx);
         let guard = guard.map(|sel| {
@@ -177,7 +177,7 @@ fn a_match_on_a_boxs_contents_moves_a_part_by_the_boxs_word() {
 }
 
 /// `let s = S { bx: mk_p(5, 6), k: G { x: 7 } };`, its binding.
-fn let_s(b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>) -> PatId {
+fn let_s(b: &mut BodyBuf, stmts: &mut Vec<Stmt>) -> PatId {
     let five = b.int(5, None);
     let six = b.int(6, None);
     let bx = b.call("mk_p", &[five, six]);
@@ -222,13 +222,13 @@ fn an_if_let_on_a_fields_box_contents_moves_by_the_locals_word() {
     };
     let if_let = |by_ref: bool, put_back: bool| {
         move |b: &mut BodyBuf| {
-            let mut stmts: Vec<Stmt, Global> = Vec::new();
+            let mut stmts: Vec<Stmt> = Vec::new();
             let s = let_s(b, &mut stmts);
             let init = star_s_bx(b, s);
             let a = bind_a(b, by_ref);
             let pat = p_pat(b, "a", a);
             let cond = b.e(Expr::Let { pat, init });
-            let mut then: Vec<Stmt, Global> = Vec::new();
+            let mut then: Vec<Stmt> = Vec::new();
             if put_back {
                 // (*s.bx).a = G { x: a.x * 10 };
                 let target = star_s_bx(b, s);
@@ -265,7 +265,7 @@ fn an_if_let_on_a_fields_box_contents_moves_by_the_locals_word() {
     assert_eq!(run_s(&planted, if_let(false, false)).as_slice(), &[5, 5, 6, FREED, 7], "control: the box dropped whole");
     // The negative twin: the box behind a shared reference.
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
     let s = let_s(&mut b, &mut stmts);
     let se = b.local(s);
     let r_init = b.e(Expr::Ref { mutbl: Mutbl::Not, operand: se });
@@ -377,7 +377,7 @@ fn temp_box_world() -> TestWorld {
 
 /// Runs `body` natively in `temp_box_world` (with glues for `G`, `P`, `E`, `Box<P>`, `Box<E>`,
 /// `Box<Box<P>>`, `S`, `D`) and returns the drop log.
-fn run_temp(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32, Global> {
+fn run_temp(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let mut b = BodyBuf::new();
     let root = body(&mut b);
     let mut ground = PortableTys::new_in();
@@ -405,7 +405,7 @@ fn run_temp(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32
         glue(w, &mut ground, sg),
         glue(w, &mut ground, dg),
     ];
-    let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new();
+    let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
     for (args, built) in glues.iter() {
         fns.push((DROP_IN_PLACE, Some(*args), built));
     }
@@ -486,7 +486,7 @@ fn an_if_let_on_a_temporary_box_enum_moves_out_and_drops_the_rest() {
 
     let if_let_enum = |is_a: bool| {
         move |b: &mut BodyBuf| {
-            let mut stmts: Vec<Stmt, Global> = Vec::new();
+            let mut stmts: Vec<Stmt> = Vec::new();
             let init = star_box_e(b, is_a);
             let a = bind_a(b, false);
             let pp = p_pat(b, "a", a);
@@ -509,7 +509,7 @@ fn an_if_let_on_a_temporary_box_enum_moves_out_and_drops_the_rest() {
 
     // (c) Moving the entire `*box_e(..)` out.
     let if_let_whole = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new();
+        let mut stmts: Vec<Stmt> = Vec::new();
         let init = star_box_e(b, true);
         let whole = b.bind("whole");
         let cond = b.e(Expr::Let { pat: whole, init });
@@ -544,7 +544,7 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
     //   match *box_e(..) { A(P { a, .. }) if sel == 1 => a, A(P { c, .. }) => c, B(g) => g }
     let match_guarded = |is_a: bool, sel: u128| {
         move |b: &mut BodyBuf| {
-            let mut stmts: Vec<Stmt, Global> = Vec::new();
+            let mut stmts: Vec<Stmt> = Vec::new();
             let scrutinee = star_box_e(b, is_a);
             let a = bind_a(b, false);
             let pp1 = p_pat(b, "a", a);
@@ -582,7 +582,7 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
 
     // (b) `match (*mk_p(5, 6)).a { g => g }` (field of dereferenced temp Box).
     let match_field_of_box = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new();
+        let mut stmts: Vec<Stmt> = Vec::new();
         let five = b.int(5, None);
         let six = b.int(6, None);
         let call = b.call("mk_p", &[five, six]);
@@ -605,7 +605,7 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
 
     // (c) `match **box_bp(mk_p(5, 6)) { P { a, .. } => a }` (nested temporary Box<Box<P>>).
     let match_nested_box = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new();
+        let mut stmts: Vec<Stmt> = Vec::new();
         let five = b.int(5, None);
         let six = b.int(6, None);
         let inner = b.call("mk_p", &[five, six]);
@@ -629,7 +629,7 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
 
     // (d) `if let P { a, .. } = *(S { bx: mk_p(5, 6), k: G { x: 7 } }.bx) { a } else { G { x: 99 } }`.
     let if_let_struct_box_field = |b: &mut BodyBuf| {
-        let mut stmts: Vec<Stmt, Global> = Vec::new();
+        let mut stmts: Vec<Stmt> = Vec::new();
         let five = b.int(5, None);
         let six = b.int(6, None);
         let bx = b.call("mk_p", &[five, six]);

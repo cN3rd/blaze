@@ -56,7 +56,7 @@ const fn slot(offset: u32) -> ArgLoc {
     ArgLoc::Direct { at: Place::Stack { offset, size: 8 }, ext: Ext::None }
 }
 
-fn locs(platform: Platform) -> Vec<ArgLoc, Global> {
+fn locs(platform: Platform) -> Vec<ArgLoc> {
     let mut out = Vec::new();
     match assign(&ARGS, Some(DECLARED), platform, &mut out) {
         Ok(()) => out,

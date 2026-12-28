@@ -23,7 +23,7 @@ fn two_locals_and_a_call(panic: crate::Panic) -> String {
     g_world(&mut w);
     w.func(33, "f", &[], UNIT);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
     let a = b.bind("a");
     let g1 = g_lit(&mut b, 1);
     stmts.push(Stmt::Let { pat: a, ty: None, init: Some(g1), else_: None });
@@ -52,7 +52,7 @@ fn slots_in(line: &str) -> impl Iterator<Item = u32> + '_ {
 
 /// Follow the first invoked call's cleanup through cold pads and the normal
 /// successors of invoked cleanup drops (whose second unwind edge terminates).
-fn first_cleanup_chain(text: &str) -> Vec<&str, Global> {
+fn first_cleanup_chain(text: &str) -> Vec<&str> {
     let call = text.lines().find(|l| l.trim_start().starts_with("invoke "))
         .unwrap_or_else(|| panic!("no invoked call:\n{text}"));
     let pad = call.split(',').nth(3).map(str::trim).unwrap_or_else(|| panic!("no unwind target:\n{text}"));
@@ -95,7 +95,7 @@ fn a_call_that_may_unwind_drops_both_locals_in_reverse_order() {
     assert!(body.last().is_some_and(|l| l.contains("resume")), "the cleanup ends in resume:\n{text}");
     // Each drop's argument (`call refN, sN, (vK)`) traced to its `vK = slot_addr ssM` line,
     // wherever it is (the cleanup reuses addresses computed before the invoke).
-    let mut dropped: Vec<u32, Global> = Vec::new();
+    let mut dropped: Vec<u32> = Vec::new();
     for line in body.iter().filter(|l| l.contains("call") || l.contains("invoke")) {
         let arg = line.rsplit('(').next().and_then(|a| a.split(')').next()).unwrap_or("").trim();
         let def = format!("{arg} = ");

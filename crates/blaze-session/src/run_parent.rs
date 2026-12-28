@@ -1917,7 +1917,7 @@ pub(crate) struct Lazy<'r, F: Front, D: Folder> {
     ahead: CapVec<Ahead>,
     /// The statics told (or being told in the answer at hand), by symbol: each is sent
     /// once a run, with the first record that reaches it.
-    told: Set<[u8; 32], BuildKeyHasher, std::alloc::Global>,
+    told: Set<[u8; 32], BuildKeyHasher>,
     /// The last record's statics not told before, handed out in [`Resolved::Record`].
     data: CapVec<Datum>,
     /// The static rows of the answer at hand still to serve (a work list: a static's value may
@@ -3409,7 +3409,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
         let personality = started.start.head().personality;
         let builder = *builder;
 
-        let mut placed_set: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> =
+        let mut placed_set: Set<[u8; 32], BuildKeyHasher> =
             Set::with_capacity_and_hasher_in(already_placed.len(), BuildKeyHasher::default(), alloc);
         let mut placed_sorted: CapVec<([u8; 32], Runnable, CodeKey)> = { CapVec::with_capacity(already_placed.len()) };
         for &(sym, proof, key) in already_placed {
@@ -3418,7 +3418,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
         }
         placed_sorted.sort_unstable_by_key(|p| p.0);
 
-        let mut avail_statics: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> =
+        let mut avail_statics: Set<[u8; 32], BuildKeyHasher> =
             Set::with_capacity_and_hasher_in(available_statics_in.len().saturating_add(16), BuildKeyHasher::default(), alloc);
         avail_statics.insert(blaze_ladder::symbols::tls_desc_symbol().0);
         for &st in available_statics_in {
@@ -3460,7 +3460,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
         // 2. Bounded multi-pass scan over `symbols`: unchanged workspace callers stepped in pass k
         // reveal unchanged workspace callees in pass k + 1. Edited functions miss CAS and stay stubbed.
         const OVERLAY_PASSES_MOST: usize = 8;
-        let mut attempted: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> =
+        let mut attempted: Set<[u8; 32], BuildKeyHasher> =
             Set::with_capacity_and_hasher_in(symbols.len(), BuildKeyHasher::default(), alloc);
         for _ in 0..OVERLAY_PASSES_MOST {
             let mut progressed = false;
@@ -4329,7 +4329,7 @@ fn ready<'a, F: Front>(
     next_flight_seq: &mut u64,
     ahead: &mut CapVec<Ahead>,
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
-    told: &Set<[u8; 32], BuildKeyHasher, std::alloc::Global>,
+    told: &Set<[u8; 32], BuildKeyHasher>,
     readying: &mut CapVec<usize>,
     row: usize
 ) -> Result<bool, ParentError> {
@@ -4378,7 +4378,7 @@ fn entry_of<'e>(served: &'e Served, store: &'e dyn CodeStore, scratch: &'e Scrat
 /// The rows `row`'s entry declares, split by kind: an instance's symbol onto `declares` (its
 /// slot is told before the record is published); a static not told yet onto `statics`, and
 /// into `told` at once (so a cycle of statics is one batch, each once).
-fn callees(walk: &Walk, row: usize, declares: &mut CapVec<Symbol>, told: &mut Set<[u8; 32], BuildKeyHasher, std::alloc::Global>, statics: &mut CapVec<usize>) {
+fn callees(walk: &Walk, row: usize, declares: &mut CapVec<Symbol>, told: &mut Set<[u8; 32], BuildKeyHasher>, statics: &mut CapVec<usize>) {
     for &callee in walk.declared(row) {
         let callee = usize::try_from(callee).unwrap_or(usize::MAX);
         let symbol = walk.symbol(callee).0;
@@ -4976,8 +4976,8 @@ fn place_groups<'b, F: Front, D: Folder>(
 ) -> Result<(), ParentError> {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
     let alloc = lazy.alloc;
-    let mut admitted: ByHash<[u8; 32], CodeKey, foldhash::fast::FixedState, std::alloc::Global> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    let mut data_at: ByHash<[u8; 32], usize, foldhash::fast::FixedState, std::alloc::Global> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut admitted: ByHash<[u8; 32], CodeKey, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut data_at: ByHash<[u8; 32], usize, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let first = kept.len();
     let mut baselines = CapVec::new();
     let mut vtables = VtableCache::new();
@@ -5137,7 +5137,7 @@ pub(crate) const DEMAND_LIMIT: usize = 20_000;
 /// Only the live walk can supply a row, proof and CodeKey. Index each appended
 /// row once, including descendants exposed by later worker completions.
 pub(crate) struct DemandReplay {
-    ranks: ByHash<[u8; 32], usize, foldhash::fast::FixedState, std::alloc::Global>,
+    ranks: ByHash<[u8; 32], usize, foldhash::fast::FixedState>,
     scanned: usize,
     ready: std::collections::BinaryHeap<std::cmp::Reverse<(usize, usize)>>,
 }
@@ -5201,9 +5201,9 @@ impl<'a> DemandReplay {
 pub(crate) struct Needs<'a> {
     pub(crate) replay: Option<DemandReplay>,
     demand_order: CapVec<[u8; 32]>,
-    demand_seen: ByHash<[u8; 32], (), foldhash::fast::FixedState, std::alloc::Global>,
+    demand_seen: ByHash<[u8; 32], (), foldhash::fast::FixedState>,
     /// Each symbol met, by its bytes; at most [`MOST_SLOTS`] (rule 18, checked at each insert).
-    met: ByHash<[u8; 32], Met, foldhash::fast::FixedState, std::alloc::Global>,
+    met: ByHash<[u8; 32], Met, foldhash::fast::FixedState>,
     /// Each declared slot's symbol, by slot: slots are dense, in the order they were numbered.
     slots: CapVec<Symbol>,
     /// Pairs numbered and not yet told: one `Declare` before the next `Publish`.
@@ -5211,23 +5211,23 @@ pub(crate) struct Needs<'a> {
     /// The first answers with a record, in order, up to the start list's cap (the window).
     first: start_list::Rows,
     /// The statics on the child (each in a `Data` sent), by symbol.
-    sent: Set<[u8; 32], BuildKeyHasher, std::alloc::Global>,
+    sent: Set<[u8; 32], BuildKeyHasher>,
     /// Statics already emitted into `self.first` (`start_list`), so executed functions that share
     /// a static previously sent for an unexecuted speculative publish still emit a self-contained
     /// `start_list`.
-    first_sent: Set<[u8; 32], BuildKeyHasher, std::alloc::Global>,
+    first_sent: Set<[u8; 32], BuildKeyHasher>,
     /// Wire datum batches sent for speculative publishes, indexed by wire order.
     spec_batches: CapVec<SpecBatch>,
     /// Maps each static symbol sent in a speculative batch to its `spec_batches` index.
-    spec_datum_batch: ByHash<[u8; 32], usize, foldhash::fast::FixedState, std::alloc::Global>,
+    spec_datum_batch: ByHash<[u8; 32], usize, foldhash::fast::FixedState>,
     /// Unsolicited speculative publishes not yet proven executed by the child.
-    speculated: ByHash<[u8; 32], SpecGroup, foldhash::fast::FixedState, std::alloc::Global>,
+    speculated: ByHash<[u8; 32], SpecGroup, foldhash::fast::FixedState>,
     /// The records published, by id: every static each names was on the child before
     /// it, so publishing one again needs nothing more.
-    cleared: Set<[u8; 32], BuildKeyHasher, std::alloc::Global>,
+    cleared: Set<[u8; 32], BuildKeyHasher>,
     /// The current run's values for records carrying source positions, kept until its last
     /// need so a repeat publication sends the same values. These groups cannot be replayed.
-    positioned: ByHash<[u8; 32], CapVec<u8>, foldhash::fast::FixedState, std::alloc::Global>,
+    positioned: ByHash<[u8; 32], CapVec<u8>, foldhash::fast::FixedState>,
     /// The data of the `Data` at hand (those not sent before), reused.
     batch: CapVec<Datum>,
     /// The next message's id.
@@ -5741,7 +5741,7 @@ impl<'a> Needs<'a> {
                 .map_err(ParentError::StartList);
         }
         let mut combined_data: CapVec<Datum> = CapVec::new();
-        let mut seen_in_batch: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> =
+        let mut seen_in_batch: Set<[u8; 32], BuildKeyHasher> =
             Set::with_hasher_in(BuildKeyHasher::default(), self.alloc);
         let mut combined_named: CapVec<Symbol> = {  CapVec::with_capacity(direct_named.len()) };
         {  combined_named.extend_from_slice(direct_named) };

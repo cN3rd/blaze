@@ -2871,7 +2871,7 @@ use super::{
     }
 
     /// Each crate's `CrateScope` payload as names.rs `run` writes it.
-    pub(super) fn payloads(names: &Names<'_>) -> std::vec::Vec<std::boxed::Box<[u8], std::alloc::Global>> {
+    pub(super) fn payloads(names: &Names<'_>) -> std::vec::Vec<std::boxed::Box<[u8]>> {
         let g = std::alloc::Global;
         let mut out = std::vec::Vec::new();
         for c in names.crates().iter() {

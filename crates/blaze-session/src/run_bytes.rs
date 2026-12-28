@@ -160,7 +160,7 @@ impl<'e> DecodedEntry<'e> {
 /// The optimized record's own declarations cannot certify a cold edge.
 fn baseline_functions<'a>(
     front: &impl Front, symbol: [u8; 32], entry: DecodedEntry<'_>, alloc: std::alloc::Global,
-) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState, std::alloc::Global>, ParentError> {
+) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
     let mut declarations = blaze_ladder::body_ids::DeclaredList::new_in(alloc);
     entry.declared(front, &mut declarations).map_err(|why| ParentError::Entry { symbol, why })?;
     let mut functions = ByHashSet::with_capacity_and_hasher_in(declarations.len(), foldhash::fast::FixedState::default(), alloc);
@@ -174,7 +174,7 @@ fn baseline_functions<'a>(
 /// promoted target with a cold edge needs the full declarations again.
 pub(crate) fn staged_functions<'a>(
     front: &impl Front, symbol: [u8; 32], bytes: &[u8], proof: Option<VerifiedRecordBytes<'_>>, alloc: std::alloc::Global,
-) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState, std::alloc::Global>, ParentError> {
+) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
     let view = proof.map(|checked| EntryView::read_pinned(bytes, Some(checked)))
         .transpose().map_err(|why| ParentError::Entry { symbol, why })?;
     baseline_functions(front, symbol, DecodedEntry { bytes, view }, alloc)
@@ -183,7 +183,7 @@ pub(crate) fn staged_functions<'a>(
 /// Recover a cold edge only from the entry matching the certified row.
 pub(crate) fn admitted_functions<'a>(
     row: Row, (front, store): (&impl Front, &dyn CodeStore), alloc: std::alloc::Global,
-) -> Result<Option<ByHashSet<[u8; 32], foldhash::fast::FixedState, std::alloc::Global>>, ParentError> {
+) -> Result<Option<ByHashSet<[u8; 32], foldhash::fast::FixedState>>, ParentError> {
     let mut declared = None;
     if admit_code(row, front, store, |_, _, entry| {
         declared = Some(baseline_functions(front, row.symbol.0, entry, alloc)?);

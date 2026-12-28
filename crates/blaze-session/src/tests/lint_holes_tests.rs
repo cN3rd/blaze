@@ -326,7 +326,7 @@ fn a_clean_file_of_a_thousand_items_is_one_row() {
 /// File `text`'s planner's outline record's payload, its units as that outline lists them
 /// (each `Lint` part but the file's, name order, keyed as the outline job keys them under
 /// `rules`) and its file task's name.
-fn outline_of(text: &str, rules: &RuleSet) -> (std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart, Global>, blaze_drive::Name) {
+fn outline_of(text: &str, rules: &RuleSet) -> (std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart>, blaze_drive::Name) {
     let alloc = std::alloc::Global;
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let file = crate::signature::file_subject(PATH);
@@ -345,7 +345,7 @@ type FileBytes = (ContentId, std::vec::Vec<(u16, u32, u32, usize, usize)>, std::
 /// File `text` linted as its task lints it over `items` and `units` (engine_lints.rs
 /// `lint_text`), with `prior` as its last record: its record's bytes, the units it relinted and
 /// what it did.
-fn lint_with(text: &str, (items, units, whole): &(std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart, Global>, blaze_drive::Name), prior: Option<&crate::engine_lints::Prior>, rules: &RuleSet) -> (FileBytes, usize, LintCounts, crate::engine_lints::FileLinted) {
+fn lint_with(text: &str, (items, units, whole): &(std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart>, blaze_drive::Name), prior: Option<&crate::engine_lints::Prior>, rules: &RuleSet) -> (FileBytes, usize, LintCounts, crate::engine_lints::FileLinted) {
     let under = crate::engine_lints::Under { tool: ContentId([7; 32]), rules: rules.id(), edition: 4 };
     let mut counts = LintCounts::default();
     let made = crate::engine_lints::lint_text(text, PATH, items, *whole, units, prior, &under, rules, &mut counts).unwrap();

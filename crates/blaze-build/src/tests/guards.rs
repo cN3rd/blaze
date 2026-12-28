@@ -97,14 +97,14 @@ fn one_two(b: &mut BodyBuf) -> ExprId {
 /// ```
 fn guards_body(b: &mut BodyBuf) -> ExprId {
     let Ok(u32_ty) = b.types.intern(U32) else { panic!("a type interns") };
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
-    let counter = |b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>, name: &str| {
+    let mut stmts: Vec<Stmt> = Vec::new();
+    let counter = |b: &mut BodyBuf, stmts: &mut Vec<Stmt>, name: &str| {
         let p = b.bind(name);
         let zero = b.int(0, SU32);
         stmts.push(Stmt::Let { pat: p, ty: None, init: Some(zero), else_: None });
         p
     };
-    let keep = |b: &mut BodyBuf, stmts: &mut Vec<Stmt, Global>, name: &str, value: ExprId| {
+    let keep = |b: &mut BodyBuf, stmts: &mut Vec<Stmt>, name: &str, value: ExprId| {
         let p = b.bind(name);
         stmts.push(Stmt::Let { pat: p, ty: Some(u32_ty), init: Some(value), else_: None });
         p
@@ -243,7 +243,7 @@ fn the_control_a_guard_that_leaves_its_arm_is_caught() {
 /// it when the guard fails and falls through to the next arm.
 #[test]
 fn guarded_arm_matches_dropping_field_of_binding_in_place() {
-    let run_case = |is_not_found: bool| -> (u32, Vec<i32, Global>) {
+    let run_case = |is_not_found: bool| -> (u32, Vec<i32>) {
         let mut w = TestWorld::new();
         w.func(1, "main", &[], U32);
         let g = g_world(&mut w);
@@ -338,7 +338,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
             let Ok(eg) = ground.intern(err_val) else { panic!("ErrVal") };
             let Ok(rg) = ground.intern(res_ty) else { panic!("Res") };
             let glues = [glue(&mut ground, gg), glue(&mut ground, kg), glue(&mut ground, eg), glue(&mut ground, rg)];
-            let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>), Global> = Vec::new();
+            let mut fns: Vec<(ItemKey, Option<List>, &Built<Global>)> = Vec::new();
             for (args, built) in glues.iter() {
                 fns.push((DROP_IN_PLACE, Some(*args), built));
             }

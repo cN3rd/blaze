@@ -461,7 +461,7 @@ pub(crate) struct CheckoutDir {
 /// The members (and non-member checkout path packages) as the layout read them, before the lock
 /// is matched: each one's facts, its toolchain line dropped, and the workspace's resolver.
 pub(crate) struct Members {
-    packages: std::vec::Vec<Package, std::alloc::Global>,
+    packages: std::vec::Vec<Package>,
     /// Each member's directory, anchor-relative (`""` for the root's own package), in
     /// `packages`' order: the names world reads each member's files under its own.
     dirs: Vec<String>,
@@ -585,7 +585,7 @@ impl core::fmt::Display for Unlocked {
 /// The members (and matched non-member checkout path packages) matched to the lock, with the
 /// resolver.
 pub(crate) struct Parts {
-    members: std::vec::Vec<(LockId, Package), std::alloc::Global>,
+    members: std::vec::Vec<(LockId, Package)>,
     path_packages: Vec<(LockId, Package)>,
     outside_patches: Vec<OutsidePatch>,
     /// Each checkout path package's lock entry, directory (anchor-relative), and kind

@@ -293,8 +293,8 @@ pub(crate) struct BodyWorld<'w, 'n, S = &'n Names<'n>> {
     /// Parallel to the same paths: the namespace each is resolved in (blaze-zir
     /// `TypeckBody::path_ns`; rustc `PathSource::namespace`). Empty where `path_marks` is.
     pub(crate) path_ns: &'w [blaze_typeck::zir::PathNs],
-    pub(crate) fills: RefCell<Vec<Fill, Global>>,
-    pub(crate) gaps: RefCell<Vec<Gap, Global>>,
+    pub(crate) fills: RefCell<Vec<Fill>>,
+    pub(crate) gaps: RefCell<Vec<Gap>>,
     /// Which opaques this world answers the hidden type of: a body's check sees only its leak
     /// list's, a resolution at ground arguments after checking sees every one.
     pub(crate) reveal: super::opaque_auto::Reveal,
@@ -320,8 +320,8 @@ pub(super) fn ctor_world<'n, S: NamesSource<'n>, T>(
     store: &Store<'n>,
     buckets: Option<&Buckets>,
     ctor: ItemKey,
-    asked: &RefCell<Vec<Fill, Global>>,
-    asked_gaps: &RefCell<Vec<Gap, Global>>,
+    asked: &RefCell<Vec<Fill>>,
+    asked_gaps: &RefCell<Vec<Gap>>,
     f: impl FnOnce(&BodyWorld<'_, 'n, S>) -> T,
 ) -> Result<T, tc::ResolveError> {
     let refused = tc::ResolveError::Missing(tc::Question::FnSig(ctor));

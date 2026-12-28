@@ -49,12 +49,12 @@ pub(crate) const MOST_STATICS: usize = 65_536;
 /// Every static the program's bodies reach, each evaluated once.
 pub(crate) struct Statics {
     /// Each static's record, sorted by key: the seam's `static_records`.
-    pub(crate) values: Vec<(ItemKey, DataRecord<Global>), Global>,
+    pub(crate) values: Vec<(ItemKey, DataRecord<Global>)>,
     /// Each static's kind, sorted by key: the seam's `static_item`.
-    pub(crate) kinds: Vec<(ItemKey, StaticItem), Global>,
+    pub(crate) kinds: Vec<(ItemKey, StaticItem)>,
     /// Each static an `extern` block declares, with its C symbol, sorted by key: the seam's
     /// `foreign_static`. Its kind is in `kinds`; it has no record in `values` (no initializer).
-    pub(crate) foreign: Vec<(ItemKey, Box<str>), Global>,
+    pub(crate) foreign: Vec<(ItemKey, Box<str>)>,
 }
 
 impl Statics {
@@ -75,7 +75,7 @@ impl Statics {
 /// The stack fixes visit order. Membership never shifts a sorted prefix.
 pub(crate) struct StaticWorklist {
     todo: Vec<ItemKey>,
-    done: hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, std::alloc::Global>,
+    done: hashbrown::HashSet<ItemKey, foldhash::fast::FixedState>,
 }
 
 impl StaticWorklist {
@@ -120,10 +120,10 @@ pub(crate) fn static_values_by_key<'n, S: NamesSource<'n>>(
     // Head creation may reset per-body scratch while walking relocations.
     let lists = std::alloc::Global;
     let mut work = StaticWorklist::new(keys, lists);
-    let mut values: Vec<(ItemKey, DataRecord<Global>), Global> = Vec::new();
-    let mut kinds: Vec<(ItemKey, StaticItem), Global> = Vec::new();
+    let mut values: Vec<(ItemKey, DataRecord<Global>)> = Vec::new();
+    let mut kinds: Vec<(ItemKey, StaticItem)> = Vec::new();
     let mut refused: Vec<(ItemKey, Box<str>)> = Vec::new();
-    let mut foreign: Vec<(ItemKey, Box<str>), Global> = Vec::new();
+    let mut foreign: Vec<(ItemKey, Box<str>)> = Vec::new();
     loop {
         let k = match work.next_key() {
             Ok(Some(k)) => k,

@@ -213,7 +213,7 @@ fn answer(adt: ItemKey, solved: Result<Option<ItemKey>, tc::ResolveError>, noted
     }
 }
 
-fn one_gap(gap: Gap) -> Vec<Gap, Global> {
+fn one_gap(gap: Gap) -> Vec<Gap> {
     let mut gaps = Vec::with_capacity(1);
     gaps.push(gap);
     gaps

@@ -37,8 +37,8 @@ use std::alloc::Global;
 /// The cells one Heads job's tasks define, each task's (its name, and what it defines; `None`
 /// for one that failed), sorted by cell: what a head's read of a sibling head of its crate is
 /// recorded at (engine_heads.rs). Bounded by the job's heads, each a row of its crate's outline.
-pub(crate) fn job_cells<'d>(tasks: impl Iterator<Item = (Name, Option<&'d [(Cell, ContentId)]>)>) -> std::vec::Vec<(CellId, ContentId), Global> {
-    let mut cells: std::vec::Vec<(CellId, ContentId), Global> = std::vec::Vec::new();
+pub(crate) fn job_cells<'d>(tasks: impl Iterator<Item = (Name, Option<&'d [(Cell, ContentId)]>)>) -> std::vec::Vec<(CellId, ContentId)> {
+    let mut cells: std::vec::Vec<(CellId, ContentId)> = std::vec::Vec::new();
     for (of, defines) in tasks {
         for (cell, digest) in defines.unwrap_or(&[]).iter() {
             cells.push((CellId { of, cell: *cell }, *digest));
@@ -216,16 +216,16 @@ impl<'a> FrozenCrateBitset {
 /// non-member immutable crate for direct `Kind::Signature` widening and per-body frozen-crate
 /// short-circuiting. An ID outside these records keeps its original grain.
 pub(crate) struct ReadGrains {
-    by_name: hashbrown::HashMap<Name, ReadGrain, foldhash::fast::FixedState, std::alloc::Global>,
+    by_name: hashbrown::HashMap<Name, ReadGrain, foldhash::fast::FixedState>,
     /// Maps each unique 8-byte crate prefix (`u64::from_ne_bytes(key.prefix())`) of a non-member
     /// crate without a `CELLS` cell table (toolchain `core`/`alloc`/`std`, registry crates)
     /// directly to its widened `CellId` (`Graph(crate_cell)` when settled, `CrateScope::WHOLE`
     /// otherwise), so unplaced `Kind::Signature` reads widen in O(1) without scanning `records`
     /// or re-hashing `crate_scope_name`.
-    by_prefix: hashbrown::HashMap<u64, CellId, foldhash::fast::FixedState, std::alloc::Global>,
+    by_prefix: hashbrown::HashMap<u64, CellId, foldhash::fast::FixedState>,
     /// Maps each unique 8-byte crate prefix of a graph-settled immutable non-member crate to its
     /// [`FrozenCrate`] metadata for O(1) per-body bitset short-circuiting in `engine_bodies.rs`.
-    frozen_by_prefix: hashbrown::HashMap<u64, FrozenCrate, foldhash::fast::FixedState, std::alloc::Global>,
+    frozen_by_prefix: hashbrown::HashMap<u64, FrozenCrate, foldhash::fast::FixedState>,
     frozen_count: u32,
     graph: CellId,
 }

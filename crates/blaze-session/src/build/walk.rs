@@ -100,7 +100,7 @@ where
     let crate_names = build_crate_name_map(list, std::alloc::Global);
     let spellings = elsa::FrozenVec::new();
     let mut sym_name_buf = String::new();
-    let mut item_paths: Map<ItemKey, Option<&str>, FixedState, std::alloc::Global> =
+    let mut item_paths: Map<ItemKey, Option<&str>, FixedState> =
         Map::with_capacity_and_hasher_in(16, FixedState::default(), std::alloc::Global);
     let alloc = std::alloc::Global;
     let mut lib_paths = {

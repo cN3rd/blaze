@@ -305,7 +305,7 @@ fn encode_expansions_v2_to_stage_names(
     workers: core::num::NonZeroU32,
     v2_bytes: &[u8],
     expansions_out_domain: &'static str,
-) -> Option<(OwnVec<u8, Global>, crate::work::Extras, ContentId)> {
+) -> Option<(OwnVec<u8>, crate::work::Extras, ContentId)> {
     let alloc = Global;
     let calls = parse_expansions_v2_rows(v2_bytes, alloc)?;
     let call_count = u32::try_from(calls.len()).ok()?;
@@ -341,7 +341,7 @@ fn encode_expansions_v2_to_stage_names(
     let n_rec = unique.len();
     let compress_one_chunk = |chunk: &[(&str, &[u8])]| compress_chunk(chunk).ok();
 
-    let mut flat: OwnVec<(ContentId, OwnVec<u8, Global>), Global> = OwnVec::with_capacity(n_rec);
+    let mut flat: OwnVec<(ContentId, OwnVec<u8>)> = OwnVec::with_capacity(n_rec);
     let par_workers = usize::try_from(workers.get()).unwrap_or(1)
         .min(std::thread::available_parallelism().map_or(1, |n| n.get()));
     if par_workers > 1 && n_rec >= 128 {
@@ -395,7 +395,7 @@ fn encode_expansions_v2_to_stage_names(
         .checked_add(keys_bytes)?
         .checked_add(calls.len().checked_mul(DIRECTORY_ROW)?)?
         .checked_add(blob_len)?;
-    let mut dir_bytes: OwnVec<u8, Global> = OwnVec::with_capacity(dir_cap);
+    let mut dir_bytes: OwnVec<u8> = OwnVec::with_capacity(dir_cap);
     dir_bytes.extend_from_slice(&call_count.to_le_bytes());
     dir_bytes.extend_from_slice(&DIRECTORY_FORM.to_le_bytes());
     dir_bytes.extend_from_slice(&rec_count.to_le_bytes());
@@ -422,7 +422,7 @@ fn encode_expansions_v2_to_stage_names(
         dir_bytes.extend_from_slice(c.call_part);
     }
 
-    let mut records: OwnVec<(ContentId, OwnVec<u8, Global>), Global> =
+    let mut records: OwnVec<(ContentId, OwnVec<u8>)> =
         OwnVec::with_capacity(n_rec);
     for &u in order.iter() {
         if let Some(slot) = flat.get_mut(u) {
@@ -471,7 +471,7 @@ fn encode_stage_names_exp_blob(
     extras: &crate::work::Extras,
     expansions_out: ContentId,
     expansions_out_domain: &'static str,
-) -> Option<OwnVec<u8, Global>> {
+) -> Option<OwnVec<u8>> {
     let dir_len = u32::try_from(dir_bytes.len()).ok()?;
     let rec_count = u32::try_from(extras.records.len()).ok()?;
     let mut total = STAGE_NAMES_EXP_HEADER.checked_add(dir_bytes.len())?;
@@ -480,7 +480,7 @@ fn encode_stage_names_exp_blob(
         total = total.checked_add(36)?.checked_add(bytes.len())?;
     }
     let directory_digest = stage_names_directory_digest(expansions_out_domain, dir_bytes);
-    let mut out: OwnVec<u8, Global> = OwnVec::with_capacity(total);
+    let mut out: OwnVec<u8> = OwnVec::with_capacity(total);
     out.extend_from_slice(&STAGE_NAMES_EXP_MAGIC);
     out.extend_from_slice(&directory_digest.0);
     out.extend_from_slice(&expansions_out.0);
@@ -501,7 +501,7 @@ fn encode_stage_names_exp_blob(
 fn decode_stage_names_exp_blob(
     bytes: &[u8],
     expansions_out_domain: &'static str,
-) -> Option<(OwnVec<u8, Global>, crate::work::Extras, ContentId)> {
+) -> Option<(OwnVec<u8>, crate::work::Extras, ContentId)> {
     if bytes.len() < STAGE_NAMES_EXP_HEADER || bytes.get(..8) != Some(STAGE_NAMES_EXP_MAGIC.as_slice()) {
         return None;
     }
@@ -516,7 +516,7 @@ fn decode_stage_names_exp_blob(
     if rec_count > bytes.len().checked_sub(dir_end)? / 36 {
         return None;
     }
-    let mut dir_bytes: OwnVec<u8, Global> = OwnVec::with_capacity(dir_len);
+    let mut dir_bytes: OwnVec<u8> = OwnVec::with_capacity(dir_len);
     dir_bytes.extend_from_slice(dir_slice);
     let directory_digest = stage_names_directory_digest(expansions_out_domain, dir_bytes.as_slice());
     if bytes.get(8..40)? != directory_digest.0.as_slice() {
@@ -531,14 +531,14 @@ fn decode_stage_names_exp_blob(
     }
 
     let mut cursor = dir_end;
-    let mut records: OwnVec<(ContentId, OwnVec<u8, Global>), Global> = OwnVec::with_capacity(rec_count);
+    let mut records: OwnVec<(ContentId, OwnVec<u8>)> = OwnVec::with_capacity(rec_count);
     for _ in 0..rec_count {
         let data_start = cursor.checked_add(36)?;
         let header = bytes.get(cursor..data_start)?;
         let len = usize::try_from(u32::from_le_bytes(header.get(32..)?.try_into().ok()?)).ok()?;
         let data_end = data_start.checked_add(len)?;
         let data = bytes.get(data_start..data_end)?;
-        let mut rec: OwnVec<u8, Global> = OwnVec::with_capacity(len);
+        let mut rec: OwnVec<u8> = OwnVec::with_capacity(len);
         rec.extend_from_slice(data);
         let key = record_key(rec.as_slice());
         if header.get(..32)? != key.0.as_slice() {
@@ -711,14 +711,12 @@ impl SharedSysrootCrate {
 /// tuple, shared across every concurrent `MacroModule` compile in the active wave via `OwnArc`
 /// (zero re-mmaps, zero re-decodes, zero `SYSROOT_INIT_LOCK`).
 pub(crate) struct ResolvedHostSysroot {
-    crates: OwnArc<[SharedSysrootCrate], std::alloc::Global>,
+    crates: OwnArc<[SharedSysrootCrate]>,
     target_cfg: OwnArc<
         [(
             String,
             Option<String>,
-        )],
-        std::alloc::Global,
-    >,
+        )]>,
 }
 
 const _: fn() = || {
@@ -1293,11 +1291,11 @@ pub(crate) fn publish_from_stage_names(
 
 enum InFlightSysrootState {
     Running {
-        waiters: OwnVec<OwnArc<Parker, std::alloc::Global>>,
+        waiters: OwnVec<OwnArc<Parker>>,
     },
     Done(
         Result<
-            OwnArc<ResolvedHostSysroot, std::alloc::Global>,
+            OwnArc<ResolvedHostSysroot>,
             String,
         >,
     ),
@@ -1318,7 +1316,7 @@ impl InFlightSysroot {
     fn finish(
         &self,
         outcome: Result<
-            OwnArc<ResolvedHostSysroot, std::alloc::Global>,
+            OwnArc<ResolvedHostSysroot>,
             String,
         >,
     ) {
@@ -1335,7 +1333,7 @@ impl InFlightSysroot {
     fn wait(
         &self,
         shared: std::alloc::Global,
-    ) -> Result<OwnArc<ResolvedHostSysroot, std::alloc::Global>, std::string::String> {
+    ) -> Result<OwnArc<ResolvedHostSysroot>, std::string::String> {
         let wait_clock = WaitClock(std::time::Instant::now());
         let deadline = bounded_deadline(&wait_clock, SYSROOT_SINGLEFLIGHT_WAIT);
         let parker = OwnArc::new_in(Parker::new(), shared);
@@ -1379,15 +1377,15 @@ impl InFlightSysroot {
 }
 
 enum SysrootSlot {
-    Ready(OwnArc<ResolvedHostSysroot, std::alloc::Global>),
-    InFlight(OwnArc<InFlightSysroot, std::alloc::Global>),
+    Ready(OwnArc<ResolvedHostSysroot>),
+    InFlight(OwnArc<InFlightSysroot>),
 }
 
 /// Wave-scoped singleflight table stored on `NativeWaveCache`: eliminates the global
 /// `SYSROOT_INIT_LOCK` mutex herd so at most one leader resolves/loads the host sysroot DAG per
 /// wave while followers wait with a bounded `Parker` deadline (Rule 18).
 pub(crate) struct HostSysrootSingleflight {
-    slots: Mutex<Map<ContentId, SysrootSlot, FixedState, std::alloc::Global>>,
+    slots: Mutex<Map<ContentId, SysrootSlot, FixedState>>,
     shared: std::alloc::Global,
 }
 
@@ -1411,7 +1409,7 @@ impl HostSysrootSingleflight {
         &self,
         key: ContentId,
         resolve_leader: impl FnOnce() -> Result<ResolvedHostSysroot, std::string::String>,
-    ) -> Result<OwnArc<ResolvedHostSysroot, std::alloc::Global>, std::string::String> {
+    ) -> Result<OwnArc<ResolvedHostSysroot>, std::string::String> {
         let inflight = {
             let mut guard = self.slots.lock();
             match guard.get(&key) {
@@ -1433,7 +1431,7 @@ impl HostSysrootSingleflight {
         struct LeaderGuard<'a> {
             owner: &'a HostSysrootSingleflight,
             key: ContentId,
-            flight: OwnArc<InFlightSysroot, std::alloc::Global>,
+            flight: OwnArc<InFlightSysroot>,
             completed: bool,
         }
 
@@ -2351,9 +2349,7 @@ fn load_host_target_cfg(
         [(
             String,
             Option<String>,
-        )],
-        std::alloc::Global,
-    >,
+        )]>,
     std::string::String,
 > {
     let shelf_path = store.join("toolchain");
@@ -2394,7 +2390,7 @@ pub(crate) fn resolve_or_load_host_sysroot<'tc>(
     producers: &Producers,
     singleflight: Option<&HostSysrootSingleflight>,
     heap: std::alloc::Global,
-) -> Result<OwnArc<ResolvedHostSysroot, std::alloc::Global>, std::string::String> {
+) -> Result<OwnArc<ResolvedHostSysroot>, std::string::String> {
     let shared = std::alloc::Global;
     let dir_key = sysroot_dir_key(host_triple, tc_id, producers);
     let resolve_fn = || -> Result<ResolvedHostSysroot, std::string::String> {
@@ -2460,7 +2456,7 @@ pub(crate) fn load_verified_sysroot_from_store<'tc>(
     tc_id: ToolchainId,
     tc: &Toolchain<'tc, ShelfFile>,
     heap: std::alloc::Global,
-) -> Option<OwnArc<ResolvedHostSysroot, std::alloc::Global>> {
+) -> Option<OwnArc<ResolvedHostSysroot>> {
     let shared = std::alloc::Global;
     let target_cfg = load_host_target_cfg(store, tc_id, host_triple, shared).ok()?;
     let tc_hex_buf = hex_bytes_buf(&tc_id.0);

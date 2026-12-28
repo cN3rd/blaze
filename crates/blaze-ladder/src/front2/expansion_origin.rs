@@ -81,10 +81,10 @@ pub enum Filed {
     /// Not in an expansion: the finding's own range stands.
     Own,
     /// At the user's tokens: bytes `start..end` of the text `shown`, at `line:col` (1-based).
-    Text { shown: Box<str, Global>, at: At, start: u32, end: u32, line: u32, col: u32 },
+    Text { shown: Box<str>, at: At, start: u32, end: u32, line: u32, col: u32 },
     /// At the call of `macro_name` as written (the last macro the walk out met: the one the
     /// user's text names), because the range is not wholly input tokens (`why`).
-    Call { shown: Box<str, Global>, at: At, start: u32, end: u32, line: u32, col: u32, macro_name: Box<str, Global>, attribute: bool, why: NotInput },
+    Call { shown: Box<str>, at: At, start: u32, end: u32, line: u32, col: u32, macro_name: Box<str>, attribute: bool, why: NotInput },
     /// Not mapped, and why.
     Unmapped(Unmapped),
 }

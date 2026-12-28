@@ -420,7 +420,7 @@ fn walk_files(
     root: Name,
     test: Tri,
     found: &[FoundEdge],
-    test_cut: Option<&mut HashSet<Name, foldhash::fast::FixedState, std::alloc::Global>>,
+    test_cut: Option<&mut HashSet<Name, foldhash::fast::FixedState>>,
     g: std::alloc::Global,
 ) -> Result<Vec<Name>, Unoutlined> {
     { let alloc = g;
@@ -687,7 +687,7 @@ struct LazyReach {
     members: std::rc::Rc<crate::engine_members_record::OpenedMembers>,
     /// Crate-list index (`at: u32`) for each ranked unit `0..units.len()`, in rank order.
     member_at: Vec<u32>,
-    cache: core::cell::RefCell<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, std::alloc::Global>>,
+    cache: core::cell::RefCell<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState>>,
     // Stable slots let earlier borrowers keep their slices across later queries and
     // materialization. Their guards release all per-file allocations with the reach.
     matches: [core::cell::OnceCell<Vec<(Name, u32)>>; LAZY_REACH_MATERIALIZE_AT],

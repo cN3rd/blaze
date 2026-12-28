@@ -1327,8 +1327,8 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// relocation, so the bytes are searched: an id found by a chance match of other bytes is
     /// still the true id of its type (the bits are the type's hash), so naming it is never
     /// wrong, only one row more.
-    fn type_ids_named(&self, data: &DataRecord<alloc::alloc::Global>) -> R<Vec<ConstTypeId, alloc::alloc::Global>> {
-        let mut named: Vec<ConstTypeId, alloc::alloc::Global> = Vec::new_in(self.alloc);
+    fn type_ids_named(&self, data: &DataRecord<alloc::alloc::Global>) -> R<Vec<ConstTypeId>> {
+        let mut named: Vec<ConstTypeId> = Vec::new_in(self.alloc);
         if self.work.type_ids.is_empty() {
             return Ok(named);
         }
@@ -1349,8 +1349,8 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// The instance of each fn word of `data` ([`ConstFn`]), sorted by key, each once: every
     /// fn allocation this evaluation made or decoded was made from one (`fn_ptr`), so a word
     /// with none is malformed, never a word the record leaves unnamed.
-    fn fns_named(&self, data: &DataRecord<alloc::alloc::Global>) -> R<Vec<ConstFn, alloc::alloc::Global>> {
-        let mut fns: Vec<ConstFn, alloc::alloc::Global> = Vec::new_in(self.alloc);
+    fn fns_named(&self, data: &DataRecord<alloc::alloc::Global>) -> R<Vec<ConstFn>> {
+        let mut fns: Vec<ConstFn> = Vec::new_in(self.alloc);
         for a in data.allocs.iter() {
             for r in a.relocs.iter() {
                 let DataTarget::Fn(key) = r.target else { continue };
@@ -1366,8 +1366,8 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// The vtable reference of each vtable word of `data` ([`ConstVtable`]), sorted by key,
     /// each once: every vtable allocation this evaluation made or decoded was made from one
     /// (`vtable_ptr`), so a word with none is malformed.
-    fn vtables_named(&self, data: &DataRecord<alloc::alloc::Global>) -> R<Vec<ConstVtable, alloc::alloc::Global>> {
-        let mut vtables: Vec<ConstVtable, alloc::alloc::Global> = Vec::new_in(self.alloc);
+    fn vtables_named(&self, data: &DataRecord<alloc::alloc::Global>) -> R<Vec<ConstVtable>> {
+        let mut vtables: Vec<ConstVtable> = Vec::new_in(self.alloc);
         for a in data.allocs.iter() {
             for r in a.relocs.iter() {
                 let DataTarget::Vtable(key) = r.target else { continue };

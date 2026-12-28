@@ -1740,8 +1740,8 @@ pub(super) struct BodyReplay {
     pub(super) all_roots_recorded: bool,
     pub(super) unread_recorded: bool,
     pub(super) roots_mask: u64,
-    pub(super) roots_extra: HashSet<usize, foldhash::fast::FixedState, std::alloc::Global>,
-    pub(super) any_traits_recorded: HashSet<ItemKey, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(super) roots_extra: HashSet<usize, foldhash::fast::FixedState>,
+    pub(super) any_traits_recorded: HashSet<ItemKey, foldhash::fast::FixedState>,
 }
 
 impl BodyReplay {
@@ -1821,7 +1821,7 @@ pub struct BucketIndex {
     /// module to remove at its home, counted here so it is seen. A set: [`Buckets::answer`]
     /// asks it of each candidate (it was a vector searched by halves that, over
     /// [`Buckets::lazy_in`], was never sorted across crates, so a search could miss a member).
-    pub(crate) by_text: HashSet<LibKey, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(crate) by_text: HashSet<LibKey, foldhash::fast::FixedState>,
     /// The blanket trait impls (`impl<T> Tr<..> for T`, by their header's tokens:
     /// [`written_trait`]), read or unread: each is judged by [`Homes::blanket`], so an
     /// unread one is a candidate only of questions about a trait of its own crate.
@@ -2156,7 +2156,7 @@ impl Buckets {
         Ref::map(self.index(), |ix| ix.inherent_reads(shape))
     }
 
-    pub fn asked(&self) -> Vec<Ask, Global> {
+    pub fn asked(&self) -> Vec<Ask> {
         self.index().asked()
     }
 

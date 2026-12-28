@@ -324,7 +324,7 @@ pub enum ConstFail {
     /// An array length in a head names `item` while another constant is being evaluated (or
     /// where the caller gave no evaluator): not evaluated nested; owed: one work list.
     /// `shown`: what `item` names (check.rs `key_shown`: rule 19), beside the key.
-    Nested { item: ItemKey, shown: Box<str, Global> },
+    Nested { item: ItemKey, shown: Box<str> },
     /// An array length's constant `item` is not a `usize` value that fits in 64 bits.
     NotUsize { item: ItemKey },
     /// One fill named more than `most` array-length constants.
@@ -391,7 +391,7 @@ pub enum ConstFail {
     /// `chain` stays on `Global` until the error values take a `SharedAlloc<'static>`: a
     /// `ConstFail` rides in `BodyError`, which must be `Send + 'static` (body.rs `worker_error`),
     /// and `Alloc` is not `Send`.
-    Cycle { chain: Vec<ItemKey, Global>, shown: Box<str> },
+    Cycle { chain: Vec<ItemKey>, shown: Box<str> },
 }
 
 impl ConstFail {
@@ -1018,19 +1018,19 @@ struct PrecheckedLits<'n> {
 /// O(1) lookup indices for [`Consts`], allocated lazily in the store's work allocator.
 struct ConstsIndex<'n> {
     /// `owner -> index in Consts::bodies`.
-    body_by_key: Map<ItemKey, usize, FixedState, std::alloc::Global>,
+    body_by_key: Map<ItemKey, usize, FixedState>,
     /// `const_key (block_key / promoted_key) -> BodyRootEntry`.
-    body_roots: Map<ItemKey, BodyRootEntry, FixedState, std::alloc::Global>,
+    body_roots: Map<ItemKey, BodyRootEntry, FixedState>,
     /// `owner -> cached (text, hash, lits)` for caller-supplied [`PrecheckedBody`] owners.
-    prechecked_lits: Map<ItemKey, PrecheckedLits<'n>, FixedState, std::alloc::Global>,
+    prechecked_lits: Map<ItemKey, PrecheckedLits<'n>, FixedState>,
     /// `RecordKey -> index in Consts::records`.
-    record_by_key: Map<RecordKey, usize, FixedState, std::alloc::Global>,
+    record_by_key: Map<RecordKey, usize, FixedState>,
     /// `Instance -> index in Consts::records`.
-    record_by_instance: Map<blaze_build::Instance, usize, FixedState, std::alloc::Global>,
+    record_by_instance: Map<blaze_build::Instance, usize, FixedState>,
     /// `InstanceKey -> Instance` (first record naming that fn pointer).
-    fn_by_key: Map<blaze_build::InstanceKey, blaze_build::Instance, FixedState, std::alloc::Global>,
+    fn_by_key: Map<blaze_build::InstanceKey, blaze_build::Instance, FixedState>,
     /// `VtableKey -> VtableRef` (first record naming that vtable).
-    vtable_by_key: Map<blaze_build::vtable::VtableKey, blaze_build::vtable::VtableRef, FixedState, std::alloc::Global>,
+    vtable_by_key: Map<blaze_build::vtable::VtableKey, blaze_build::vtable::VtableRef, FixedState>,
 }
 
 impl<'n> ConstsIndex<'n> {

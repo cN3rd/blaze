@@ -306,9 +306,9 @@ impl MacroNesting {
 /// renamed import carry that demand transitively, including through cycles.
 /// Equal spellings in unrelated scopes can cause a refusal, never a hit.
 pub struct DeferredReads {
-    callers: hashbrown::HashMap<ContentId, Vec<ContentId>, foldhash::fast::FixedState, alloc::alloc::Global>,
-    deferred: hashbrown::HashSet<ContentId, foldhash::fast::FixedState, alloc::alloc::Global>,
-    opaque: hashbrown::HashSet<ContentId, foldhash::fast::FixedState, alloc::alloc::Global>,
+    callers: hashbrown::HashMap<ContentId, Vec<ContentId>, foldhash::fast::FixedState>,
+    deferred: hashbrown::HashSet<ContentId, foldhash::fast::FixedState>,
+    opaque: hashbrown::HashSet<ContentId, foldhash::fast::FixedState>,
     pending: Vec<ContentId>,
 }
 

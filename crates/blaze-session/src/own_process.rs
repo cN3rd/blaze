@@ -182,10 +182,10 @@ pub(crate) enum OwnError {
     Loop(LoopError),
     Executable(std::io::Error),
     /// This binary's own path has no folder to find the launcher in.
-    NoLauncherFolder { exe: std::boxed::Box<str, std::alloc::Global> },
+    NoLauncherFolder { exe: std::boxed::Box<str> },
     /// The launcher at `launcher` (beside `exe`) could not be started; `there` says whether a
     /// file is at that path, looked at once the start failed ([`Beside`]).
-    NotStarted { launcher: std::boxed::Box<str, std::alloc::Global>, exe: std::boxed::Box<str, std::alloc::Global>, there: Beside, error: blaze_core::linked::LinkError },
+    NotStarted { launcher: std::boxed::Box<str>, exe: std::boxed::Box<str>, there: Beside, error: blaze_core::linked::LinkError },
     /// The start list could not be read from the store (the store's own refusal).
     StartList(crate::start_list::ListError),
     ReadStartList(crate::start_list::ReadError),
@@ -238,7 +238,7 @@ pub(crate) enum Beside {
     Absent,
     Present,
     /// The folder or the stat was refused: the refusal's words.
-    NotLooked(std::boxed::Box<str, std::alloc::Global>),
+    NotLooked(std::boxed::Box<str>),
 }
 
 /// Looks at the launcher's path only after its start failed.
@@ -1247,7 +1247,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         &mut probes,
                         current_identity,
                     )? {
-                        let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, std::alloc::Global> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                        let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                         let mut val_scratch = CapVec::new();
                         let scan_complete = resolve_image_opt_override(
                             &mut lazy, probes.iter().map(|p| p.symbol_digest),
@@ -1487,7 +1487,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             {
                                 base_keys.insert(code.symbol.0, code);
                             }
-                            let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, std::alloc::Global> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                            let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                             let mut val_scratch = CapVec::new();
                             // Only the verified overlay can supply code. Project the index
                             // onto that frontier to schedule changed overrides.
@@ -2059,7 +2059,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             break 'images Ok(completed);
         }
         let (img_front, img_store) = lazy.image_sources();
-        let mut all_no_tierup: ByHash<[u8; 32], (), foldhash::fast::FixedState, std::alloc::Global> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut all_no_tierup: ByHash<[u8; 32], (), foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         tier_table.for_each_no_tierup(|sym| {
             all_no_tierup.insert(sym, ());
         });
@@ -2072,7 +2072,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         }
         let mut persist_image = |key: crate::boot_image::ImageKey,
                                  source: ImageGroups<'_, '_>,
-                                 image_opts: &ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, std::alloc::Global>| -> Result<(), OwnError> {
+                                 image_opts: &ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState>| -> Result<(), OwnError> {
             let closed = matches!(&source, ImageGroups::Closed { .. });
             let extent = crate::boot_image::find_and_materialize(&extent_dir, lent, key)
                 .map_err(OwnError::BootImage)?;
@@ -2178,12 +2178,12 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         builder.isa,
                         native_library,
                     ));
-                    let mut closed_symbols: ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState, std::alloc::Global> =
+                    let mut closed_symbols: ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState> =
                         ByHash::with_capacity_and_hasher_in(closed_groups.len(), foldhash::fast::FixedState::default(), alloc);
                     for group in closed_groups.iter() {
                         closed_symbols.insert(group.code().symbol.0, group.code().key.0.0);
                     }
-                    let mut closed_overrides: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, std::alloc::Global> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                    let mut closed_overrides: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                     for group in closed_groups.iter() {
                         let sym = group.code().symbol.0;
                         let Some(ov) = opt_overrides.get(&sym) else { continue };
@@ -2610,13 +2610,13 @@ pub(crate) struct TierUpFront<'l, F, D: Driver> {
     isa: Isa,
     machine: ExportLtoMachine,
     producer: LtoProducerId,
-    blzlir_keys: RefCell<ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState, std::alloc::Global>>,
+    blzlir_keys: RefCell<ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState>>,
     captured_blzlir_keys: RefCell<CapVec<CasKey>>,
     deferred_error: RefCell<Option<ParentError>>,
     has_personality: Cell<bool>,
-    loaded_opt_records: RefCell<ByHash<[u8; 32], &'l [u8], foldhash::fast::FixedState, std::alloc::Global>>,
+    loaded_opt_records: RefCell<ByHash<[u8; 32], &'l [u8], foldhash::fast::FixedState>>,
     loaded_opt_keys: RefCell<CapVec<(CasKey, CasKey)>>,
-    loaded_opt_symbols: RefCell<ByHash<[u8; 32], (), foldhash::fast::FixedState, std::alloc::Global>>,
+    loaded_opt_symbols: RefCell<ByHash<[u8; 32], (), foldhash::fast::FixedState>>,
     opt_rejected_dependency: Cell<u32>,
     opt_rejected_target: Cell<u32>,
     opt_malformed: Cell<u32>,
@@ -3343,9 +3343,9 @@ fn mapped_image(
 /// static or callee, even if the complete start list names all of them.
 fn image_matches_opt<'a>(
     view: &crate::boot_image::ImageView<'_>,
-    overrides: &ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, std::alloc::Global>,
+    overrides: &ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState>,
     alloc: std::alloc::Global,
-    mut declarations: impl FnMut(start_list::Row) -> Result<Option<hashbrown::HashSet<[u8; 32], foldhash::fast::FixedState, std::alloc::Global>>, ParentError>,
+    mut declarations: impl FnMut(start_list::Row) -> Result<Option<hashbrown::HashSet<[u8; 32], foldhash::fast::FixedState>>, ParentError>,
 ) -> Result<bool, OwnError> {
     // The image seal authenticates the header and slots, but does not prove
     // that the sorted opt digest describes the admitted slot records.
@@ -4615,7 +4615,7 @@ fn request_tier_up<'r, 'a, 'm, 't, F: Front, StoreD: Driver>(
     tier_table: &mut SymbolTierTable<'t>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
     blzlir_cas_keys: &mut CapVec<CasKey>,
-    pending_tier_up_jobs: &mut ByHash<[u8; 32], TierUpDispatch<'t>, foldhash::fast::FixedState, std::alloc::Global>,
+    pending_tier_up_jobs: &mut ByHash<[u8; 32], TierUpDispatch<'t>, foldhash::fast::FixedState>,
     sched: &mut JitScheduler,
     out_flush: &mut OutFlush,
     out: &mut WireOut,
@@ -4869,9 +4869,9 @@ struct TieredState<'t> {
     wave: Option<ReachableWave>,
     replay: Option<run_parent::DemandReplay>,
     pending_compile_jobs: PendingCompiles,
-    pending_tier_up_jobs: ByHash<[u8; 32], TierUpDispatch<'t>, foldhash::fast::FixedState, std::alloc::Global>,
-    pending_osr_ready: ByHash<([u8; 32], u32), PendingOsrReady, foldhash::fast::FixedState, std::alloc::Global>,
-    settle_blocked: ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState, std::alloc::Global>,
+    pending_tier_up_jobs: ByHash<[u8; 32], TierUpDispatch<'t>, foldhash::fast::FixedState>,
+    pending_osr_ready: ByHash<([u8; 32], u32), PendingOsrReady, foldhash::fast::FixedState>,
+    settle_blocked: ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState>,
     effects: GuardedVec<JitEffect>,
     follow_effects: GuardedVec<JitEffect>,
     new_spec_jobs: CapVec<(run_parent::PooledJob, u64)>,
@@ -7120,7 +7120,7 @@ mod tests {
             refuse_main: bool,
             shared: std::alloc::Global,
             in_flight: CapVec<(JitWorkerId, run_parent::PooledJob, u8)>,
-            compile_counts: ByHash<[u8; 32], usize, foldhash::fast::FixedState, std::alloc::Global>,
+            compile_counts: ByHash<[u8; 32], usize, foldhash::fast::FixedState>,
             peak_in_flight: usize,
         }
 

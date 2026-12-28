@@ -40,7 +40,7 @@ fn a_match_on_an_owned_locals_field_moves_by_its_field_flags() {
     let cases: [(u128, &[i32]); 2] = [(1, &[2, 21, 1]), (0, &[71, 1, 2])];
     for (sel, want) in cases {
         let mut b = BodyBuf::new();
-        let mut stmts: Vec<Stmt, Global> = Vec::new();
+        let mut stmts: Vec<Stmt> = Vec::new();
         // let t = (sel, G1, G2);
         let s = b.int(sel, None);
         let (g1, g2) = (g_lit(&mut b, 1), g_lit(&mut b, 2));

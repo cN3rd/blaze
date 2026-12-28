@@ -540,14 +540,14 @@ struct PutBuffers<A: Allocator> {
     /// `order[committed..]`. A repoint can supersede an earlier slot.
     order: CapVec<[u8; 32]>,
     /// `Visibility::InArena`: slabs in creation order, with the last one accepting puts.
-    shared: CapVec<Arc<Arena, Global>>,
+    shared: CapVec<Arc<Arena>>,
     /// Whether a get lent from the slab at the same index.
     shared_lent: CapVec<bool>,
     /// Per slab, puts since its last run. This bounds run entries even when pointers change.
     shared_pending: CapVec<usize>,
     /// Arenas a get lent from, retained across commits until exclusive
     /// reclamation between requests or until this `Lent` drops.
-    kept_arenas: CapVec<Arc<Arena, Global>>,
+    kept_arenas: CapVec<Arc<Arena>>,
     /// Lent private chunks and copies from growable batches. Only the outer vector grows.
     kept_held: CapVec<KeptChunk>,
 }
@@ -557,7 +557,7 @@ impl PutAt {
     fn bytes<'a>(
         &self,
         chunks: &'a [CapVec<Block>],
-        shared: &'a [Arc<Arena, Global>],
+        shared: &'a [Arc<Arena>],
     ) -> Result<&'a [u8], LentError> {
         match self.place {
             Place::Chunk(chunk) => chunks

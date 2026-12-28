@@ -206,8 +206,8 @@ pub(super) fn left_out_or_stop(
     key: ItemKey,
     path: Box<str>,
     refusal: Front2Refusal,
-    left: &mut HashMap<ItemKey, Box<str>, foldhash::fast::FixedState, Global>,
-    left_out: Option<&mut Vec<(Box<str>, LeftOut), Global>>,
+    left: &mut HashMap<ItemKey, Box<str>, foldhash::fast::FixedState>,
+    left_out: Option<&mut Vec<(Box<str>, LeftOut)>>,
 ) -> Result<(), Front2Refusal> {
     let Some(out) = left_out else { return Err(refusal) };
     let class = class(&refusal);

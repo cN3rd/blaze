@@ -55,7 +55,7 @@ fn drops_of(
     root: ExprId,
     g: PNode,
     extra: Option<(ItemKey, &BodyBuf, ExprId)>,
-) -> Result<Vec<i32, Global>, String> {
+) -> Result<Vec<i32>, String> {
     let mut ground = PortableTys::new_in();
     let Ok(g_ty) = ground.intern(g) else { panic!("intern") };
     let extra_built = match extra {
@@ -141,7 +141,7 @@ fn a_field_moved_out_of_a_temporary_drops_the_rest_at_the_statement_end() {
     let g = g_world(&mut w);
     for nested in [false, true] {
         let mut b = BodyBuf::new();
-        let mut stmts: Vec<Stmt, Global> = Vec::new();
+        let mut stmts: Vec<Stmt> = Vec::new();
         let (g1, g2, g3) = (g_lit(&mut b, 1), g_lit(&mut b, 2), g_lit(&mut b, 3));
         let moved = if nested {
             let inner = b.tuple(&[g1, g2]);
@@ -196,7 +196,7 @@ fn place_scrutinees_through_a_reference_move_nothing() {
     let cases: [(u128, &[i32]); 2] = [(1, &[122, 1, 2]), (0, &[722, 1, 2])];
     for (sel, want) in cases {
         let mut b = BodyBuf::new();
-        let mut stmts: Vec<Stmt, Global> = Vec::new();
+        let mut stmts: Vec<Stmt> = Vec::new();
         // let t = (sel, G1, G2); let r = &t;
         let s = b.int(sel, None);
         let (g1, g2) = (g_lit(&mut b, 1), g_lit(&mut b, 2));
@@ -287,7 +287,7 @@ fn a_move_out_of_a_place_behind_a_reference_is_refused_by_name() {
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
     let mut b = BodyBuf::new();
-    let mut stmts: Vec<Stmt, Global> = Vec::new();
+    let mut stmts: Vec<Stmt> = Vec::new();
     let one = b.int(1, None);
     let g1 = g_lit(&mut b, 1);
     let value = b.tuple(&[one, g1]);

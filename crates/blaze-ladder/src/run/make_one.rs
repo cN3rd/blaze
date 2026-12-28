@@ -327,7 +327,7 @@ use hashbrown::HashSet as CapSet;
         use std::vec::Vec as CapVec;
         use crate::symbols::{fn_symbol_of_name, static_symbol, tls_symbol};
 
-        type SharedRows = Vec<(ItemKey, Vec<u8>), std::alloc::Global>;
+        type SharedRows = Vec<(ItemKey, Vec<u8>)>;
         type Items<'a> = CapMap<Symbol, ItemKey, foldhash::fast::FixedState>;
 
         /// Target declarer for sealing native `bzcode10` records emitted by `Optimizer::for_export()`
@@ -1417,7 +1417,7 @@ struct Work {
     ground: PortableTys<'static>,
     layouts: Layouts<std::alloc::Global>,
     /// Each coroutine instance built, its three functions waiting for their instances.
-    stash: Vec<BuiltParts, Global>,
+    stash: Vec<BuiltParts>,
     needs: Needs,
     /// Whether a made instance touched a thread-local: the program then needs the getter's
     /// and ender's records (code_records.rs `RecordRun::getter`/`ender`).
@@ -9743,7 +9743,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         &self,
         tabled: ItemKey,
         name: &[u8],
-        item_paths: &mut hashbrown::HashMap<ItemKey, Option<&'a str>, foldhash::fast::FixedState, std::alloc::Global>,
+        item_paths: &mut hashbrown::HashMap<ItemKey, Option<&'a str>, foldhash::fast::FixedState>,
         buf: &mut std::string::String,
         scratch: std::alloc::Global,
         spellings: &'a elsa::FrozenVec<String>,

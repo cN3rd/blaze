@@ -5162,9 +5162,9 @@ pub(crate) struct Checked {
     pub(crate) because: GuardedVec<(Because, u32)>,
     /// Each body's note in name order, and the bodies checked with no finding
     /// (engine_bodies.rs `notes`).
-    pub(crate) bodies: (std::vec::Vec<std::string::String, std::alloc::Global>, u32),
+    pub(crate) bodies: (std::vec::Vec<std::string::String>, u32),
     /// Each phase's time, in phase order (engine_times.rs).
-    pub(crate) times: std::vec::Vec<crate::engine_times::PhaseTime, std::alloc::Global>,
+    pub(crate) times: std::vec::Vec<crate::engine_times::PhaseTime>,
     /// The certificate stood: nothing the stored answer read moved, no task entered.
     pub(crate) certified: bool,
     /// A scoped check certified directly against this checkout's own whole-workspace answer root
@@ -5210,7 +5210,7 @@ pub(crate) struct Checked {
     pub(crate) lints: crate::engine_lints::LintsSeen,
     /// The bodies in files no member crate's module tree reaches (engine_bodies.rs
     /// `BodiesStage::ownerless`), and the first such files' paths: 0 on every project.
-    pub(crate) ownerless: (u32, std::vec::Vec<std::string::String, std::alloc::Global>),
+    pub(crate) ownerless: (u32, std::vec::Vec<std::string::String>),
     /// The planner's file counts (`plan`).
     pub(crate) files: Files,
     /// The units stage: the graph read back or discovered, and the fetches run
@@ -5811,7 +5811,7 @@ fn open_stored<'a>(
 }
 
 struct CheckedSetup<'f> {
-    elided_macros: std::vec::Vec<blaze_ids::ContentId, std::alloc::Global>,
+    elided_macros: std::vec::Vec<blaze_ids::ContentId>,
     laid: Option<std::boxed::Box<crate::units::Laid<'f>>>,
     standing_lock: Option<crate::fetch::Lockfile<'f>>,
     standing_members: Option<GuardedVec<crate::graph::CheckoutDir>>,
@@ -9568,7 +9568,7 @@ struct Upstream<'m> {
 struct Drive<'d, 'f, 's, 'w, 'm> {
     trace: &'d CheckTrace,
     /// X2's transitive obligations withheld from the initial Engine edit.
-    admissions: &'d mut hashbrown::HashSet<Name, foldhash::fast::FixedState, std::alloc::Global>,
+    admissions: &'d mut hashbrown::HashSet<Name, foldhash::fast::FixedState>,
     checked_edges: Option<&'d crate::engine_bodies::CheckedEdges>,
     clock: std::time::Instant,
     root: &'d std::path::Path,
@@ -9606,7 +9606,7 @@ struct Drive<'d, 'f, 's, 'w, 'm> {
     times: &'d mut crate::engine_times::Times,
     ledger: &'d mut crate::engine_store::Ledger,
     ran: &'d mut GuardedVec<(Phase, u32, u32)>,
-    phase_times: &'d mut std::vec::Vec<crate::engine_times::PhaseTime, std::alloc::Global>,
+    phase_times: &'d mut std::vec::Vec<crate::engine_times::PhaseTime>,
     seed_counts: &'d mut crate::engine_seeds::SeedCounts,
     /// Records put by every phase.
     puts: u32,
@@ -10305,7 +10305,7 @@ struct ScopeIndex {
     alias_groups: Vec<Option<core::ops::Range<usize>>>,
     alias_slots: Vec<Name>,
     member_held_scanned: Vec<bool>,
-    held_files: hashbrown::HashSet<Name, foldhash::fast::FixedState, std::alloc::Global>,
+    held_files: hashbrown::HashSet<Name, foldhash::fast::FixedState>,
 }
 
 fn scope_overflow() -> CliError {
@@ -14112,11 +14112,11 @@ where
 /// NamesStage appends in merge order. Index every row, including failures that
 /// supersede an earlier success. Only the engine's entered order drives publication.
 struct NameResults {
-    by_name: hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, std::alloc::Global>,
+    by_name: hashbrown::HashMap<Name, usize, foldhash::fast::FixedState>,
     indexed_len: usize,
     // ScriptsStage::result selects the first row. Keep that order independently
     // of Names replacements and never rescan all script results per task.
-    scripts: hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, std::alloc::Global>,
+    scripts: hashbrown::HashMap<Name, usize, foldhash::fast::FixedState>,
     scripts_indexed: usize,
 }
 

@@ -166,9 +166,9 @@ impl From<ListingError> for std::io::Error {
 /// [module](self)'s rules.
 pub struct ListingBuilder {
     dir: DirName,
-    name_bytes: Vec<u8, Global>,
-    name_ends: Vec<u32, Global>,
-    stamps: Vec<Stamp, Global>,
+    name_bytes: Vec<u8>,
+    name_ends: Vec<u32>,
+    stamps: Vec<Stamp>,
 }
 
 impl ListingBuilder {
@@ -232,7 +232,7 @@ impl ListingBuilder {
         } else {
             let refused = |bytes| ListingError::OutOfMemory { dir: dir.clone(), bytes };
             let n = name_ends.len();
-            let mut order: Vec<u32, Global> = Vec::new();
+            let mut order: Vec<u32> = Vec::new();
             order.try_reserve_exact(n).map_err(|_| refused(n * size_of::<u32>()))?;
             // `n` is at most MOST_ENTRIES, so each index fits.
             let count = u32::try_from(n).map_err(|_| ListingError::TooManyEntries {
@@ -247,13 +247,13 @@ impl ListingBuilder {
                     b as usize,
                 ))
             });
-            let mut sorted_bytes: Vec<u8, Global> = Vec::new();
+            let mut sorted_bytes: Vec<u8> = Vec::new();
             sorted_bytes
                 .try_reserve_exact(name_bytes.len())
                 .map_err(|_| refused(name_bytes.len()))?;
-            let mut sorted_ends: Vec<u32, Global> = Vec::new();
+            let mut sorted_ends: Vec<u32> = Vec::new();
             sorted_ends.try_reserve_exact(n).map_err(|_| refused(n * size_of::<u32>()))?;
-            let mut in_order: Vec<Stamp, Global> = Vec::new();
+            let mut in_order: Vec<Stamp> = Vec::new();
             in_order.try_reserve_exact(n).map_err(|_| refused(n * size_of::<Stamp>()))?;
             for &at in &order {
                 let idx = at as usize;
@@ -276,7 +276,7 @@ impl ListingBuilder {
             }
             (sorted_bytes, sorted_ends, in_order)
         };
-        let mut kinds: Vec<Kind, Global> = Vec::new();
+        let mut kinds: Vec<Kind> = Vec::new();
         kinds
             .try_reserve_exact(stamps.len())
             .map_err(|_| ListingError::OutOfMemory { dir: dir.clone(), bytes: stamps.len() })?;
@@ -291,13 +291,13 @@ pub struct Listing {
     /// The directory listed: the driver's root, or one named under it.
     dir: DirName,
     /// Every entry's own name bytes end to end, sorted strictly increasing by bytes.
-    name_bytes: Vec<u8, Global>,
+    name_bytes: Vec<u8>,
     /// Where each entry's name ends in `name_bytes`.
-    name_ends: Vec<u32, Global>,
+    name_ends: Vec<u32>,
     /// Entry `i`'s stamp: a symbolic link's own, not followed.
-    stamps: Vec<Stamp, Global>,
+    stamps: Vec<Stamp>,
     /// Entry `i`'s kind, of its stamp.
-    kinds: Vec<Kind, Global>,
+    kinds: Vec<Kind>,
 }
 
 impl Listing {
@@ -407,7 +407,7 @@ impl Listing {
     /// Keeps the entries `keep` says to, in order: one copy of the kept names, and none when
     /// all are kept.
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(Leaf<'_>, &Stamp) -> bool) {
-        let kept: Vec<bool, Global> = {
+        let kept: Vec<bool> = {
             let mut kept = Vec::with_capacity(self.len());
             kept.extend(self.iter().map(|(leaf, stamp)| keep(leaf, &stamp)));
             kept

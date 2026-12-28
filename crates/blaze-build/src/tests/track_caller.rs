@@ -138,7 +138,7 @@ fn a_fn_shim_passes_its_fn_methods_definition_site() {
     let view = shim.func.view();
     let text = blaze_lir::print(view);
     assert!(has_call_sig(&shim, &[Ty::I32, Ty::PTR], &[Ty::I32]), "the location passed last: {text}");
-    let rows: Vec<_, Global> = {
+    let rows: Vec<_> = {
         let mut v = Vec::new();
         let Ok(data_count) = u32::try_from(view.datas.len()) else { panic!("fixture index") };
         v.extend((0..data_count).map(blaze_lir::func::DataId).filter(|&d| !view.data_positions_of(d).is_empty()));

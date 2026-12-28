@@ -1597,13 +1597,13 @@ impl ExactSizeIterator for VariantIter<'_> {}
 pub struct Records<'n> {
     /// A verified trait item's block-bearing header length, including
     /// negative answers. Positions are relative to this reader's item text.
-    trait_headers: RefCell<HashMap<ItemKey, Option<usize>, foldhash::fast::FixedState, std::alloc::Global>>,
+    trait_headers: RefCell<HashMap<ItemKey, Option<usize>, foldhash::fast::FixedState>>,
     method_views: Cell<Option<&'n super::borrows::MethodViews>>,
     method_views_active: Cell<bool>,
     view_langs: OnceCell<(Vec<usize>, blaze_id::ContentId)>,
     slots: Vec<CrateSlot<'n>>,
     scopes: FrozenMap<ItemKey, Box<ScopeView<'n>>, foldhash::fast::FixedState>,
-    enums: RefCell<HashMap<ItemKey, blaze_scope::names_record::Variants<'n>, foldhash::fast::FixedState, std::alloc::Global>>,
+    enums: RefCell<HashMap<ItemKey, blaze_scope::names_record::Variants<'n>, foldhash::fast::FixedState>>,
     names_decoded: Cell<Decoded>,
     items: RecordItems<'n>,
     keys: &'n [CrateItemKey],
@@ -1662,12 +1662,12 @@ pub struct Records<'n> {
     /// not rescan every enclosing body in the crate.
     local_starts: RefCell<Map<usize, Result<LocalStarts<'n>, crate::seam::PositionGap>, foldhash::fast::FixedState>>,
     /// Each member's current text borrows this reader's checked file snapshot.
-    position_members: RefCell<HashMap<ItemKey, HashMap<ItemKey, MemberOf<'n>, foldhash::fast::FixedState, std::alloc::Global>, foldhash::fast::FixedState, std::alloc::Global>>,
-    position_lines: RefCell<HashMap<(usize, u32), PositionLines, foldhash::fast::FixedState, std::alloc::Global>>,
+    position_members: RefCell<HashMap<ItemKey, HashMap<ItemKey, MemberOf<'n>, foldhash::fast::FixedState>, foldhash::fast::FixedState>>,
+    position_lines: RefCell<HashMap<(usize, u32), PositionLines, foldhash::fast::FixedState>>,
     /// Per-(crate, file) source-domain digest (`blaze_scope::resolve::file_id`) memoized by
     /// borrowed snapshot slice identity so repeated `code_id_of` evaluations over one `Records`
     /// reader hash each linked source file at most once.
-    code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_id::ContentId), foldhash::fast::FixedState, std::alloc::Global>>,
+    code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_id::ContentId), foldhash::fast::FixedState>>,
     /// The allocator the records were opened with, the caller's: a walk's and a digest's
     /// scratch too.
     alloc: std::alloc::Global,
@@ -1675,7 +1675,7 @@ pub struct Records<'n> {
 
 type LocalStarts<'n> = Map<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
 
-type FrozenStarts = HashMap<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState, std::alloc::Global>;
+type FrozenStarts = HashMap<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
 
 /// Store only line starts and the extra bytes of multi-byte characters.
 /// Even a single generated line with many positions needs just one scan.
@@ -1712,7 +1712,7 @@ impl PositionLines {
     }
 }
 
-type FrozenLines = HashMap<u32, PositionLines, foldhash::fast::FixedState, std::alloc::Global>;
+type FrozenLines = HashMap<u32, PositionLines, foldhash::fast::FixedState>;
 
 enum ScanCause {
     Items(usize, ItemsRecordError),

@@ -149,7 +149,7 @@ fn collect_all<'n>(
     top: LibKey,
     text: &str,
     edition: Edition,
-    out: &mut hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState, std::alloc::Global>,
+    out: &mut hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState>,
     alloc: std::alloc::Global,
     scratch: &mut OutlineScratch,
 ) -> Result<(), PositionGap> {
@@ -190,7 +190,7 @@ fn collect_all<'n>(
 impl<'n> crate::front2::source::Records<'n> {
     pub(in crate::front2) fn scan_local_starts<'a>(
         &'n self, krate: usize, map_alloc: std::alloc::Global,
-    ) -> Result<hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState, std::alloc::Global>, PositionGap> {
+    ) -> Result<hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState>, PositionGap> {
         let names = self;
         let key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
         let edition = names.edition_of(krate).ok_or(PositionGap::NoItem)?;

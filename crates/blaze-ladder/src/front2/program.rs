@@ -349,13 +349,13 @@ struct Literals {
     texts: LitTexts,
     ints: Vec<(ExprId, u128)>,
     int_pats: Vec<(PatId, u128)>,
-    strings: Vec<(ExprId, Box<[u8]>), std::alloc::Global>,
+    strings: Vec<(ExprId, Box<[u8]>)>,
     /// Each float literal: its text rounded to the nearest `f64` and `f32` ([`float_bits`]).
     floats: Vec<(ExprId, (u64, u32))>,
     /// Each float literal pattern's magnitude (the `-` of a `NegLit` dropped), as `floats`.
     float_pats: Vec<(PatId, (u64, u32))>,
     /// Each string or byte string literal pattern's bytes, unescaped.
-    str_pats: Vec<(PatId, Box<[u8]>), std::alloc::Global>,
+    str_pats: Vec<(PatId, Box<[u8]>)>,
     /// Each `format_args!` template the builder reads (fmt_template.rs), by expression, sorted.
     templates: Vec<(ExprId, super::fmt_template::Template)>,
 }
@@ -399,36 +399,36 @@ pub struct Front2Program<'n> {
     /// The records' table, then every tabled body's own types: what the back half reads.
     tys: PortableTys<'static>,
     buckets: Option<Buckets>,
-    fns: Vec<Tabled<'n>, Global>,
-    by_key: HashMap<ItemKey, usize, foldhash::fast::FixedState, Global>,
+    fns: Vec<Tabled<'n>>,
+    by_key: HashMap<ItemKey, usize, foldhash::fast::FixedState>,
     /// `Some(0)`, or `None` in a survey whose `main` did not check (never tabled then).
     entry: Option<usize>,
     /// Each trait a type of the program names as a `dyn` principal, and every supertrait under
     /// it, as a trait object sees it ([`object_tables`]): what the seam's `object_trait` lends.
-    objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, Global>,
+    objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState>,
     /// [`SEAM_LANGS`]' answers.
     langs: [(LangItem, Option<ItemKey>); SEAM_LANGS.len()],
     /// In a survey, each fn or ADT left out of the program, by key, with the cause filed in
     /// `left_out` (the seam's `left_out`); empty in a run.
-    left: HashMap<ItemKey, Box<str>, foldhash::fast::FixedState, Global>,
+    left: HashMap<ItemKey, Box<str>, foldhash::fast::FixedState>,
     /// Each constant a checked body reads, by key (sorted), as front2's evaluator made it
     /// ([`const_values`]): the seam's `const_record`.
-    const_values: Vec<(ItemKey, DataRecord<Global>), Global>,
+    const_values: Vec<(ItemKey, DataRecord<Global>)>,
     /// Every static the program reaches, each evaluated once ([`super::statics`]): the
     /// seam's `static_item` and `static_records`.
     statics: super::statics::Statics,
     /// The cause of the last `normalize` with no answer (the seam's `last_projection`).
     projection_why: core::cell::RefCell<Option<Box<str>>>,
     /// What the instance questions' worlds asked and found unmade (the seam's `make_asked`).
-    asked: RefCell<Vec<super::world_items::Fill, Global>>,
+    asked: RefCell<Vec<super::world_items::Fill>>,
     /// What the instance questions' worlds could not answer and no fill makes (a refused
     /// candidate impl, by name): `make_asked`'s refusal when no fill is left (rule 19).
-    asked_gaps: RefCell<Vec<super::world_items::Gap, Global>>,
+    asked_gaps: RefCell<Vec<super::world_items::Gap>>,
     /// Each crate's `#[define_opaque]` definers, read once per crate (tait.rs `Definers`).
     definers: super::tait::Definers,
     /// The walk's steps ([`super::reach::Census::edges`]), sorted, once each: a root's static
     /// reach is read from them (program/suite.rs `Suite::reach_of`).
-    edges: Vec<(ItemKey, ItemKey), Global>,
+    edges: Vec<(ItemKey, ItemKey)>,
     /// front2's constant evaluator, KEPT after the program is made (its checked constant
     /// bodies, its records, its unit's tables) with the build's prepared macros: the seam's
     /// `const_at` evaluates a constant or a const block at an instance's ground arguments
@@ -439,9 +439,9 @@ pub struct Front2Program<'n> {
     start: Option<super::start::Entry2>,
     /// Every checked body's async blocks' state recipes, sorted by (owner, ordinal)
     /// (coroutine_recipes.rs): the seam's `coroutine_recipe`.
-    recipes: Vec<super::coroutine_recipes::RecipeRow, Global>,
+    recipes: Vec<super::coroutine_recipes::RecipeRow>,
     /// The walk's fns by crate (crate index, fns tabled), most first ([`super::reach::by_crate`]).
-    reached_by_crate: Vec<(usize, usize), Global>,
+    reached_by_crate: Vec<(usize, usize)>,
     /// Monomorphized specializations of generic `inline for` functions (`FrontEnd::specialized_row`).
     inline_for_specs: Vec<super::inline_for::SpecRow>,
 }
@@ -463,9 +463,9 @@ struct Made<'n> {
     program: Front2Program<'n>,
     /// Each root in the order given: its checker key and its row of the table (`None` for one
     /// left out in a survey, or one that did not check).
-    roots: Vec<(ItemKey, Option<usize>), Global>,
+    roots: Vec<(ItemKey, Option<usize>)>,
     /// A suite's roots' entries, in the same order (test_entry.rs); empty for `main`.
-    shapes: Vec<Result<EntryShape, TestEntryRefusal>, Global>,
+    shapes: Vec<Result<EntryShape, TestEntryRefusal>>,
 }
 
 /// The lang traits the seam's own `Option` answers name (`drop_trait`, `lang_trait_fn`):
@@ -556,8 +556,8 @@ const MOST_ADT_LENS: u32 = 1024;
 fn made_statics(
     r: &mut Records<'_, '_>,
     keys: impl IntoIterator<Item = ItemKey>,
-    mut left_out: Option<&mut Vec<(Box<str>, LeftOut), Global>>,
-    left: &mut HashMap<ItemKey, Box<str>, foldhash::fast::FixedState, Global>,
+    mut left_out: Option<&mut Vec<(Box<str>, LeftOut)>>,
+    left: &mut HashMap<ItemKey, Box<str>, foldhash::fast::FixedState>,
 ) -> Result<super::statics::Statics, Front2Refusal> {
     let (statics, refused) = super::statics::static_values_by_key(r, keys);
     for (k, why) in refused {
@@ -618,7 +618,7 @@ fn const_values<'c, 'n, S: super::source::NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     bodies: impl Iterator<Item = &'c Checked<'static>>,
     statics: &mut Vec<ItemKey>,
-) -> (Vec<(ItemKey, DataRecord<Global>), Global>, Vec<(ItemKey, Box<str>), Global>) {
+) -> (Vec<(ItemKey, DataRecord<Global>)>, Vec<(ItemKey, Box<str>)>) {
     let mut asked = Vec::new();
     for c in bodies {
         body_references(c, |_| {}, &mut asked, statics);
@@ -640,8 +640,8 @@ fn const_values<'c, 'n, S: super::source::NamesSource<'n>>(
 /// supertrait under it (each after its supertraits, by a work list: its shape hashes theirs).
 /// A trait whose table cannot be made is refused by name: in a survey filed in `left_out`
 /// (a vtable of it is then the builder's `NoTrait`), in a run the program's refusal.
-fn dyn_principals<'v>(views: impl Iterator<Item = PTys<'v>>) -> Vec<ItemKey, Global> {
-    let mut asked: Vec<ItemKey, Global> = Vec::new();
+fn dyn_principals<'v>(views: impl Iterator<Item = PTys<'v>>) -> Vec<ItemKey> {
+    let mut asked: Vec<ItemKey> = Vec::new();
     for v in views {
         for n in v.nodes() {
             if let tc::PNode::Dynamic(l) = *n {
@@ -705,7 +705,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
     r: &mut Records<'_, 'n, S>,
     mut asked: Vec<ItemKey, A>,
     tables: &mut HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, M>,
-    mut left_out: Option<&mut Vec<(Box<str>, LeftOut), Global>>,
+    mut left_out: Option<&mut Vec<(Box<str>, LeftOut)>>,
 ) -> Result<(), Front2Refusal> {
     let work_alloc = r.store.work_alloc();
     let mut refused = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -834,9 +834,9 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
 type RowPathEntry = (ItemKey, Result<super::row_path::RowPath, super::row_path::NoRowPath>);
 
 struct ProgramAssets {
-    values: Vec<(ItemKey, DataRecord<Global>), Global>,
+    values: Vec<(ItemKey, DataRecord<Global>)>,
     statics: super::statics::Statics,
-    objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, Global>,
+    objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState>,
 }
 
 struct ReloweredBodies<'n> {
@@ -848,8 +848,8 @@ struct ReloweredBodies<'n> {
 }
 
 struct TabledProgram<'n> {
-    fns: Vec<Tabled<'n>, Global>,
-    by_key: HashMap<ItemKey, usize, foldhash::fast::FixedState, Global>,
+    fns: Vec<Tabled<'n>>,
+    by_key: HashMap<ItemKey, usize, foldhash::fast::FixedState>,
     entry: Option<usize>,
     inline_for_specs: Vec<super::inline_for::SpecRow>,
     langs: [(LangItem, Option<ItemKey>); SEAM_LANGS.len()],
@@ -857,24 +857,24 @@ struct TabledProgram<'n> {
 
 struct MakeState<'a, 'n> {
     prepared: &'n Prepares,
-    left_out: Option<&'a mut Vec<(Box<str>, LeftOut), Global>>,
+    left_out: Option<&'a mut Vec<(Box<str>, LeftOut)>>,
     alloc: std::alloc::Global,
     roots: Vec<LibKey>,
     start2: Option<super::start::Entry2>,
     tests: bool,
     mains: Vec<Body<'n>>,
     checked: Vec<Option<Checked<'static>>>,
-    recipes: Vec<super::coroutine_recipes::RecipeRow, Global>,
-    shapes: Vec<Result<EntryShape, TestEntryRefusal>, Global>,
+    recipes: Vec<super::coroutine_recipes::RecipeRow>,
+    shapes: Vec<Result<EntryShape, TestEntryRefusal>>,
     also: Vec<ItemKey>,
     termination_report_fn: Option<ItemKey>,
     inline_specs: Vec<super::inline_for::SpecializedBody<'n>>,
-    reached_by_crate: Vec<(usize, usize), Global>,
-    edges: Vec<(ItemKey, ItemKey), Global>,
+    reached_by_crate: Vec<(usize, usize)>,
+    edges: Vec<(ItemKey, ItemKey)>,
     bodiless: Vec<RowPathEntry>,
     ctors: Vec<RowPathEntry>,
     declared: Vec<RowPathEntry>,
-    left: HashMap<ItemKey, Box<str>, foldhash::fast::FixedState, Global>,
+    left: HashMap<ItemKey, Box<str>, foldhash::fast::FixedState>,
 }
 
 impl<'a, 'n> MakeState<'a, 'n> {
@@ -1276,7 +1276,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let statics = made_statics(records, static_keys, self.left_out.as_deref_mut(), &mut self.left)?;
         let views = core::iter::once(records.store.tys.view()).chain(bodies.map(|c| c.types.view()));
         let asked = dyn_principals(views);
-        let mut objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, Global> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global);
+        let mut objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global);
         object_tables(records, asked, &mut objects, self.left_out.as_deref_mut())?;
         Ok(ProgramAssets { values, statics, objects })
     }
@@ -1441,7 +1441,7 @@ impl<'n> Front2Program<'n> {
     /// The program with every fn that checks clean tabled and every other one LEFT OUT (each
     /// named in `left_out` with its cause), for a survey of what the back half builds
     /// ([`crate::run::build_survey`]); never run: a left-out fn's caller cannot be built.
-    pub fn survey(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], left_out: &mut Vec<(Box<str>, LeftOut), Global>, alloc: std::alloc::Global) -> Result<Front2Program<'n>, Front2Refusal> {
+    pub fn survey(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], left_out: &mut Vec<(Box<str>, LeftOut)>, alloc: std::alloc::Global) -> Result<Front2Program<'n>, Front2Refusal> {
         Self::make(names, frame, user, Some(left_out), alloc)
     }
 
@@ -1460,7 +1460,7 @@ impl<'n> Front2Program<'n> {
         frame: &'n crate::front2::locals::LocalSources,
         user: &[SourceFile<'_>],
         roots: &[LibKey],
-        left_out: &mut Vec<(Box<str>, LeftOut), Global>,
+        left_out: &mut Vec<(Box<str>, LeftOut)>,
         body_sources: Option<&'n dyn super::body_host::BodySources>,
         alloc: std::alloc::Global,
     ) -> Result<Front2Program<'n>, Front2Refusal> {
@@ -1478,7 +1478,7 @@ impl<'n> Front2Program<'n> {
         user: &[SourceFile<'_>],
         roots: &[LibKey],
         within: super::reach::Within<'_>,
-        left_out: &mut Vec<(Box<str>, LeftOut), Global>,
+        left_out: &mut Vec<(Box<str>, LeftOut)>,
         body_sources: Option<&'n dyn super::body_host::BodySources>,
         alloc: std::alloc::Global,
     ) -> Result<Front2Program<'n>, Front2Refusal> {
@@ -1531,7 +1531,7 @@ impl<'n> Front2Program<'n> {
         Some((shown, Box::from(why)))
     }
 
-    fn make(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], left_out: Option<&mut Vec<(Box<str>, LeftOut), Global>>, alloc: std::alloc::Global) -> Result<Front2Program<'n>, Front2Refusal> {
+    fn make(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], left_out: Option<&mut Vec<(Box<str>, LeftOut)>>, alloc: std::alloc::Global) -> Result<Front2Program<'n>, Front2Refusal> {
         // A program of given files (a hello world, a fixture): no package, no proc-macro
         // runner, so no body sources.
         Self::make_from(names, frame, user, left_out, Starts::Main, None, alloc).map(|made| made.program)
@@ -1546,7 +1546,7 @@ impl<'n> Front2Program<'n> {
         names: &'n Names<'n>,
         frame: &'n crate::front2::locals::LocalSources,
         user: &[SourceFile<'_>],
-        left_out: Option<&mut Vec<(Box<str>, LeftOut), Global>>,
+        left_out: Option<&mut Vec<(Box<str>, LeftOut)>>,
         starts: Starts<'_>,
         body_sources: Option<&'n dyn super::body_host::BodySources>,
         alloc: std::alloc::Global,
@@ -2449,7 +2449,7 @@ impl FrontEnd for Front2Program<'_> {
     }
 
     /// Each body was checked once, in `new` (rule 77); this hands the results over.
-    fn check_all(&mut self) -> Result<Vec<Option<Checked<'static>>, Global>, crate::run::RunError> {
+    fn check_all(&mut self) -> Result<Vec<Option<Checked<'static>>>, crate::run::RunError> {
         let mut out = Vec::with_capacity(self.fns.len());
         out.extend(self.fns.iter_mut().map(|f| f.checked.take()));
         Ok(out)

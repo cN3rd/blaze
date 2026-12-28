@@ -922,19 +922,19 @@ impl<'w> Records<'w> for Folder<'w, '_> {
 /// One crate made this command: its payload, out, and the checkout files its resolution read.
 pub(crate) struct Resolved {
     /// The record's payload ([`sections::write`]).
-    payload: std::vec::Vec<u8, Global>,
+    payload: std::vec::Vec<u8>,
     /// The digest both check drivers publish for this resolution.
     pub(crate) out: ContentId,
     /// Each checkout file read, checkout-relative, sorted and without repeats.
-    files: std::vec::Vec<String, Global>,
+    files: std::vec::Vec<String>,
     /// Each checkout file looked for and not found (a `mod x;` whose file is missing, a
     /// module's other place): read as its `Surface`, absent, so creating it reruns the crate.
-    absent: std::vec::Vec<String, Global>,
+    absent: std::vec::Vec<String>,
     /// Each checkout file read as DATA (`include_str!`, `include_bytes!`), with the slot of the
     /// file whose call read it (the home whose outline lists it as a data part), sorted and
     /// without repeats: read as the file's own `FileItems` record, whose out is its bytes' id
     /// (data_include.rs), never as a `Surface`.
-    data: std::vec::Vec<(String, String), Global>,
+    data: std::vec::Vec<(String, String)>,
     /// Each unresolved path of the crate's own code with its rule ([`rule_of`]).
     findings: PathFindings,
     /// Each include of the crate's own code read outside its package, inside the workspace
@@ -986,7 +986,7 @@ impl Resolved {
 /// Constructs a clean [`Resolved`] for a host toolchain crate reused from
 /// `crate::native_sysroot` (zero checkout reads, zero workspace-member findings).
 pub(crate) fn resolved_from_host_sysroot(
-    payload: std::boxed::Box<[u8], Global>,
+    payload: std::boxed::Box<[u8]>,
     out: ContentId,
     expansions: crate::work::Extras,
     kept: std::alloc::Global,
@@ -1010,7 +1010,7 @@ pub(crate) fn resolved_from_host_sysroot(
 
 /// A resolved crate's payload ([`sections::write`]) with its unresolved paths as findings.
 struct ScopeRecord {
-    payload: std::vec::Vec<u8, Global>,
+    payload: std::vec::Vec<u8>,
     findings: PathFindings,
     unresolved: u32,
     /// Why the tests section is empty though the unit is a test unit.
@@ -1656,7 +1656,7 @@ pub(crate) struct Names<'f> {
     list_bytes: &'f [u8],
     /// (subject, crate index), sorted.
     by_subject: Vec<(ContentId, usize)>,
-    made: std::vec::Vec<(ContentId, Resolved), Global>,
+    made: std::vec::Vec<(ContentId, Resolved)>,
     /// The subjects of the crates whose records may hold nothing of a project (bottom.md
     /// section 10, namespaces): the toolchain's, and a registry archive's known by its lock checksum
     /// (the list's `PUBLIC` flag); then each run of such a crate placed on the wasm path.
@@ -2936,7 +2936,7 @@ pub(crate) fn crate_scope_source_with_policy(
 /// `#![no_core]` workspace still resolves all 15 toolchain crates cold; a `Need` locates its
 /// name among its home's parts, so a toolchain crate cannot simply be left out here: the
 /// drive needs a part that is located but run only when wanted.
-pub(crate) fn parts(names: &Names<'_>) -> std::vec::Vec<(Name, ContentId), Global> {
+pub(crate) fn parts(names: &Names<'_>) -> std::vec::Vec<(Name, ContentId)> {
     let list = &names.list;
     let policy = names.unsafe_policy;
     let mut parts = std::vec::Vec::with_capacity(list.len());

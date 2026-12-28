@@ -38,7 +38,7 @@ pub(crate) enum Target {
     /// A program function: the address of its slot's word.
     Slot(u32),
     /// An outside symbol, by name: its address in this process.
-    Symbol(Box<str, Global>),
+    Symbol(Box<str>),
     /// A stub's first word (crate::stub): the address of the placed program's `Stops`.
     Stops,
     /// A stub's second word: the address of `stub::stopped`.
@@ -52,7 +52,7 @@ pub(crate) enum StaticAt {
     Image(ItemKey),
     /// A static an `extern` block declares (the seam's `foreign_static`): the address of the
     /// outside symbol, by name, in this process, as an outside function's is.
-    Symbol(Box<str, Global>),
+    Symbol(Box<str>),
 }
 
 /// What a fn-pointer relocation word inside a placed static image points at.
@@ -61,24 +61,24 @@ pub(crate) enum StaticFnPlace {
     /// A compiled program function slot (its thunk address).
     Slot(u32),
     /// A foreign (`extern`) C symbol resolved in this process by name.
-    Symbol(Box<str, Global>),
+    Symbol(Box<str>),
 }
 
 /// One function to place: its code and, by literal place, what each word is filled with.
 pub(crate) struct Body {
     pub(crate) code: Code<Global>,
-    pub(crate) targets: Vec<Target, Global>,
+    pub(crate) targets: Vec<Target>,
     /// By `Static` reference place: the static ([`StaticAt`]).
-    pub(crate) statics: Vec<StaticAt, Global>,
+    pub(crate) statics: Vec<StaticAt>,
     /// By `Tls` reference place: the thread-local's index in the run's thread-local table
     /// (crate::tls_index).
-    pub(crate) tls: Vec<u32, Global>,
+    pub(crate) tls: Vec<u32>,
     /// By `Vtable` reference place: the program's table ([`Vtables`]) the word is the address of.
-    pub(crate) vtables: Vec<u32, Global>,
+    pub(crate) vtables: Vec<u32>,
     /// Per row of `code.positions`, in order: the line or the column written there, resolved
     /// from the front end when the body was readied ([`resolve_positions`]). The code's bytes
     /// hold zero there, so its record id does not move with a line (rule 71).
-    pub(crate) positions: Vec<u32, Global>,
+    pub(crate) positions: Vec<u32>,
 }
 
 /// Why a body's source position could not be placed.
@@ -113,7 +113,7 @@ impl std::error::Error for PositionError {}
 pub(crate) fn resolve_positions(
     code: &Code<Global>,
     position: &dyn Fn(u128, u32) -> Result<(u32, u32), crate::seam::PositionGap>,
-) -> Result<Vec<u32, Global>, PositionError> {
+) -> Result<Vec<u32>, PositionError> {
     let mut out = Vec::with_capacity(code.positions.len());
     for p in code.positions.iter() {
         let (line, col) = position(p.item, p.site).map_err(|gap| PositionError::Unplaced { item: p.item, site: p.site, gap })?;
@@ -166,8 +166,8 @@ fn placed_vtable_words_respect_header_and_image_bounds() {
 /// (`blaze_build::vtable::Vtable::build`: drop glue, size, align, then the methods in the object
 /// trait's order) and, by byte offset, what each address word is filled with.
 pub(crate) struct VtableImage {
-    pub(crate) bytes: Vec<u8, Global>,
-    pub(crate) words: Vec<(u32, VtableWord), Global>,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) words: Vec<(u32, VtableWord)>,
 }
 
 /// The program's vtables written into memory of their own (never freed: they live as long as
@@ -261,7 +261,7 @@ pub(crate) enum PlaceError {
     Launcher(blaze_launch_rt::Error),
     Edit(blaze_launch_rt::EditError),
     /// An outside symbol the program calls is not in this process.
-    NoSymbol { name: Box<str, Global> },
+    NoSymbol { name: Box<str> },
     /// A routine of the C library or the compiler runtime the code calls is not loaded in this
     /// process: the routine and the library that exports it ([`routine_library`]).
     NoRoutine { routine: Routine, library: &'static str },
@@ -380,7 +380,7 @@ struct Table<'b> {
     tls: Option<Tls>,
     vtables: Vtables<'b>,
     /// The first outside symbol that was not found, said after the edit fails.
-    missing: Option<Box<str, Global>>,
+    missing: Option<Box<str>>,
     /// The first routine that was not found, said after the edit fails.
     missing_routine: Option<Routine>,
     /// The address of the placed program's `Stops`: every stub's first word.

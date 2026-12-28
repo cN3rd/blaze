@@ -2475,7 +2475,7 @@ fn put_local_answer_one<'m, D: Driver, S: Sharing>(
 /// Shared signature groups have one closure regardless of which member came first.
 struct VerifiedRecords {
     generation: Option<u64>,
-    held: hashbrown::HashMap<(blaze_drive::Kind, Key), (core::ops::Range<usize>, usize, Option<Name>), foldhash::fast::FixedState, std::alloc::Global>,
+    held: hashbrown::HashMap<(blaze_drive::Kind, Key), (core::ops::Range<usize>, usize, Option<Name>), foldhash::fast::FixedState>,
     children: std::vec::Vec<blaze_cas::Key>,
 }
 
@@ -4419,7 +4419,7 @@ fn cas_key_at(bytes: &[u8], at: usize) -> blaze_cas::Key {
 
 /// Cache of newly indexed pages' `beside_key` digests so reach-root construction avoids
 /// recomputing BLAKE3 over pages just indexed in the same `save()` call.
-type BesideCache<'a> = hashbrown::HashMap<[u8; 32], blaze_cas::Key, foldhash::fast::FixedState, std::alloc::Global>;
+type BesideCache<'a> = hashbrown::HashMap<[u8; 32], blaze_cas::Key, foldhash::fast::FixedState>;
 
 /// Decodes one radix leaf shard already stored (in arena or committed segment) in `lent` without
 /// lending its bytes (never pins an uncommitted shared arena) or re-hashing store-proved bytes.

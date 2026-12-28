@@ -93,7 +93,7 @@ pub(crate) struct BlazeProbeChecker {
     producers: Producers,
     heap: std::alloc::Global,
     id: CheckerId,
-    sysroots: Mutex<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot, std::alloc::Global>>>,
+    sysroots: Mutex<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot>>>,
     lib_features: Mutex<BTreeMap<std::string::String, Arc<[std::string::String]>>>,
 }
 
@@ -150,7 +150,7 @@ impl BlazeProbeChecker {
         &self,
         target: &str,
         tc: &blaze_world::Toolchain<'_, blaze_ladder::crates::ShelfFile>,
-    ) -> Result<OwnArc<crate::native_sysroot::ResolvedHostSysroot, std::alloc::Global>, std::string::String> {
+    ) -> Result<OwnArc<crate::native_sysroot::ResolvedHostSysroot>, std::string::String> {
         {
             let guard = self.sysroots.lock();
             if let Some(hit) = guard.get(target) {

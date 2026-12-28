@@ -670,7 +670,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
         let mut inlined_func: Option<blaze_lir::Func<std::alloc::Global>> = None;
 
         if let Some(ref bodies) = bodies_opt {
-            let mut summaries: Map<BodyId, FnSummary, FixedState, std::alloc::Global> =
+            let mut summaries: Map<BodyId, FnSummary, FixedState> =
                 Map::with_capacity_and_hasher_in(bodies.callees.len().saturating_add(1), FixedState::default(), scratch);
             if is_stopped() {
                 return None;

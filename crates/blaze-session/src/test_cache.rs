@@ -233,7 +233,7 @@ pub(crate) fn compute_unit_closure_digest(
 
             let mut root_subjects: Vec<[u8; 32]> = { Vec::new() };
             let mut fstack: Vec<blaze_drive::Name> = { Vec::new() };
-            let mut seen_files: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> =
+            let mut seen_files: Set<[u8; 32], BuildKeyHasher> =
                 Set::with_hasher_in(BuildKeyHasher::default(), alloc);
             let mut member_count = 0u64;
             for &at in closure.iter() {
@@ -597,8 +597,8 @@ pub(crate) fn is_closed_verified_entry(
 ///   while `closed_crates_digest` stands;
 /// - `workspace`: entries touching workspace items, valid while `cert` stands.
 pub(crate) struct VerifiedCache {
-    pub(crate) closed: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
-    pub(crate) workspace: Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    pub(crate) closed: Set<([u8; 32], [u8; 32]), FixedState>,
+    pub(crate) workspace: Set<([u8; 32], [u8; 32]), FixedState>,
     pub(crate) dirty: bool,
 }
 
@@ -723,7 +723,7 @@ impl VerifiedCache {
 /// Proof set of `CodeKey` content digests verified under today's `closed_crates_digest` as
 /// touching ONLY settled `Toolchain`/`Dependency` items (`is_closed_verified_entry`), constructed
 /// only from [`VerifiedCache::closed_contents`] (rules 21, 73, 74).
-pub(crate) struct VerifiedClosedContents(Set<[u8; 32], BuildKeyHasher, std::alloc::Global>);
+pub(crate) struct VerifiedClosedContents(Set<[u8; 32], BuildKeyHasher>);
 
 impl<'a> VerifiedClosedContents {
     pub(crate) fn empty(alloc: std::alloc::Global) -> Self {
@@ -912,8 +912,8 @@ pub(crate) fn load_verified_by_id<D: Driver>(
     lent: &Lent<D, StoreAlloc>,
     id: ContentId,
     certificate: &crate::start_list::Certificate,
-    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
-    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState>,
+    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState>,
 ) -> Result<(usize, usize), DriveError> {
     let cert = *certificate.bytes();
     let read = read_verified(lent, id, cert, cert, into_closed, into_workspace)
@@ -939,8 +939,8 @@ fn read_verified<D: Driver>(
     id: ContentId,
     cert: [u8; 32],
     closed_crates_digest: [u8; 32],
-    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
-    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState>,
+    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState>,
 ) -> Result<Option<VerifiedRead>, CacheError> {
     let ptr_key = verified_ptr_key(id);
     let Some(state_key) = lent.pointed(TestIndex::TAG, &ptr_key).map_err(CacheError::Store)? else {
@@ -2216,10 +2216,10 @@ struct SuiteSlot<'m> {
     /// verified-only commit preserves them under the per-checkout suite root.
     loaded_root_keys: Vec<CasKey>,
     fns: Vec<FnEntry>,
-    fn_index: Map<[u8; 32], usize, BuildKeyHasher, std::alloc::Global>,
+    fn_index: Map<[u8; 32], usize, BuildKeyHasher>,
     /// Persisted and newly recorded checkout-relative / logical reads (`ReadCatalog`).
     reads: Vec<ReadEntry>,
-    read_index: Map<[u8; 32], usize, BuildKeyHasher, std::alloc::Global>,
+    read_index: Map<[u8; 32], usize, BuildKeyHasher>,
     /// Historical result keys loaded from previous `SuiteState` (oldest..newest).
     result_keys: Vec<CasKey>,
     /// Result keys newly filed during this command invocation.
@@ -2508,8 +2508,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
     pub(crate) fn load_verified(
         &mut self,
         suite: SuiteId,
-        into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
-        into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+        into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState>,
+        into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState>,
     ) -> Result<(usize, usize), DriveError> {
         let slot = SuiteSlot::active(&mut self.suites, suite)?;
         let read = read_verified(self.lent, slot.id, slot.suite_cert, slot.closed_crates_digest, into_closed, into_workspace)
@@ -3288,7 +3288,7 @@ fn prune_result_keys<'a>(
     dedup_sorted(&mut new_sorted);
 
     let mut history: Vec<CasKey> = { Vec::new() };
-    let mut seen: Set<[u8; 32], BuildKeyHasher, std::alloc::Global> = Set::with_capacity_and_hasher_in(prior.len().saturating_add(new_sorted.len()), BuildKeyHasher::default(), alloc);
+    let mut seen: Set<[u8; 32], BuildKeyHasher> = Set::with_capacity_and_hasher_in(prior.len().saturating_add(new_sorted.len()), BuildKeyHasher::default(), alloc);
     for &k in prior {
         if head_sorted.binary_search(&k).is_err()
             && new_sorted.binary_search(&k).is_err()
@@ -3636,8 +3636,8 @@ pub(crate) fn decode_verified_status(
     bytes: &[u8],
     suite_cert: [u8; 32],
     closed_crates_digest: [u8; 32],
-    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
-    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState, std::alloc::Global>,
+    into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState>,
+    into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState>,
 ) -> VerifiedDecode {
     let header_len = 4 + 4 + 32 + 32 + 4 + 4;
     if bytes.len() < header_len || bytes.get(0..4) != Some(&VERIFIED_MAGIC) {

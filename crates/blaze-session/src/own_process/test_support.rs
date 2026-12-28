@@ -352,7 +352,7 @@ pub(super) struct SimPool<'t> {
     leaf_blzlir: &'t [u8],
     in_flight_compiles: CapVec<(JitWorkerId, run_parent::PooledJob, u8)>,
     in_flight_tier_ups: CapVec<(TierUpWorkerId, TierUpDispatch<'t>)>,
-    pub(super) compile_counts: ByHash<[u8; 32], usize, foldhash::fast::FixedState, std::alloc::Global>,
+    pub(super) compile_counts: ByHash<[u8; 32], usize, foldhash::fast::FixedState>,
     pub(super) tier_up_dispatches: usize,
     pub(super) max_concurrent_compiles: usize,
     pub(super) fail_dispatch_symbol: Option<[u8; 32]>,

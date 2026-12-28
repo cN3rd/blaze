@@ -86,7 +86,7 @@ fn quanta_cntvct() {
     let built = cntvct();
     let view = built.func.view();
     let text = blaze_lir::print(view);
-    let asms: Vec<usize, Global> = (0..view.ops.len()).filter(|&i| view.op(i) == Op::Asm).collect();
+    let asms: Vec<usize> = (0..view.ops.len()).filter(|&i| view.op(i) == Op::Asm).collect();
     assert_eq!(asms.len(), 1, "one `asm` instruction:\n{text}");
     assert_eq!(view.asms.len(), 1, "one `asm!` block:\n{text}");
     // The one output is the instruction's result, an `i64`, with no inputs.

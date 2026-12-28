@@ -81,18 +81,18 @@ struct NamePlan {
 /// critical-path priorities, transitive proc-macro usage, forward/reverse CSR adjacency, and
 /// topological order.
 pub(crate) struct NamesDag {
-    entries: Vec<NamePlan, Global>,
+    entries: Vec<NamePlan>,
     /// Direct dependencies of crate `at` (deduplicated, sorted by crate index).
     deps: NameEdges,
     /// Direct dependents of crate `g` (deduplicated, sorted by crate index).
     dependents: NameEdges,
     /// Crate indices in topological order (`deps` before `dependents`).
-    topo: Vec<u32, Global>,
+    topo: Vec<u32>,
 }
 
 struct NameEdges {
-    offsets: Vec<usize, Global>,
-    items: Vec<u32, Global>,
+    offsets: Vec<usize>,
+    items: Vec<u32>,
 }
 
 impl NameEdges {
@@ -286,7 +286,7 @@ enum Admission {
 
 /// A missing entry is pending. Both drivers keep this table through the request,
 /// including entries whose resolution failed and therefore has no stored record.
-struct Admissions(BTreeMap<Name, Admission, Global>);
+struct Admissions(BTreeMap<Name, Admission>);
 
 impl Admissions {
     fn admit(&mut self, task: Name) -> Result<(), EngineCheckError> {
@@ -532,7 +532,7 @@ fn read_api_summary(generation: Key, bytes: &[u8]) -> Result<CrateApiSummary, Cl
 
 struct NamesSidecars {
     /// A dependent can run before the producer's records are flushed.
-    pending: BTreeMap<Key, CrateShardSplit<Global>, Global>,
+    pending: BTreeMap<Key, CrateShardSplit<Global>>,
     /// Records written or reused in this request, pinned beside the answer.
     keys: Vec<Key>,
 }
@@ -593,12 +593,12 @@ impl NamesSidecars {
 pub(crate) struct NamesStage<'f> {
     pub(crate) names: Option<Names<'f>>,
     crate_names: Vec<Name>,
-    dispatch_ranks: Vec<u64, Global>,
+    dispatch_ranks: Vec<u64>,
     plan: core::cell::OnceCell<NamesDag>,
     admissions: Admissions,
     live: &'f LiveScopes,
     closed: Vec<bool>,
-    global_pending: Vec<crate::engine_check::global_names::Fresh, Global>,
+    global_pending: Vec<crate::engine_check::global_names::Fresh>,
     target: Option<u128>,
     failed_out: ContentId,
     /// Each crate entered so far, by name: its key and out, `None` when it failed.
@@ -615,7 +615,7 @@ pub(crate) struct NamesStage<'f> {
     oracle_missed: Vec<Name>,
     /// What each crate whose names answered this command said of the files found (D161), sorted
     /// by its task's name: read once by engine_check.rs `serve_found`, after the last names phase.
-    found: Vec<FoundBy, Global>,
+    found: Vec<FoundBy>,
     /// Pending `BSD1` semantic dependency-prefix CAS puts for entered member `CrateScope` tasks,
     /// flushed in [`NamesStage::put_semantic_deps`] rather than `made.extras.records` so
     /// `CrateScope`'s `index_beside` matches `engine_answer_rows::scope_owned_keys_into` (rule 21).
@@ -1510,7 +1510,7 @@ impl<'f> NamesStage<'f> {
         self.live.slots.iter().filter_map(|(_, slot)| Some(slot.get()?.global?.key))
     }
 
-    pub(crate) fn take_global_records(&mut self) -> Vec<crate::engine_check::global_names::Fresh, Global> {
+    pub(crate) fn take_global_records(&mut self) -> Vec<crate::engine_check::global_names::Fresh> {
         core::mem::replace(&mut self.global_pending, Vec::new())
     }
 

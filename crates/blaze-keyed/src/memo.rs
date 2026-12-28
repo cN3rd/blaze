@@ -97,7 +97,7 @@ impl Memo for RecordsOnly {
 
 struct Table {
     /// Private to this process. Distinct kinds can declare the same wire tag.
-    entries: Vec<(TypeId, ContentId, Aligned), Global>,
+    entries: Vec<(TypeId, ContentId, Aligned)>,
     bytes: u64,
     /// The planted bug's route: the last mark kept, by arena rather than by key.
     last_manifest: Option<usize>,

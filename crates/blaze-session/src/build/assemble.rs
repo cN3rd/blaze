@@ -89,7 +89,7 @@ pub(super) fn format_symbol_name_fast<'a, 'n, G, T, A>(
     maker: &Maker<'n, G, T>,
     records: &'n blaze_ladder::front2::source::Records<'n>,
     crate_names: &Map<[u8; 8], &str, FixedState, A>,
-    item_paths: &mut Map<ItemKey, Option<&'a str>, FixedState, std::alloc::Global>,
+    item_paths: &mut Map<ItemKey, Option<&'a str>, FixedState>,
     lib_paths: &mut CapMap<ItemKey, Option<&'a str>, foldhash::fast::FixedState>,
     // Reuse the buffer required by Maker::format_instance_symbol across all rows.
     buf: &mut String,
@@ -525,7 +525,7 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
     symbol: CodeSymbol,
     tabled: ItemKey,
     records: &'n blaze_ladder::front2::source::Records<'n>,
-    crate_names: &Map<[u8; 8], &str, FixedState, std::alloc::Global>,
+    crate_names: &Map<[u8; 8], &str, FixedState>,
     lib_paths: &mut CapMap<
         ItemKey,
         Option<String>,
@@ -578,7 +578,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
     input: &AssembleRowInput<'a>,
     format_symbol: bool,
     records: &'n blaze_ladder::front2::source::Records<'n>,
-    crate_names: &Map<[u8; 8], &str, FixedState, std::alloc::Global>,
+    crate_names: &Map<[u8; 8], &str, FixedState>,
     lib_paths: &mut CapMap<
         ItemKey,
         Option<String>,
@@ -845,7 +845,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
         SharedTyping<crate::engine_body_record::StoreTyped<'n>>,
     >,
     records: &'n blaze_ladder::front2::source::Records<'n>,
-    crate_names: &Map<[u8; 8], &str, FixedState, std::alloc::Global>,
+    crate_names: &Map<[u8; 8], &str, FixedState>,
     assemble_inputs: &[AssembleRowInput<'p>],
     assemble_workers: usize,
     assemble_began: std::time::Instant,
@@ -981,7 +981,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
         // and datums, preserving 100% bit-identical symbol names for trait/impl members and locals.
         if !format_symbols_in_workers {
             let mut sym_name_buf = String::new();
-            let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState, std::alloc::Global> =
+            let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState> =
                 Map::with_capacity_and_hasher_in(
                     row_count / 4,
                     FixedState::default(),
@@ -1161,7 +1161,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
         SharedTyping<crate::engine_body_record::StoreTyped<'n>>,
     >,
     records: &'n blaze_ladder::front2::source::Records<'n>,
-    crate_names: &Map<[u8; 8], &str, FixedState, std::alloc::Global>,
+    crate_names: &Map<[u8; 8], &str, FixedState>,
     assemble_inputs: &[AssembleRowInput<'p>],
     assemble_began: std::time::Instant,
     phases: &Phases,
@@ -1177,7 +1177,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
     heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     let mut sym_name_buf = String::new();
-    let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState, std::alloc::Global> =
+    let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState> =
         Map::with_capacity_and_hasher_in(
             assemble_inputs.len() / 4,
             FixedState::default(),

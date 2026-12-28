@@ -105,7 +105,7 @@ pub(crate) enum MacroListFailure {
 
 /// The macro crates of this command's graph, each with its module identity or why it has
 /// none: made once a command, at the first `MacroModule` task that runs.
-pub(crate) type MacroCrates = std::vec::Vec<(ContentId, Result<ListedMacro, MacroListFailure>), Global>;
+pub(crate) type MacroCrates = std::vec::Vec<(ContentId, Result<ListedMacro, MacroListFailure>)>;
 
 /// Where a command's macro crates are: the home (the module store is under it), the checkout
 /// relative to where blaze was started ("" for there: `FetchEnv::checkout`), each workspace
@@ -189,7 +189,7 @@ pub(crate) fn compute_elided_proc_macros(
     graph: &blaze_unit_graph::UnitGraph,
     lock: &Lock,
     mut check_unit_sources: impl FnMut(usize, &Unit, &mut dyn FnMut(&str, Edition) -> bool) -> bool,
-) -> std::vec::Vec<ContentId, Global> {
+) -> std::vec::Vec<ContentId> {
     let mut elided = std::vec::Vec::new();
     if reflect_patches == ComptimePatch::Off {
         return elided;
@@ -283,7 +283,7 @@ pub(crate) fn plan_elision(
     outlined: &[crate::engine_tasks::Outlined],
     lock: &Lock,
     mode: ComptimePatch,
-) -> std::vec::Vec<ContentId, Global> {
+) -> std::vec::Vec<ContentId> {
     let world = names.world();
     let mut bytes = std::vec::Vec::new();
     compute_elided_proc_macros(mode, names.graph(), lock, |at, unit, check_source| {
@@ -367,7 +367,7 @@ pub(crate) fn plan_elision(
 /// The `MacroModule` parts of a graph record `graph_record` made over the graph source
 /// `graph_source`: one per proc-macro unit, by subject, sorted and without repeats. The decoded
 /// graph is scratch, made over `scratch` and dropped here.
-pub(crate) fn parts(graph_source: ContentId, graph_record: &[u8], scratch: std::alloc::Global) -> Result<std::vec::Vec<(Name, ContentId), Global>, blaze_unit_graph::record::RecordRefused> {
+pub(crate) fn parts(graph_source: ContentId, graph_record: &[u8], scratch: std::alloc::Global) -> Result<std::vec::Vec<(Name, ContentId)>, blaze_unit_graph::record::RecordRefused> {
     let decoded = blaze_unit_graph::record::decode(graph_record)?;
     let made = parts_of_subjects(graph_source, macro_subjects(&decoded.graph), scratch);
     let mut parts = std::vec::Vec::with_capacity(made.len());

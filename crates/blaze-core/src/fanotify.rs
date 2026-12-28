@@ -195,7 +195,7 @@ const SEEN: usize = 1 << 16;
 /// each lookup hashes the key once and compares the bytes of the entries of its hash.
 struct Dirs<V> {
     /// The first entry of each hash.
-    heads: Map<u64, u32, FixedState, Global>,
+    heads: Map<u64, u32, FixedState>,
     entries: RegionVec<Entry<V>>,
     /// The first entry let go, the rest through their `next`.
     free: u32,

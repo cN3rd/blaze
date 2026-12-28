@@ -158,9 +158,9 @@ fn collect_coroutines<'a>(
         todo.push((r, Walk::Inline));
     }
     // Every ground type entered, storing the strongest `Walk` mode already run (O(1) per type).
-    let mut seen: Map<PTy, Walk, FixedState, std::alloc::Global> =
+    let mut seen: Map<PTy, Walk, FixedState> =
         Map::with_hasher_in(FixedState::default(), alloc);
-    let mut out_seen: Set<(ItemKey, List, u32), FixedState, std::alloc::Global> =
+    let mut out_seen: Set<(ItemKey, List, u32), FixedState> =
         Set::with_hasher_in(FixedState::default(), alloc);
     let mut args: Vec<PTy> = Vec::new();
     // Batch all missing ADT / askable needs across the reachable frontier in one traversal so
@@ -392,9 +392,9 @@ pub(crate) fn layout_order<'a>(
     alloc: std::alloc::Global,
 ) -> Result<Vec<CoroutineOf>, OrderError> {
     let mut order: Vec<CoroutineOf> = Vec::new();
-    let mut ordered: Set<(ItemKey, List, u32), FixedState, std::alloc::Global> =
+    let mut ordered: Set<(ItemKey, List, u32), FixedState> =
         Set::with_hasher_in(FixedState::default(), alloc);
-    let mut on_stack: Set<(ItemKey, List, u32), FixedState, std::alloc::Global> =
+    let mut on_stack: Set<(ItemKey, List, u32), FixedState> =
         Set::with_hasher_in(FixedState::default(), alloc);
     let mut stack: Vec<Frame> = Vec::new();
     for &root in roots {

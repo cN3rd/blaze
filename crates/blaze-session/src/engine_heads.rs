@@ -149,9 +149,9 @@ pub(crate) struct Made {
     pub(crate) name: Name,
     pub(crate) out: ContentId,
     /// Its read list as the store's record holds it: each read's record and digest, sorted.
-    pub(crate) reads: std::vec::Vec<(Name, ContentId), Global>,
+    pub(crate) reads: std::vec::Vec<(Name, ContentId)>,
     /// The three records, [`framed`].
-    pub(crate) payload: std::vec::Vec<u8, Global>,
+    pub(crate) payload: std::vec::Vec<u8>,
     /// For `Kind::Signature` tasks, the listed `BDR4` `Part` carrying this task's content-addressed
     /// `BSD1` semantic dependency-prefix CAS key (`None` for `Kind::ImplBucket`).
     pub(crate) semantic_deps_part: Option<blaze_drive::Part>,
@@ -166,7 +166,7 @@ struct Worked {
     /// paired with its defining `Kind::FileItems` file, or a dependency's record whole), read as
     /// is ([`HeadsStage::run_phase`]).
     heads: std::vec::Vec<(CellId, Name)>,
-    payload: std::vec::Vec<u8, Global>,
+    payload: std::vec::Vec<u8>,
 }
 
 /// One task's inputs, made on the coordinator.
@@ -419,7 +419,7 @@ fn scope_crates_labels<'n>(crates: crate::run_names::ScopeCrates<'_, 'n>) -> Vec
 /// -> `tests/rungs/mod.rs`; D191, matching [`crate::engine_body_plan::outline_at_path`]).
 struct OutlinedByPath {
     /// Physical path -> `(head, tail)` indices into `outlined` / `next` (preserving `outlined` order).
-    map: hashbrown::HashMap<SVec<u8>, (u32, u32), foldhash::fast::FixedState, std::alloc::Global>,
+    map: hashbrown::HashMap<SVec<u8>, (u32, u32), foldhash::fast::FixedState>,
     /// Intrusive next-index chain for paths with >1 non-data outline (`u32::MAX` = end).
     next: SVec<u32>,
     /// Sorted `(alias_slot, canonical_slot)` for non-first outlines sharing a physical path with
@@ -429,7 +429,7 @@ struct OutlinedByPath {
 
 impl<'p> OutlinedByPath {
     fn build(outlined: &[Outlined], at_phase: std::alloc::Global) -> Self {
-        let mut map: hashbrown::HashMap<SVec<u8>, (u32, u32), foldhash::fast::FixedState, std::alloc::Global> =
+        let mut map: hashbrown::HashMap<SVec<u8>, (u32, u32), foldhash::fast::FixedState> =
             hashbrown::HashMap::with_capacity_and_hasher_in(outlined.len(), foldhash::fast::FixedState::default(), at_phase);
         let mut next: SVec<u32> = SVec::with_capacity(outlined.len());
         next.resize(outlined.len(), u32::MAX);
@@ -753,13 +753,13 @@ fn shelf_error_reason(err: ShelfError) -> &'static str {
 /// Prior-request inputs for an incremental O(delta) `ImplBucket` rebuild (`ImplTables::delta`).
 struct PrevImplDelta {
     krate: blaze_id::CrateItemKey,
-    prev_framed: std::vec::Vec<u8, Global>,
-    changed_modules: std::vec::Vec<blaze_id::ItemKey, Global>,
-    prev_reads: std::vec::Vec<CellId, Global>,
+    prev_framed: std::vec::Vec<u8>,
+    changed_modules: std::vec::Vec<blaze_id::ItemKey>,
+    prev_reads: std::vec::Vec<CellId>,
 }
 
 fn take_prev_impl_delta<'p>(
-    deltas: &mut std::vec::Vec<PrevImplDelta, Global>,
+    deltas: &mut std::vec::Vec<PrevImplDelta>,
     krate: blaze_id::CrateItemKey,
     shelf: &ImplShelf,
     at_phase: std::alloc::Global,
@@ -784,9 +784,9 @@ fn take_prev_impl_delta<'p>(
 /// The stage: each task's result and refusal.
 pub(crate) struct HeadsStage {
     /// Each task entered and made, sorted by name after its phase.
-    made: std::vec::Vec<Made, Global>,
+    made: std::vec::Vec<Made>,
     /// Each task refused, and each head a task could not freeze: which and why (rule 19).
-    pub(crate) refused: std::vec::Vec<crate::engine_head_notes::Refused, Global>,
+    pub(crate) refused: std::vec::Vec<crate::engine_head_notes::Refused>,
     /// Crates whose standing tables were read back from the store this request.
     pub(crate) read_back: u32,
     /// Under which units a head task freezes (the command's: [`HeadUnits::Each`]).
@@ -814,7 +814,7 @@ pub(crate) struct HeadsStage {
     /// (wired into `Answer::insert_reader_bloom` by `engine_check.rs`).
     reader_blooms: std::vec::Vec<(CellId, Name, blaze_engine::ModBloom)>,
     /// Optional incremental delta-rebuild inputs for `ImplBucket` tasks (`ImplTables::delta`).
-    prev_impl_deltas: std::vec::Vec<PrevImplDelta, Global>,
+    prev_impl_deltas: std::vec::Vec<PrevImplDelta>,
     /// Command/stage-scoped expansion cache wired into `HeadsScopeRecords` -> `StoreLoad` so
     /// compressed and uncompressed macro expansions decode at most once across `Heads` and
     /// `Bodies` (zero cross-command state, rule 51).
@@ -864,9 +864,9 @@ impl HeadsStage {
     fn set_prev_impl_delta(
         &mut self,
         krate: blaze_id::CrateItemKey,
-        prev_framed: std::vec::Vec<u8, Global>,
-        changed_modules: std::vec::Vec<blaze_id::ItemKey, Global>,
-        prev_reads: std::vec::Vec<CellId, Global>,
+        prev_framed: std::vec::Vec<u8>,
+        changed_modules: std::vec::Vec<blaze_id::ItemKey>,
+        prev_reads: std::vec::Vec<CellId>,
     ) {
         if let Some(existing) = self.prev_impl_deltas.iter_mut().find(|d| d.krate == krate) {
             existing.prev_framed = prev_framed;
@@ -1291,7 +1291,7 @@ impl HeadsStage {
         // 3. Each result as the engine's row, its tables on the shelf, in task order.
         // Build a lazy Name -> first Done index map so `one.heads` lookups are O(1) instead of
         // scanning all of `buffer.done` per head read.
-        let mut done_index: Option<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, std::alloc::Global>> = None;
+        let mut done_index: Option<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState>> = None;
         let mut closed_iter = closed_jobs.iter().zip(closed_worked.into_iter()).peekable();
         let mut rem_iter = job_indices.iter().copied().zip(jobs.iter().zip(worked.into_iter())).peekable();
         loop {
@@ -1404,7 +1404,7 @@ impl HeadsStage {
             reads.sort_unstable_by_key(|(id, _)| *id);
             reads.dedup_by_key(|(id, _)| *id);
             let unique_names = crate::adjacent_runs(&reads, |a, b| a.0.of == b.0.of).count();
-            let mut record_reads: std::vec::Vec<(Name, ContentId), Global> = std::vec::Vec::with_capacity(unique_names);
+            let mut record_reads: std::vec::Vec<(Name, ContentId)> = std::vec::Vec::with_capacity(unique_names);
             for group in crate::adjacent_runs(&reads, |a, b| a.0.of == b.0.of) {
                 if let Some((id, digest)) = group.first() {
                     record_reads.push((id.of, *digest));
@@ -1422,7 +1422,7 @@ impl HeadsStage {
         // `ImplBucket` tasks (including member crates built after `run_items`) so the engine merge
         // never triggers a spurious wave-1 re-entry.
         if done_after_items > done_before_items && buffer.done.len() > done_after_items {
-            let mut impl_dones: Option<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, std::alloc::Global>> = None;
+            let mut impl_dones: Option<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState>> = None;
             let (sig_slice, impl_slice) = buffer.done.split_at_mut(done_after_items);
             for done in sig_slice[done_before_items..].iter_mut() {
                 if done.failed || !done.reads.iter().any(|(id, _)| id.of.kind == Kind::ImplBucket) {
@@ -2832,7 +2832,7 @@ struct ListingKey {
     subjects: [u8; 32],
 }
 
-pub(crate) type FirstByPrefix = hashbrown::HashMap<u64, usize, foldhash::fast::FixedState, std::alloc::Global>;
+pub(crate) type FirstByPrefix = hashbrown::HashMap<u64, usize, foldhash::fast::FixedState>;
 
 /// Bound to one immutable Bodies inventory. Heads and subsequent requests can
 /// have different rows for the same prefix and must compute their own digest.
@@ -4141,7 +4141,7 @@ struct WorkedHead {
     /// Each cell's want (front2 head.rs `want_bytes`), its cell ([`head_cell`], 16 bytes), its
     /// frozen bytes' length (u32 LE) and the frozen bytes, in cell order. The row's record adds
     /// the run facts after them ([`ctor_facts`]; engine_seeds.rs `runs_from`).
-    payload: std::vec::Vec<u8, Global>,
+    payload: std::vec::Vec<u8>,
     /// Each head it could not freeze: its cell, the head, why (engine_head_notes.rs).
     failed: SVec<(Cell, &'static str, crate::engine_head_notes::Cause)>,
     /// The checker keys of the constructors of each ADT the task's entry holds, under this
@@ -4195,7 +4195,7 @@ fn ctors_of<'n>(names: &'n Records<'n>, lib: blaze_id::ItemKey, into: &mut SVec<
 /// finding says why), and no typed record (a constructor has no body). Each is a function of
 /// what the row's out already holds (each cell's frozen digest or its failure's, each unit's
 /// prefix), so the trailer moves no reader on its own. Refused by name past a 32-bit count.
-fn ctor_facts(mut ctors: SVec<[u8; 16]>, adt_failed: bool, payload: &mut std::vec::Vec<u8, Global>, alloc: std::alloc::Global) -> Result<(), &'static str> {
+fn ctor_facts(mut ctors: SVec<[u8; 16]>, adt_failed: bool, payload: &mut std::vec::Vec<u8>, alloc: std::alloc::Global) -> Result<(), &'static str> {
     use crate::engine_body_facts::Class;
     ctors.sort_unstable();
     ctors.dedup();
@@ -5281,7 +5281,7 @@ impl HeadsStage {
             let mut reads: SVec<(CellId, ContentId)> = SVec::with_capacity(made.reads.len());
             reads.extend(made.reads.iter().map(|id| (*id, crate::engine_scope_reads::today(&today, id).unwrap_or_else(|| view.cell(id)))));
             let unique_names = crate::adjacent_runs(&reads, |a, b| a.0.of == b.0.of).count();
-            let mut record_reads: std::vec::Vec<(Name, ContentId), Global> = std::vec::Vec::with_capacity(unique_names);
+            let mut record_reads: std::vec::Vec<(Name, ContentId)> = std::vec::Vec::with_capacity(unique_names);
             for group in crate::adjacent_runs(&reads, |a, b| a.0.of == b.0.of) {
                 if let Some((id, digest)) = group.first() {
                     record_reads.push((id.of, *digest));

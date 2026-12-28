@@ -44,7 +44,7 @@ use blaze_scope::crate_env::CrateEnv;
 /// `CARGO_BIN_NAME`, `OUT_DIR` and the build script's `rustc-env` pairs), unchanged, sorted by
 /// name as `CrateEnv::vars` gives them: the values `env!` reads in the crate. The path ones are
 /// checked against where the files are served by `Package::new` in [`unit_package`].
-pub(crate) fn unit_env(env: &CrateEnv<'_>) -> Vec<(String, String), Global> {
+pub(crate) fn unit_env(env: &CrateEnv<'_>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (name, value) in env.vars() {
         out.push((String::from(name), String::from(value)));
@@ -84,7 +84,7 @@ pub(crate) fn unit_package(env: &CrateEnv<'_>, files: Files) -> Result<Package, 
 /// routed by. One entry per crate; a lib and a bin of one package are two.
 pub(crate) struct Callers {
     /// `(world index, package)`, sorted by index, each index once.
-    by_crate: Vec<(usize, Arc<Package>), Global>,
+    by_crate: Vec<(usize, Arc<Package>)>,
 }
 
 #[cfg(test)]
@@ -226,7 +226,7 @@ mod tests {
         assert_eq!(now(lib_seen, "env:CARGO_PKG_NAME"), now(bin_seen, "env:CARGO_PKG_NAME"), "a package-wide read differs between the package's crates");
 
         // The control: the old routing by folder gives the two crates one package.
-        let mut old: Vec<(String, Arc<Package>), Global> = Vec::new();
+        let mut old: Vec<(String, Arc<Package>)> = Vec::new();
         old.push((String::from(FOLDER), Arc::clone(&lib)));
         old.push((String::from(FOLDER), Arc::clone(&bin)));
         old.sort_unstable_by(|a, b| a.0.cmp(&b.0));

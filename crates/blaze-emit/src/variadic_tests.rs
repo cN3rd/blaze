@@ -77,7 +77,7 @@ fn caller() -> Func<Global> {
     must_ok_msg(b.finish_checked(), "the variadic call verifies: values past the declared params")
 }
 
-fn words(isa: Isa) -> Vec<u32, Global> {
+fn words(isa: Isa) -> Vec<u32> {
     let func = caller();
     let code = emitted_for(func.view(), &[Via::Address], isa).unwrap_or_else(|why| panic!("{isa:?}: {why}"));
     code.bytes.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect()
@@ -168,9 +168,9 @@ fn variadic_stores_precede_the_record_call_site() {
     let func = caller();
     for isa in [APPLE, LINUX] {
         let (record, _) = emit_record(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &ByC, &crate::RoutinePlaces::NONE, isa).unwrap_or_else(|why| panic!("{isa:?}: {why}"));
-        let code: Vec<u32, Global> =
+        let code: Vec<u32> =
             record.code.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect();
-        let calls: Vec<u32, Global> = record
+        let calls: Vec<u32> = record
             .relocs
             .iter()
             .filter(|r| r.kind == RelocKind::GotPage21 && blaze_tier::record::calls(&record.code, r.at + 4))

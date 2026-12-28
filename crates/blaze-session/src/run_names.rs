@@ -162,7 +162,7 @@ pub(crate) fn names_records_with_snapshot<'n>(
     files: (impl Into<Packs<'n>>, Option<&'n [crate::engine_tasks::Outlined]>),
     corrected: &'n [(u32, &'n str, &'n str)],
     procs: Option<&'n ProcRunner<'static>>,
-    read: std::vec::Vec<(&'n str, Option<&'n str>), Global>,
+    read: std::vec::Vec<(&'n str, Option<&'n str>)>,
     env: Option<&'n blaze_scope::crate_env::CrateEnv<'n>>,
     snapshot: Option<&'n StoreSnapshot>,
     expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
@@ -239,7 +239,7 @@ pub(crate) fn names_records_over<'n>(
     files: (impl Into<Packs<'n>>, Option<&'n [crate::engine_tasks::Outlined]>),
     corrected: &'n [(u32, &'n str, &'n str)],
     procs: Option<&'n ProcRunner<'static>>,
-    read: std::vec::Vec<(&'n str, Option<&'n str>), Global>,
+    read: std::vec::Vec<(&'n str, Option<&'n str>)>,
     env: Option<&'n blaze_scope::crate_env::CrateEnv<'n>>,
     snapshot: Option<&'n StoreSnapshot>,
     expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
@@ -264,7 +264,7 @@ pub(crate) fn names_records_envs<'n>(
     files: (impl Into<Packs<'n>>, Option<&'n [crate::engine_tasks::Outlined]>),
     corrected: &'n [(u32, &'n str, &'n str)],
     procs: crate::job_texts::Procs<'n>,
-    read: std::vec::Vec<(&'n str, Option<&'n str>), Global>,
+    read: std::vec::Vec<(&'n str, Option<&'n str>)>,
     envs: Envs<'n>,
     snapshot: Option<&'n StoreSnapshot>,
     expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
@@ -760,7 +760,7 @@ pub(crate) enum RunNamesError {
     NoGraph,
     /// A store read or put, or the crate list's read (work.rs `payload`); boxed, as `CliError`
     /// holds this type.
-    Store(std::boxed::Box<CliError, Global>),
+    Store(std::boxed::Box<CliError>),
     /// The `UnitGraph` record holds no crate list: its world could not be made (its finding says why).
     WorldNotMade,
     /// No member crate of a `Bin` unit has its root at `root`, the picked program's crate root
@@ -780,7 +780,7 @@ pub(crate) enum RunNamesError {
     /// expansion texts (engine_records.rs: not in the store, not of this form, from the arena, or
     /// misaligned), by the record. Boxed, as `Store` is: the error holds a `LoadError`, whose
     /// `Store` holds a `CliError`, which holds this type.
-    Records { crate_name: &'static str, error: std::boxed::Box<ReadError, Global> },
+    Records { crate_name: &'static str, error: std::boxed::Box<ReadError> },
     /// The program's check scope was refused (blaze-world check_scope.rs), by its rule.
     Scope { rule: &'static str },
     /// The list's packs could not be opened (body_types.rs `open_trees`).

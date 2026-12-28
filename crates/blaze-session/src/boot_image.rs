@@ -635,7 +635,7 @@ impl<'b> ImageView<'b> {
     }
 
     /// Stub slots are callable on demand but carry no start-list proof.
-    pub(crate) fn bound_symbols<'a>(&self, alloc: std::alloc::Global) -> ByHash<[u8; 32], (), foldhash::fast::FixedState, std::alloc::Global> {
+    pub(crate) fn bound_symbols<'a>(&self, alloc: std::alloc::Global) -> ByHash<[u8; 32], (), foldhash::fast::FixedState> {
         let mut bound = ByHash::with_capacity_and_hasher_in(self.slot_count(), foldhash::fast::FixedState::default(), alloc);
         for index in 0..self.slot_count() {
             let slot = self.slot(index);
@@ -1956,8 +1956,8 @@ pub(crate) fn build_from_groups_with_opt<'g, 'a, F: Front, I: Iterator<Item = Gr
     groups: I,
     front: &F,
     store: &dyn CodeStore,
-    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, std::alloc::Global>>,
-    no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState, std::alloc::Global>>,
+    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState>>,
+    no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState>>,
     geometry: Geometry,
     closed_prefix: bool,
     alloc: std::alloc::Global,
@@ -1973,8 +1973,8 @@ pub(crate) fn build_from_today_groups_with_opt<F: Front>(
     groups: &[TodayGroup<'_>],
     front: &F,
     store: &dyn CodeStore,
-    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, std::alloc::Global>>,
-    no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState, std::alloc::Global>>,
+    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState>>,
+    no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState>>,
     geometry: Geometry,
     closed_prefix: bool,
     alloc: std::alloc::Global,
@@ -1993,8 +1993,8 @@ fn build_admitted<'g, 'a, F: Front, D, N, V>(
     groups: impl Iterator<Item = (Row, D, N, V)>,
     front: &F,
     store: &dyn CodeStore,
-    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, std::alloc::Global>>,
-    no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState, std::alloc::Global>>,
+    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState>>,
+    no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState>>,
     geometry: Geometry,
     closed_prefix: bool,
     alloc: std::alloc::Global,
@@ -2142,7 +2142,7 @@ pub(crate) fn admitted_opt(
     promoted: &OptOverride<'_>,
     has_personality: bool,
     function_known: impl FnMut(CodeSymbol) -> bool,
-    available: &ByHash<[u8; 32], (), foldhash::fast::FixedState, std::alloc::Global>,
+    available: &ByHash<[u8; 32], (), foldhash::fast::FixedState>,
 ) -> Result<Option<bool>, BootImageError> {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
     let mut names_tls_desc = false;
@@ -3190,7 +3190,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
 
-        let mut opt_map: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, std::alloc::Global> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut opt_map: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         opt_map.insert(
             hot_sym,
             OptOverride::new(

@@ -34,9 +34,9 @@ pub(crate) fn decided(e: PathError) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeMiss {
     pub at: Range,
-    pub name: Box<str, Global>,
+    pub name: Box<str>,
     pub(crate) miss: tc::PathMiss,
-    pub(crate) words: Box<str, Global>,
+    pub(crate) words: Box<str>,
 }
 
 impl TypeMiss {

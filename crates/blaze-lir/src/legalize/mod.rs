@@ -288,7 +288,7 @@ pub(super) struct Out<'v, 'r> {
     /// Vector slots hold register parts or lanes, followed by any boundary conversions.
     lanes: GuardedVec<u32>,
     /// Last scalar comparison emitted for each retained mask and lane.
-    mask_lanes: Map<(u32, u32), u32, FixedState, alloc::alloc::Global>,
+    mask_lanes: Map<(u32, u32), u32, FixedState>,
     /// Per pending use: the input value and the lane.
     pending: GuardedVec<(u32, u32)>,
     holes: GuardedVec<Hole>,

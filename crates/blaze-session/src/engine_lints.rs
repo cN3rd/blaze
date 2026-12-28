@@ -135,7 +135,7 @@ pub(crate) struct UnitPart {
 #[cfg(test)]
 /// The units an outline's `parts` list, but the file's own `Lint` part `whole`, in name order
 /// (the parts are sorted by name, work.rs `outline_file`).
-pub(crate) fn units_of(parts: &[Part], whole: Name) -> std::vec::Vec<UnitPart, Global> {
+pub(crate) fn units_of(parts: &[Part], whole: Name) -> std::vec::Vec<UnitPart> {
     let mut units = std::vec::Vec::new();
     for part in parts.iter() {
         if part.name.kind != Kind::Lint || part.name == whole {
@@ -155,9 +155,9 @@ pub(crate) fn units_of(parts: &[Part], whole: Name) -> std::vec::Vec<UnitPart, G
 pub(crate) struct Found {
     pub(crate) name: Name,
     pub(crate) chain: Option<u64>,
-    pub(crate) findings: std::vec::Vec<(u16, u32, u32, usize, usize), Global>,
-    pub(crate) words: std::vec::Vec<u8, Global>,
-    pub(crate) fixes: std::vec::Vec<u8, Global>,
+    pub(crate) findings: std::vec::Vec<(u16, u32, u32, usize, usize)>,
+    pub(crate) words: std::vec::Vec<u8>,
+    pub(crate) fixes: std::vec::Vec<u8>,
 }
 
 /// One found-unit slice inside a validated `"BLF1"` payload (`Prior::raw`), zero-copy borrowed.
@@ -319,7 +319,7 @@ fn file_record_merged(
     under: &Under,
     units: &[UnitPart],
     found: &[MergedFound<'_>],
-) -> Result<(Record, std::vec::Vec<(Option<u64>, usize, usize), Global>), &'static str> {
+) -> Result<(Record, std::vec::Vec<(Option<u64>, usize, usize)>), &'static str> {
     let mut made = Record::new(name);
     let mut placed = std::vec::Vec::with_capacity(found.len());
     let payload = &mut *made.payload;
@@ -423,7 +423,7 @@ pub(crate) struct Made {
     /// The planner may reconcile found files before these findings are placed.
     file: Name,
     /// Each found unit's item chain and the run of its findings in the record ([`file_record`]).
-    placed: std::vec::Vec<(Option<u64>, usize, usize), Global>,
+    placed: std::vec::Vec<(Option<u64>, usize, usize)>,
     /// Each unit this request linted, its item's name as written (`None` for the file's unit).
     relinted: std::vec::Vec<Option<String>>,
     /// The units the record lists.
@@ -437,7 +437,7 @@ pub(crate) struct Made {
 /// of it.
 pub(crate) struct FileLinted {
     pub(crate) record: Record,
-    placed: std::vec::Vec<(Option<u64>, usize, usize), Global>,
+    placed: std::vec::Vec<(Option<u64>, usize, usize)>,
     pub(crate) relinted: std::vec::Vec<Option<String>>,
     units: usize,
     cost: (u64, Cost),
@@ -462,7 +462,7 @@ struct FileJob<'p> {
 /// and what its file jobs read and lexed (lints.rs `LintCounts`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LintsSeen {
-    pub(crate) entered: std::vec::Vec<std::string::String, Global>,
+    pub(crate) entered: std::vec::Vec<std::string::String>,
     pub(crate) findings: u32,
     pub(crate) counts: LintCounts,
 }
@@ -527,14 +527,14 @@ pub(crate) struct LintsStage {
     /// Each entered task's last record, read back, keyed by task name ([`LintsStage::remember`]).
     /// Never iterated into output (only looked up by task name), so O(1) insert/lookup preserves
     /// deterministic output (rule 25).
-    priors: hashbrown::HashMap<Name, Result<Prior, &'static str>, foldhash::fast::FixedState, Global>,
+    priors: hashbrown::HashMap<Name, Result<Prior, &'static str>, foldhash::fast::FixedState>,
     /// Verified file bytes already read by `outline_one` during this request, keyed by `FileItems`
     /// name and guarded by its `edition_source` digest. Dropped in [`LintsStage::release_priors`].
-    in_hand: hashbrown::HashMap<Name, (ContentId, std::sync::Arc<[u8]>), foldhash::fast::FixedState, Global>,
+    in_hand: hashbrown::HashMap<Name, (ContentId, std::sync::Arc<[u8]>), foldhash::fast::FixedState>,
     /// Each task entered and made, sorted by name after its phase.
-    made: std::vec::Vec<Made, Global>,
+    made: std::vec::Vec<Made>,
     /// Each task refused, and why (rule 19).
-    refused: std::vec::Vec<(Name, Why), Global>,
+    refused: std::vec::Vec<(Name, Why)>,
     /// What the file jobs read and lexed.
     counts: Tally,
 }
@@ -654,8 +654,8 @@ impl LintsStage {
         if tasks.is_empty() {
             return;
         }
-        let mut made: std::vec::Vec<Made, Global> = std::vec::Vec::new();
-        let mut refused: std::vec::Vec<(Name, Why), Global> = std::vec::Vec::new();
+        let mut made: std::vec::Vec<Made> = std::vec::Vec::new();
+        let mut refused: std::vec::Vec<(Name, Why)> = std::vec::Vec::new();
         let mut phase_counts = LintCounts::default();
         for task in tasks {
             let began = Clock::now();
@@ -710,7 +710,7 @@ impl LintsStage {
                 }
             }
             let (file, edition) = crate::engine_bodies::placement(outlined, one.file, name)?;
-            let mut order: std::vec::Vec<usize, Global> = std::vec::Vec::new();
+            let mut order: std::vec::Vec<usize> = std::vec::Vec::new();
             for &(chain, from, to) in one.placed.iter() {
                 order.clear();
                 order.extend(from..to);

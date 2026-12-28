@@ -80,10 +80,10 @@ fn binding_reads<'n, S: NamesSource<'n>>(
 }
 
 type InlineArgs = CapVec<tc::PNode>;
-type ArgsToRow = Map<InlineArgs, usize, foldhash::fast::FixedState, std::alloc::Global>;
+type ArgsToRow = Map<InlineArgs, usize, foldhash::fast::FixedState>;
 
 struct InlineForRows {
-    by_item: Map<ItemKey, ArgsToRow, foldhash::fast::FixedState, std::alloc::Global>,
+    by_item: Map<ItemKey, ArgsToRow, foldhash::fast::FixedState>,
     #[cfg(test)]
     comparisons: core::cell::Cell<usize>,
 }
@@ -826,7 +826,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
     }
 
     /// Never: the lazy program checks one body at a time (`check_one`).
-    fn check_all(&mut self) -> Result<Vec<Option<Checked<'static>>, Global>, crate::run::RunError> {
+    fn check_all(&mut self) -> Result<Vec<Option<Checked<'static>>>, crate::run::RunError> {
         Err(crate::run::RunError::Front2(Front2Refusal::Lazy(LazyRefusal::NotLazyYet { method: "check_all", item: Box::from("the whole program") })))
     }
 

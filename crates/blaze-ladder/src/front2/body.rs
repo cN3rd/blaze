@@ -104,7 +104,7 @@ pub enum BodyFinding {
     /// A macro call whose path names no macro the expander could run. Its path and why are
     /// rendered: the expander's finding borrows its frame, which ends with the lowering.
     /// `cause` is the typed why's variant chain (`Failed(Expand(Host`), what a census counts by.
-    Macro { at: Range, path: Box<str, Global>, why: Box<str, Global>, cause: Box<str, Global> },
+    Macro { at: Range, path: Box<str>, why: Box<str>, cause: Box<str> },
     /// A construct ZIR does not lower yet.
     Unhandled { syntax: blaze_zir::SyntaxKind, why: lf::Why, range: Range },
     /// An error the lowering found in the text.
@@ -122,8 +122,8 @@ pub enum BodyFinding {
 pub struct CallError {
     /// The call's range in the item's text.
     pub(crate) at: Range,
-    pub path: Box<str, Global>,
-    pub(crate) why: Box<str, Global>,
+    pub path: Box<str>,
+    pub(crate) why: Box<str>,
 }
 
 /// Whether a body call's finding is a program error ([`CallError`]). Builtins can report an included
@@ -160,11 +160,11 @@ pub enum BodyError {
     Record { item: LibKey, owner: ItemKey, why: Why },
     /// What its lowering did not take, in the order found: expander, then constructs, then
     /// errors.
-    Lowered { item: LibKey, findings: Vec<BodyFinding, Global> },
+    Lowered { item: LibKey, findings: Vec<BodyFinding> },
     /// Every finding of its lowering is a macro call's OWN error ([`call_error`]): the
     /// program's errors at those calls, in the order found, never a refusal ("not checked").
     /// A lowering with any other finding is [`BodyError::Lowered`], these among its findings.
-    Calls { item: LibKey, errors: Vec<CallError, Global> },
+    Calls { item: LibKey, errors: Vec<CallError> },
     /// `to_typeck` refused it; `why` is the type builder's reason when a written type did.
     Convert { item: LibKey, refused: Refused, why: Option<Why>, expanded_type: Option<Result<Box<str>, blaze_zir::body::TextAt>> },
     /// A head the body's types need could not be made.
@@ -184,7 +184,7 @@ pub enum BodyError {
     NoBody(ItemKey),
     /// The constant `item` an array length of the body (or of a head it needs) names has no
     /// value: the evaluator's refusal.
-    Const { item: LibKey, error: Box<super::consts::ConstFail, Global> },
+    Const { item: LibKey, error: Box<super::consts::ConstFail> },
     /// [`super::lower_made::lower_made`] made `need` and the lowering asked for it again at
     /// once (no progress), or met [`super::lower_made::MOST_MADE`] makes: `after` is how many
     /// heads and constants it had made for `item`.
@@ -2441,7 +2441,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
         let mut findings = Vec::new();
         // The calls whose finding is a program error ([`call_error`]): each also stays a
         // finding below, so a lowering with any other finding is refused exactly as before.
-        let mut calls: Vec<CallError, Global> = Vec::new();
+        let mut calls: Vec<CallError> = Vec::new();
         for m in expand.findings() {
             if call_error(&m.why) {
                 // At its site (rule 71): the call itself, or the outermost call in the item's text

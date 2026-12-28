@@ -314,10 +314,10 @@ pub enum FnKind {
 #[derive(Default)]
 pub struct LitTexts {
     pub(crate) text: String,
-    pub(crate) exprs: Vec<tc::ExprId, Global>,
-    pub(crate) expr_ranges: Vec<tc::Range, Global>,
-    pub(crate) pats: Vec<tc::PatId, Global>,
-    pub(crate) pat_ranges: Vec<tc::Range, Global>,
+    pub(crate) exprs: Vec<tc::ExprId>,
+    pub(crate) expr_ranges: Vec<tc::Range>,
+    pub(crate) pats: Vec<tc::PatId>,
+    pub(crate) pat_ranges: Vec<tc::Range>,
 }
 
 /// The plain name of an item kind the front end refuses.

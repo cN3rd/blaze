@@ -49,7 +49,7 @@ struct Landing {
     /// The landing block.
     pad: Block,
     /// Possible drop sequences from this landing to `resume`, including flag branches.
-    paths: Vec<Vec<PartDrop, Global>, Global>,
+    paths: Vec<Vec<PartDrop>>,
 }
 
 fn path_matching(landing: &Landing, valid: impl Fn(&[PartDrop]) -> bool) -> &[PartDrop] {
@@ -61,18 +61,18 @@ fn path_matching(landing: &Landing, valid: impl Fn(&[PartDrop]) -> bool) -> &[Pa
 /// The built function as its edges show it.
 struct Edges {
     /// Every `invoke`, in layout order.
-    landings: Vec<Landing, Global>,
+    landings: Vec<Landing>,
     /// The slots dropped outside landing blocks (the normal path), in layout order.
-    normal_drops: Vec<u32, Global>,
+    normal_drops: Vec<u32>,
     /// Every callee a `call` or `invoke` names, drop glue left out, in layout order.
-    callees: Vec<ItemKey, Global>,
+    callees: Vec<ItemKey>,
     /// The printed function, for messages.
     text: String,
 }
 
 impl Edges {
     /// The landings of the invokes of `callee`.
-    fn of(&self, callee: ItemKey) -> Vec<&Landing, Global> {
+    fn of(&self, callee: ItemKey) -> Vec<&Landing> {
         let mut v = Vec::new();
         v.extend(self.landings.iter().filter(|l| l.callee == callee));
         v
@@ -167,7 +167,7 @@ struct PartDrop {
 fn cleanup_paths(
     built: &Built<Global>, view: &View<'_>, pad: Block, text: &str,
     from_cleanup: &mut [bool],
-) -> Vec<Vec<PartDrop, Global>, Global> {
+) -> Vec<Vec<PartDrop>> {
     let mut pending = Vec::new();
     pending.push((pad, Vec::<PartDrop, Global>::new(), Vec::<Block, Global>::new()));
     let mut paths = Vec::new();
@@ -220,7 +220,7 @@ fn cleanup_paths(
                 let slot = view.operands(address.index()).slot();
                 assert_eq!(view.slots[slot.index()].size, 1, "cleanup branches on a non-byte flag:\n{text}");
                 let default = o.target().block;
-                let cases: Vec<_, Global> = o.cases(flag).collect();
+                let cases: Vec<_> = o.cases(flag).collect();
                 assert_eq!(cases.len(), 1, "cleanup flag has one zero arm:\n{text}");
                 assert_eq!(cases[0].0, &[0], "cleanup flag skips a drop only when zero:\n{text}");
                 pending.push((default, parts.clone(), visited.clone()));
@@ -237,9 +237,9 @@ fn cleanup_paths(
 fn edges(built: &Built<Global>) -> Edges {
     let view = built.func.view();
     let text = blaze_lir::print(view);
-    let mut landings: Vec<Landing, Global> = Vec::new();
-    let mut normal_drops: Vec<u32, Global> = Vec::new();
-    let mut callees: Vec<ItemKey, Global> = Vec::new();
+    let mut landings: Vec<Landing> = Vec::new();
+    let mut normal_drops: Vec<u32> = Vec::new();
+    let mut callees: Vec<ItemKey> = Vec::new();
     for n in 0..view.blocks() {
         let Ok(index) = u32::try_from(n) else { panic!("fixture index") };
         let block = Block(index);

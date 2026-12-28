@@ -26,7 +26,7 @@ use crate::run::{Named, RunError};
 /// The seam's types that name the ambient heap today, each under ONE name (rule 30), so a
 /// program that forwards the seam (tests/front_equal) names no allocator of its own and the
 /// sweep that hands the seam an allocator changes these three lines.
-pub type CheckedBodies = Vec<Option<Checked<'static>>, Global>;
+pub type CheckedBodies = Vec<Option<Checked<'static>>>;
 /// As [`CheckedBodies`]: a constant's or static's data record as the seam hands it.
 pub type SeamData = blaze_build::data::DataRecord<Global>;
 /// As [`CheckedBodies`]: a coroutine's state recipe as the seam hands it.
@@ -279,7 +279,7 @@ pub trait FrontEnd {
     fn fn_abi(&self, key: ItemKey) -> Option<Abi>;
     /// Every body checked, by index: `None` for a fn without one. A body with any diagnostic
     /// or gap is a refusal, never a `Some`.
-    fn check_all(&mut self) -> Result<Vec<Option<Checked<'static>>, Global>, RunError>;
+    fn check_all(&mut self) -> Result<Vec<Option<Checked<'static>>>, RunError>;
     /// Returns checked bodies taken by [`FrontEnd::check_all`] so a multi-entry program (a test
     /// suite) can build further entries without losing earlier checks.
     fn restore_checked(&mut self, _checked: &mut [Option<Checked<'static>>]) {}

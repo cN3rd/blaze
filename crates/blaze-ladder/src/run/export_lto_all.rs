@@ -212,7 +212,7 @@ pub trait ExportLirBuilder {
         machine: Machine,
         shared: std::alloc::Global
     ) -> Result<
-        Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), std::alloc::Global>,
+        Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>,
         ExportLtoError,
     >;
 
@@ -266,7 +266,7 @@ fn is_x64_call_or_jmp_rip_got(code: &[u8], disp_at: u32) -> bool {
 pub fn extract_direct_calls(
     code_record_bytes: &[u8],
     arch: Arch,
-    node_by_sym: &Map<[u8; 32], usize, FixedState, std::alloc::Global>,
+    node_by_sym: &Map<[u8; 32], usize, FixedState>,
     out: &mut CapVec<u32>
 ) {
     out.clear();
@@ -348,7 +348,7 @@ pub struct ExportAllLtoOut {
     /// Optimized rows replacing their baseline `HomeCodeStore` entries in the exported binary.
     pub rows: Vec<LtoRowResult>,
     /// Any `Space::Func` targets referenced by post-LTO records or vtables not yet in `Walk`.
-    pub extra_walk_instances: Vec<(usize, ItemKey, Vec<u8>), std::alloc::Global>,
+    pub extra_walk_instances: Vec<(usize, ItemKey, Vec<u8>)>,
     /// Any `Space::Static` targets referenced by post-LTO records or vtables not yet in `Walk`.
     pub extra_walk_statics: Vec<ItemKey>,
     /// Any `Space::Tls` targets referenced by post-LTO records not yet in `Walk`.
@@ -610,7 +610,7 @@ struct InlineBody {
     statics: Vec<ItemKey>,
     c_statics: IndexedForeignStatics,
     vtables: Vec<Symbol>,
-    vtable_data: Vec<(Symbol, Vec<u8>), std::alloc::Global>,
+    vtable_data: Vec<(Symbol, Vec<u8>)>,
     tls: Vec<ItemKey>,
     c_text: Vec<u8>,
     declared: Vec<(ItemKey, Vec<u8>)>,
@@ -625,7 +625,7 @@ impl InlineBody {
         statics: Vec<ItemKey>,
         c_statics: Vec<BuiltForeignStatic>,
         vtables: Vec<Symbol>,
-        vtable_data: Vec<(Symbol, Vec<u8>), std::alloc::Global>,
+        vtable_data: Vec<(Symbol, Vec<u8>)>,
         tls: Vec<ItemKey>,
         c_text: Vec<u8>,
         declared: Vec<(ItemKey, Vec<u8>)>,
@@ -1086,7 +1086,7 @@ struct ExtraWalkSink<'w> {
     seen_inst: CapSet<Symbol, foldhash::fast::FixedState>,
     seen_static: CapSet<Symbol, foldhash::fast::FixedState>,
     seen_tls: CapSet<Symbol, foldhash::fast::FixedState>,
-    instances: Vec<(usize, ItemKey, Vec<u8>), std::alloc::Global>,
+    instances: Vec<(usize, ItemKey, Vec<u8>)>,
     statics: Vec<ItemKey>,
     tls: Vec<ItemKey>,
 }
@@ -1185,7 +1185,7 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w> {
     fn into_parts(
         self,
     ) -> (
-        Vec<(usize, ItemKey, Vec<u8>), std::alloc::Global>,
+        Vec<(usize, ItemKey, Vec<u8>)>,
         Vec<ItemKey>,
         Vec<ItemKey>,
     ) {
@@ -1415,7 +1415,7 @@ struct BatchOrigin {
     statics: Vec<ItemKey>,
     c_statics: IndexedForeignStatics,
     vtables: Vec<Symbol>,
-    vtable_data: Vec<(Symbol, Vec<u8>), std::alloc::Global>,
+    vtable_data: Vec<(Symbol, Vec<u8>)>,
     tls: Vec<ItemKey>,
     traps: Vec<blaze_code::record::TrapSource>,
     c_text: Vec<u8>,
@@ -1889,7 +1889,7 @@ fn optimize_cold_fast_bodies_par<R: LtoRunner, F: FrontierView + ?Sized>(
             let has_direct_call = has_frontier_callee
                 && (0..view.len()).any(|i| matches!(view.op(i), Op::Call | Op::Invoke));
             if has_direct_call {
-                let mut local_sums: Map<BodyId, FnSummary, FixedState, std::alloc::Global> = Map::with_hasher_in(FixedState::default(), scratch);
+                let mut local_sums: Map<BodyId, FnSummary, FixedState> = Map::with_hasher_in(FixedState::default(), scratch);
                 let inlined = inline_guided_with_cache(
                     view,
                     BodyId(orig.symbol.0),
@@ -3897,8 +3897,8 @@ struct EmittedBatchItem {
     pgo_body_weight: u64,
     escape_mask: u64,
     record: Vec<u8>,
-    vtable_data: Vec<(Symbol, Vec<u8>), std::alloc::Global>,
-    extra_declared: Vec<(ItemKey, Vec<u8>), std::alloc::Global>,
+    vtable_data: Vec<(Symbol, Vec<u8>)>,
+    extra_declared: Vec<(ItemKey, Vec<u8>)>,
     extra_walk_funcs: Vec<(Symbol, ItemKey, Vec<u8>)>,
     extra_walk_statics: Vec<(Symbol, ItemKey)>,
     extra_walk_tls: Vec<(Symbol, ItemKey)>,
@@ -4150,7 +4150,7 @@ impl CompileSession {
         plan: EmitPlan,
         heat: BodyHeat,
         hot_callees: Vec<Symbol>,
-        vtable_data: Vec<(Symbol, Vec<u8>), std::alloc::Global>,
+        vtable_data: Vec<(Symbol, Vec<u8>)>,
         verified: blaze_lir::Verified<'_>,
         resolved: LtoNames<'_>,
         routines: crate::front2::builtins_shim::Routines<'d>,
@@ -6171,7 +6171,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
     }
 
     let mut folded_count = 0usize;
-    let mut pass1_aliases: Map<[u8; 32], Symbol, FixedState, std::alloc::Global> =
+    let mut pass1_aliases: Map<[u8; 32], Symbol, FixedState> =
         Map::with_capacity_and_hasher_in(64, FixedState::default(), shared);
     let node_symbols = nodes.symbols();
     let node_sccs = nodes.sccs();
@@ -9434,7 +9434,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         };
         let mut vt_payload: Vec<u8> = Vec::new();
         vt_payload.extend_from_slice(&[9, 8, 7]);
-        let mut vts: Vec<(Symbol, Vec<u8>), std::alloc::Global> = Vec::new();
+        let mut vts: Vec<(Symbol, Vec<u8>)> = Vec::new();
         vts.push((Symbol::of_name("vt_a"), vt_payload));
         let clob = CallClobbers { clobbered: RegSet(0x00FF) };
         let hot_callees = [Symbol::of_name("hot_leaf")];
@@ -9549,7 +9549,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         encode(&sealed, &mut bytes);
 
         let shared = std::alloc::Global;
-        let mut node_by_sym: Map<[u8; 32], usize, FixedState, std::alloc::Global> =
+        let mut node_by_sym: Map<[u8; 32], usize, FixedState> =
             Map::with_capacity_and_hasher_in(4, FixedState::default(), shared);
         node_by_sym.insert(walk.symbol(r_call).0, 0);
         node_by_sym.insert(walk.symbol(r_tail).0, 1);
@@ -9751,7 +9751,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             rows: &[usize],
             _machine: Machine,
             shared: std::alloc::Global
-        ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), std::alloc::Global>, ExportLtoError> {
+        ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>, ExportLtoError> {
             let mut out = Vec::with_capacity(rows.len());
             for &r in rows {
                 { 
@@ -9775,7 +9775,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
     struct MemCache {
         lir_keys: core::cell::RefCell<[Option<[u8; 32]>; 4]>,
-        store: core::cell::RefCell<Map<[u8; 32], Vec<u8>, FixedState, std::alloc::Global>>,
+        store: core::cell::RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
         gets: core::cell::Cell<usize>,
         shared: std::alloc::Global,
     }
@@ -10052,7 +10052,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 rows: &[usize],
                 _machine: Machine,
                 shared: std::alloc::Global
-            ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), std::alloc::Global>, ExportLtoError> {
+            ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>, ExportLtoError> {
                 let mut out = Vec::with_capacity(rows.len());
                 for &r in rows {
                     out.push(if r == 0 { (self.build_ws)() } else { (self.build_cold)() });
@@ -10066,7 +10066,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         struct StrictCache {
             lir_keys: [Option<[u8; 32]>; 2],
-            store: RefCell<Map<[u8; 32], Vec<u8>, FixedState, std::alloc::Global>>,
+            store: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
             shared: std::alloc::Global,
         }
         impl ExportLtoCache for StrictCache {
@@ -10212,7 +10212,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             rows: &[usize],
             _machine: Machine,
             shared: std::alloc::Global
-        ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), std::alloc::Global>, ExportLtoError> {
+        ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>, ExportLtoError> {
             let mut out = Vec::with_capacity(rows.len());
             for &r in rows {
                 let func = (self.build_chain)(self.add_counts[r]);
@@ -10328,7 +10328,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             _machine: Machine,
             _shared: std::alloc::Global
         ) -> Result<
-            Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), std::alloc::Global>,
+            Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>,
             ExportLtoError,
         > {
             panic!("{}", self.0);
@@ -10831,7 +10831,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 rows: &[usize],
                 _machine: Machine,
                 shared: std::alloc::Global
-            ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), std::alloc::Global>, ExportLtoError> {
+            ) -> Result<Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>, ExportLtoError> {
                 let mut out = Vec::with_capacity(rows.len());
                 for &r in rows {
                     let pair = match r {
@@ -11100,7 +11100,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 _machine: Machine,
                 _shared: std::alloc::Global
             ) -> Result<
-                Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), std::alloc::Global>,
+                Vec<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>)>,
                 ExportLtoError,
             > {
                 self.calls += 1;
@@ -11290,7 +11290,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let s_got_call = Symbol::of_name("got_call_callee");
         let s_func_addr = Symbol::of_name("addr_only_callee");
 
-        let mut node_by_sym: Map<[u8; 32], usize, FixedState, std::alloc::Global> =
+        let mut node_by_sym: Map<[u8; 32], usize, FixedState> =
             Map::with_capacity_and_hasher_in(8, FixedState::default(), shared);
         node_by_sym.insert(s_direct.0, 1);
         node_by_sym.insert(s_tail.0, 2);
@@ -11555,7 +11555,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             /// re-emit `caller` and write it back to `records`, proving byte-for-byte identity
             /// (simulating an interleaved/cold-put race or cross-tree re-emission).
             hide_key: RefCell<Option<[u8; 32]>>,
-            records: RefCell<Map<[u8; 32], Vec<u8>, FixedState, std::alloc::Global>>,
+            records: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
             two_values: RefCell<Option<([u8; 32], usize, usize, usize)>>,
             shared: std::alloc::Global,
         }
@@ -11871,7 +11871,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let lir_keys = [[0xD1; 32], [0xD2; 32], [0xD3; 32], [0xD4; 32]];
 
         struct SyncSnapshotMock {
-            records: Map<[u8; 32], Vec<u8>, FixedState, std::alloc::Global>,
+            records: Map<[u8; 32], Vec<u8>, FixedState>,
             hits: AtomicUsize,
             began: std::time::Instant,
         }
@@ -11893,7 +11893,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         struct SyncMemCache {
             lir_keys: [[u8; 32]; 4],
             snap: SyncSnapshotMock,
-            puts: RefCell<Map<[u8; 32], Vec<u8>, FixedState, std::alloc::Global>>,
+            puts: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
             put_batches: AtomicUsize,
             shared: std::alloc::Global,
         }
@@ -12255,7 +12255,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         struct EscCache {
             lir_keys: [[u8; 32]; 5],
-            records: RefCell<Map<[u8; 32], Vec<u8>, FixedState, std::alloc::Global>>,
+            records: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
             shared: std::alloc::Global,
         }
         impl ExportLtoCache for EscCache {
@@ -12958,7 +12958,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             lir_keys: [[u8; 32]; 6],
             lir_bytes: Vec<Vec<u8>>,
             lir_reads: AtomicUsize,
-            puts: RefCell<Map<[u8; 32], Vec<u8>, FixedState, std::alloc::Global>>,
+            puts: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
             shared: std::alloc::Global,
         }
         impl ExportLtoCache for DetCache {
@@ -14036,9 +14036,9 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
             // 3. Shared strict TwoValues store proof: both binary versions write different encoded
             //    payloads for the exact same LIR body into one shared store with ZERO collision.
-            let mut store: Map<[u8; 32], &[u8], FixedState, std::alloc::Global> =
+            let mut store: Map<[u8; 32], &[u8], FixedState> =
                 Map::with_capacity_and_hasher_in(8, FixedState::default(), shared);
-            let put_strict = |map: &mut Map<[u8; 32], &[u8], FixedState, std::alloc::Global>, k: [u8; 32], val: &'static [u8]| -> bool {
+            let put_strict = |map: &mut Map<[u8; 32], &[u8], FixedState>, k: [u8; 32], val: &'static [u8]| -> bool {
                 if let Some(&prev) = map.get(&k) {
                     return prev == val;
                 }
@@ -14094,7 +14094,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         struct ThinMemCache {
             lir_keys: RefCell<[Option<[u8; 32]>; 4]>,
-            store: RefCell<Map<[u8; 32], Vec<u8>, FixedState, std::alloc::Global>>,
+            store: RefCell<Map<[u8; 32], Vec<u8>, FixedState>>,
             shared: std::alloc::Global,
         }
         impl ExportLtoCache for ThinMemCache {

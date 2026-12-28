@@ -45,7 +45,7 @@ fn g_of(b: &mut BodyBuf, from: ExprId) -> ExprId {
 
 /// Builds `main` and `make` (checked against `w`), runs `main` natively with the glue of `G`
 /// and of `P`, and returns what was dropped, in order (empty off aarch64, where nothing runs).
-fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, mb: &BodyBuf, mroot: ExprId, g: PNode) -> Result<Vec<i32, Global>, String> {
+fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, mb: &BodyBuf, mroot: ExprId, g: PNode) -> Result<Vec<i32>, String> {
     let mut ground = PortableTys::new_in();
     let main = build_instance(w, b, MAIN, root, &[], &mut ground)?;
     let make = build_instance(w, mb, MAKE, mroot, &[], &mut ground)?;
@@ -119,7 +119,7 @@ fn a_struct_update_copies_and_moves_the_fields_it_does_not_name() {
     let cases: [(bool, &[i32]); 2] = [(false, &[5, 3, 4, 3, 1]), (true, &[1, 5, 3, 4, 3])];
     for (call, want) in cases {
         let mut b = BodyBuf::new();
-        let mut stmts: Vec<Stmt, Global> = Vec::new();
+        let mut stmts: Vec<Stmt> = Vec::new();
         let base = if call {
             b.call("make", &[])
         } else {

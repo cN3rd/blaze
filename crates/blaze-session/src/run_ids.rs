@@ -5924,17 +5924,17 @@ use super::{
 
         struct SyncTreeEntry {
             name: Name,
-            parts: Vec<blaze_drive::Part, std::alloc::Global>,
+            parts: Vec<blaze_drive::Part>,
         }
         struct SyncCheckEntry {
             name: Name,
             facts: BodyFacts,
-            covers: Vec<ItemKey, std::alloc::Global>,
+            covers: Vec<ItemKey>,
         }
         struct SyncSpy {
-            trees: Vec<SyncTreeEntry, std::alloc::Global>,
-            checks: Vec<SyncCheckEntry, std::alloc::Global>,
-            skipped: Vec<Name, std::alloc::Global>,
+            trees: Vec<SyncTreeEntry>,
+            checks: Vec<SyncCheckEntry>,
+            skipped: Vec<Name>,
         }
         impl SyncAnswer for SyncSpy {
             fn open(
