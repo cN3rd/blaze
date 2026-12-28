@@ -214,12 +214,12 @@ impl FetchIo for CargoIo<'_> {
 }
 
 /// One command: the machine over every unit, driven by [`drive::step`] until done.
-fn command<'p, 'l>(
-    units: &'p [Unit<'l>],
+fn command<'l>(
+    units: &[Unit<'l>],
     io: &mut CargoIo<'_>,
     limits: Limits,
-) -> Result<Machine<'p, 'l>, Broke> {
-    let mut machine = Machine::new(units, limits, Global);
+) -> Result<Machine<'l>, Broke> {
+    let mut machine = Machine::new(units.into(), limits, Global);
     for _ in 0..1_000 {
         if machine.is_done() {
             if let Some(broke) = io.broke.take() {

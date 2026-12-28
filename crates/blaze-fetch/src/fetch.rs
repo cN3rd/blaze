@@ -45,6 +45,7 @@ use core::net::{IpAddr, SocketAddr};
 
 use alloc::alloc::Global;
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use arrayvec::ArrayString;
 use arrayvec::ArrayVec;
 use blaze_ids::ContentId;
@@ -532,8 +533,8 @@ struct State {
 }
 
 /// The machine: see the module.
-pub struct Machine<'p, 'l> {
-    units: &'p [Unit<'l>],
+pub struct Machine<'l> {
+    units: Arc<[Unit<'l>]>,
     buffers: Buffers,
     limits: Limits,
     peer_wins: u64,
@@ -590,11 +591,12 @@ struct Buffers {
 // All internal buffers grow under this one grant. Queued records keep their
 // own allocator because ownership passes directly to Effect::Put.
 
-impl<'p, 'l> Machine<'p, 'l> {
+impl<'l> Machine<'l> {
     /// A machine wanting every unit of `units`, in order: a whole lock's fetch.
-    pub fn new(units: &'p [Unit<'l>], limits: Limits, alloc: Global) -> Machine<'p, 'l> {
+    pub fn new(units: Arc<[Unit<'l>]>, limits: Limits, alloc: Global) -> Machine<'l> {
+        let count = units.len();
         let mut machine = Machine::wanting(units, limits, alloc);
-        for idx in 0..units.len() {
+        for idx in 0..count {
             if let Ok(unit) = u32::try_from(idx) {
                 machine.want(unit);
             } else {
@@ -612,7 +614,7 @@ impl<'p, 'l> Machine<'p, 'l> {
     /// A machine over `units` wanting none yet: each is fetched once [`Machine::want`] names
     /// it, so a command whose `Fetch` tasks stand on their records asks for nothing, and one
     /// that runs a few shares one budget and one set of in-flight limits among them.
-    pub fn wanting(units: &'p [Unit<'l>], limits: Limits, alloc: Global) -> Machine<'p, 'l> {
+    pub fn wanting(units: Arc<[Unit<'l>]>, limits: Limits, alloc: Global) -> Machine<'l> {
         let mut limits = limits;
         limits.crate_most = limits.crate_most.min(Limits::REAL.crate_most);
         limits.advert_most = limits.advert_most.min(Limits::REAL.advert_most);
@@ -659,7 +661,7 @@ impl<'p, 'l> Machine<'p, 'l> {
         machine.buffers.unauthorized.reserve(initial);
         machine.buffers.tried.reserve(initial);
         machine.buffers.wan_deferred.reserve(initial);
-        for _ in units {
+        for _ in 0..machine.units.len() {
             machine.buffers.states.push(State {
                 phase: Phase::Idle,
                 seq: 0,
@@ -1195,7 +1197,7 @@ impl<'p, 'l> Machine<'p, 'l> {
 
     /// The unit `unit` names: what [`Effect::Local`]'s driver looks for.
     /// An out-of-range id returns a Git unit with an empty repository, zero OID and no packages.
-    pub fn unit(&self, unit: u32) -> &'p Unit<'l> {
+    pub fn unit(&self, unit: u32) -> &Unit<'l> {
         // An invalid id must never alias a real dependency, even for an empty plan.
         const INVALID: &Unit<'static> =
             &Unit::Git { repo: "", commit: crate::Oid([0; 20]), packages: 0 };
@@ -1704,6 +1706,7 @@ impl<'p, 'l> Machine<'p, 'l> {
                     (Method::Get, &[])
                 }
                 (Some(Unit::Git { repo, commit, .. }), _) => {
+                    let commit = *commit;
                     write!(url, "{}", repo).expect("writing formatted text");
                     let deadline = now.saturating_add(self.limits.ask_ns);
                     self.hold(most);
@@ -1719,7 +1722,7 @@ impl<'p, 'l> Machine<'p, 'l> {
                     return Ok(Effect::Git {
                         ask,
                         repo: url,
-                        commit: *commit,
+                        commit,
                         most,
                         deadline_ns: deadline,
                     });
@@ -1873,13 +1876,23 @@ mod test_debug {
     }
 
     #[test]
+    fn wanted_unit_uses_the_shared_plan_after_the_caller_drops_it() {
+        let units: Arc<[_]> = [sample_unit([1; 32]), sample_unit([2; 32])].into();
+        let expected = units[1].key();
+        let mut machine = Machine::wanting(Arc::clone(&units), Limits::REAL, Global);
+        drop(units);
+        machine.want(1);
+        assert!(matches!(machine.poll(0), Some(Effect::Lookup { unit: 1, key }) if key == expected));
+    }
+
+    #[test]
     fn local_and_put_completions_require_dispatch() {
         let archive = crate::tests::make_crate("demo", "1.0.0", b"pub fn demo() {}");
         let units = [sample_unit(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(
             archive.as_slice(),
         )))];
         let limits = Limits { reserve_from: u64::MAX, ..Limits::REAL };
-        let mut m = Machine::new(&units, limits, Global);
+        let mut m = Machine::new(units.as_slice().into(), limits, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert_eq!(m.local_found(0, LocalArchive::Absent, &[]), Adopt::Done);
@@ -1905,7 +1918,7 @@ mod test_debug {
         let body = archive.as_slice();
         let units = [sample_unit(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(body)))];
         let limits = Limits { reserve_from: 0, peer_race: false, ..Limits::REAL };
-        let mut m = Machine::new(&units, limits, Global);
+        let mut m = Machine::new(units.as_slice().into(), limits, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { .. })));
@@ -1931,7 +1944,7 @@ mod test_debug {
         let limits = Limits { in_flight_most: 1, ..Limits::REAL };
         let addr = SocketAddr::from(([192, 168, 1, 5], 5000));
         for peer_first in [false, true] {
-            let mut m = Machine::new(&units, limits, Global);
+            let mut m = Machine::new(units.as_slice().into(), limits, Global);
             assert!(matches!(m.poll(0), Some(Effect::Lookup { unit: 0, .. })));
             m.looked(0, false);
             assert!(matches!(m.poll(0), Some(Effect::Local { unit: 0 })));
@@ -1960,7 +1973,7 @@ mod test_debug {
     #[test]
     fn queued_resize_losing_its_peer_preserves_wan_failure() {
         let units = [sample_unit([1; 32])];
-        let mut m = Machine::new(&units, Limits::REAL, Global);
+        let mut m = Machine::new(units.as_slice().into(), Limits::REAL, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { unit: 0, .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { unit: 0 })));
@@ -1989,7 +2002,7 @@ mod test_debug {
     fn no_network_slots_settles_local_miss() {
         let units = [sample_unit([1; 32])];
         let limits = Limits { in_flight_most: 0, ..Limits::REAL };
-        let mut m = Machine::new(&units, limits, Global);
+        let mut m = Machine::new(units.as_slice().into(), limits, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { .. })));
@@ -2003,7 +2016,7 @@ mod test_debug {
     fn timeout_cancels_wan_once_before_completion() {
         let units = [sample_unit([1; 32])];
         let limits = Limits { peer_race: false, ..Limits::REAL };
-        let mut m = Machine::new(&units, limits, Global);
+        let mut m = Machine::new(units.as_slice().into(), limits, Global);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { .. })));

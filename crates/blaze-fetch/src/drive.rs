@@ -106,7 +106,7 @@ pub trait FetchIo {
 /// Carries out every effect `machine` has now, then, unless it is done, waits once: for an
 /// answer, for its next deadline, or for at most `wait_most_ns` when none is due. The caller
 /// calls it until [`Machine::is_done`] (and again after each [`Machine::want`]).
-pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_, '_>, io: &mut I, wait_most_ns: u64) {
+pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_>, io: &mut I, wait_most_ns: u64) {
     while let Some(effect) = machine.poll(io.now()) {
         match effect {
             Effect::Lookup { unit, key } => {

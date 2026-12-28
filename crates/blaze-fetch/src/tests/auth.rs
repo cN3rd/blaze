@@ -260,7 +260,7 @@ fn token_redaction_and_store_key_invariance() {
     let units = [unit];
     let mut limits = Limits::REAL;
     limits.peer_race = false;
-    let mut machine = Machine::new(&units, limits, a);
+    let mut machine = Machine::new(units.as_slice().into(), limits, a);
     let outcome2 = resolve_credential(&input, &env, &mut NoCredentialProcess, a).expect("resolve");
     machine.set_crate_origin(
         0,
@@ -918,7 +918,7 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     let mut limits = Limits::REAL;
     limits.reserve_from = u64::MAX;
     limits.peer_race = true; // Verify authenticated crates are NEVER probed over LAN UDP!
-    let mut machine = Machine::new(&units, limits, a);
+    let mut machine = Machine::new(units.as_slice().into(), limits, a);
     machine.set_crate_origin(
         0,
         CrateOrigin::from_outcome(PRIVATE_INDEX, dl, auth_required, outcome, a),

@@ -55,17 +55,17 @@ enum SimEventKind {
     HttpReply { ask: Ask, status: u16, body: TestVec<u8>, failed: Option<NetFailure> },
 }
 
-fn run_race<'p, 'l>(
-    units: &'p [Unit<'l>],
+fn run_race<'l>(
+    units: &[Unit<'l>],
     archives: &[&[u8]],
     peer_addr: SocketAddr,
     peer_mode: PeerMode,
     wan_latency_ns: u64,
-) -> (Machine<'p, 'l>, BTreeMap<ContentId, TestVec<u8>>, TestVec<Ask>, u64) {
+) -> (Machine<'l>, BTreeMap<ContentId, TestVec<u8>>, TestVec<Ask>, u64) {
     let alloc = Global;
     let mut limits = Limits::REAL;
     limits.reserve_from = u64::MAX; // keep in-heap Put simple for inspection
-    let mut machine = Machine::new(units, limits, alloc);
+    let mut machine = Machine::new(units.into(), limits, alloc);
     let mut store = BTreeMap::new();
     let mut events = test_vec::<SimEvent>();
     let schedule = |events: &mut TestVec<SimEvent>, event| {
@@ -381,7 +381,7 @@ fn local_http_archive_is_checked_before_storing() {
         let alloc = Global;
         let mut limits = Limits::REAL;
         limits.reserve_from = u64::MAX;
-        let mut machine = Machine::new(&units, limits, alloc);
+        let mut machine = Machine::new(units.as_slice().into(), limits, alloc);
         let mut stored = false;
         for _ in 0..20 {
             let Some(effect) = machine.poll(0) else {

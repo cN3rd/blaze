@@ -280,8 +280,8 @@ fn run(
     // come, some after the machine was done with the rest.
     let staggered = !calm && tape.one_in(2, "staggered");
     let mut machine = match staggered {
-        false => Machine::new(units, limits, alloc),
-        true => Machine::wanting(units, limits, alloc),
+        false => Machine::new(units.into(), limits, alloc),
+        true => Machine::wanting(units.into(), limits, alloc),
     };
     let mut unwanted: std::vec::Vec<u32> = match staggered {
         false => std::vec::Vec::new(),
