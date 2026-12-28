@@ -1079,7 +1079,7 @@ impl JitScopeKind {
 }
 
 /// Current schema version of `mode=jit-exec` manifests embedded in default `blaze build` binaries.
-pub const JIT_MANIFEST_VERSION: u32 = 2;
+pub const JIT_MANIFEST_VERSION: u32 = 3;
 
 /// Sans-IO self-describing boot manifest embedded inside `blaze-launcher`'s `EMBEDDED_STUB_SLOT`
 /// for default JIT-on-call `blaze build` executables.
@@ -1105,7 +1105,6 @@ pub struct JitBuildManifest<T> {
     pub scope_kind: JitScopeKind,
     pub reflect_patches: blaze_proc_macro::hook::ComptimePatch,
     pub toolchain: [u8; 32],
-    pub pgo_key: [u8; 32],
     /// Digest of the template `blaze-launcher` binary so no-op rebuild detection invalidates if
     /// `blaze-launcher` itself was rebuilt (Rule 21).
     pub launcher_digest: [u8; 32],
@@ -1182,10 +1181,10 @@ impl<T: AsRef<str>> JitBuildManifest<T> {
         };
         write!(out,
             "cert={}\npackage_hex={}\nbin_hex={}\nmanifest_hex={}\nroot_hex={}\nedition_hex={}\n\
-             scope_kind={}\nreflect_patches={patch_mode}\ntoolchain={}\npgo_key={}\nlauncher_digest={}\n",
+             scope_kind={}\nreflect_patches={patch_mode}\ntoolchain={}\nlauncher_digest={}\n",
             const_hex::display(&self.cert), const_hex::display(self.package.as_ref().as_bytes()), const_hex::display(self.bin.as_ref().as_bytes()),
             const_hex::display(self.manifest.as_ref().as_bytes()), const_hex::display(self.root.as_ref().as_bytes()), const_hex::display(self.edition.as_ref().as_bytes()),
-            self.scope_kind.as_str(), const_hex::display(&self.toolchain), const_hex::display(&self.pgo_key), const_hex::display(&self.launcher_digest),
+            self.scope_kind.as_str(), const_hex::display(&self.toolchain), const_hex::display(&self.launcher_digest),
         ).expect("writing to String");
         text
     }
@@ -1265,7 +1264,6 @@ impl JitBuildManifest<String> {
             "off" => blaze_proc_macro::hook::ComptimePatch::Off,
             _ => return Err(JitManifestError::InvalidField { field: "reflect_patches", why: FieldWhy::NotAPatchMode }),
         };
-        let pgo_key = dec_32("pgo_key")?;
         let launcher_digest = dec_32("launcher_digest")?;
 
         Ok(JitBuildManifest {
@@ -1284,7 +1282,6 @@ impl JitBuildManifest<String> {
             scope_kind,
             reflect_patches,
             toolchain,
-            pgo_key,
             launcher_digest,
         })
     }
@@ -1339,7 +1336,6 @@ mod tests {
             scope_kind: JitScopeKind::Bin,
             reflect_patches: blaze_proc_macro::hook::ComptimePatch::Off,
             toolchain: [0x22; 32],
-            pgo_key: [0x33; 32],
             launcher_digest: [0x44; 32],
         };
         let payload = { original.encode() };
@@ -1382,7 +1378,7 @@ mod tests {
         assert_eq!(read_patched_slot(fake.as_slice()), Some(encoded.as_bytes()));
 
         // Refusal checks (Rule 3).
-        let bad_ver = encoded.as_str().replace(&format!("version={JIT_MANIFEST_VERSION}"), "version=99");
+        let bad_ver = encoded.as_str().replace(&format!("version={JIT_MANIFEST_VERSION}"), "version=2");
         assert_eq!(JitBuildManifest::decode(bad_ver.as_bytes()), Err(JitManifestError::BadVersion));
         let bad_mode = encoded.as_str().replace("mode=jit-exec", "mode=run");
         assert_eq!(JitBuildManifest::decode(bad_mode.as_bytes()), Err(JitManifestError::BadMode));
