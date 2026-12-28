@@ -11,6 +11,8 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+arrayvec.workspace = true
+fnv = "1.0"
 tempfile.workspace = true
 clap.workspace = true
 blake3.workspace = true

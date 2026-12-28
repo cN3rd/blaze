@@ -90,7 +90,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use blaze_own::Int;
 use crate::util::json;
 use crate::util::json::dumps_indent;
 use crate::util::path::{fnmatch, glob, join, normpath, relpath};
@@ -571,7 +570,7 @@ fn ci_output(root: &Path, packages: &[Package], files: &[&str], args: &Args) -> 
         ("none", format!("0/{total} workspace crates affected"))
     } else if total <= 1 || count >= total {
         ("full", format!("{count}/{total} workspace crates affected (all members)"))
-    } else if count.widen_to::<u128>() * 100 > total.widen_to::<u128>() * threshold {
+    } else if ((count) as u128) * 100 > ((total) as u128) * threshold {
         ("full", format!("{count}/{total} workspace crates affected (>{}% threshold)", args.threshold_pct))
     } else {
         ("scoped", format!("{count}/{total} workspace crates affected (<={}% threshold)", args.threshold_pct))

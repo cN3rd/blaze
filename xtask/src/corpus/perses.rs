@@ -24,7 +24,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use blaze_own::Alloc;
 use blaze_surface::{ItemDetail, Range};
 use blaze_zir::{Bodies, Edition, Extensions};
 
@@ -189,8 +188,8 @@ pub(crate) struct ZirSpanItem {
 
 /// Returns `true` iff `blaze_zir` parses `source` (including deferred function bodies) with
 /// zero syntax errors under default Rust 2024 syntax.
-pub(crate) fn zir_is_syntactically_valid(source: &str, alloc: Alloc<'_>) -> bool {
-    zir_is_syntactically_valid_with(source, Extensions::NONE, alloc)
+pub(crate) fn zir_is_syntactically_valid(source: &str) -> bool {
+    zir_is_syntactically_valid_with(source, Extensions::NONE)
 }
 
 /// Returns `true` iff `blaze_zir` parses `source` (including deferred function bodies) with
@@ -198,21 +197,20 @@ pub(crate) fn zir_is_syntactically_valid(source: &str, alloc: Alloc<'_>) -> bool
 pub(crate) fn zir_is_syntactically_valid_with(
     source: &str,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
 ) -> bool {
     let Ok(zir) = blaze_zir::outline_with_extensions(
         source,
         Edition::CURRENT,
         Bodies::Skipped,
         extensions,
-        alloc,
     ) else {
         return false;
     };
     let valid = {
         let outline = zir.view().outline();
         let no_top_errs = outline.errors().next().is_none();
-        let no_body_errs = outline.errors_with_bodies(alloc).errors().is_empty();
+        let no_body_errs = outline.errors_with_bodies().errors().is_empty();
         no_top_errs && no_body_errs
     };
     drop(zir);
@@ -223,14 +221,13 @@ pub(crate) fn zir_is_syntactically_valid_with(
 pub(crate) fn extract_zir_items_with(
     source: &str,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
 ) -> (Vec<ZirSpanItem>, Vec<(usize, usize)>) {
     let Ok(zir) = blaze_zir::outline_with_extensions(
         source,
         Edition::CURRENT,
         Bodies::Skipped,
         extensions,
-        alloc,
     ) else {
         return (Vec::new(), Vec::new());
     };
@@ -294,17 +291,17 @@ pub(crate) fn extract_zir_items_with(
 }
 
 /// Counts top-level `ZIR` items in `source`.
-pub(crate) fn zir_top_level_item_count(source: &str, alloc: Alloc<'_>) -> usize {
-    zir_top_level_item_count_with(source, Extensions::NONE, alloc)
+pub(crate) fn zir_top_level_item_count(source: &str) -> usize {
+    zir_top_level_item_count_with(source, Extensions::NONE)
 }
 
 /// Counts top-level `ZIR` items in `source` under `extensions`.
 pub(crate) fn zir_top_level_item_count_with(
     source: &str,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
 ) -> usize {
-    let (items, _) = extract_zir_items_with(source, extensions, alloc);
+    let (items, _) = extract_zir_items_with(source, extensions);
     items.iter().filter(|it| it.is_top_level).count()
 }
 
@@ -395,9 +392,9 @@ pub(crate) fn shrink_single_file<O: ShrinkOracle>(
     source: &str,
     target: &ShrinkTarget,
     oracle: &mut O,
-    alloc: Alloc<'_>,
+
 ) -> ShrinkReport<O::FailKind> {
-    shrink_single_file_with_policy::<O, ShippedShrinkPolicy>(source, target, oracle, alloc)
+    shrink_single_file_with_policy::<O, ShippedShrinkPolicy>(source, target, oracle)
 }
 
 /// Shrinks a single standalone Rust file with an explicit policy parameter (used by DST controls).
@@ -405,11 +402,11 @@ pub(crate) fn shrink_single_file_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
     source: &str,
     target: &ShrinkTarget,
     oracle: &mut O,
-    alloc: Alloc<'_>,
+
 ) -> ShrinkReport<O::FailKind> {
     let mut files = BTreeMap::new();
     files.insert("src/lib.rs".to_owned(), source.to_owned());
-    shrink_crate_with_policy::<O, P>(&files, "src/lib.rs", &[], target, oracle, alloc)
+    shrink_crate_with_policy::<O, P>(&files, "src/lib.rs", &[], target, oracle)
 }
 
 /// Shrinks a multi-file crate (or standalone file) using the 5-pass `ZIR`-aware 1-Hop + Perses
@@ -420,7 +417,7 @@ pub(crate) fn shrink_crate<O: ShrinkOracle>(
     active_deps: &[String],
     target: &ShrinkTarget,
     oracle: &mut O,
-    alloc: Alloc<'_>,
+
 ) -> ShrinkReport<O::FailKind> {
     shrink_crate_with_policy::<O, ShippedShrinkPolicy>(
         files,
@@ -428,7 +425,6 @@ pub(crate) fn shrink_crate<O: ShrinkOracle>(
         active_deps,
         target,
         oracle,
-        alloc,
     )
 }
 
@@ -439,13 +435,13 @@ pub(crate) fn shrink_crate_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
     active_deps: &[String],
     target: &ShrinkTarget,
     oracle: &mut O,
-    alloc: Alloc<'_>,
+
 ) -> ShrinkReport<O::FailKind> {
     let extensions = target.extensions;
     let orig_source = files.get(entry_file).cloned().unwrap_or_default();
     let original_bytes = files.values().map(String::len).fold(0usize, usize::saturating_add);
     let original_lines = files.values().map(|s| s.lines().count()).fold(0usize, usize::saturating_add);
-    let original_items = zir_top_level_item_count_with(&orig_source, extensions, alloc);
+    let original_items = zir_top_level_item_count_with(&orig_source, extensions);
 
     let mut cur_files = files.clone();
     let mut cur_deps = active_deps.to_vec();
@@ -493,7 +489,7 @@ pub(crate) fn shrink_crate_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
         if check_entry_syntax
             && !P::ALLOW_DIFFERENT_FAILURE_FINGERPRINT
             && !cand_files.get(entry_file).is_some_and(|src| {
-                zir_is_syntactically_valid_with(src, extensions, alloc)
+                zir_is_syntactically_valid_with(src, extensions)
             })
         {
             syntax_rejected = syntax_rejected.saturating_add(1);
@@ -524,12 +520,11 @@ pub(crate) fn shrink_crate_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
         &cur_deps,
         target.target_item.as_deref(),
         extensions,
-        alloc,
         &mut try_crate,
     );
 
     // Pass 2: `ZIR` top-level item `ddmin` + recursive child-item `ddmin` inside mod/impl/trait.
-    pass2_zir_item_ddmin(&mut cur_files, entry_file, &cur_deps, extensions, alloc, &mut try_crate);
+    pass2_zir_item_ddmin(&mut cur_files, entry_file, &cur_deps, extensions, &mut try_crate);
 
     // Pass 3a/3b: Function body hollowing (`{ loop {} }` / `{ todo!() }`) + intra-body stmt `ddmin`.
     pass3_body_hollowing_and_stmts(
@@ -537,7 +532,6 @@ pub(crate) fn shrink_crate_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
         entry_file,
         &cur_deps,
         extensions,
-        alloc,
         &mut try_crate,
     );
 
@@ -547,17 +541,16 @@ pub(crate) fn shrink_crate_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
         entry_file,
         &cur_deps,
         extensions,
-        alloc,
         &mut try_crate,
     );
 
     // Pass 4: Attribute/doc cleanup, dead `use` re-pruning, and comment/blank-line cleanup.
-    pass4_cleanup(&mut cur_files, entry_file, &cur_deps, extensions, alloc, &mut try_crate);
+    pass4_cleanup(&mut cur_files, entry_file, &cur_deps, extensions, &mut try_crate);
 
     let final_source = cur_files.get(entry_file).cloned().unwrap_or_default();
     let minimized_bytes = cur_files.values().map(String::len).fold(0usize, usize::saturating_add);
     let minimized_lines = cur_files.values().map(|s| s.lines().count()).fold(0usize, usize::saturating_add);
-    let minimized_items = zir_top_level_item_count_with(&final_source, extensions, alloc);
+    let minimized_items = zir_top_level_item_count_with(&final_source, extensions);
 
     ShrinkReport {
         entry_file: entry_file.to_owned(),
@@ -592,7 +585,7 @@ fn pass0_one_hop_slice<F>(
     cur_deps: &[String],
     target_item: Option<&str>,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
     try_crate: &mut F,
 ) -> bool
 where
@@ -602,7 +595,7 @@ where
         return false;
     };
     let candidates =
-        super::slicer::extract_1hop_candidate_sources(&src, target_item, extensions, alloc);
+        super::slicer::extract_1hop_candidate_sources(&src, target_item, extensions);
     for (_fn_name, candidate_src) in candidates {
         let mut cand_files = cur_files.clone();
         cand_files.insert(entry_file.to_owned(), candidate_src.clone());
@@ -705,7 +698,7 @@ fn pass2_zir_item_ddmin<F>(
     entry_file: &str,
     cur_deps: &[String],
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
     try_crate: &mut F,
 ) where
     F: FnMut(&BTreeMap<String, String>, &[String], bool) -> bool,
@@ -715,7 +708,7 @@ fn pass2_zir_item_ddmin<F>(
         let Some(src) = cur_files.get(entry_file).cloned() else {
             return;
         };
-        let (items, _) = extract_zir_items_with(&src, extensions, alloc);
+        let (items, _) = extract_zir_items_with(&src, extensions);
         let top_spans: Vec<(usize, usize)> =
             items.iter().filter(|it| it.is_top_level).map(|it| (it.start, it.end)).collect();
         if top_spans.len() <= 1 {
@@ -743,7 +736,7 @@ fn pass2_zir_item_ddmin<F>(
         let Some(cur_src) = cur_files.get(entry_file).cloned() else {
             break;
         };
-        let (fresh_items, _) = extract_zir_items_with(&cur_src, extensions, alloc);
+        let (fresh_items, _) = extract_zir_items_with(&cur_src, extensions);
         let containers: Vec<(usize, usize)> =
             fresh_items.iter().filter(|it| it.is_container).map(|it| (it.start, it.end)).collect();
         let Some(&container_range) = containers.get(container_idx) else {
@@ -779,7 +772,7 @@ fn pass3_body_hollowing_and_stmts<F>(
     entry_file: &str,
     cur_deps: &[String],
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
     try_crate: &mut F,
 ) where
     F: FnMut(&BTreeMap<String, String>, &[String], bool) -> bool,
@@ -791,7 +784,7 @@ fn pass3_body_hollowing_and_stmts<F>(
         let Some(src) = cur_files.get(entry_file).cloned() else {
             return;
         };
-        let (items, _) = extract_zir_items_with(&src, extensions, alloc);
+        let (items, _) = extract_zir_items_with(&src, extensions);
         let fn_bodies: Vec<(usize, usize)> =
             items.iter().filter(|it| it.is_fn).filter_map(|it| it.body).collect();
         let Some(&(bs, be)) = fn_bodies.get(fn_index) else {
@@ -846,7 +839,7 @@ fn pass3c_hierarchical_syntax_reduction<F>(
     entry_file: &str,
     cur_deps: &[String],
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
     try_crate: &mut F,
 ) -> usize
 where
@@ -860,7 +853,7 @@ where
         let Some(src) = cur_files.get(entry_file).cloned() else {
             return reductions;
         };
-        let (items, _) = extract_zir_items_with(&src, extensions, alloc);
+        let (items, _) = extract_zir_items_with(&src, extensions);
         let fn_bodies: Vec<(usize, usize)> =
             items.iter().filter(|it| it.is_fn).filter_map(|it| it.body).collect();
         let Some(&(bs, be)) = fn_bodies.get(fn_index) else {
@@ -868,7 +861,7 @@ where
         };
         let Some(trimmed) = src.get(bs..be).map(str::trim) else { break };
         if trimmed != "{ loop {} }" && trimmed != "{ todo!() }" && trimmed != "{}" {
-            let arm_spans = super::slicer::match_arm_spans(&src, bs, be, extensions, alloc);
+            let arm_spans = super::slicer::match_arm_spans(&src, bs, be, extensions);
             if !arm_spans.is_empty() {
                 let orig_len = arm_spans.len();
                 let kept = ddmin_indices(orig_len, |keep_idx| {
@@ -894,7 +887,7 @@ where
         let Some(src) = cur_files.get(entry_file).cloned() else {
             return reductions;
         };
-        let (items, _) = extract_zir_items_with(&src, extensions, alloc);
+        let (items, _) = extract_zir_items_with(&src, extensions);
         let fn_bodies: Vec<(usize, usize)> =
             items.iter().filter(|it| it.is_fn).filter_map(|it| it.body).collect();
         if fn_index >= fn_bodies.len() {
@@ -905,13 +898,13 @@ where
             let Some(cur_src) = cur_files.get(entry_file).cloned() else {
                 break;
             };
-            let (fresh_items, _) = extract_zir_items_with(&cur_src, extensions, alloc);
+            let (fresh_items, _) = extract_zir_items_with(&cur_src, extensions);
             let fresh_bodies: Vec<(usize, usize)> =
                 fresh_items.iter().filter(|it| it.is_fn).filter_map(|it| it.body).collect();
             let Some(&(fbs, fbe)) = fresh_bodies.get(fn_index) else {
                 break;
             };
-            let spans = super::slicer::rhs_expr_spans(&cur_src, fbs, fbe, extensions, alloc);
+            let spans = super::slicer::rhs_expr_spans(&cur_src, fbs, fbe, extensions);
             let Some(&(es, ee)) = spans.get(expr_idx) else {
                 break;
             };
@@ -942,7 +935,7 @@ where
         let Some(src) = cur_files.get(entry_file).cloned() else {
             return reductions;
         };
-        let (items, _) = extract_zir_items_with(&src, extensions, alloc);
+        let (items, _) = extract_zir_items_with(&src, extensions);
         let structs: Vec<(usize, usize)> = items
             .iter()
             .filter(|it| it.is_struct)
@@ -951,7 +944,7 @@ where
         let Some(&(ss, se)) = structs.get(struct_idx) else {
             break;
         };
-        let field_spans = super::slicer::struct_field_spans(&src, ss, se, extensions, alloc);
+        let field_spans = super::slicer::struct_field_spans(&src, ss, se, extensions);
         if !field_spans.is_empty() {
             let orig_len = field_spans.len();
             let kept = ddmin_indices(orig_len, |keep_idx| {
@@ -976,14 +969,14 @@ where
         let Some(src) = cur_files.get(entry_file).cloned() else {
             return reductions;
         };
-        let (items, _) = extract_zir_items_with(&src, extensions, alloc);
+        let (items, _) = extract_zir_items_with(&src, extensions);
         let top_sigs: Vec<(usize, usize)> =
             items.iter().filter(|it| it.is_top_level).map(|it| it.sig).collect();
         let Some(&(ss, se)) = top_sigs.get(item_idx) else {
             break;
         };
         if let Some((angle_span, param_spans)) =
-            super::slicer::generic_param_spans(&src, ss, se, extensions, alloc)
+            super::slicer::generic_param_spans(&src, ss, se, extensions)
         {
             // First try removing the entire `<...>` parameter list in one shot.
             let drop_all = excise_spans(&src, &[angle_span]);
@@ -1140,7 +1133,7 @@ fn pass4_cleanup<F>(
     entry_file: &str,
     cur_deps: &[String],
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
     try_crate: &mut F,
 ) where
     F: FnMut(&BTreeMap<String, String>, &[String], bool) -> bool,
@@ -1149,7 +1142,7 @@ fn pass4_cleanup<F>(
     let Some(src) = cur_files.get(entry_file).cloned() else {
         return;
     };
-    let (items, file_attrs) = extract_zir_items_with(&src, extensions, alloc);
+    let (items, file_attrs) = extract_zir_items_with(&src, extensions);
     let mut all_attrs = file_attrs;
     for item in &items {
         all_attrs.extend_from_slice(&item.attr_spans);
@@ -1182,7 +1175,7 @@ fn pass4_cleanup<F>(
 
     // 4b. Re-prune `use` items that became unused after Pass 3 hollowed function bodies.
     if let Some(src) = cur_files.get(entry_file).cloned() {
-        let (items, _) = extract_zir_items_with(&src, extensions, alloc);
+        let (items, _) = extract_zir_items_with(&src, extensions);
         let use_spans: Vec<(usize, usize)> =
             items.iter().filter(|it| it.is_use && it.is_top_level).map(|it| (it.start, it.end)).collect();
         if !use_spans.is_empty() {

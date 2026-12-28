@@ -16,7 +16,7 @@ use super::{
     materialize_workspace, repo_root_from,
     stats::{ScalingPoint, count_f64, summarize_samples},
 };
-use blaze_lex::{Cpu, DocStyle, FrontmatterAllowed, TokenKind, tokenize};
+use rustc_lexer::{DocStyle, FrontmatterAllowed, TokenKind, tokenize};
 
 #[derive(Default)]
 pub(super) struct Measurements {
@@ -132,7 +132,6 @@ fn library_harness(
         // Keep the argument opaque as well so a pure call cannot fold to a literal.
         let (ident, function, argument, projection) = match pkg.as_str() {
             "edition" => ("edition", "is_source_path", r#""src/main.rs""#, ""),
-            "blaze-int" => ("blaze_int", "idx", "7u32", " == 7"),
             "blaze-ty" => ("blaze_ty", "effect_ty::EffectSet::from_bits", "1u16", ".bits()"),
             "blaze-effects" => (
                 "blaze_effects",
@@ -140,13 +139,12 @@ fn library_harness(
                 "blaze_effects::EffectEdition::Blaze2026_11",
                 "",
             ),
-            "blaze-fmt" => (
-                "blaze_fmt",
-                "span::edition::Edition::at_least_rust_2024",
-                "blaze_fmt::span::edition::Edition::Edition2024",
-                "",
+            "blaze-ids" => (
+                "blaze_ids",
+                "Domain::new",
+                r#""perfladder""#,
+                ".context_key()[0]",
             ),
-            "blaze-own" => ("blaze_own", "soa::bit_words_for", "65usize", " == 2"),
             "blaze-lir" => (
                 "blaze_lir",
                 "fuel::FuelConfig::trap_on_param",
@@ -545,7 +543,7 @@ fn prepare_probe(source: &str, binary: bool) -> Result<(String, String), String>
     let mut after_fn = false;
     let mut main = false;
     let mut wired = false;
-    for token in tokenize(source, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for token in tokenize(source, FrontmatterAllowed::No) {
         let start = cursor;
         let len = usize::try_from(token.len).map_err(|err| format!("probe token length: {err}"))?;
         cursor = cursor.checked_add(len).ok_or("probe token offset overflow")?;
@@ -642,21 +640,16 @@ mod tests {
     use std::{fs, path::Path};
 
     #[test]
-    fn c1_apps_runs_in_apps_and_profiles_in_checkout() -> Result<(), String> {
+    fn nested_workspace_runs_locally_and_profiles_in_checkout() -> Result<(), String> {
         let temp = tempfile::Builder::new().prefix("perfladder-apps-").tempdir().map_err(|e| e.to_string())?;
         let checkout = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let apps = checkout.join("apps");
         fs::create_dir(&apps).map_err(|e| e.to_string())?;
-        let group = CrateRung::C1
-            .spec()
-            .targets
-            .iter()
-            .find(|group| group.workspace_rel == "apps")
-            .ok_or("missing C1 apps")?;
-        let project = super::Project::detached(&checkout, group)?;
+        let group = super::WorkspaceTarget { workspace_rel: "apps", packages: &["format-app"] };
+        let project = super::Project::detached(&checkout, &group)?;
         assert_eq!(project.command_cwd, apps);
         assert_eq!(project.profile_root, checkout);
-        assert_eq!(project.packages, ["blaze-fmt"]);
+        assert_eq!(project.packages, ["format-app"]);
         Ok(())
     }
 
@@ -773,18 +766,14 @@ mod tests {
                         "edition" => {
                             r#"edition::is_source_path(core::hint::black_box("src/main.rs"))"#
                         }
-                        "blaze-int" => "blaze_int::idx(core::hint::black_box(7u32)) == 7",
                         "blaze-ty" => {
                             "blaze_ty::effect_ty::EffectSet::from_bits(core::hint::black_box(1u16)).bits()"
                         }
                         "blaze-effects" => {
                             "blaze_effects::EffectEdition::is_pure_by_default(core::hint::black_box(blaze_effects::EffectEdition::Blaze2026_11))"
                         }
-                        "blaze-fmt" => {
-                            "blaze_fmt::span::edition::Edition::at_least_rust_2024(core::hint::black_box(blaze_fmt::span::edition::Edition::Edition2024))"
-                        }
-                        "blaze-own" => {
-                            "blaze_own::soa::bit_words_for(core::hint::black_box(65usize)) == 2"
+                        "blaze-ids" => {
+                            r#"blaze_ids::Domain::new(core::hint::black_box("perfladder")).context_key()[0]"#
                         }
                         "blaze-lir" => {
                             "blaze_lir::fuel::FuelConfig::trap_on_param(core::hint::black_box(0u32)).source == blaze_lir::fuel::FuelSource::Param(0)"
@@ -900,7 +889,7 @@ mod tests {
             ("lib/lib.rs", lib),
             ("bin/main.rs", binary),
             ("bin/lib.rs", lib),
-            ("crates/bootstrap/Cargo.toml", "[package]\nname = \"blaze-bootstrap\"\n"),
+            ("crates/launcher/Cargo.toml", "[package]\nname = \"blaze-launcher\"\n"),
         ];
         for (name, text) in files {
             let path = repo.join(name);
@@ -1004,7 +993,7 @@ mod tests {
         fs::write(repo.join("lib/lib.rs"), "dirty").map_err(|err| err.to_string())?;
         assert!(PinnedCheckout::open(&repo, &root).is_err_and(|e| e.contains("clean HEAD")));
         // Move HEAD between rungs. The second checkout must still have the original source.
-        fs::write(repo.join("crates/bootstrap/Cargo.toml"), "invalid manifest")
+        fs::write(repo.join("crates/launcher/Cargo.toml"), "invalid manifest")
             .map_err(|err| err.to_string())?;
         commit()?;
         let moved = snapshot(&repo)?;

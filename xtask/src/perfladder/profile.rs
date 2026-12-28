@@ -11,7 +11,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use blaze_own::Int;
 use crate::util::json;
 use serde_json::Value;
 
@@ -1520,7 +1519,7 @@ pub(super) fn record_kpis_to_file(path: &Path, rows: &[KpiRow]) -> Result<(), St
     let target = canon.join(file_name);
     let existing = match fs::symlink_metadata(&target) {
         Ok(meta) => {
-            let max_bytes = MAX_KPI_BYTES.widen_to::<u64>();
+            let max_bytes = ((MAX_KPI_BYTES) as u64);
             if !meta.is_file() || meta.len() > max_bytes {
                 return Err(format!(
                     "{}: expected a regular KPI file of at most {MAX_KPI_BYTES} bytes",
@@ -1549,7 +1548,7 @@ pub(super) fn record_kpis_to_file(path: &Path, rows: &[KpiRow]) -> Result<(), St
             file.take(max_bytes + 1)
                 .read_to_string(&mut text)
                 .map_err(|err| format!("read {}: {err}", path.display()))?;
-            if text.len() > MAX_KPI_BYTES || text.len().widen_to::<u64>() != meta.len() {
+            if text.len() > MAX_KPI_BYTES || ((text.len()) as u64) != meta.len() {
                 return Err(format!("{}: KPI file size changed while reading", path.display()));
             }
             if text.trim().is_empty() {

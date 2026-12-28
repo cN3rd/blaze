@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use blaze_sim::{Broken, Config, Point, Tape, check, controls, plants, points};
+use blaze_sim::{Broken, Config, Origin, Point, Tape, Verdict, check, points, search};
 
 use super::{
     Args, Source, TempDir, input, json, must_ok, parse_cli_flags,
@@ -105,11 +105,9 @@ impl fmt::Display for DagBroken {
     }
 }
 
-plants! {
-    enum SchedulerPlant breaks DagBroken {
-        None,
-        SkipBlockedByPropagation => DagBroken::BlockedCrateExecutedOrMisranked { .. },
-    }
+enum SchedulerPlant {
+    None,
+    SkipBlockedByPropagation,
 }
 
 fn build_synthetic_100_crate_dag(tape: &Tape) -> (DepGraph, Vec<String>, BTreeMap<String, DirectFailure>) {
@@ -637,7 +635,13 @@ fn topological_dag_ledger_and_frontier_dst() {
 #[test]
 fn the_oracle_catches_skip_blocked_by_propagation() {
     let cfg = Config::cases(32).must_reach_points(<DagPoint as Point>::IDS);
-    controls(cfg, dag_sim_case);
+    check(cfg.clone(), |tape| dag_sim_case(tape, SchedulerPlant::None));
+    let verdict = search(cfg, |tape| match dag_sim_case(tape, SchedulerPlant::SkipBlockedByPropagation) {
+        Err(Broken::Oracle(error @ DagBroken::BlockedCrateExecutedOrMisranked { .. })) => Err(Broken::Oracle(error)),
+        Err(Broken::Harness(why)) => Err(Broken::Harness(why)),
+        _ => Ok(()),
+    });
+    assert!(matches!(&verdict, Verdict::Failed(failure) if failure.failure.origin == Origin::Oracle), "{verdict:?}");
 }
 
 // ---------------------------------------------------------------------------
@@ -685,11 +689,9 @@ impl fmt::Display for PersesBroken {
     }
 }
 
-plants! {
-    enum PersesPlant breaks PersesBroken {
-        None,
-        AllowDifferentFailureFingerprint => PersesBroken::FingerprintDrifted { .. },
-    }
+enum PersesPlant {
+    None,
+    AllowDifferentFailureFingerprint,
 }
 
 /// Deterministic mock oracle modeling both a 2-item compiler bug trigger AND an unrelated
@@ -697,7 +699,6 @@ plants! {
 struct SyntheticBugOracle {
     target_cluster: String,
     drift_cluster: String,
-    alloc: blaze_own::Alloc<'static>,
 }
 
 impl ShrinkOracle for SyntheticBugOracle {
@@ -709,7 +710,7 @@ impl ShrinkOracle for SyntheticBugOracle {
         _active_deps: &[String],
     ) -> OracleVerdict<FailKind> {
         let src = files.get("src/lib.rs").map_or("", String::as_str);
-        if !zir_is_syntactically_valid(src, self.alloc) {
+        if !zir_is_syntactically_valid(src) {
             return OracleVerdict {
                 reproduced: true,
                 cluster_id: Some("l0-syntax-deadbeef".to_owned()),
@@ -803,7 +804,6 @@ fn generate_50_item_noisy_rust(tape: &Tape) -> String {
 }
 
 fn perses_sim_case(tape: &Tape, plant: PersesPlant) -> Result<(), Broken<PersesBroken>> {
-    let alloc = blaze_own::testing::heap().alloc();
     let noisy_source = generate_50_item_noisy_rust(tape);
     let target_cluster = "l2-e0277-11223344".to_owned();
     let drift_cluster = "l1-e0412-99887766".to_owned();
@@ -811,7 +811,7 @@ fn perses_sim_case(tape: &Tape, plant: PersesPlant) -> Result<(), Broken<PersesB
     let mut oracle = SyntheticBugOracle {
         target_cluster: target_cluster.clone(),
         drift_cluster,
-        alloc,
+
     };
     let target = ShrinkTarget::new(target_cluster.clone(), false);
 
@@ -820,14 +820,12 @@ fn perses_sim_case(tape: &Tape, plant: PersesPlant) -> Result<(), Broken<PersesB
             &noisy_source,
             &target,
             &mut oracle,
-            alloc,
         ),
         PersesPlant::AllowDifferentFailureFingerprint => {
             shrink_single_file_with_policy::<_, AllowDifferentFingerprintPolicy>(
                 &noisy_source,
                 &target,
                 &mut oracle,
-                alloc,
             )
         }
     };
@@ -838,10 +836,10 @@ fn perses_sim_case(tape: &Tape, plant: PersesPlant) -> Result<(), Broken<PersesB
             got: report.final_cluster_id,
         }));
     }
-    if !zir_is_syntactically_valid(&report.source, alloc) {
+    if !zir_is_syntactically_valid(&report.source) {
         return Err(Broken::Oracle(PersesBroken::InvalidSyntaxProduced));
     }
-    let items_after = zir_top_level_item_count(&report.source, alloc);
+    let items_after = zir_top_level_item_count(&report.source);
     if items_after > 3 || report.line_reduction_pct() < 90 {
         return Err(Broken::Oracle(PersesBroken::InsufficientShrink {
             original_items: report.original_items,
@@ -866,7 +864,13 @@ fn perses_zir_shrinker_dst() {
 #[test]
 fn the_oracle_catches_allow_different_failure_fingerprint() {
     let cfg = Config::cases(16).must_reach_points(<PersesPoint as Point>::IDS);
-    controls(cfg, perses_sim_case);
+    check(cfg.clone(), |tape| perses_sim_case(tape, PersesPlant::None));
+    let verdict = search(cfg, |tape| match perses_sim_case(tape, PersesPlant::AllowDifferentFailureFingerprint) {
+        Err(Broken::Oracle(error @ PersesBroken::FingerprintDrifted { .. })) => Err(Broken::Oracle(error)),
+        Err(Broken::Harness(why)) => Err(Broken::Harness(why)),
+        _ => Ok(()),
+    });
+    assert!(matches!(&verdict, Verdict::Failed(failure) if failure.failure.origin == Origin::Oracle), "{verdict:?}");
 }
 
 // ---------------------------------------------------------------------------
@@ -875,7 +879,7 @@ fn the_oracle_catches_allow_different_failure_fingerprint() {
 
 struct PerfAnomalyMockOracle {
     budgets: AnomalyBudgets,
-    alloc: blaze_own::Alloc<'static>,
+
 }
 
 impl ShrinkOracle for PerfAnomalyMockOracle {
@@ -887,7 +891,7 @@ impl ShrinkOracle for PerfAnomalyMockOracle {
         _active_deps: &[String],
     ) -> OracleVerdict<FailKind> {
         let src = files.get("src/lib.rs").map_or("", String::as_str);
-        if !zir_is_syntactically_valid(src, self.alloc) {
+        if !zir_is_syntactically_valid(src) {
             return OracleVerdict {
                 reproduced: false,
                 cluster_id: None,
@@ -1086,7 +1090,6 @@ meter        accounted of the process's totals: instr 10 of 10 (100%) · most re
 
     // 3. Verify `ZIR` Perses shrinks a 50-item simulated slow crate down to <= 2 items while
     // preserving the exact `PerfAnomaly` ClusterId!
-    let alloc = blaze_own::testing::heap().alloc();
     let mut slow_src = String::new();
     for i in 0..49usize {
         must_ok(
@@ -1104,13 +1107,13 @@ meter        accounted of the process's totals: instr 10 of 10 (100%) · most re
     };
     let target_cid =
         compute_cluster_id(PassLayer::L2CheckTypeckBorrow, &expected_fk, "perf_anomaly:typeck");
-    let mut oracle = PerfAnomalyMockOracle { budgets, alloc };
+    let mut oracle = PerfAnomalyMockOracle { budgets };
     let target = ShrinkTarget::new(target_cid.clone(), false);
-    let report = shrink_single_file(&slow_src, &target, &mut oracle, alloc);
+    let report = shrink_single_file(&slow_src, &target, &mut oracle);
     assert!(report.reproduced_originally);
     assert_eq!(report.final_cluster_id.as_deref(), Some(target_cid.as_str()));
     assert!(matches!(report.final_fail_kind, FailKind::PerfAnomaly { .. }));
-    assert!(zir_is_syntactically_valid(&report.source, alloc));
+    assert!(zir_is_syntactically_valid(&report.source));
     assert!(report.minimized_items <= 2, "got {} items:\n{}", report.minimized_items, report.source);
     assert!(report.source.contains("exponential_trait_blowup"));
 

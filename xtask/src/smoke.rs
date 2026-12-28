@@ -82,7 +82,7 @@ use std::{
     time::Duration,
 };
 
-use blaze_own::FixedVec;
+use arrayvec::ArrayVec;
 use crate::util::{read_text_lossy};
 use crate::util::json;
 use crate::util::process::run_within;
@@ -231,8 +231,8 @@ enum Verdict {
 }
 
 const MAX_STEPS: usize = PROJECTS.len() * STEPS.len();
-type StepLines = FixedVec<Line, MAX_STEPS>;
-type Failures = FixedVec<String, { MAX_STEPS + 3 }>;
+type StepLines = ArrayVec<Line, MAX_STEPS>;
+type Failures = ArrayVec<String, { MAX_STEPS + 3 }>;
 
 /// A smoke quote: what ran, on which tree and binary, and how each step ended.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -323,18 +323,18 @@ fn parse_quote(text: &str) -> Result<Quote, String> {
                 None | Some(_) => return Err(format!("the quote's `verdict {verdict}` is neither `ok` nor `FAILED <why>`")),
             };
         }
-        steps.push(parse_line(line)?).map_err(|e| format!("the quote exceeds {} steps", e.cap))?;
+        steps.try_push(parse_line(line)?).map_err(|_| format!("the quote exceeds {MAX_STEPS} steps"))?;
     };
     if steps.is_empty() || steps.len() % STEPS.len() != 0 {
         return Err(format!("the quote lists {} steps, not the {} of each project", steps.len(), STEPS.len()));
     }
-    let mut projects = FixedVec::<&str, { PROJECTS.len() }>::new();
+    let mut projects = ArrayVec::<&str, { PROJECTS.len() }>::new();
     for chunk in steps.chunks(STEPS.len()) {
         let project = &chunk.first().ok_or_else(|| "empty project step list".to_owned())?.project;
         if projects.contains(&project.as_str()) {
             return Err(format!("the quote lists project {project} twice"));
         }
-        projects.push(project.as_str()).map_err(|e| format!("the quote exceeds {} projects", e.cap))?;
+        projects.try_push(project.as_str()).map_err(|_| format!("the quote exceeds {} projects", PROJECTS.len()))?;
         if chunk.iter().map(|line| (line.project == *project, line.step)).ne(STEPS.into_iter().map(|step| (true, step))) {
             return Err(format!("the quote's steps of {project} are not {}, in that order", STEPS.map(Step::word).join(", ")));
         }
@@ -507,8 +507,8 @@ impl Outcome {
         };
         let why = why.replace(['\n', '\r'], " ");
         eprintln!("{SCRIPT}: {label} FAILED: {why}");
-        failures.push(format!("{label}: {why}"))
-            .unwrap_or_else(|e| fail(SCRIPT, &format!("recording smoke failure {}: {e}", e.value)));
+        failures.try_push(format!("{label}: {why}"))
+            .unwrap_or_else(|e| fail(SCRIPT, &format!("recording smoke failure {label}: {e}")));
         word
     }
 }
@@ -1584,7 +1584,7 @@ impl Smoke {
                     broken = Some(step);
                 }
             }
-            lines.push(Line { project: project.to_owned(), step, word, tenths: wall.map(tenths) })
+            lines.try_push(Line { project: project.to_owned(), step, word, tenths: wall.map(tenths) })
                 .unwrap_or_else(|e| fail(SCRIPT, &format!("too many smoke steps: {e}")));
         }
         monitoring_lost.is_none().then_some(home)
@@ -1718,7 +1718,7 @@ fn smoke(it: &Run) -> ! {
     let cores = u32::try_from(cores.get()).unwrap_or_else(|e| fail(SCRIPT, &format!("core count: {e}")));
     let run = Smoke { blaze, work: work.clone(), root, home_dir, ambient_toolchain_dir, path };
     let mut lines = StepLines::new();
-    let mut failures = FixedVec::new();
+    let mut failures = ArrayVec::new();
     let mut home = None;
     for project in &it.projects {
         let reusable = run.project(project, &mut lines, &mut failures);
@@ -1808,7 +1808,6 @@ mod tests {
         archive_step_traces, expected, jit_manifest, one_test_passed, parse_quote, seed_pinned_toolchain_shelf,
         source, tenths, tenths_text, verify,
     };
-    use blaze_own::LinearGuard;
     use blaze_toolchain::ToolchainView;
     use std::time::Duration;
 
@@ -1833,7 +1832,7 @@ mod tests {
         let mut lines = StepLines::new();
         for (step, (word, tenths)) in STEPS.into_iter().zip(words.into_iter().zip([312, 4, 11, 3, 9, 1])) {
             let line = Line { project: "hello".to_owned(), step, word, tenths: (word != Word::Skipped).then_some(tenths) };
-            assert!(lines.push(line).is_ok());
+            assert!(lines.try_push(line).is_ok());
         }
         Quote {
             tree: TREE.to_owned(), dirty: None, binary: BINARY.to_owned(),
@@ -1965,7 +1964,7 @@ mod tests {
         let mut quote = all_ok();
         for mut line in all_ok().lines {
             line.project = "six".to_owned();
-            assert!(quote.lines.push(line).is_ok());
+            assert!(quote.lines.try_push(line).is_ok());
         }
         let both = quote.to_string();
         assert_eq!(parse_quote(&both), Ok(quote));
@@ -2097,7 +2096,6 @@ mod tests {
         must_ok(std::fs::create_dir_all(root.join("crates/blaze-toolchain")), "pinned dir");
         must_ok(std::fs::create_dir_all(&src_tc), "src tc dir");
 
-        let alloc = blaze_own::testing::heap().alloc();
         let root_file = "src/lib.rs";
         let pack = toolchain_tree_pack(root_file, b"pub fn f() {}");
         let pack_digest = must_ok(blaze_toolchain::shelf::pack_digest(&pack).ok_or("invalid footer"), "pack digest");
@@ -2114,8 +2112,7 @@ mod tests {
             pack_len: must_ok(u64::try_from(pack.len()), "pack length"),
             pack: pack_digest,
         };
-        let manifest = must_ok(blaze_toolchain::record::write(&[entry], &[], alloc), "write manifest");
-        let manifest = LinearGuard::new(manifest, move |bytes| drop(bytes));
+        let manifest = must_ok(blaze_toolchain::record::write(&[entry], &[]), "write manifest");
         let id = ToolchainView::id_of_bytes(&manifest);
         let id_hex = id.hex().as_str().to_owned();
 

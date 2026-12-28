@@ -385,24 +385,21 @@ impl CrateRung {
         {
             Self::C0 => (
                 "C0",
-                "Tiny no_std leaves",
-                &[WorkspaceTarget { workspace_rel: "", packages: &["edition", "blaze-int"] }],
+                "Tiny no_std leaf",
+                &[WorkspaceTarget { workspace_rel: "", packages: &["edition"] }],
                 "edition",
             ),
             Self::C1 => (
                 "C1",
                 "Sans-IO compiler crates",
-                &[
-                    WorkspaceTarget { workspace_rel: "", packages: &["blaze-ty", "blaze-effects"] },
-                    WorkspaceTarget { workspace_rel: "apps", packages: &["blaze-fmt"] },
-                ],
+                &[WorkspaceTarget { workspace_rel: "", packages: &["blaze-ty", "blaze-effects"] }],
                 "blaze-ty",
             ),
             Self::C2 => (
                 "C2",
-                "Standard library",
-                &[WorkspaceTarget { workspace_rel: "", packages: &["blaze-own"] }],
-                "blaze-own",
+                "Content identity",
+                &[WorkspaceTarget { workspace_rel: "", packages: &["blaze-ids"] }],
+                "blaze-ids",
             ),
             Self::C3 => (
                 "C3",
@@ -412,9 +409,9 @@ impl CrateRung {
             ),
             Self::C4 => (
                 "C4",
-                "Stage-1 closure",
-                &[WorkspaceTarget { workspace_rel: "", packages: &["blaze-bootstrap"] }],
-                "blaze-bootstrap",
+                "Launcher closure",
+                &[WorkspaceTarget { workspace_rel: "", packages: &["blaze-launcher"] }],
+                "blaze-launcher",
             ),
             Self::C5 => (
                 "C5",
@@ -783,7 +780,7 @@ mod tests {
             ("blaze-ty", "[dependencies]\nshared.workspace = true\nexternal = '1'"),
             ("blaze-effects", "[dependencies]\nshared = { path = '../shared' }"),
             (
-                "blaze-fmt",
+                "format-app",
                 "[dependencies]\nalias = { package = 'formatter', path = '../formatter' }",
             ),
             ("formatter", "[dependencies]\nshared.workspace = true"),
@@ -800,26 +797,23 @@ mod tests {
             .map_err(|e| e.to_string())?;
         }
         let graph = DependencyGraph::load(temp.path())?;
-        let spec = CrateRung::C1.spec();
-        let [root, apps] = spec.targets else {
-            return Err("C1 requires two workspaces".to_owned());
+        let spec = super::CrateSpec {
+            targets: &[
+                super::WorkspaceTarget { workspace_rel: "", packages: &["blaze-ty", "blaze-effects"] },
+                super::WorkspaceTarget { workspace_rel: "apps", packages: &["format-app"] },
+            ],
+            ..CrateRung::C1.spec()
         };
-        assert_eq!(root.workspace_rel, "");
-        assert_eq!(root.packages, &["blaze-ty", "blaze-effects"]);
-        assert_eq!(apps.workspace_rel, "apps");
-        assert_eq!(apps.packages, &["blaze-fmt"]);
         assert_eq!(graph.closure_crates(spec)?, 6);
         assert!(graph.closure_crates(CrateRung::C0.spec()).is_err());
         Ok(())
     }
 
     fn assert_lexes(rung: FnRung, path: &str, source: &str) {
-        use blaze_lex::{
-            Cpu, FrontmatterAllowed, LiteralKind as L, TokenKind as T, scan_brackets_checked,
-            tokenize,
-        };
+        use rustc_lexer::{FrontmatterAllowed, LiteralKind as L, TokenKind as T, tokenize};
 
-        for token in tokenize(source, FrontmatterAllowed::No, Cpu::BASELINE) {
+        let mut expected = Vec::new();
+        for token in tokenize(source, FrontmatterAllowed::No) {
             let malformed = matches!(
                 token.kind,
                 T::Unknown
@@ -844,9 +838,17 @@ mod tests {
                     }
             );
             assert!(!malformed, "{rung:?}/{path}: {token:?}");
+            match token.kind {
+                T::OpenParen => expected.push(T::CloseParen),
+                T::OpenBracket => expected.push(T::CloseBracket),
+                T::OpenBrace => expected.push(T::CloseBrace),
+                closing @ (T::CloseParen | T::CloseBracket | T::CloseBrace) => {
+                    assert_eq!(expected.pop(), Some(closing), "{rung:?}/{path}");
+                }
+                _ => {}
+            }
         }
-        let scan = scan_brackets_checked(Cpu::BASELINE, source);
-        assert!(scan.error.is_none() && scan.result.balanced, "{rung:?}/{path}: {scan:?}");
+        assert!(expected.is_empty(), "{rung:?}/{path}: unclosed delimiters {expected:?}");
     }
 
     #[test]

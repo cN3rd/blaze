@@ -14,7 +14,6 @@
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use super::MAX_QUADRATIC_SAMPLES;
-use blaze_own::Int;
 use crate::util::json;
 use serde_json::Value;
 
@@ -42,7 +41,7 @@ fn u128_to_f64(value: u128) -> f64 {
 }
 
 pub(super) fn count_f64(count: usize) -> f64 {
-    u64_to_f64(count.widen_to::<u64>())
+    u64_to_f64(((count) as u64))
 }
 
 /// Sanitizes non-finite floats so JSON serialization (`blaze-json`) and tabular reports never fail.
@@ -74,7 +73,7 @@ impl SplitMix64 {
             return 0;
         }
         // The remainder is below a usize bound even on 32-bit hosts.
-        (self.next_u64() % bound.widen_to::<u64>()).truncate_to::<usize>()
+        (((self.next_u64() % ((bound) as u64))) as usize)
     }
 
     /// Uniform in `(0.0, 1.0)` for deterministic synthetic noise in `selftest`.

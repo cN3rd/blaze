@@ -1431,8 +1431,6 @@ pub(crate) fn run_dag_iteration(
 
     // Optional automated `ZIR`-aware Perses shrinking on the top `shrink_top` blast-radius clusters.
     if args.harness.shrink && !clusters.is_empty() {
-        let heap = blaze_own::Heap::process();
-        let alloc = heap.alloc();
         let count = args.harness.shrink_top.min(clusters.len());
         for cluster in clusters.iter_mut().take(count) {
             let Some(&spec) = spec_map.get(&cluster.smallest_crate) else {
@@ -1454,7 +1452,6 @@ pub(crate) fn run_dag_iteration(
                 logs_dir,
                 child_env,
                 sparse_index,
-                alloc,
             ) {
                 Ok(saved_path) => {
                     let rp = saved_path.display().to_string();
@@ -1745,7 +1742,7 @@ fn shrink_cluster_example(
     logs_dir: &Path,
     child_env: &[(&str, OsString)],
     sparse_index: &SparseIndexCache,
-    alloc: blaze_own::Alloc<'_>,
+
 ) -> Result<PathBuf, String> {
     let shrink_dir = work_root.join(format!("shrink-{}", cluster.cluster_id));
     let mut candidate_args = args.clone();
@@ -1801,7 +1798,7 @@ fn shrink_cluster_example(
         args.harness.require_valid_rust && args.harness.ref_rustc.is_some(),
     );
     let report =
-        perses::shrink_crate(&files, &entry_file, &active_deps, &target, &mut oracle, alloc);
+        perses::shrink_crate(&files, &entry_file, &active_deps, &target, &mut oracle);
     if let Some(error) = oracle.error {
         return Err(error);
     }

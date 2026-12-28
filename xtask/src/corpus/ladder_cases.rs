@@ -64,20 +64,18 @@ fn minimized_repros() -> Result<(), String> {
         }
     }
 
-    let heap = blaze_own::Heap::process();
-    let alloc = heap.alloc();
     let target = ShrinkTarget::new("fixture".to_owned(), true);
     let source = "struct Noise;\nstruct Trigger;\n";
-    let single = shrink_single_file(source, &target, &mut Reference(true), alloc);
+    let single = shrink_single_file(source, &target, &mut Reference(true));
     verify(
         single.reproduced_originally && single.source.contains("struct Trigger;")
-            && zir_is_syntactically_valid(&single.source, alloc)
-            && zir_top_level_item_count(&single.source, alloc) == 1,
+            && zir_is_syntactically_valid(&single.source)
+            && zir_top_level_item_count(&single.source) == 1,
         "standalone shrink keeps only the trigger",
     )?;
     let deps = ["needed".to_owned()];
     let project = shrink_crate(
-        &single.files, &single.entry_file, &deps, &target, &mut Reference(false), alloc,
+        &single.files, &single.entry_file, &deps, &target, &mut Reference(false),
     );
     verify(
         project.reproduced_originally && project.active_deps == deps,

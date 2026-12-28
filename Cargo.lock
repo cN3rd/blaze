@@ -3309,6 +3309,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blake3",
  "blaze-core",
  "blaze-json-check",
@@ -3320,6 +3321,7 @@ dependencies = [
  "blaze-zir",
  "clap",
  "const-hex",
+ "fnv",
  "glob",
  "regex",
  "rustc_lexer",

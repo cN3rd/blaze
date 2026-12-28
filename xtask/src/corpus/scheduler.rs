@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use blaze_fnv::fnv1a_64;
+use std::hash::Hasher as _;
 
 use super::{
     CrateSpec, SemVer, SparseIndexCache,
@@ -583,7 +583,9 @@ pub(crate) fn root_cluster_id(
     };
     let input = format!("{}|{}|{}|{}", key.layer.as_str(), key.error_code_or_panic,
         key.compiler_site_or_op, key.root_failing_crate);
-    let digest = fnv1a_64(input.as_bytes());
+    let mut hasher = fnv::FnvHasher::default();
+    hasher.write(input.as_bytes());
+    let digest = hasher.finish();
     let tag = sanitize_tag(&key.error_code_or_panic);
     let tier = key.layer.as_str().split(':').next().unwrap_or("unknown").to_ascii_lowercase();
     format!("{tier}-{tag}-{digest:016x}")

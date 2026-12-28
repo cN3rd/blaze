@@ -5,7 +5,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use blaze_own::Alloc;
 use blaze_surface::ItemDetail;
 use blaze_zir::{Bodies, Edition, Extensions, SyntaxKind, word_kind};
 
@@ -152,14 +151,13 @@ pub(crate) fn parse_top_level_items(
     file_rel: &str,
     source: &str,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
 ) -> Vec<ParsedItem> {
     let Ok(zir) = blaze_zir::outline_with_extensions(
         source,
         Edition::CURRENT,
         Bodies::Skipped,
         extensions,
-        alloc,
     ) else {
         return Vec::new();
     };
@@ -462,11 +460,11 @@ impl CrateSliceIndex {
     pub(crate) fn build(
         files: &BTreeMap<String, String>,
         extensions: Extensions,
-        alloc: Alloc<'_>,
+
     ) -> Self {
         let mut idx = Self::default();
         for (rel, src) in files {
-            let parsed = parse_top_level_items(rel, src, extensions, alloc);
+            let parsed = parse_top_level_items(rel, src, extensions);
             for item in parsed {
                 let item_idx = idx.items.len();
                 if item.is_std_use {
@@ -496,11 +494,11 @@ pub(crate) fn extract_1hop_candidate_sources(
     source: &str,
     target_hint: Option<&str>,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
 ) -> Vec<(String, String)> {
     let mut files = BTreeMap::new();
     files.insert("src/lib.rs".to_owned(), source.to_owned());
-    let index = CrateSliceIndex::build(&files, extensions, alloc);
+    let index = CrateSliceIndex::build(&files, extensions);
     let total_items = index.items.len();
     if total_items < 4 {
         return Vec::new();
@@ -508,7 +506,7 @@ pub(crate) fn extract_1hop_candidate_sources(
 
     // Preserve crate-level inner attributes (`#![feature(...)]`, `#![no_std]`, `#![no_main]`,
     // `#![blaze::edition = "..."]`) so Pass 0 never drops required crate headers.
-    let file_attr_header = extract_file_attrs_header(source, extensions, alloc);
+    let file_attr_header = extract_file_attrs_header(source, extensions);
 
     let mut root_indices: Vec<usize> = Vec::new();
     if let Some(hint) = target_hint {
@@ -595,13 +593,12 @@ pub(crate) fn extract_1hop_candidate_sources(
     out
 }
 
-fn extract_file_attrs_header(source: &str, extensions: Extensions, alloc: Alloc<'_>) -> String {
+fn extract_file_attrs_header(source: &str, extensions: Extensions) -> String {
     let Ok(zir) = blaze_zir::outline_with_extensions(
         source,
         Edition::CURRENT,
         Bodies::Skipped,
         extensions,
-        alloc,
     ) else {
         return String::new();
     };
@@ -630,9 +627,9 @@ pub(crate) fn match_arm_spans(
     body_start: usize,
     body_end: usize,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
 ) -> Vec<(usize, usize)> {
-    let tokens = tokenize_with_zir(source, extensions, alloc);
+    let tokens = tokenize_with_zir(source, extensions);
     let body_toks = tokens_in_range(&tokens, body_start, body_end);
     let mut arms = Vec::new();
     let mut i = 0usize;
@@ -736,9 +733,9 @@ pub(crate) fn rhs_expr_spans(
     body_start: usize,
     body_end: usize,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
 ) -> Vec<(usize, usize)> {
-    let tokens = tokenize_with_zir(source, extensions, alloc);
+    let tokens = tokenize_with_zir(source, extensions);
     let body_toks = tokens_in_range(&tokens, body_start, body_end);
     let mut spans = Vec::new();
     let mut i = 0usize;
@@ -800,9 +797,9 @@ pub(crate) fn struct_field_spans(
     body_start: usize,
     body_end: usize,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
 ) -> Vec<(usize, usize)> {
-    let tokens = tokenize_with_zir(source, extensions, alloc);
+    let tokens = tokenize_with_zir(source, extensions);
     let item_toks = tokens_in_range(&tokens, body_start, body_end);
 
     let Some(open_idx) = item_toks.iter().position(|t| t.kind == SyntaxKind::L_CURLY) else {
@@ -856,9 +853,9 @@ pub(crate) fn generic_param_spans(
     sig_start: usize,
     sig_end: usize,
     extensions: Extensions,
-    alloc: Alloc<'_>,
+
 ) -> Option<((usize, usize), Vec<(usize, usize)>)> {
-    let tokens = tokenize_with_zir(source, extensions, alloc);
+    let tokens = tokenize_with_zir(source, extensions);
     let sig_toks = tokens_in_range(&tokens, sig_start, sig_end);
 
     // Advance past outer attributes (`#[...]`) and visibility (`pub(crate)`) to the item keyword.
@@ -934,13 +931,12 @@ pub(crate) fn generic_param_spans(
     Some(((start_byte, end_byte), params))
 }
 
-fn tokenize_with_zir(source: &str, extensions: Extensions, alloc: Alloc<'_>) -> Vec<ZirToken> {
+fn tokenize_with_zir(source: &str, extensions: Extensions) -> Vec<ZirToken> {
     let Ok(zir) = blaze_zir::outline_with_extensions(
         source,
         Edition::CURRENT,
         Bodies::Skipped,
         extensions,
-        alloc,
     ) else {
         return Vec::new();
     };

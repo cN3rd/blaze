@@ -766,9 +766,12 @@ fn table(rustc: &Rustc, commit: &str) -> String {
     format!("{head}//! digest {:016x}\n{rest}", fnv(&format!("{commit}\n{rest}")))
 }
 
-/// The digest of the file's own text: 64-bit FNV-1a of its bytes (blaze-hash's).
+/// The digest of the file's own text: 64-bit FNV-1a of its bytes.
 fn fnv(text: &str) -> u64 {
-    blaze_fnv::fnv1a_64(text.as_bytes())
+    use std::hash::Hasher as _;
+    let mut hasher = fnv::FnvHasher::default();
+    hasher.write(text.as_bytes());
+    hasher.finish()
 }
 
 /// toolchain/UPSTREAM's `commit` line.

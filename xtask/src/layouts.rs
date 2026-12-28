@@ -46,7 +46,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
+use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use crate::util::read_text;
 
 use crate::util::checkout;
@@ -123,7 +123,7 @@ type Lexeme<'a> = (TokenKind, &'a str, &'a str);
 
 fn tokens(text: &str) -> impl Iterator<Item = Lexeme<'_>> {
     let mut rest = text;
-    tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE).map(move |token| {
+    tokenize(text, FrontmatterAllowed::No).map(move |token| {
         let len = usize::try_from(token.len).unwrap_or_else(|e| fail(SCRIPT, &format!("invalid token length: {e}")));
         let Some((piece, tail)) = rest.split_at_checked(len) else { fail(SCRIPT, "invalid lexer boundary") };
         rest = tail;

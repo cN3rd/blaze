@@ -49,7 +49,7 @@ use std::{
     path::Path,
 };
 
-use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
+use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use blaze_lint::{
     Findings, RootMarks, Rule, RuleSet, Scope, Scratch, TestBits, Unit, Variants, kind_of, lint, lint_in_with,
     scan::{
@@ -57,7 +57,6 @@ use blaze_lint::{
         magic,
     },
 };
-use blaze_own::Alloc;
 use crate::util::{universal_newlines, read_text};
 use tempfile::TempDir;
 use crate::util::finding::{self, Finding};
@@ -408,14 +407,14 @@ impl<'a> LineCursor<'a> {
 }
 
 /// One rule's findings in one file's text, as `(line, kind, detail)`.
-fn sites_rich(rule: Rule, text: &str, read_marks: bool, alloc: Alloc<'_>) -> Vec<(usize, &'static str, String)> {
+fn sites_rich(rule: Rule, text: &str, read_marks: bool) -> Vec<(usize, &'static str, String)> {
     let mut cursor = LineCursor::new(text);
     let rules = RuleSet::only(&[rule]);
-    let mut out = Findings::new_in(alloc);
+    let mut out = Findings::new();
     let base_scope = Scope::file(TestBits::NONE, false, false);
     let scope = if read_marks { RootMarks::read(text).scope(base_scope) } else { base_scope };
     let unit = Unit { text, holes: &[], scope };
-    if let Err(error) = lint(&rules, &unit, alloc, &mut out) {
+    if let Err(error) = lint(&rules, &unit, &mut out) {
         fail(SCRIPT, &format!("blaze-lint refused a file: {error:?}"));
     }
     out.list
@@ -429,8 +428,8 @@ fn sites_rich(rule: Rule, text: &str, read_marks: bool, alloc: Alloc<'_>) -> Vec
         .collect()
 }
 
-fn sites(rule: Rule, text: &str, read_marks: bool, alloc: Alloc<'_>) -> Vec<(usize, String)> {
-    sites_rich(rule, text, read_marks, alloc)
+fn sites(rule: Rule, text: &str, read_marks: bool) -> Vec<(usize, String)> {
+    sites_rich(rule, text, read_marks)
         .into_iter()
         .map(|(line, _, detail)| (line, detail))
         .collect()
@@ -471,7 +470,7 @@ fn held_file(parts: &[String], engine: bool, compilers: &[&str]) -> bool {
     false
 }
 
-fn every_file(rule: Rule, read_marks: bool, root: &Path, only_bstd: bool, alloc: Alloc<'_>) -> Counts<String> {
+fn every_file(rule: Rule, read_marks: bool, root: &Path, only_bstd: bool) -> Counts<String> {
     let members = Workspaces::load(SCRIPT, root);
     let mut manifests = BTreeMap::new();
     let mut pkg_cache = BTreeMap::new();
@@ -492,7 +491,7 @@ fn every_file(rule: Rule, read_marks: bool, root: &Path, only_bstd: bool, alloc:
         let Some(text) = read_text(&full) else {
             fail(SCRIPT, &format!("{} could not be read", full.display()))
         };
-        let found = sites(rule, &text, read_marks, alloc);
+        let found = sites(rule, &text, read_marks);
         if found.is_empty() {
             continue;
         }
@@ -504,9 +503,9 @@ fn every_file(rule: Rule, read_marks: bool, root: &Path, only_bstd: bool, alloc:
     counts
 }
 
-fn count(spec: &LintSpec, root: &Path, tests: &Tests, alloc: Alloc<'_>) -> Counts<String> {
+fn count(spec: &LintSpec, root: &Path, tests: &Tests) -> Counts<String> {
     let mut counts = match spec.held {
-        Held::MembersNonTest => ratchet::walk(SCRIPT, root, tests, |text| sites(spec.rule, text, spec.read_marks, alloc)),
+        Held::MembersNonTest => ratchet::walk(SCRIPT, root, tests, |text| sites(spec.rule, text, spec.read_marks)),
         Held::AllDirsNonTest => ratchet::walk_with(
             SCRIPT,
             root,
@@ -514,7 +513,7 @@ fn count(spec: &LintSpec, root: &Path, tests: &Tests, alloc: Alloc<'_>) -> Count
             tests,
             |_| false,
             |file, emit| {
-                for (line, what) in sites(spec.rule, file.text, spec.read_marks, alloc) {
+                for (line, what) in sites(spec.rule, file.text, spec.read_marks) {
                     emit(line, what);
                 }
             },
@@ -528,14 +527,14 @@ fn count(spec: &LintSpec, root: &Path, tests: &Tests, alloc: Alloc<'_>) -> Count
                 tests,
                 |file| !held_file(file.parts, engine, COMPILER),
                 |file, emit| {
-                    for (line, what) in sites(spec.rule, file.text, spec.read_marks, alloc) {
+                    for (line, what) in sites(spec.rule, file.text, spec.read_marks) {
                         emit(line, what);
                     }
                 },
             )
         }
-        Held::Everywhere => every_file(spec.rule, spec.read_marks, root, false, alloc),
-        Held::OnBstd => every_file(spec.rule, spec.read_marks, root, true, alloc),
+        Held::Everywhere => every_file(spec.rule, spec.read_marks, root, false),
+        Held::OnBstd => every_file(spec.rule, spec.read_marks, root, true),
     };
     if matches!(spec.held, Held::Compiler | Held::CompilerAndEngine) {
         let engine = matches!(spec.held, Held::CompilerAndEngine);
@@ -615,7 +614,7 @@ fn clones_problems(
 
 // ---- findings documents -----------------------------------------------------
 
-fn emit_findings(suite: &str, root: &Path, tests: &Tests, alloc: Alloc<'_>) {
+fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
     let (source, spec_idx, kinds): (&str, usize, Vec<finding::Kind>) = match suite {
         "discarded" => (
             SCRIPT,
@@ -734,7 +733,7 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests, alloc: Alloc<'_>) {
     };
     let spec = SPECS.get(spec_idx).unwrap_or_else(|| fail(SCRIPT, "invalid findings suite index"));
     let default_kind = kinds.first().unwrap_or_else(|| fail(SCRIPT, "empty findings kind list")).name;
-    let raw_counts = count(spec, root, tests, alloc);
+    let raw_counts = count(spec, root, tests);
     let fixed_kind = match suite {
         "recursion" => Some("direct"),
         "path-by-spelling" => Some("path-by-spelling"),
@@ -818,9 +817,9 @@ fn is_fmt_bridge(parts: &[String]) -> bool {
     }
 }
 
-fn fmt_sites(text: &str, alloc: Alloc<'_>) -> Vec<(usize, CoreFmtKind)> {
+fn fmt_sites(text: &str) -> Vec<(usize, CoreFmtKind)> {
     let mut cursor = LineCursor::new(text);
-    let mut out: Vec<(usize, CoreFmtKind)> = core_fmt::scan(text, alloc)
+    let mut out: Vec<(usize, CoreFmtKind)> = core_fmt::scan(text)
         .iter()
         .map(|h| (cursor.line_of(h.byte), h.kind))
         .collect();
@@ -1102,7 +1101,7 @@ fn registry_tokens(source: &str) -> Result<Vec<&str>, String> {
     u32::try_from(source.len()).map_err(|_| "registry exceeds lexer byte range")?;
     let mut rest = source;
     let mut tokens = Vec::new();
-    for token in tokenize(source, FrontmatterAllowed::No, Cpu::BASELINE) {
+    for token in tokenize(source, FrontmatterAllowed::No) {
         let len = usize::try_from(token.len).map_err(|e| e.to_string())?;
         let (piece, tail) = rest.split_at_checked(len).ok_or("invalid registry token boundary")?;
         rest = tail;
@@ -1746,11 +1745,9 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
             let slots_ref = &slots_mutex;
             let place_ref = place;
             let handle = std::thread::Builder::new().spawn_scoped(scope, move || {
-                let heap = blaze_own::Heap::process();
-                let alloc = heap.alloc();
-                let mut scratch = Scratch::new_in(alloc);
-                let mut out = Findings::new_in(alloc);
-                let empty_variants = Variants::new_in(alloc);
+                let mut scratch = Scratch::new();
+                let mut out = Findings::new();
+                let empty_variants = Variants::new();
                 let mut local: Vec<(usize, FileScanResult)> = Vec::new();
                 loop {
                     let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1857,7 +1854,7 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
                     }
 
                     if plan.want_fmt && !is_test_file && !is_fmt_bridge(parts) {
-                        for (line, kind) in fmt_sites(&text, alloc) {
+                        for (line, kind) in fmt_sites(&text) {
                             if file_tests.as_ref().is_some_and(|ft| ft.test.get(line - 1).copied().unwrap_or(false))
                             {
                                 continue;
@@ -1867,7 +1864,7 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
                     }
 
                     if need_magic {
-                        let scanned = magic::scan(&text, alloc);
+                        let scanned = magic::scan(&text);
                         if !scanned.hits.is_empty() {
                             for &hit in scanned.hits.iter() {
                                 let line = cursor.line_of(hit.byte);
@@ -2203,13 +2200,13 @@ fn check_magic_found(found: &BTreeMap<Vec<u8>, Vec<(String, usize)>>) -> Vec<Str
 
 // ---- driver --------------------------------------------------------------------------------
 
-fn main_with(tests: &Tests, it: &Args, alloc: Alloc<'_>) {
+fn main_with(tests: &Tests, it: &Args) {
     let (root, base) = checkout::resolve(SCRIPT, &it.root, it.base.as_deref());
     if !root.join("crates").is_dir() {
         fail(SCRIPT, &format!("{} has no crates/ directory", root.display()));
     }
     if it.command == "findings" {
-        emit_findings(&it.suite, &root, tests, alloc);
+        emit_findings(&it.suite, &root, tests);
         return;
     }
     let write = it.command == "write";
@@ -2280,13 +2277,13 @@ fn t() { let m = fs.stat(p).ok(); }
 
 const DISCARDED_FIXTURE_LINES: [usize; 4] = [1, 4, 6, 8];
 
-fn selftest(tests: &Tests, alloc: Alloc<'_>) {
+fn selftest(tests: &Tests) {
     // 1. DiscardedError + AT_ZERO ratchet enforcement.
     let [disc, spelling_spec, ..] = &SPECS;
-    let lines: Vec<usize> = sites(Rule::DiscardedError, DISCARDED_FIXTURE, false, alloc).into_iter().map(|it| it.0).collect();
+    let lines: Vec<usize> = sites(Rule::DiscardedError, DISCARDED_FIXTURE, false).into_iter().map(|it| it.0).collect();
     expect(lines == DISCARDED_FIXTURE_LINES, &format!("discarded fixture sites: {lines:?}, wanted {DISCARDED_FIXTURE_LINES:?}"));
     expect(
-        !sites(Rule::DiscardedError, &DISCARDED_FIXTURE.replace("p).ok();", "p)?;"), false, alloc).iter().any(|it| it.0 == 1),
+        !sites(Rule::DiscardedError, &DISCARDED_FIXTURE.replace("p).ok();", "p)?;"), false).iter().any(|it| it.0 == 1),
         "`?` in place of `.ok()` is no site",
     );
 
@@ -2303,7 +2300,7 @@ fn selftest(tests: &Tests, alloc: Alloc<'_>) {
     put("crates/a/tests/it.rs", "fn r() { let _ = g(); }\n");
     put("crates/blaze-cas/Cargo.toml", "[package]\nname = \"blaze-cas\"\n");
     put("crates/blaze-cas/src/lib.rs", "fn s() { let t = clock.now().ok(); }\n");
-    let counts = count(disc, tmp.path(), tests, alloc);
+    let counts = count(disc, tmp.path(), tests);
     let single = scan_tree(tmp.path(), tests, ScanPlan::for_suite("all"), COMPILER);
     expect(single.specs.first() == Some(&counts), "single-pass scan_tree matches legacy single-suite count for discarded");
     let at = |krate: &str| counts.get(krate).map(|it| it.iter().map(|h| h.line).collect::<Vec<usize>>()).unwrap_or_default();
@@ -2322,8 +2319,8 @@ fn selftest(tests: &Tests, alloc: Alloc<'_>) {
 
     // 2. Spelling/identity rules + file marks + held_file nesting.
     let spelled = "fn a(name: &str) -> bool { name == \"format_args\" }\n";
-    expect(sites(Rule::PathBySpelling, spelled, true, alloc).len() == 1, "path-by-spelling fires");
-    expect(sites(Rule::PathBySpelling, &format!("#![blaze::spelling_table = \"names\"]\n{spelled}"), true, alloc).is_empty(), "spelling_table mark silences");
+    expect(sites(Rule::PathBySpelling, spelled, true).len() == 1, "path-by-spelling fires");
+    expect(sites(Rule::PathBySpelling, &format!("#![blaze::spelling_table = \"names\"]\n{spelled}"), true).is_empty(), "spelling_table mark silences");
     put("crates/a/src/lib.rs", spelled);
     put(spelling_spec.policy.list, "a\t1\n");
     for (suite, index) in [("path-by-spelling", 1), ("host-target-fact", 2), ("capability-shadowed", 3)] {
@@ -2336,28 +2333,28 @@ fn selftest(tests: &Tests, alloc: Alloc<'_>) {
     expect(archived.specs.get(1).and_then(|rows| rows.get("a")).map(Vec::len) == Some(1), "retired compiler counted at base");
     expect(current.specs.get(1).is_some_and(|rows| !rows.contains_key("a")), "archived membership does not affect the current scan");
     let host = "fn b() -> bool { cfg!(target_os = \"macos\") }\n";
-    expect(sites(Rule::HostTargetFact, host, true, alloc).len() == 1, "host-target-fact fires");
-    expect(sites(Rule::HostTargetFact, &format!("#![blaze::host_glue]\n{host}"), true, alloc).is_empty(), "host_glue silences");
-    expect(sites(Rule::CapabilityShadowed, "fn c(a: Alloc<'_>, ops: &[(u8, u8)]) { for &(a, b) in ops {} }\n", true, alloc).len() == 1, "capability-shadowed fires");
-    expect(sites(Rule::CoreAssertEq, "#[test]\nfn d() { assert_eq!(1, 1); bstd::test::assert_eq!(1, 1); }\n", true, alloc).len() == 1, "core-assert-eq fires");
+    expect(sites(Rule::HostTargetFact, host, true).len() == 1, "host-target-fact fires");
+    expect(sites(Rule::HostTargetFact, &format!("#![blaze::host_glue]\n{host}"), true).is_empty(), "host_glue silences");
+    expect(sites(Rule::CapabilityShadowed, "fn c(a: Alloc<'_>, ops: &[(u8, u8)]) { for &(a, b) in ops {} }\n", true).len() == 1, "capability-shadowed fires");
+    expect(sites(Rule::CoreAssertEq, "#[test]\nfn d() { assert_eq!(1, 1); bstd::test::assert_eq!(1, 1); }\n", true).len() == 1, "core-assert-eq fires");
     expect(held_file(&["crates".into(), "blaze-cli".into(), "src".into(), "engine_export.rs".into()], true, COMPILER), "engine module held");
     expect(!held_file(&["crates".into(), "blaze-cli".into(), "src".into(), "main.rs".into()], true, COMPILER), "main.rs not held");
 
     // 3. Casts, Clones, Stops, Recursion via blaze-lint.
     let casts = format!("use a::b as {};\nfn f(x: u64) -> {ty} {{ x as {ty} }}\n", "u8", ty = "u32");
-    expect(sites(Rule::Casts, &casts, false, alloc).len() == 1, "Rule::Casts fires on narrowing, skips use");
-    expect(sites(Rule::Clones, "fn f(x: &S) -> S { x.clone() }\n", false, alloc).len() == 1, "Rule::Clones fires on .clone()");
+    expect(sites(Rule::Casts, &casts, false).len() == 1, "Rule::Casts fires on narrowing, skips use");
+    expect(sites(Rule::Clones, "fn f(x: &S) -> S { x.clone() }\n", false).len() == 1, "Rule::Clones fires on .clone()");
     let stops = concat!("fn f(v: &[u8], i: usize) -> u8 { v[i] + Some(1).unwrap", "() }\n");
-    expect(sites(Rule::Stops, stops, false, alloc).len() == 2, "Rule::Stops fires on index + unwrap");
-    expect(sites(Rule::Recursion, "fn fact(n: u32) -> u32 { if n == 0 { 1 } else { fact(n - 1) } }\n", false, alloc).len() == 1, "Rule::Recursion fires on direct recursion");
+    expect(sites(Rule::Stops, stops, false).len() == 2, "Rule::Stops fires on index + unwrap");
+    expect(sites(Rule::Recursion, "fn fact(n: u32) -> u32 { if n == 0 { 1 } else { fact(n - 1) } }\n", false).len() == 1, "Rule::Recursion fires on direct recursion");
     expect(
-        sites(Rule::Recursion, "// recursion: calls another impl\nfn fact(n: u32) -> u32 { fact(n - 1) }\n", false, alloc).is_empty(),
+        sites(Rule::Recursion, "// recursion: calls another impl\nfn fact(n: u32) -> u32 { fact(n - 1) }\n", false).is_empty(),
         "Rule::Recursion honors mark",
     );
 
     // 4. Fmt 5-column scanner & bridge exemption.
     let fmt_src = "use core::fmt;\n#[derive(Debug)]\nstruct A;\nimpl fmt::Display for A { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, \"a\") } }\n";
-    let fhits = fmt_sites(fmt_src, alloc);
+    let fhits = fmt_sites(fmt_src);
     expect(
         fhits.iter().any(|(_, k)| *k == CoreFmtKind::Display)
             && fhits.iter().any(|(_, k)| *k == CoreFmtKind::DebugDerive)
@@ -2572,13 +2569,12 @@ fn selftest(tests: &Tests, alloc: Alloc<'_>) {
 
 pub(crate) fn run_cli(args: &[String]) {
     let tests = Tests::new(SCRIPT);
-    let heap = blaze_own::Heap::process();
     match args {
-        [one] if one == "selftest" => selftest(&tests, heap.alloc()),
+        [one] if one == "selftest" => selftest(&tests),
         [one] => {
             let parsed: Args = crate::util::json_input(one, SCRIPT);
             parsed.validate();
-            main_with(&tests, &parsed, heap.alloc());
+            main_with(&tests, &parsed);
         },
         _ => {
             eprintln!("usage: {SCRIPT} '<json>' | selftest\n\n{DOC}");
@@ -2598,6 +2594,6 @@ mod tests {
 
     #[test]
     fn the_selftest_holds() {
-        selftest(&Tests::new(SCRIPT), blaze_own::testing::heap().alloc());
+        selftest(&Tests::new(SCRIPT));
     }
 }
