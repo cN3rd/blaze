@@ -519,15 +519,15 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
             }
         };
         let mut details: HashMap<(usize, u32), ItemDetail, foldhash::fast::FixedState> =
-            HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            HashMap::with_hasher(foldhash::fast::FixedState::default());
         details.extend(recs.iter().map(|r| (r.id, r.detail)));
         // An item inside an impl or a trait is associated: no impl selection here.
         let associated = |r: &Rec| {
             r.parent.and_then(|p| details.get(&p)).is_some_and(|d| matches!(d, ItemDetail::Impl | ItemDetail::Trait))
         };
         let mut w = World::new();
-        let mut declared: HashMap<(usize, u32), Result<ItemKey, Skip>, foldhash::fast::FixedState> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut discs: HashMap<((usize, u32), Range), ItemKey, foldhash::fast::FixedState> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut declared: HashMap<(usize, u32), Result<ItemKey, Skip>, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut discs: HashMap<((usize, u32), Range), ItemKey, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
         // Types first, then values and fns, which name them.
         for pass in 0..2 {
             for r in recs.iter().filter(|r| r.what == What::Signature) {
@@ -567,7 +567,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
         }
         // The sites, each with its key or its verdict already.
         let mut todo = Vec::new();
-        let mut attached = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut attached = HashSet::with_hasher(foldhash::fast::FixedState::default());
         for r in recs {
             if r.what == What::Body && matches!(r.detail, ItemDetail::Fn { .. }) && r.unhandled.is_none() {
                 if let (Some(Ok(key)), Some(body)) = (declared.get(&r.id), &r.lowered) {
@@ -680,7 +680,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
             todo.push((kind, key, at));
         }
         let mut failed: HashMap<ItemKey, Skip, foldhash::fast::FixedState> =
-            HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            HashMap::with_hasher(foldhash::fast::FixedState::default());
         failed.extend(w.try_build());
         todo.reverse();
         while let Some((kind, key, at)) = todo.pop() {

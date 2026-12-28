@@ -274,7 +274,7 @@ fn lowered(written: Option<Region>, opaque_out: Option<Region>, touch: bool) -> 
     let st = b.semi(call);
     let root = b.block(&[st], None);
     let view = b.view(w.owner, root);
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let mut c: Checked<'static> = match blaze_typeck::check(&view, &fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),

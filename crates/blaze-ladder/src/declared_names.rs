@@ -55,7 +55,7 @@ pub(crate) struct DeclaredNames {
 }
 
 impl<'a> DeclaredNames {
-    pub(crate) fn new_in(_alloc: std::alloc::Global) -> DeclaredNames {
+    pub(crate) fn new() -> DeclaredNames {
         DeclaredNames { rows: Vec::new(), text: Vec::new(), sorted: true }
     }
 

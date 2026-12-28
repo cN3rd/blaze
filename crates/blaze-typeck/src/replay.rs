@@ -277,7 +277,7 @@ mod tests {
     }
 
     fn checked(w: &ToyWorld) -> Checked<'static> {
-        let mut ty = InferCtx::new_in();
+        let mut ty = InferCtx::new();
         match check(&body(w), w, &mut ty, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("a full world was missing {:?}", n.questions),

@@ -93,7 +93,8 @@ pub(crate) struct WalkFailureCollector {
 }
 
 impl WalkFailureCollector {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+        let alloc = std::alloc::Global;
         Self {
             total_failures: CachePadded::new(AtomicUsize::new(0)),
             overflow_dropped: CachePadded::new(AtomicUsize::new(0)),
@@ -331,7 +332,7 @@ mod tests {
         };
 
         // 1. KeepGoing sweeps ALL 6 items, catching all 4 failures (3 panics + 1 error) into 3 unique signatures.
-        let keep_collector = WalkFailureCollector::new_in(shared);
+        let keep_collector = WalkFailureCollector::new();
         let keep_attempted = run_sweep_with_policy(
             &items,
             FailurePolicy::KeepGoing,
@@ -357,7 +358,7 @@ mod tests {
         assert!(report.contains("crate_c::err_unsupported"), "{report}");
 
         // 2. FailFast stops immediately after item #2 (attempted == 2, recorded == 1).
-        let ff_collector = WalkFailureCollector::new_in(shared);
+        let ff_collector = WalkFailureCollector::new();
         let ff_attempted = run_sweep_with_policy(
             &items,
             FailurePolicy::FailFast,

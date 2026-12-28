@@ -1276,7 +1276,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let statics = made_statics(records, static_keys, self.left_out.as_deref_mut(), &mut self.left)?;
         let views = core::iter::once(records.store.tys.view()).chain(bodies.map(|c| c.types.view()));
         let asked = dyn_principals(views);
-        let mut objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global);
+        let mut objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
         object_tables(records, asked, &mut objects, self.left_out.as_deref_mut())?;
         Ok(ProgramAssets { values, statics, objects })
     }
@@ -1368,7 +1368,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let mut entry = if self.tests { None } else { main.first().map(|_| 0) };
         let g = Global;
         let mut fns = Vec::with_capacity(main.len() + bodies.len() + bodiless.len());
-        let mut by_key = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g);
+        let mut by_key = HashMap::with_hasher(foldhash::fast::FixedState::default());
         let all = main.into_iter().chain(bodies.into_iter());
         let mut inline_for_specs = Vec::with_capacity(spec_lowered.len());
         let bodied = all.map(|(body, checked, path)| (body.owner, Some((body, checked)), Ok(path), false, None));
@@ -1623,7 +1623,7 @@ impl<'n> Front2Program<'n> {
             bodiless: Vec::new(),
             ctors: Vec::new(),
             declared: Vec::new(),
-            left: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g),
+            left: HashMap::with_hasher(foldhash::fast::FixedState::default()),
         };
         state.resolve_start_roots(names, starts, &mut store, &mut front.keys)?;
         let mut buckets = None;

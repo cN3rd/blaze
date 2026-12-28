@@ -1963,7 +1963,7 @@ impl Manifest {
             }
             let mut manifest = Manifest { generation, segments: Vec::with_capacity(s), ..Manifest::default() };
             let mut local: Map<u64, (), BuildKeyHasher> =
-                Map::with_capacity_and_hasher_in(if r > 0 { s } else { 0 }, BuildKeyHasher::default(), Global);
+                Map::with_capacity_and_hasher(if r > 0 { s } else { 0 }, BuildKeyHasher::default());
             for i in 0..s {
                 let at = MANIFEST_HEADER + SEGMENT_ROW * i;
                 let fields = RowFields::read(bytes, at);
@@ -1995,7 +1995,7 @@ impl Manifest {
             }
             let mut leases = Vec::with_capacity(l);
             let mut lease_holders: Map<u64, (), BuildKeyHasher> =
-                Map::with_capacity_and_hasher_in(if l > 1 { l } else { 0 }, BuildKeyHasher::default(), Global);
+                Map::with_capacity_and_hasher(if l > 1 { l } else { 0 }, BuildKeyHasher::default());
             for i in 0..l {
                 let at = rows + LEASE_ROW * i;
                 if u32_at(bytes, at + 44) != 0 {

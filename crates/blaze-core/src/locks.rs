@@ -45,7 +45,7 @@ impl Drop for Locks {
 impl Locks {
     pub(crate) fn new() -> Locks {
         // alloc: none until the first lock; then a few entries, for the driver's life.
-        Locks { held: Map::with_hasher_in(FixedState::default(), Global) }
+        Locks { held: Map::with_hasher(FixedState::default()) }
     }
 
     /// The lock of `file` under `root` taken in `mode` without waiting, kept under `tag`:

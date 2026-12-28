@@ -842,12 +842,12 @@ impl From<NamesInError> for RunNamesError {
 
 /// A store's refusal, boxed (`RunNamesError::Store`).
 fn stored(error: CliError) -> RunNamesError {
-    RunNamesError::Store(std::boxed::Box::new_in(error, Global))
+    RunNamesError::Store(std::boxed::Box::new(error))
 }
 
 /// Crate `crate_name`'s record not read, boxed (`RunNamesError::Records`).
 fn unread(crate_name: &'static str, error: ReadError) -> RunNamesError {
-    RunNamesError::Records { crate_name, error: std::boxed::Box::new_in(error, Global) }
+    RunNamesError::Records { crate_name, error: std::boxed::Box::new(error) }
 }
 
 /// Which member crate of the list is the program's.
@@ -1900,7 +1900,7 @@ pub(crate) fn read_crates<'n, 'm: 'n>(
     let mut crates = Vec::with_capacity(program.crates.len());
     for (at, input) in program.crates.iter() {
         let crate_name = CrateGraph::name(list, *at);
-        let records: CrateRecords<'m> = read.records(store, input, list.key(*at), std::alloc::Global).map_err(|error| RunNamesError::Records { crate_name, error: std::boxed::Box::new_in(error, Global) })?;
+        let records: CrateRecords<'m> = read.records(store, input, list.key(*at), std::alloc::Global).map_err(|error| RunNamesError::Records { crate_name, error: std::boxed::Box::new(error) })?;
         crates.push(Crate { records, name: crate_name, package: list.shown_from(*at), world_at: *at });
     }
     let (packs, corrected) = env.locks.keep_run_trees(

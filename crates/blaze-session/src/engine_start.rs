@@ -2423,7 +2423,7 @@ fn run_program_with(
     };
     let panic = blaze_ladder::panic_strategy::of_profile(profile_panic);
     let producer = standing.producers.get::<blaze_ids::producer::CodeBuilder>();
-    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), std::alloc::Global));
+    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new(crate::own_process::OwnError::Parent(why)));
     let isa = crate::run_parent::isa().map_err(parent)?;
     let builder = crate::run_parent::builder_for(picked.edition, overflow, panic, producer, isa).map_err(parent)?;
     // The start list (start_list.rs): under the answer's root, named by the program; its
@@ -2441,7 +2441,7 @@ fn run_program_with(
     if overrides.workspace_root.is_none() {
         overrides.workspace_root = standing.place.served.root_text();
     }
-    let own = |why| CliError::OwnProcess(std::boxed::Box::new_in(why, std::alloc::Global));
+    let own = |why| CliError::OwnProcess(std::boxed::Box::new(why));
     let native_library = native.send.map(|s| s.library.0);
     let cached_closed = crate::own_process::probe_direct_mmap_for_start(
         standing.lent, &today, &builder, native_library, overrides.program_shape, alloc,
@@ -3070,7 +3070,7 @@ pub(crate) fn run_tests_status(
     let asked = crate::run_ids::Asked::default();
     let mut ids_line = None;
     let status = if args.list {
-        crate::test_drive::list(&inventory.suites, config, standing.errors, out).map_err(|error| CliError::Test(std::boxed::Box::new_in(error, std::alloc::Global)))?
+        crate::test_drive::list(&inventory.suites, config, standing.errors, out).map_err(|error| CliError::Test(std::boxed::Box::new(error)))?
     } else {
         watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::BodyIds));
         let list = inventory.list().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
@@ -3098,7 +3098,7 @@ pub(crate) fn run_tests_status(
         phases.mark("body_ids");
         let panic = blaze_ladder::panic_strategy::of_profile(blaze_world::panic::TEST_PROFILE);
         // Boxed in the process heap: the error outlives this frame to `main`'s print.
-        let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), std::alloc::Global));
+        let parent = move |why| CliError::OwnProcess(std::boxed::Box::new(crate::own_process::OwnError::Parent(why)));
         let isa = crate::run_parent::isa().map_err(parent)?;
         let producer = standing.producers.get::<blaze_ids::producer::CodeBuilder>();
         let certificate = crate::start_list::Certificate::of_answer(&standing);
@@ -3122,7 +3122,7 @@ pub(crate) fn run_tests_status(
         for (_, unit) in inventory.suites.iter() {
             let builder = crate::run_parent::builder_for(unit.edition.name(), overflow, panic, producer, isa).map_err(parent)?;
             if !crate::test_drive::suite_matches_plan(*unit, &config.plan)
-                .map_err(|error| CliError::Test(std::boxed::Box::new_in(error, std::alloc::Global)))?
+                .map_err(|error| CliError::Test(std::boxed::Box::new(error)))?
             {
                 specs.push(crate::test_drive::SuiteSpec { unit: *unit, builder, digests: None, grants_digest });
                 continue;
@@ -3189,10 +3189,10 @@ pub(crate) fn run_tests_status(
                 continue;
             }
             let prior = crate::test_cache::prior_suite_certificate(lent, checkout_hash, spec, standing.root.0, tools_digest)
-                .map_err(|why| CliError::Test(std::boxed::Box::new_in(crate::test_drive::DriveError::CacheStore {
+                .map_err(|why| CliError::Test(std::boxed::Box::new(crate::test_drive::DriveError::CacheStore {
                     what: "reading the previous test suite certificate",
                     why: crate::test_cache::CacheError::Store(why),
-                }, std::alloc::Global)))?;
+                })))?;
             let Some(prior) = prior else { continue };
             if suite_changes.contains_key(&prior) {
                 continue;
@@ -3240,7 +3240,7 @@ pub(crate) fn run_tests_status(
                 &mut print,
                 &prep_storage,
             )
-            .map_err(|error| CliError::Test(std::boxed::Box::new_in(error, std::alloc::Global)))?;
+            .map_err(|error| CliError::Test(std::boxed::Box::new(error)))?;
             if matches!(prepared, crate::test_drive::PreparedSuites::Done(_)) {
                 watch.see(blaze_cli_core::status::Step::Says);
             }
@@ -3406,7 +3406,7 @@ pub(crate) fn run_tests_status(
                     return Err(first_of(standing.err, "test", why, ran));
                 }
                 phases.mark("test_run");
-                ran.map_err(|error| CliError::Test(std::boxed::Box::new_in(error, std::alloc::Global)))?
+                ran.map_err(|error| CliError::Test(std::boxed::Box::new(error)))?
             }
         }
     };

@@ -62,7 +62,7 @@ fn binding_order(callees: &mut Vec<ItemKey>, values: usize, alloc: std::alloc::G
             true
         });
     } else {
-        let mut seen = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut seen = Map::with_hasher(foldhash::fast::FixedState::default());
         callees.retain(|&k| seen.insert(k, ()).is_none());
     }
 }
@@ -102,7 +102,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         }
         self.store.stretch_facts_crate = krate;
         self.store.stretch_facts = krate.map(|id| {
-            self.facts_by_crate.remove(&id).unwrap_or_else(|| tc::infer::FactCache::new_in())
+            self.facts_by_crate.remove(&id).unwrap_or_else(|| tc::infer::FactCache::new())
         });
     }
 

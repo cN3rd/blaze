@@ -1676,7 +1676,7 @@ fn capture_probes_reuse_storage_but_clear_outer_bindings() {
     let inner = b.closure(&[], borrow);
     let outer = b.closure(&[x], inner);
     let fx = Fx::new();
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let reads = Reads::new_in(&fx);
     let mut m = success(Machine::new_in(b.view(ItemKey(42), outer), reads, &mut cx, Plant::None));
     assert!(success(m.captures_nothing(outer)));
@@ -1765,7 +1765,7 @@ mod capability_lifetimes {
         let bare = b.path(&["bare"]);
         let root = b.call(bare, &[live]);
         let view = BodyView { proof_blocks: &[proof], ..b.view(owner, root) };
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let checked = match success(check(&view, &fx, &mut cx, &Needs::new_in())) {
             Outcome::Done(c) => c,
             Outcome::Need(n) => panic!("unexpected needs {n:?}"),

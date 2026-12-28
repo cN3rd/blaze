@@ -751,7 +751,7 @@ impl<'n> LitTable<'n> {
                 let operands = if let Some(operands) = &negated {
                     operands
                 } else {
-                    let mut operands = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                    let mut operands = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
                     for (index, expr) in body.exprs.iter().enumerate() {
                         if let tc::Expr::Unary { op: tc::UnOp::Neg, operand: original } = expr {
                             let mut operand = *original;
@@ -1034,15 +1034,15 @@ struct ConstsIndex<'n> {
 }
 
 impl<'n> ConstsIndex<'n> {
-    fn new_in(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         ConstsIndex {
-            body_by_key: Map::with_hasher_in(FixedState::default(), alloc),
-            body_roots: Map::with_hasher_in(FixedState::default(), alloc),
-            prechecked_lits: Map::with_hasher_in(FixedState::default(), alloc),
-            record_by_key: Map::with_hasher_in(FixedState::default(), alloc),
-            record_by_instance: Map::with_hasher_in(FixedState::default(), alloc),
-            fn_by_key: Map::with_hasher_in(FixedState::default(), alloc),
-            vtable_by_key: Map::with_hasher_in(FixedState::default(), alloc),
+            body_by_key: Map::with_hasher(FixedState::default()),
+            body_roots: Map::with_hasher(FixedState::default()),
+            prechecked_lits: Map::with_hasher(FixedState::default()),
+            record_by_key: Map::with_hasher(FixedState::default()),
+            record_by_instance: Map::with_hasher(FixedState::default()),
+            fn_by_key: Map::with_hasher(FixedState::default()),
+            vtable_by_key: Map::with_hasher(FixedState::default()),
         }
     }
 }
@@ -1075,7 +1075,7 @@ impl ConstLayouts {
             LayoutArch::X86_64 => &mut tables.x86_64,
             LayoutArch::Other => &mut tables.other,
         };
-        slot.get_or_insert_with(|| std::boxed::Box::new_in(Layouts::with_target_in(ptr_bytes, arch, alloc), alloc))
+        slot.get_or_insert_with(|| std::boxed::Box::new(Layouts::with_target_in(ptr_bytes, arch, alloc)))
     }
 }
 
@@ -1794,7 +1794,7 @@ pub(super) enum HeadEval {
 
 impl<'n> Consts<'n> {
     fn ensure_index(&mut self, alloc: std::alloc::Global) -> &mut ConstsIndex<'n> {
-        self.index.get_or_insert_with(|| ConstsIndex::new_in(alloc))
+        self.index.get_or_insert_with(|| ConstsIndex::new())
     }
 
     fn record_by_key(&self, key: RecordKey) -> Option<&Evaluated> {

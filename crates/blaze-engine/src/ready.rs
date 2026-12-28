@@ -941,7 +941,7 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Ready<S, L, R> {
         self.charge_run(name, took, matches!(ran, Ran::Need(_)))?;
         let next = match ran {
             Ran::Done(outcome) => {
-                let mut buffer = Buffer::new_in();
+                let mut buffer = Buffer::new();
                 let findings = written.into_made(name, &mut buffer.made).map_err(|refusal| Error::Refused { name, refusal })?;
                 let (done, stands) = outcome.into_done(name, key, findings);
                 buffer.done.try_reserve_exact(1).map_err(alloc::collections::TryReserveError::from)?;

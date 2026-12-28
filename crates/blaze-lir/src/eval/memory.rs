@@ -129,7 +129,7 @@ impl<A: Allocator + Clone> Memory<A> {
             next: 1,
             saved_stacks: crate::guard_vec(alloc::vec::Vec::new(), grant),
             input_slots: crate::guard_vec(alloc::vec::Vec::new(), grant),
-            data: Data::new_in(alloc, grant),
+            data: Data::new(alloc),
         }
     }
 

@@ -815,7 +815,7 @@ impl<'a> RunOut {
     fn check_records(&self, heap: std::alloc::Global) -> Result<(), EngineCheckError> {
         let Some((body, failure)) = self.record_failure.as_ref() else { return Ok(()) };
         Err(match failure {
-            RecordFailure::Columns(why) => EngineCheckError::BodyColumns { body: *body, why: std::boxed::Box::new_in(*why, std::alloc::Global) },
+            RecordFailure::Columns(why) => EngineCheckError::BodyColumns { body: *body, why: std::boxed::Box::new(*why) },
             RecordFailure::Encoding(why) => EngineCheckError::BodyEncoding { body: *body, what: leak(format_args!("{why}")) },
             RecordFailure::Facts(why) => EngineCheckError::BodyFacts { body: *body, why: crate::engine_body_facts::MakeError::Bytes(*why) },
         })
@@ -2562,7 +2562,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                             let item_len = |idx: blaze_surface::ItemIndex| view.item(idx).map_or(0, |e| e.item.range.len());
                             let cfg_ref = cfg.as_ref();
                             let file_cfg = cfg_ref.map(|cfg| {
-                                let mut attrs = blaze_scope::task::Attrs::new_in();
+                                let mut attrs = blaze_scope::task::Attrs::new();
                                 let mut stack = Vec::new();
                                 for attr in view.file_attrs() {
                                     if attr.kind == blaze_surface::AttrKind::Doc {
@@ -2576,7 +2576,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                             });
                             let eval_attrs = |entry_item: &blaze_surface::Item, alloc: std::alloc::Global| {
                                 let cfg = cfg_ref?;
-                                let mut attrs = blaze_scope::task::Attrs::new_in();
+                                let mut attrs = blaze_scope::task::Attrs::new();
                                 let mut stack = Vec::new();
                                 for attr in view.attrs(entry_item) {
                                     if attr.kind == blaze_surface::AttrKind::Doc {
@@ -5027,7 +5027,7 @@ impl StandingViewCache {
         StandingViewCache {
             alloc,
             outlined_tag: (0, 0),
-            files: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            files: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
         }
     }
 }
@@ -6545,7 +6545,7 @@ impl<'v, 'f, 'r> BodyRunner<'v, 'f, 'r> {
         let name = task.planned.name;
         let one = self.find_one(name).ok_or(NotInSetup { body: name, what: "not a body its phase's setup left to check (engine_bodies.rs `prepare`)" })?;
         let shared = self.over(reads);
-        let mut run = BodyRun { out: Buffer::new_in(), ran: SVec::new(), findings: RunOut::new(alloc), tally: crate::engine_seeds::SeedTally::default(), span: (0, 0) };
+        let mut run = BodyRun { out: Buffer::new(), ran: SVec::new(), findings: RunOut::new(alloc), tally: crate::engine_seeds::SeedTally::default(), span: (0, 0) };
         let began = crate::engine_times::ns(self.clock.elapsed());
         run_bodies(&shared, core::slice::from_ref(one), self.clock, &mut run.out, &mut run.ran, &mut run.findings, &mut run.tally, alloc, alloc);
         run.span = (began, crate::engine_times::ns(self.clock.elapsed()));
@@ -6714,7 +6714,7 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
         }
         stage.expansion_demands = self.snapshot.expansion_demands();
         stage.expansion_keys = (self.expansion_keys.len() as u64);
-        let mut scratch = Buffer::new_in();
+        let mut scratch = Buffer::new();
         stage.join_runs(store, &mut scratch, times, &entries, buffers, 0, self.heap, frame, at_phase)
     }
 }
@@ -6733,7 +6733,7 @@ impl<'f> BodiesStage<'f> {
     /// [`Self::reads_view`] whose runs read a crate the shelf lacks from `source` on their
     /// first probe of it (the `Ready` driver, D187: only the crates its bodies probe are read).
     pub(crate) fn reads_paged<'v>(&'v self, source: &'v dyn blaze_ladder::front2::buckets::ShelfSource) -> StageReads<'v> {
-        StageReads { source: Some(std::boxed::Box::new_in(blaze_ladder::front2::buckets::SharedPages::new(source), Global)), ..self.reads_view() }
+        StageReads { source: Some(std::boxed::Box::new(blaze_ladder::front2::buckets::SharedPages::new(source))), ..self.reads_view() }
     }
 
     pub(crate) fn new(scope_reads: crate::engine_scope_reads::ScopeReadsAs) -> BodiesStage<'f> {
@@ -6741,7 +6741,7 @@ impl<'f> BodiesStage<'f> {
             early_jit: None,
             ready: None,
             kept: Kept::default(),
-            shelf: std::boxed::Box::new_in(ImplShelf::new(ImplShelfOpts {}), Global),
+            shelf: std::boxed::Box::new(ImplShelf::new(ImplShelfOpts {})),
             ran: Vec::new(),
             findings: None,
             data_files: None,
@@ -6771,7 +6771,7 @@ impl<'f> BodiesStage<'f> {
             reader_blooms: None,
             d189_held_bodies: 0,
             setup: StretchSetup::default(),
-            cost: std::boxed::Box::new_in(blaze_ladder::front2::tables::cost::Spent::default(), Global),
+            cost: std::boxed::Box::new(blaze_ladder::front2::tables::cost::Spent::default()),
             slices: None,
             cost_fit: CostFit::default(),
             grains_last: None,
@@ -7267,7 +7267,7 @@ impl<'f> BodiesStage<'f> {
                 snapshot: snapshot_owner,
                 expansion_keys,
                 expansion_cache: stage.expansion_cache.as_ref().map(Clone::clone).unwrap_or_else(|| {
-                    std::sync::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), std::alloc::Global)
+                    std::sync::Arc::new(crate::front_load::SharedExpansionCache::new(heap))
                 }),
                 verified_texts: std::sync::Arc::new(SharedVerifiedTexts::new(heap)),
                 dep_flights: BodyDepFlights::new(None, heap),
@@ -7375,7 +7375,7 @@ impl<'f> BodiesStage<'f> {
         let unit_cells = found.as_ref().map(|f| f.holders.unit_cells(&f.grains, std::alloc::Global));
         // Each reach rank's unit among the found units (by its `CrateScope` name), once a phase.
         let mut by_rank: Vec<Option<u32>> = { let alloc = std::alloc::Global; Vec::new() };
-        let mut outside_seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), std::alloc::Global);
+        let mut outside_seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         if let (Some(found), Some(reach)) = (found.as_ref(), reach.as_ref()) {
             {  by_rank.extend((0..reach.len()).map(|rank| reach.unit(rank).and_then(|one| found.holders.unit_named(one.unit)))); }
         }
@@ -7530,7 +7530,7 @@ impl<'f> BodiesStage<'f> {
             snapshot: snapshot_owner,
             expansion_keys,
             expansion_cache: self.expansion_cache.as_ref().map(Clone::clone).unwrap_or_else(|| {
-                std::sync::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), std::alloc::Global)
+                std::sync::Arc::new(crate::front_load::SharedExpansionCache::new(heap))
             }),
             verified_texts: std::sync::Arc::new(SharedVerifiedTexts::new(heap)),
             dep_flights,
@@ -7686,7 +7686,7 @@ impl<'f> BodiesStage<'f> {
         if run_inline {
             // Exactly one run. Use the Ready driver's fixed-slice path without waking a pool.
             let run = *runs.first().ok_or_else(|| CliError::Text { what: "inline body run missing" })?;
-            let mut out = Buffer::new_in();
+            let mut out = Buffer::new();
             let mut ran = SVec::new();
             let mut run_out = RunOut::new(at_phase);
             let mut tally = crate::engine_seeds::SeedTally::default();
@@ -9166,7 +9166,7 @@ impl<'a> FrozenScope {
     ) -> Result<Self, &'static str> {
         let crate_count = records.crate_count();
         let shared = std::alloc::Global;
-        let mut first_by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(crate_count, foldhash::fast::FixedState::default(), shared);
+        let mut first_by_prefix = hashbrown::HashMap::with_capacity_and_hasher(crate_count, foldhash::fast::FixedState::default());
         let mut keys = {
             let mut keys = std::vec::Vec::with_capacity(crate_count);
             keys.extend((0..crate_count).filter_map(|k| {
@@ -9179,10 +9179,10 @@ impl<'a> FrozenScope {
         };
         keys.sort_unstable_by_key(|&(prefix, _)| prefix);
         let capacity = crate_count.min(usize::try_from(grains.frozen_count()).unwrap_or(crate_count));
-        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(capacity, foldhash::fast::FixedState::default(), shared);
+        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher(capacity, foldhash::fast::FixedState::default());
         let mut targets = Vec::with_capacity(capacity);
-        let mut ordinals = hashbrown::HashMap::<CellId, u32, foldhash::fast::FixedState, _>::with_capacity_and_hasher_in(
-            capacity, foldhash::fast::FixedState::default(), alloc,
+        let mut ordinals = hashbrown::HashMap::<CellId, u32, foldhash::fast::FixedState, _>::with_capacity_and_hasher(
+            capacity, foldhash::fast::FixedState::default()
         );
         let mut target_count = 0u32;
         let mut intern = |target: CertifiedTarget| -> Result<u32, &'static str> {
@@ -9772,7 +9772,7 @@ impl<'a, 'b, 'f> ItemDone<'f> {
     fn new(at: usize, len: usize, clock: &Clock, alloc: std::alloc::Global, at_phase: std::alloc::Global) -> Self {
         // Filing a refusal must work even when the allocation for the successful row failed.
         // Each body consumes at most one slot in each of these four lists.
-        let mut out = Buffer::new_in();
+        let mut out = Buffer::new();
         out.done.reserve_exact(len);
         out.owed.reserve_exact(len);
         let ran = SVec::with_capacity(len);
@@ -9849,7 +9849,7 @@ pub(crate) type CheckedEdges = SharedSet<blaze_typeck::ItemKey, foldhash::fast::
 impl<'p> BodyDemand {
     fn new(count: usize, alloc: std::alloc::Global) -> Self {
         Self {
-            by_item: hashbrown::HashMap::with_capacity_and_hasher_in(count, foldhash::fast::FixedState::default(), alloc),
+            by_item: hashbrown::HashMap::with_capacity_and_hasher(count, foldhash::fast::FixedState::default()),
             aliases: SVec::with_capacity(count),
             admitted: vec![false; count],
             ready: SVec::with_capacity(count),
@@ -10450,7 +10450,7 @@ fn join_slices<'a, 'b, 'f>(
                 }
             }
         }
-        let mut buffer = Buffer::new_in();
+        let mut buffer = Buffer::new();
         buffer.made.reserve_exact(total_made);
         let mut joined = RunOut::new(at_phase);
         joined.locals.reserve_exact(total_locals);
@@ -13092,7 +13092,7 @@ use super::{
         let scope = blaze_scope::resolve::ScopeStorage::default();
         let bump = &scope;
 
-        let shared_pack = std::sync::Arc::new_in(crate::front_load::SharedPackOutlines::new(heap), std::alloc::Global);
+        let shared_pack = std::sync::Arc::new(crate::front_load::SharedPackOutlines::new(heap));
 
         // Stage 1 (`Heads`): outlines both cold pack files into `shared_pack`, then drops `ScopeRecords`.
         {

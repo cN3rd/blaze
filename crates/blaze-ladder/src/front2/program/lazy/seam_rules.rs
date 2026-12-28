@@ -347,11 +347,11 @@ pub(in crate::front2::program) struct SiteCache<'n> {
 }
 
 impl<'n> SiteCache<'n> {
-    pub(in crate::front2::program) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(in crate::front2::program) fn new() -> Self {
         Self {
-            call_placements: Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            caller_bases: Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            def_sites: Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            call_placements: Map::with_hasher(foldhash::fast::FixedState::default()),
+            caller_bases: Map::with_hasher(foldhash::fast::FixedState::default()),
+            def_sites: Map::with_hasher(foldhash::fast::FixedState::default()),
         }
     }
 }

@@ -234,7 +234,7 @@ pub(crate) fn compute_unit_closure_digest(
             let mut root_subjects: Vec<[u8; 32]> = { Vec::new() };
             let mut fstack: Vec<blaze_drive::Name> = { Vec::new() };
             let mut seen_files: Set<[u8; 32], BuildKeyHasher> =
-                Set::with_hasher_in(BuildKeyHasher::default(), alloc);
+                Set::with_hasher(BuildKeyHasher::default());
             let mut member_count = 0u64;
             for &at in closure.iter() {
                 if !list.member(at) {
@@ -605,8 +605,8 @@ pub(crate) struct VerifiedCache {
 impl VerifiedCache {
     pub(crate) fn new(alloc: std::alloc::Global) -> Self {
         Self {
-            closed: Set::with_hasher_in(FixedState::default(), alloc),
-            workspace: Set::with_hasher_in(FixedState::default(), alloc),
+            closed: Set::with_hasher(FixedState::default()),
+            workspace: Set::with_hasher(FixedState::default()),
             dirty: false,
         }
     }
@@ -657,7 +657,7 @@ impl VerifiedCache {
     /// Returns the proof set of verified closed entry content keys (`under`), for O(1) filtering
     /// of closed groups in `start_list::Symbols::closed_groups`.
     pub(crate) fn closed_contents<'a>(&self, alloc: std::alloc::Global) -> VerifiedClosedContents {
-        let mut out = Set::with_capacity_and_hasher_in(self.closed.len(), BuildKeyHasher::default(), alloc);
+        let mut out = Set::with_capacity_and_hasher(self.closed.len(), BuildKeyHasher::default());
         for &(_, under) in self.closed.iter() {
             out.insert(under);
         }
@@ -727,7 +727,7 @@ pub(crate) struct VerifiedClosedContents(Set<[u8; 32], BuildKeyHasher>);
 
 impl<'a> VerifiedClosedContents {
     pub(crate) fn empty(alloc: std::alloc::Global) -> Self {
-        Self(Set::with_hasher_in(BuildKeyHasher::default(), alloc))
+        Self(Set::with_hasher(BuildKeyHasher::default()))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -740,7 +740,7 @@ impl<'a> VerifiedClosedContents {
 
     #[cfg(test)]
     pub(crate) fn for_tests(keys: &[[u8; 32]], alloc: std::alloc::Global) -> Self {
-        let mut out = Set::with_capacity_and_hasher_in(keys.len(), BuildKeyHasher::default(), alloc);
+        let mut out = Set::with_capacity_and_hasher(keys.len(), BuildKeyHasher::default());
         for &k in keys {
             out.insert(k);
         }
@@ -2319,9 +2319,9 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 loaded_postings_key: None,
                 loaded_root_keys: { Vec::new() },
                 fns: { Vec::new() },
-                fn_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
+                fn_index: Map::with_hasher(BuildKeyHasher::default()),
                 reads: { Vec::new() },
-                read_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
+                read_index: Map::with_hasher(BuildKeyHasher::default()),
                 result_keys: { Vec::new() },
                 new_result_keys: { Vec::new() },
                 new_head: None,
@@ -3288,7 +3288,7 @@ fn prune_result_keys<'a>(
     dedup_sorted(&mut new_sorted);
 
     let mut history: Vec<CasKey> = { Vec::new() };
-    let mut seen: Set<[u8; 32], BuildKeyHasher> = Set::with_capacity_and_hasher_in(prior.len().saturating_add(new_sorted.len()), BuildKeyHasher::default(), alloc);
+    let mut seen: Set<[u8; 32], BuildKeyHasher> = Set::with_capacity_and_hasher(prior.len().saturating_add(new_sorted.len()), BuildKeyHasher::default());
     for &k in prior {
         if head_sorted.binary_search(&k).is_err()
             && new_sorted.binary_search(&k).is_err()
@@ -4394,8 +4394,8 @@ mod tests {
         encode_verified(suite_a, closed_a, &closed_pairs, &ws_pairs, &mut bytes);
 
         // 1. Exact match: both closed and workspace verified pairs load.
-        let mut loaded_closed = Set::with_hasher_in(FixedState::default(), alloc);
-        let mut loaded_ws = Set::with_hasher_in(FixedState::default(), alloc);
+        let mut loaded_closed = Set::with_hasher(FixedState::default());
+        let mut loaded_ws = Set::with_hasher(FixedState::default());
         assert_eq!(decode_verified_status(bytes.as_slice(), suite_a, closed_a, &mut loaded_closed, &mut loaded_ws), VerifiedDecode::Loaded(2, 1));
         assert!(loaded_closed.contains(&([1u8; 32], [2u8; 32])));
         assert!(loaded_closed.contains(&([3u8; 32], [4u8; 32])));
@@ -4403,8 +4403,8 @@ mod tests {
 
         // 2. Workspace edit (`suite_cert` moved, `closed_crates_digest` unchanged):
         // all closed/toolchain pairs are preserved in O(1); workspace pairs are invalidated.
-        let mut after_ws_closed = Set::with_hasher_in(FixedState::default(), alloc);
-        let mut after_ws_ws = Set::with_hasher_in(FixedState::default(), alloc);
+        let mut after_ws_closed = Set::with_hasher(FixedState::default());
+        let mut after_ws_ws = Set::with_hasher(FixedState::default());
         assert_eq!(
             decode_verified_status(bytes.as_slice(), suite_edited, closed_a, &mut after_ws_closed, &mut after_ws_ws),
             VerifiedDecode::Loaded(2, 0),
@@ -4414,8 +4414,8 @@ mod tests {
         assert!(after_ws_ws.is_empty(), "workspace edit must invalidate workspace verified entries");
 
         // 3. Planted control: changing `closed_crates_digest` invalidates BOTH closed and workspace entries.
-        let mut stale_closed = Set::with_hasher_in(FixedState::default(), alloc);
-        let mut stale_ws = Set::with_hasher_in(FixedState::default(), alloc);
+        let mut stale_closed = Set::with_hasher(FixedState::default());
+        let mut stale_ws = Set::with_hasher(FixedState::default());
         assert_eq!(
             decode_verified_status(bytes.as_slice(), suite_a, closed_moved, &mut stale_closed, &mut stale_ws),
             VerifiedDecode::StaleCertificate,
@@ -4432,8 +4432,8 @@ mod tests {
         raw.extend_from_slice(&1u32.to_le_bytes());
         raw.extend_from_slice(&[0xaa; 32]);
         raw.extend_from_slice(&0u32.to_le_bytes());
-        let mut closed = Set::with_hasher_in(FixedState::default(), alloc);
-        let mut ws = Set::with_hasher_in(FixedState::default(), alloc);
+        let mut closed = Set::with_hasher(FixedState::default());
+        let mut ws = Set::with_hasher(FixedState::default());
         assert_eq!(
             decode_verified_status(raw.as_slice(), [0xaa; 32], [0xcc; 32], &mut closed, &mut ws),
             VerifiedDecode::Corrupt,
@@ -4501,8 +4501,8 @@ mod tests {
         let lent = open(Sim::new(41, Faults::default()), cfg, alloc).unwrap();
         let id = ContentId([0x5a; 32]);
         let cert = [0xa1; 32];
-        let mut closed = Set::with_hasher_in(FixedState::default(), alloc);
-        let mut ws = Set::with_hasher_in(FixedState::default(), alloc);
+        let mut closed = Set::with_hasher(FixedState::default());
+        let mut ws = Set::with_hasher(FixedState::default());
 
         // Matched by variant with the rest bound (as plain_place_tests.rs does): `matches!`'s `_` arm drops a
         // must-handle `LentError` unread.
@@ -4772,9 +4772,9 @@ mod tests {
                     loaded_postings_key: None,
                     loaded_root_keys: { Vec::new() },
                     fns: { Vec::new() },
-                    fn_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
+                    fn_index: Map::with_hasher(BuildKeyHasher::default()),
                     reads: { Vec::new() },
-                    read_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
+                    read_index: Map::with_hasher(BuildKeyHasher::default()),
                     result_keys: { Vec::new() },
                     new_result_keys: { Vec::new() },
                     new_head: None,
@@ -5000,9 +5000,9 @@ mod tests {
                 loaded_postings_key: None,
                 loaded_root_keys: { Vec::new() },
                 fns: { Vec::new() },
-                fn_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
+                fn_index: Map::with_hasher(BuildKeyHasher::default()),
                 reads: { Vec::new() },
-                read_index: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
+                read_index: Map::with_hasher(BuildKeyHasher::default()),
                 result_keys: { Vec::new() },
                 new_result_keys: { Vec::new() },
                 new_head: None,

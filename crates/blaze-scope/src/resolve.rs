@@ -1844,7 +1844,7 @@ struct FileSet<'a> {
 }
 
 impl<'a> FileSet<'a> {
-    fn new_in() -> FileSet<'a> {
+    fn new() -> FileSet<'a> {
         FileSet { base: &[], base_index: None, files: Vec::new(), index: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
@@ -2749,7 +2749,7 @@ pub fn solve_held_body_in<'a, S: SourceTexts<'a>>(
     // control (`ReachPlant::WholeTree`) copies and indexes every one for each body, as before.
     let whole_tree = sources.reach_plant() == ReachPlant::WholeTree;
     let files = if whole_tree {
-        let mut files = FileSet::new_in();
+        let mut files = FileSet::new();
         for &f in c.files.iter() {
             files.add(f).map_err(|error| BodySolveError::TreeRecord { body: at, error })?;
         }
@@ -3290,7 +3290,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let no_decls: HashMap<ItemKey, (ModuleInfo<&'a str>, DeclsBuilder<&'a str>), foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
     let whole_tree = sources.reach_plant() == ReachPlant::WholeTree;
     let files = if whole_tree {
-        let mut files = FileSet::new_in();
+        let mut files = FileSet::new();
         for &f in host.files.iter() {
             files.add(f).map_err(|error| BodySolveError::TreeRecord { body: at, error })?;
         }
@@ -3471,7 +3471,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
     par.stage(crate::task::Stage::Files);
     let unread = |error| NamesError::SourceUnread { krate: input.name, error };
     let root_text = sources.source(index, input.root).map_err(unread)?.ok_or(NamesError::RootNotRead { krate: input.name, path: input.root })?;
-    let mut set = FileSet::new_in();
+    let mut set = FileSet::new();
     let defaults = edition::Extensions::NONE;
     let mut root_outlines = Vec::<Outline>::with_capacity(1);
     par.outline_files(input.name, &[(input.root, root_text)], edition, defaults, &mut root_outlines)?;
@@ -3716,7 +3716,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     if members.members.iter().any(|k| !tree.by_key.contains_key(k)) {
         return Ok(None);
     }
-    let mut set = FileSet::new_in();
+    let mut set = FileSet::new();
     let mut at: Vec<usize> = Vec::new();
     // The modules outside the members that define macros: lowered for the crate's macro table
     // alone (a member's call, and `shadowed`, read every macro of the crate by its text now).
@@ -4479,7 +4479,7 @@ struct ShadowedMacros<'a> {
 }
 
 impl<'a> ShadowedMacros<'a> {
-    fn new_in() -> ShadowedMacros<'a> {
+    fn new() -> ShadowedMacros<'a> {
         ShadowedMacros { initialized: false, names: Vec::new() }
     }
 
@@ -4895,7 +4895,7 @@ impl<'a, 'r> Run<'a, 'r> {
             body_sites: Mutex::new(Vec::new()),
             held: ShardedLog::new_in("names.run.held"),
             shadowed_init: CachePadded::new(AtomicBool::new(false)),
-            shadowed_macros: CachePadded::new(RwLock::new(ShadowedMacros::new_in())),
+            shadowed_macros: CachePadded::new(RwLock::new(ShadowedMacros::new())),
         }
     }
 

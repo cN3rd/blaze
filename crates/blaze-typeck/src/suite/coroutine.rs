@@ -387,7 +387,7 @@ fn call_outcome(callee: &str, owner: fn(&Items) -> ItemKey, inner: fn(&mut Bb) -
     let call = b.call(e0, &[fut]);
     let s = b.semi(call);
     let root = b.block(&[s], None);
-    let mut cx = crate::infer::InferCtx::new_in();
+    let mut cx = crate::infer::InferCtx::new();
     let needs = crate::world::Needs::new_in();
     match crate::check_with(&b.view(owner(&it), root), &fx, &mut cx, &needs, Plant::None) {
         Ok(crate::Outcome::Done(c)) => Ok(c.diags.iter().map(|d| d.code).collect()),

@@ -1146,7 +1146,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     let (_, _, _, _, _, _, head, _, _, _, _, func_flags) = func_inst.columns_mut();
     let mut reps = Replacements::new(alloc, wave_alloc);
     let mut pending = { alloc::vec::Vec::new() };
-    let mut seen_pairs = Set::with_hasher_in(FixedState::default(), alloc);
+    let mut seen_pairs = Set::with_hasher(FixedState::default());
 
     for bb in 0..blocks {
         let bb_rpo = at_u32(rpo_pos, bb);

@@ -476,7 +476,7 @@ mod tests {
         let mut body = Bb::new();
         let arms = [body.bool(), body.bool(), body.bool()];
         let root = body.bool();
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let tys = &mut cx.terms.cx.tys;
         let io = tys.mk_ty_list(&[blaze_ty::Ty::UNIT]);
         let mut ptr = |effects| Ty(tys.fn_ptr(io, blaze_ty::FnHeader::RUST.with_effects(effects)).node().bits());
@@ -505,7 +505,7 @@ mod tests {
     fn run_check(
         fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId,
     ) -> Result<crate::Checked<'static>, crate::error::CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         match crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new_in(), crate::machine::Plant::None)? {
             crate::Outcome::Done(c) => Ok(c),
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),

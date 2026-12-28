@@ -76,7 +76,7 @@ fn program(body: &str) -> String {
 /// Builds `text` and calls its entry with the command line `ladder` then `rest`: the status.
 fn run_given(text: &str, rest: &[&str]) -> Result<u8, String> {
     let files = [SourceFile { path: "src/main.rs", text }];
-    let argv = Argv::new_in(NEW.package, rest, std::alloc::Global).map_err(|e| format!("{e}"))?;
+    let argv = Argv::new(NEW.package, rest).map_err(|e| format!("{e}"))?;
     let built = build_new(&files, "src/main.rs", NEW, std::alloc::Global).map_err(|e| format!("{e}"))?;
     // `argv` lives past the call: the C form points into it.
     let given = Given { host: None, args: Some(argv.c()) };

@@ -472,11 +472,11 @@ pub(crate) struct BodyReadyStream {
 
 impl BodyReadyStream {
     pub(super) fn new(alloc: std::alloc::Global) -> ReadyBodies {
-        std::boxed::Box::new_in(Self {
+        std::boxed::Box::new(Self {
             front: blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(alloc),
             witnesses: parking_lot::Mutex::new(Vec::new()),
             cancelled: core::sync::atomic::AtomicBool::new(false),
-        }, alloc)
+        })
     }
 
     pub(crate) fn cancel(&self) {
@@ -686,7 +686,7 @@ mod stream_tests {
                         blaze_typeck::checked_record::decode(bytes.as_slice())
                             .map_err(|why| EngineCheckError::BodyColumns {
                                 body: Name::new(Kind::BodyCheck, ContentId([id; 32])),
-                                why: std::boxed::Box::new_in(why, std::alloc::Global),
+                                why: std::boxed::Box::new(why),
                             })?;
                     }
                 }

@@ -344,7 +344,7 @@ impl<'n> Index<'n> {
                 h.id(&row.key.0).id(&row.module.0).part(row.header.as_bytes());
             }
         }
-        Some(Proofs { cache: blaze_typeck::SharedObligationCache::new_in(), index: h.finish() })
+        Some(Proofs { cache: blaze_typeck::SharedObligationCache::new(), index: h.finish() })
     }
 
     /// The impls and the lang items of the program `linked`: each linked crate's own rows

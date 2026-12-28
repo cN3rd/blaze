@@ -1101,7 +1101,7 @@ pub(crate) struct BodyMetadata {
 }
 
 impl BodyMetadata {
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             block_hazards: Vec::new(),
             fn_hazards: None,
@@ -1128,7 +1128,7 @@ impl BodyMetadata {
     }
 
     pub(crate) fn try_clone(&self) -> Result<Self, crate::AllocationCause> {
-        let mut out = BodyMetadata::new_in();
+        let mut out = BodyMetadata::new();
         out.fn_hazards = self.fn_hazards;
         out.block_hazards.try_reserve_exact(self.block_hazards.len())?;
         out.is_patterns.try_reserve_exact(self.is_patterns.len())?;
@@ -1318,11 +1318,11 @@ struct OwnIndex {
 const _: () = assert!(core::mem::size_of::<OwnIndex>() <= 192);
 
 impl OwnIndex {
-    fn new_in() -> OwnIndex {
+    fn new() -> OwnIndex {
         OwnIndex {
             node_index: NodeIndex { slots: CapVec::new() },
             records: None,
-            list_index: ListIndex::new_in(),
+            list_index: ListIndex::new(),
             list_rows: CapVec::new(),
         }
     }
@@ -2005,7 +2005,7 @@ impl<'a> PortableTys<'a> {
         PortableTys {
             base: None,
             lease: None,
-            body: BodyMetadata::new_in(),
+            body: BodyMetadata::new(),
             try_adjusts: crate::columns::Adjusts::new(),
             own: Own::Owned {
                 nodes: CapVec::new(),
@@ -2013,7 +2013,7 @@ impl<'a> PortableTys<'a> {
                 record_schemas: CapVec::new(),
                 record_names: CapVec::new(),
                 record_defaults: CapVec::new(),
-                index: OwnIndex::new_in(),
+                index: OwnIndex::new(),
             },
         }
     }
@@ -2026,7 +2026,7 @@ impl<'a> PortableTys<'a> {
         let mut index = OwnIndex {
             node_index: NodeIndex::with_capacity_in(nodes)?,
             records: None,
-            list_index: ListIndex::new_in(),
+            list_index: ListIndex::new(),
             list_rows: CapVec::new(),
         };
         ({ index.list_rows.try_reserve_exact(list_rows) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
@@ -2037,7 +2037,7 @@ impl<'a> PortableTys<'a> {
         Ok(PortableTys {
             base: None,
             lease: None,
-            body: BodyMetadata::new_in(),
+            body: BodyMetadata::new(),
             try_adjusts: crate::columns::Adjusts::new(),
             own: Own::Owned {
                 nodes: node_column,
@@ -2075,11 +2075,11 @@ impl<'a> PortableTys<'a> {
         let record_names = Committed { column: record_names, committed: Cell::new(0) };
         let cols = crate::error::boxed(StableCols {
                 nodes, lists, record_schemas, record_names, record_defaults,
-                overlays: Cell::new(0), index: RefCell::new(OwnIndex::new_in()),
+                overlays: Cell::new(0), index: RefCell::new(OwnIndex::new()),
             }).map_err(|refused| table_alloc(refused))?;
         Ok(PortableTys {
             base: None, lease: None, own: Own::Stable(cols),
-            body: BodyMetadata::new_in(),
+            body: BodyMetadata::new(),
             try_adjusts: crate::columns::Adjusts::new(),
         })
     }
@@ -2682,7 +2682,7 @@ impl OwnTys {
     /// No types: a body whose types went into another table (`lower_again`).
     pub fn none() -> OwnTys {
         OwnTys {
-            body: BodyMetadata::new_in(),
+            body: BodyMetadata::new(),
             base_nodes: 0,
             base_lists: 0,
             base_record_schemas: 0,
@@ -3824,7 +3824,7 @@ use super::{
 
     #[test]
     fn failed_append_does_not_publish_a_node_slot() {
-        let mut index = super::OwnIndex::new_in();
+        let mut index = super::OwnIndex::new();
         let place = success(super::place_node(None, &mut index, &[], PNode::Bool));
         assert!(place.finish(|| Err(super::table_full(super::Full))).is_err());
         assert!(index.node_index.probe(&[], &PNode::Bool).is_err());

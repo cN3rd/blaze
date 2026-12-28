@@ -1932,7 +1932,7 @@ mod wire_tests {
 
     #[test]
     fn missing_compact_name_is_never_task_zero() {
-        let tasks = TaskTable::new_in();
+        let tasks = TaskTable::new();
         let name = Name::new(blaze_drive::key::Kind::Units, ContentId([7; 32]));
         let records = [EntrySource::RecordVal { name, key: Key::default() }];
         let mut sections: [&[EntrySource<'_>]; SECTIONS] = [&[]; SECTIONS];

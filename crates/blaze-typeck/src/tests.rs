@@ -291,7 +291,7 @@ fn world(case: &Case) -> ToyWorld {
 }
 
 fn run(case: &Case, w: &ToyWorld, hints: &Needs, plant: Plant) -> Result<Outcome<'static>, CheckError> {
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let body = case.body.view(w.owner, case.root);
     check_with(&body, w, &mut ty, hints, plant)
 }
@@ -346,7 +346,7 @@ fn an_answer_not_read_changes_nothing() {
 }
 
 fn walked_result(case: &Case, world: &ToyWorld, plant: Plant) -> Result<(alloc::vec::Vec<crate::ty::TyView>, ReadList), Broke> {
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let reads = Reads::new_in(world);
     let mut machine = Machine::new_in(case.body.view(world.owner, case.root), reads, &mut ty, plant)
         .map_err(|e| Broke::Harness(format!("start walk: {e:?}")))?;
@@ -387,7 +387,7 @@ fn the_oracle_catches_an_unrecorded_read() {
 
 /// `run` with a planted bug of the hole tests.
 fn run_holes(case: &Case, w: &ToyWorld, hints: &Needs, plant: HolePlant) -> Result<Outcome<'static>, CheckError> {
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let body = case.body.view(w.owner, case.root);
     crate::check_hole_plant(&body, w, &mut ty, hints, plant)
 }
@@ -481,7 +481,7 @@ fn restarts_property(tape: &Tape, hints_mode: Hints) -> Result<(), Broke> {
     let w0 = world(&case);
     let clock = Ticks(core::cell::Cell::new(0));
     let view = case.body.view(w0.owner, case.root);
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let (o, log) = match crate::check_logged(&view, &w0, &mut ty, &Needs::new_in(), &clock) {
         Ok(v) => v,
         Err(e) => return Err(Broke::Oracle(format!("the logged check failed: {e}"))),
@@ -569,7 +569,7 @@ fn a_rolled_back_snapshot_leaves_nothing_behind() {
     let case = Case { structs: Vec::new(), params: Vec::new(), body, root };
     let w = world(&case);
     let view = case.body.view(w.owner, case.root);
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let reads = Reads::new_in(&w);
     let mut m = match Machine::new_in(view, reads, &mut ty, Plant::None) {
         Ok(m) => m,
@@ -632,7 +632,7 @@ fn a_diagnostic_with_no_place_is_an_internal_error() {
     let w = world(&case);
     let view = case.body.view(w.owner, case.root);
     let outcome = |code: DiagCode| {
-        let mut ty = InferCtx::new_in();
+        let mut ty = InferCtx::new();
         let reads = Reads::new_in(&w);
         let mut m = match Machine::new_in(view, reads, &mut ty, Plant::None) {
             Ok(m) => m,
@@ -797,7 +797,7 @@ fn a_hole_never_makes_a_diagnostic() {
 fn an_unreadable_handle_fails_its_body_not_the_process() {
     use crate::error::{Malformed, Unreadable};
     use crate::ty::{Ty, TyView, TypeCtx};
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let empty = cx.mk_list(&[]).expect("the empty list");
     let unit = cx.mk(TyView::Tuple(empty)).expect("the unit type");
     assert_ne!(cx.view(unit), TyView::Error);
@@ -813,7 +813,7 @@ fn record_schema_and_infer_non_unification() {
     use crate::ids::{IntTy, Name, RecordSchema, UintTy};
     use crate::ty::{TyView, TypeCtx, VarKind};
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
 
     let schema_ab = RecordSchema::of_sorted_names(&[Name::of("a"), Name::of("b")]);
     let schema_xy = RecordSchema::of_sorted_names(&[Name::of("x"), Name::of("y")]);
@@ -978,7 +978,7 @@ impl crate::world::World for SigWorld<'_> {
 }
 
 fn run_sig_check<'a>(body: &BodyView<'_>, world: &SigWorld<'_>) -> Checked<'a> {
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let hints = Needs::new_in();
     match crate::check(body, world, &mut cx, &hints).expect("check ok") {
         Outcome::Done(c) => c,
@@ -1861,7 +1861,7 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         );
         let body_ok = b.block(&[s1, s2, s3, s4, s5, s6, s7], Some(root_ok));
         let view_ok = b.view(owner_ok, body_ok);
-        let mut ctx_ok = crate::InferCtx::new_in();
+        let mut ctx_ok = crate::InferCtx::new();
         let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new_in()).expect("check ok") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
@@ -1888,7 +1888,7 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let s_u = b_u.let_(p_u, None, e_u);
         let root_u = b_u.block(&[s_u], None);
         let view_u = b_u.view(owner_unconstrained, root_u);
-        let mut ctx_u = crate::InferCtx::new_in();
+        let mut ctx_u = crate::InferCtx::new();
         let checked_u = match crate::check(&view_u, &fx, &mut ctx_u, &crate::Needs::new_in()).expect("check unconstrained") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
@@ -1903,7 +1903,7 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let mut b_n = Bb::new();
         let e_n = b_n.inferred_variant("Precompiled");
         let view_n = b_n.view(owner_not_enum, e_n);
-        let mut ctx_n = crate::InferCtx::new_in();
+        let mut ctx_n = crate::InferCtx::new();
         let checked_n = match crate::check(&view_n, &fx, &mut ctx_n, &crate::Needs::new_in()).expect("check not enum") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
@@ -1918,7 +1918,7 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let mut b_k = Bb::new();
         let e_k = b_k.inferred_variant("Bogus");
         let view_k = b_k.view(owner_unknown, e_k);
-        let mut ctx_k = crate::InferCtx::new_in();
+        let mut ctx_k = crate::InferCtx::new();
         let checked_k = match crate::check(&view_k, &fx, &mut ctx_k, &crate::Needs::new_in()).expect("check unknown variant") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
@@ -1967,7 +1967,7 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     let e_ver = b_ok.e(Expr::Field { base: e_h2, name: Name::of("version") });
     let root_ok = b_ok.block(&[s_assign], Some(e_ver));
     let view_ok = b_ok.view(fn_ok, root_ok);
-    let mut ctx_ok = crate::InferCtx::new_in();
+    let mut ctx_ok = crate::InferCtx::new();
     let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new_in()).expect("check ok") {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
@@ -1981,7 +1981,7 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     let e_dscp = b_bad.e(Expr::Field { base: e_h3, name: Name::of("dscp") });
     let e_ref = b_bad.borrow(Mutbl::Not, e_dscp);
     let view_bad = b_bad.view(fn_bad, e_ref);
-    let mut ctx_bad = crate::InferCtx::new_in();
+    let mut ctx_bad = crate::InferCtx::new();
     let checked_bad = match crate::check(&view_bad, &fx, &mut ctx_bad, &crate::Needs::new_in()).expect("check bad") {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
@@ -2032,7 +2032,7 @@ fn regex_match_exhaustiveness_shadowing_and_witnesses() {
         bv.expr_ranges = expr_ranges;
         bv.arms = arms;
         bv.asm_text = asm_text;
-        let mut ctx = crate::InferCtx::new_in();
+        let mut ctx = crate::InferCtx::new();
         match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new_in()).expect("check") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
@@ -2241,7 +2241,7 @@ fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::Ch
     }
 
     // 2. End-to-end `blaze_typeck::check` completes cleanly with exact types and closure ordinals.
-    let mut ctx = crate::InferCtx::new_in();
+    let mut ctx = crate::InferCtx::new();
     let checked = match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new_in())? {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),

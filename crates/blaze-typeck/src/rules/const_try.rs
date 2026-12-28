@@ -150,7 +150,7 @@ mod tests {
         view: BodyView<'_>,
         discharge: Option<ConstTryDischarge>,
     ) -> Result<Checked<'static>, Stop> {
-        let mut ctx = InferCtx::new_in();
+        let mut ctx = InferCtx::new();
         let reads = Reads::new_in(fx);
         let mut machine = crate::machine_boxed(view, reads, &mut ctx, Plant::None)?;
         crate::walk(&mut *machine, None)?;

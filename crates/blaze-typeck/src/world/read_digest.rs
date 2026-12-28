@@ -51,7 +51,7 @@ fn sig<'t>(types: PTys<'t>, inputs: &'t [PTy], output: PTy) -> FnSig<'t> {
 }
 
 fn digest(s: &FnSig<'_>) -> u64 {
-    let mut h = Hashes::new_in();
+    let mut h = Hashes::new();
     h.rooted(s).unwrap_or_else(|e| panic!("the digest of a well-formed head: {e:?}"))
 }
 

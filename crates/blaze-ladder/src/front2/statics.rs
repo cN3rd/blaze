@@ -84,7 +84,7 @@ impl StaticWorklist {
         todo.extend(keys);
         todo.sort_unstable_by(|a, b| b.cmp(a));
         todo.dedup();
-        Self { todo, done: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), lists) }
+        Self { todo, done: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
     pub(crate) fn next_key(&mut self) -> Result<Option<ItemKey>, (ItemKey, Box<str>)> {

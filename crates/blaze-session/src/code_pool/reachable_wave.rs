@@ -766,7 +766,7 @@ mod tests {
             assert!(!cold_path(path));
         }
         let alloc = std::alloc::Global;
-        let shared = std::sync::Arc::new_in(SharedLazyFront::new_in(alloc), alloc);
+        let shared = std::sync::Arc::new(SharedLazyFront::new_in(alloc));
         assert!(shared.put_fn_row_facts(
             ItemKey(1), false, FnKind::Free, blaze_build::Abi::Rust, false, false,
             FnAttrs(FnAttrs::COLD), At { file: 1, place: 1 }, "rare", "", None, None,

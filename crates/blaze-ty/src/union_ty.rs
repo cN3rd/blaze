@@ -1583,7 +1583,7 @@ mod tests {
 
     #[test]
     fn tags_use_every_u16_value_once_after_deduplication() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let mut storage = Vec::with_capacity(65_538);
         let raw = &mut storage;
         for id in 0..65_536u32 {
@@ -1603,7 +1603,7 @@ mod tests {
 
     #[test]
     fn niche_must_fit_and_zero_sized_members_still_require_alignment() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT])?;
         let zsts = u.compute_layout_with(|_| (0, 8, NicheKind::Bool));
         assert_eq!(zsts.map(|l| (l.tag_bytes, l.payload_offset, l.size)), Ok((1, 8, 8)));
@@ -1625,7 +1625,7 @@ mod tests {
 
     #[test]
     fn invalid_union_layouts_preserve_the_cause() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u = UnionTy::from_members(&mut cx, &[Ty::BOOL])?;
         for align in [0, 3] {
             assert_eq!(
@@ -1654,7 +1654,7 @@ mod tests {
 
     #[test]
     fn mask_length_must_match_the_union() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u = UnionTy::from_members(&mut cx, &[Ty::BOOL])?;
         for mask in [&[][..], &[true, false][..]] {
             assert_eq!(
@@ -1672,7 +1672,7 @@ mod tests {
     #[test]
     fn reference_injection_distinguishes_exact_widening_and_unrelated_members()
     -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let ab = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::uint(UintTy::U8)])?;
         let ab_ty = ab.to_ty(&mut cx);
         let ref_ab = cx.tys.reference(Region::STATIC, ab_ty, Mutability::Not);
@@ -1699,7 +1699,7 @@ mod tests {
 
     #[test]
     fn widening_rejects_absent_references_and_non_type_arguments() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u = UnionTy::from_members(&mut cx, &[Ty::BOOL, Ty::UNIT])?;
         let ty = u.to_ty(&mut cx);
         let out = cx.tys.out_ref(Region::STATIC, ty);
@@ -1722,7 +1722,7 @@ mod tests {
 
     #[test]
     fn wide_tuple_exhausts_overlap_budget_before_stack_growth() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let param = cx.tys.param(0);
         let generic = cx.tys.tuple_of(&[param; super::MAX_OVERLAP_STEPS]);
         let rigid = cx.tys.tuple_of(&[Ty::BOOL; super::MAX_OVERLAP_STEPS]);
@@ -1732,7 +1732,7 @@ mod tests {
 
     #[test]
     fn overlap_budget_exhaustion_is_not_param_overlap() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let mark = cx.tys.list_mark();
         for index in (0u32..).take(super::MAX_OVERLAP_STEPS) {
             let param = cx.tys.param(index);
@@ -1752,7 +1752,7 @@ mod tests {
 
     #[test]
     fn overlap_survives_reordering_and_const_substitution() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let t = cx.tys.param(0);
         let a = cx.tys.mk_ty_list(&[Ty::CHAR, t]);
         let b = cx.tys.mk_ty_list(&[Ty::BOOL, Ty::CHAR]);
@@ -1777,7 +1777,7 @@ mod tests {
 
     #[test]
     fn identity_order_independence_and_lifetime_erasure_dedup() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let a = cx.tys.adt(Def(1), List::EMPTY);
         let b = cx.tys.adt(Def(2), List::EMPTY);
@@ -1824,7 +1824,7 @@ mod tests {
 
     #[test]
     fn generic_param_disjoint_bounds_enforce_t_ne_u() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let t = cx.tys.param(0);
         let u = cx.tys.param(1);
@@ -1879,7 +1879,7 @@ mod tests {
 
     #[test]
     fn local_tag_layout_u8_u16_and_niche_reuse() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let u8_ty = Ty::uint(UintTy::U8);
         let u32_ty = Ty::uint(UintTy::U32);
@@ -1961,7 +1961,7 @@ mod tests {
 
     #[test]
     fn widening_retag_map_and_ref_widening_rejection() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let a = cx.tys.adt(Def(1), List::EMPTY);
         let b = cx.tys.adt(Def(2), List::EMPTY);
@@ -2004,7 +2004,7 @@ mod tests {
 
     #[test]
     fn nested_value_union_deduplicates_and_narrows_by_member() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let (a, b, c) = (Ty::BOOL, Ty::CHAR, Ty::uint(UintTy::U32));
         let ab = UnionTy::from_members(&mut cx, &[b, a])?.to_ty(&mut cx);
         let nested = cx.tys.mk_ty_list(&[ab, Ty::NEVER, c]);
@@ -2047,7 +2047,7 @@ mod tests {
 
     #[test]
     fn narrowing_collapses_union_to_union_single_and_empty() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let io_err = cx.tys.adt(Def(1), List::EMPTY);
         let parse_err = cx.tys.adt(Def(2), List::EMPTY);
@@ -2083,7 +2083,7 @@ mod tests {
 
     #[test]
     fn fixed_auto_traits_impl_forbidden_and_no_implicit_inference() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let a = cx.tys.adt(Def(1), List::EMPTY);
         let b = cx.tys.adt(Def(2), List::EMPTY);
@@ -2159,7 +2159,7 @@ mod tests {
     #[test]
     fn residual_narrowing_parametric_monomorphization_inferred_set_and_20_members()
     -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let io_err = cx.tys.adt(Def(10), List::EMPTY);
         let parse_err = cx.tys.adt(Def(11), List::EMPTY);
@@ -2244,7 +2244,7 @@ mod tests {
 
     #[test]
     fn try_widen_rejects_unproven_generic_source_before_subset_check() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let t = cx.tys.param(0);
         let u = cx.tys.param(1);
         let members = cx.tys.mk_list(&[t.arg(), u.arg()]);
@@ -2259,7 +2259,7 @@ mod tests {
 
     #[test]
     fn try_widen_verified_generic_union_is_identity() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let (pair, _) = verified_generic_unions(&mut cx)?;
         let src = pair.to_ty(&mut cx);
         assert_eq!(plan_try_widen(&mut cx, src, &pair), Ok(TryWidenPlan::Identity));
@@ -2268,7 +2268,7 @@ mod tests {
 
     #[test]
     fn try_widen_verified_generic_union_remaps_tags() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let (pair, wider) = verified_generic_unions(&mut cx)?;
         let src = pair.to_ty(&mut cx);
         let plan = plan_try_widen(&mut cx, src, &wider)?;
@@ -2278,7 +2278,7 @@ mod tests {
 
     #[test]
     fn try_widen_verified_generic_union_rejects_reference_retagging() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let (pair, wider) = verified_generic_unions(&mut cx)?;
         let pair_ty = pair.to_ty(&mut cx);
         let wider_ty = wider.to_ty(&mut cx);
@@ -2291,7 +2291,7 @@ mod tests {
 
     #[test]
     fn plan_try_widen_identity_inject_remap_nonsubset_and_ref_rejection() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let a = cx.tys.adt(Def(201), List::EMPTY);
         let b = cx.tys.adt(Def(202), List::EMPTY);
@@ -2401,7 +2401,7 @@ mod tests {
 
     #[test]
     fn check_match_exhaustiveness_reports_exhaustive_missing_witnesses_and_dead_arms() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let io_err = cx.tys.adt(Def(301), List::EMPTY);
         let parse_err = cx.tys.adt(Def(302), List::EMPTY);
@@ -2511,7 +2511,7 @@ mod tests {
 
     #[test]
     fn may_overlap_covers_out_ref_pat_and_fn_def_polymorphic_pairs() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let param_t = cx.tys.param(0);
         let u32_ty = Ty::uint(UintTy::U32);

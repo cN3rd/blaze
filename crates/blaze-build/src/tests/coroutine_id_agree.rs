@@ -47,7 +47,7 @@ fn checked_ordinals<'a>(
     let mut body = b.view(owner, root);
     body.ghost_blocks = ghost_blocks;
     let alloc = alloc::alloc::Global;
-    let mut infer = InferCtx::new_in();
+    let mut infer = InferCtx::new();
     let Outcome::Done(checked) =
         fixture_ok(blaze_typeck::check(&body, &world, &mut infer, &Needs::new_in()), "check coroutine body")
     else {
@@ -175,7 +175,7 @@ fn malformed_rows_cannot_renumber_coroutines() {
     world.finish();
     let body = b.view(owner, root);
     let alloc = alloc::alloc::Global;
-    let mut infer = InferCtx::new_in();
+    let mut infer = InferCtx::new();
     let Outcome::Done(mut checked) =
         fixture_ok(blaze_typeck::check(&body, &world, &mut infer, &Needs::new_in()), "check coroutine body")
     else {
@@ -230,7 +230,7 @@ fn facts_and_build_lookup_skip_async_closure_witnesses() {
     world.finish();
     let body = b.view(owner, root);
     let alloc = alloc::alloc::Global;
-    let mut infer = InferCtx::new_in();
+    let mut infer = InferCtx::new();
     let Outcome::Done(checked) =
         fixture_ok(blaze_typeck::check(&body, &world, &mut infer, &Needs::new_in()), "check coroutine body")
     else {

@@ -47,7 +47,7 @@ fn record_case(file_schema: bool) -> (Result<Outcome<'static>, CheckError>, Expr
     let r = b.bind("r");
     let s = b.let_(r, None, lit);
     let root = b.block(&[s], None);
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let got = check_with(&b.view(h, root), &fx, &mut cx, &Needs::new_in(), Plant::None);
     (got, lit)
 }
@@ -112,7 +112,7 @@ fn defaults_case(at: DefaultsAt) -> (Result<alloc::vec::Vec<(DiagCode, u32)>, Ch
         }
     };
     let root = b.block(&[s], None);
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let got = check_with(&b.view(h, root), &fx, &mut cx, &Needs::new_in(), Plant::None);
     let got = got.map(|o| match o {
         Outcome::Done(c) => {

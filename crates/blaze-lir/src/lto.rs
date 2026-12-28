@@ -5198,7 +5198,7 @@ mod tests {
         assert_eq!(edge.parent_id, id);
         assert_eq!(lto.bodies[0].id, id);
         assert_eq!(lto.bodies[1].id, edge.slow_id);
-        let mut index = Map::with_capacity_and_hasher_in(2, FixedState::default(), alloc);
+        let mut index = Map::with_capacity_and_hasher(2, FixedState::default());
         for (i, body) in lto.bodies.iter().enumerate() {
             must_ok(verify(body.func.view()));
             assert_eq!(

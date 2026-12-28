@@ -39,7 +39,7 @@ fn select(
 fn selection_replays_the_same_reads_locally_and_across_pools() {
     let (mut fx, tr, imp) = marker();
     fx.impl_scope = Some(1);
-    fx.obligation_cache = Some(SharedObligationCache::new_in());
+    fx.obligation_cache = Some(SharedObligationCache::new());
     let mut first = InferCtx::post_analysis_in();
     let mut a = PortableTys::new_in();
     let x = tuple(&mut a);
@@ -82,7 +82,7 @@ fn same_crate_stretch_requires_scope_even_without_an_attached_table() {
     let (mut fx, tr, imp) = marker();
     let mut types = PortableTys::new_in();
     let arg = tuple(&mut types);
-    let mut facts = FactCache::new_in();
+    let mut facts = FactCache::new();
     facts.begin_body_reuse(ItemKey(100));
     let mut first = InferCtx::analysis_with_facts_in(facts);
     let cold = select(&fx, &mut first, tr, imp, &mut types, arg);
@@ -120,7 +120,7 @@ fn cyclic_where_clause_and_unresolved_input_never_publish_a_selection() {
     fx.imp("recursive", 0, b, Some((tr, &[])), &[], [clause].into());
     fx.finish();
     fx.impl_scope = Some(1);
-    fx.obligation_cache = Some(SharedObligationCache::new_in());
+    fx.obligation_cache = Some(SharedObligationCache::new());
     let mut types = PortableTys::new_in();
     let arg = types.intern(PNode::Bool).expect("bool");
     let hole = types.intern(PNode::Infer).expect("inference hole");
@@ -151,7 +151,7 @@ fn structural_fulfillment_replays_across_rollback_and_fresh_contexts() {
         let unit = fx.unit();
         fx.finish();
         fx.impl_scope = Some(19);
-        fx.obligation_cache = Some(SharedObligationCache::new_in());
+        fx.obligation_cache = Some(SharedObligationCache::new());
         let mut cold = None;
         for pass in 0..2 {
             let mut reads = Reads::new_in(&fx);
@@ -197,7 +197,7 @@ fn nested_misses_and_hits_both_feed_the_outer_witness() {
     fx.lang(crate::LangItem::Sized, inner);
     let unit = fx.unit();
     fx.impl_scope = Some(1);
-    fx.obligation_cache = Some(SharedObligationCache::new_in());
+    fx.obligation_cache = Some(SharedObligationCache::new());
     fx.finish();
     let cache = fx.obligation_cache.as_ref().expect("table");
     for warm in [false, true] {
@@ -226,7 +226,7 @@ fn nested_misses_and_hits_both_feed_the_outer_witness() {
 fn a_nested_candidate_invalidates_the_entire_structural_witness() {
     let (mut fx, tr, imp) = marker();
     fx.impl_scope = Some(1);
-    let cache = SharedObligationCache::new_in();
+    let cache = SharedObligationCache::new();
     let arg = tuple(&mut fx.t);
     let mut reads = Reads::new_in(&fx);
     reads.structural_reads = Some(alloc::boxed::Box::new(super::Witness::new()));
@@ -247,7 +247,7 @@ fn negative_auto_impl_in_a_new_scope_blocks_a_prior_structural_proof() {
     fx.auto(tr);
     let unit = fx.unit();
     fx.impl_scope = Some(1);
-    fx.obligation_cache = Some(SharedObligationCache::new_in());
+    fx.obligation_cache = Some(SharedObligationCache::new());
     fx.finish();
     assert_eq!(crate::holds(&fx, tr, &[unit], &fx.t), Ok(true));
     let imp = fx.imp("negative", 0, unit, Some((tr, &[])), &[], Default::default());
@@ -271,7 +271,7 @@ fn drop_preserves_header_and_trait_reads_and_rejects_overlap() {
     fx.withhold(arity);
     assert_eq!(crate::adt_drop_impl(&fx, tr, adt), Err(ResolveError::Missing(arity)));
     fx.impl_scope = Some(3);
-    fx.obligation_cache = Some(SharedObligationCache::new_in());
+    fx.obligation_cache = Some(SharedObligationCache::new());
     assert_eq!(crate::adt_drop_impl(&fx, tr, adt), Err(ResolveError::Missing(arity)));
     fx.clear_withheld();
     assert_eq!(crate::adt_drop_impl(&fx, tr, adt), Ok(Some(imp)));
@@ -312,7 +312,7 @@ fn busy_slots_and_colliding_keys_never_return_another_proof() {
 
 #[test]
 fn context_attachment_requires_scope_and_rechecks_holes() {
-    let cache = SharedObligationCache::new_in();
+    let cache = SharedObligationCache::new();
     let (mut fx, tr, imp) = marker();
     let mut types = PortableTys::new_in();
     let arg = tuple(&mut types);
@@ -349,7 +349,7 @@ fn empty_buckets_prove_only_absence_of_written_impls() {
     let mut fx = Fx::new();
     let tr = fx.tr("Empty", 1, Default::default(), &[]);
     fx.impl_scope = Some(11);
-    fx.obligation_cache = Some(SharedObligationCache::new_in());
+    fx.obligation_cache = Some(SharedObligationCache::new());
     fx.finish();
     let mut types = PortableTys::new_in();
     let arg = tuple(&mut types);

@@ -215,7 +215,7 @@ fn member_index<'n, C: MemberCatalog<'n>>(
     alloc: std::alloc::Global,
 ) -> MemberIndex<'n> {
     let count = u32::try_from(containers.len()).unwrap_or(u32::MAX);
-    let mut rows = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut rows = Map::with_hasher(foldhash::fast::FixedState::default());
     index_members(catalog, containers, |key, row| match rows.get(&key) {
         Some(Some(first)) if *first != row => { rows.insert(key, None); }
         Some(_) => {}
@@ -884,7 +884,7 @@ mod locate_tests {
         let paths: &[&[LowerTarget]] = &[
             &[a, b], &[a], &[member, b], &[b], &[a, b], &[b, b], &[a], &[a, b, b], &[member, b],
         ];
-        let mut seen = Map::with_hasher_in(foldhash::fast::FixedState::default(), std::alloc::Global);
+        let mut seen = Map::with_hasher(foldhash::fast::FixedState::default());
         for (at, &path) in paths.iter().enumerate() {
             assert_eq!(first_chain(&mut seen, path), Some(!paths[..at].contains(&path)));
         }

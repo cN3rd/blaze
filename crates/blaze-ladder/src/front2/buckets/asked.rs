@@ -135,10 +135,10 @@ impl Indexed {
         Indexed {
             alloc,
             filed: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            unfiled: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            unfiled: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             incoherent: None,
-            trait_reads: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            inherent_reads: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            trait_reads: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            inherent_reads: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             from_index: 0,
             lookups: 0,
             asks: 0,

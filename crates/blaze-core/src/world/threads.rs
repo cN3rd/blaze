@@ -960,7 +960,7 @@ fn run_threads<A: Send, B: Send>(
 ) -> (Ended<A>, Ended<B>) {
     // The script `clock` installed for this run, consumed by it; none: an empty one.
     let script = SCRIPT.take().unwrap_or_else(|| Vec::new());
-    let run = Arc::new_in(Run::new(script, memory), Global);
+    let run = Arc::new(Run::new(script, memory));
     let (standing, one, other) = std::thread::scope(|scope| {
         // Made first and dropped last, also as the scheduler unwinds: every thread is stopped
         // before the scope waits for it.

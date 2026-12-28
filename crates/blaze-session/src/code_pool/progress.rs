@@ -40,7 +40,7 @@ pub(crate) struct ActiveWorkerSlots {
 }
 
 impl ActiveWorkerSlots {
-    pub(crate) fn new_in(workers: usize, enabled: bool, alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new(workers: usize, enabled: bool) -> Self {
         let cap = if enabled { workers.min(MAX_WORKERS) } else { 0 };
         let mut slots = Vec::with_capacity(cap);
         for _ in 0..cap {
@@ -384,7 +384,7 @@ mod tests {
         let shared = std::alloc::Global;
 
         // Enabled slots rank slowest-first with deterministic lowest-worker tie-breaking.
-        let slots = ActiveWorkerSlots::new_in(6, true, shared);
+        let slots = ActiveWorkerSlots::new(6, true);
         assert!(slots.is_enabled());
         slots.begin(0, 10, 50); // elapsed at 200ms = 150
         slots.begin(1, 11, 20); // elapsed = 180
@@ -404,7 +404,7 @@ mod tests {
         assert_eq!(top2, [Some((11, 180)), Some((13, 180)), Some((10, 150))]);
 
         // Control: disabled slots record nothing and allocate zero slots.
-        let off = ActiveWorkerSlots::new_in(6, false, shared);
+        let off = ActiveWorkerSlots::new(6, false);
         assert!(!off.is_enabled());
         off.begin(0, 10, 50);
         let (top_off, active_off) = off.sample_top(200);
@@ -455,7 +455,7 @@ mod tests {
         let handle = running.handle();
         assert!(handle.is_watched());
 
-        let slots = ActiveWorkerSlots::new_in(2, true, shared);
+        let slots = ActiveWorkerSlots::new(2, true);
         slots.begin(0, 7, 100);
         slots.begin(1, 3, 20); // slower -> should be picked for Slot label
 
@@ -509,7 +509,7 @@ mod tests {
     fn walk_progress_screen_emits_top_three_with_extra_and_throttles_to_run_every_ms() {
         let shared = std::alloc::Global;
         let watch = CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
-        let slots = ActiveWorkerSlots::new_in(5, true, shared);
+        let slots = ActiveWorkerSlots::new(5, true);
         slots.begin(0, 0, 0);
         slots.begin(1, 1, 10);
         slots.begin(2, 2, 20);
@@ -568,7 +568,7 @@ mod tests {
         // 4-vCPU Linux runner: 3 walk workers with PER_WORKER_IN_FLIGHT = 4 -> 12 in-flight jobs
         // must report at most 3 active workers (never 12).
         let watch_linux = CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
-        let slots_linux = ActiveWorkerSlots::new_in(3, true, shared);
+        let slots_linux = ActiveWorkerSlots::new(3, true);
         slots_linux.begin(0, 1, 0);
         slots_linux.begin(1, 2, 0);
         let mut rep_linux = ProgressReporter::new(
@@ -582,7 +582,7 @@ mod tests {
         // 3-vCPU macOS runner: 2 walk workers with PER_WORKER_IN_FLIGHT = 4 -> 8 in-flight jobs
         // must report at most 2 active workers (never 8).
         let watch_mac = CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
-        let slots_mac = ActiveWorkerSlots::new_in(2, true, shared);
+        let slots_mac = ActiveWorkerSlots::new(2, true);
         slots_mac.begin(0, 1, 0);
         let mut rep_mac = ProgressReporter::new(
             WalkProgress::Screen { watch: &watch_mac, verb: "compiling", hint: "lowering", bin: "blaze" },

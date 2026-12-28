@@ -116,7 +116,7 @@ pub struct BindingKeys {
 
 impl<'a> BindingKeys {
     /// An empty memo in `alloc`; it allocates nothing until its first read.
-    pub fn new_in() -> BindingKeys {
+    pub fn new() -> BindingKeys {
         BindingKeys {
             heads: Map::with_hasher(FixedState::default()),
             rows: Vec::new(),

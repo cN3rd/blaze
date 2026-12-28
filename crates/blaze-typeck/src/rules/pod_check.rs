@@ -1668,7 +1668,7 @@ mod tests {
         }
         let mut body = crate::fixture::Bb::new();
         let root = body.bool();
-        let mut cx = crate::InferCtx::new_in();
+        let mut cx = crate::InferCtx::new();
         let mut machine = success(Machine::new_in(
             body.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, crate::machine::Plant::None,
         ));
@@ -1992,7 +1992,7 @@ mod tests {
         let mut body = crate::fixture::Bb::new();
         let root = body.bool();
         for (bits, findings) in [(Some(TargetPtrBits::Bits32), 0), (Some(TargetPtrBits::Bits64), 1), (None, 1)] {
-            let mut cx = crate::InferCtx::new_in();
+            let mut cx = crate::InferCtx::new();
             let mut machine = success(Machine::new_in(
                 body.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, crate::machine::Plant::None,
             ));
@@ -2072,7 +2072,7 @@ mod tests {
 
         let mut body = crate::fixture::Bb::new();
         let root = body.bool();
-        let mut cx = crate::InferCtx::new_in();
+        let mut cx = crate::InferCtx::new();
         let mut machine = success(Machine::new_in(
             body.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, crate::machine::Plant::None,
         ));
@@ -2635,7 +2635,7 @@ mod tests {
 
         let mut body = crate::fixture::Bb::new();
         let root = body.bool();
-        let mut cx = crate::InferCtx::new_in();
+        let mut cx = crate::InferCtx::new();
         let mut machine = success(Machine::new_in(
             body.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, crate::machine::Plant::None,
         ));

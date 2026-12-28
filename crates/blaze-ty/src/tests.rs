@@ -260,7 +260,7 @@ fn unify_matches_robinson() {
         let mut sub = [None; 4];
         let model_ok = model_unify(&m, a, b, &mut sub[..nvars]);
 
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let vars = collect_vec((0..nvars).map(|_| cx.next_ty_var()));
         let vars = vars.as_slice();
         let ta = build(&mut cx.tys, &m, a, vars, None);
@@ -289,7 +289,7 @@ enum SnapPlant {
 }
 
 fn snapshots(tape: &Tape, p: SnapPlant) -> Result<(), Broke> {
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     cx.vars.plant = match p {
         SnapPlant::Clean => Plant::Clean,
         SnapPlant::ForgetIntUndo => Plant::ForgetIntUndo,
@@ -365,7 +365,7 @@ fn substitution_matches_the_model() {
         let mut m = Model::default();
         let t = m.draw(tape, 4, 0, 3);
         let args = core::array::from_fn::<_, 3, _>(|_| m.draw(tape, 2, 0, 0));
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let arg_tys = args.map(|a| build(&mut cx.tys, &m, a, &[], None));
         let list = cx.tys.mk_ty_list(&arg_tys);
         let term = build(&mut cx.tys, &m, t, &[], None);
@@ -421,7 +421,7 @@ impl Out for Text {
 
 #[test]
 fn prints_rust_forms() {
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let i32_ = Ty::int(IntTy::I32);
     let r = cx.tys.reference(Region::STATIC, i32_, Mutability::Mut);
     let s = cx.tys.slice(r);
@@ -441,7 +441,7 @@ fn prints_rust_forms() {
 #[test]
 fn aliases_defer_unless_structural() {
     use crate::{AliasKind, PredKind, TyKind};
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let item = cx.tys.def(key(7));
     let v = cx.next_ty_var();
     let args = cx.tys.mk_ty_list(&[v]);
@@ -461,7 +461,7 @@ fn aliases_defer_unless_structural() {
     assert_eq!(cx.resolve_ty(v), v, "the alias's argument is not touched");
 
     // Structurally: the arguments relate, no goal is made.
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let item = cx.tys.def(key(7));
     let v = cx.next_ty_var();
     let with_var = cx.tys.mk_ty_list(&[v]);
@@ -488,7 +488,7 @@ fn a_shared_dag_is_walked_once_per_node() {
     // fold that lost the memo, or a deferred intern that kept a sibling's result from it,
     // would not finish.
     const LEVELS: usize = 64;
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let v = cx.next_ty_var();
     let (mut with_param, mut with_var, mut plain) = (cx.tys.param(0), v, Ty::BOOL);
     for _ in 0..LEVELS {
@@ -505,7 +505,7 @@ fn a_shared_dag_is_walked_once_per_node() {
 #[test]
 fn a_million_deep_chain_walks_without_stack_growth() {
     const DEPTH: usize = 1_000_000;
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let p = cx.tys.param(0);
     let v = cx.next_ty_var();
     let (mut with_param, mut with_var, mut plain) = (p, v, Ty::BOOL);
@@ -543,7 +543,7 @@ fn a_million_deep_chain_walks_without_stack_growth() {
 fn node_at_round_trips_every_node_and_refuses_the_rest() {
     blaze_sim::check(Config::cases(300), |tape| {
         let mut m = Model::default();
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let vars: [Ty; 3] = core::array::from_fn(|_| cx.next_ty_var());
         let n = 1 + tape.index(6, "terms");
         for _ in 0..n {
@@ -687,7 +687,7 @@ fn unbound_roots(cx: &TyCx) -> Vec<crate::VarId> {
 }
 
 fn binding_log(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     cx.vars.plant = plant;
     let v = tape_vars(tape, &mut cx);
     let ops = 1 + tape.index(8, "ops");
@@ -754,7 +754,7 @@ fn probe_equals_shallow_resolve_and_the_log_names_each_change() {
 /// (4) The counts: one per variable made, rolled back with the snapshot that made them.
 #[test]
 fn var_counts_follow_creation_and_rollback() {
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let _ = (
         cx.next_ty_var(),
         cx.next_ty_var(),
@@ -779,7 +779,7 @@ fn var_counts_follow_creation_and_rollback() {
 #[test]
 fn rollback_to_an_outer_snapshot_closes_the_inner() {
     use crate::fold::AllInvariant;
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let v = cx.next_ty_var();
     let w = cx.next_ty_var();
     let outer = cx.snapshot();
@@ -799,7 +799,7 @@ fn rollback_to_an_outer_snapshot_closes_the_inner() {
 #[test]
 fn var_node_names_each_variable_and_nothing_past_the_count() {
     use crate::VarId;
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let made = [
         (VarId { kind: VarKind::Ty, index: 0 }, cx.next_ty_var().node()),
         (VarId { kind: VarKind::Ty, index: 1 }, cx.next_ty_var().node()),

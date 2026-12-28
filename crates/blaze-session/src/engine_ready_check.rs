@@ -765,10 +765,10 @@ mod tests {
         let (names, tasks) = cold_candidates(&planned, &tools, alloc).expect("admitted");
         let files = [(name, planned.as_slice())];
         let engine = blaze_engine::Engine::new_in(
-            tools, blaze_engine::Answer::new_in(), &blaze_engine::Edit { files: &files },
+            tools, blaze_engine::Answer::new(), &blaze_engine::Edit { files: &files },
             Entering::new(&names).expect("ordered"), blaze_engine::Plant::None,
         ).expect("empty answer");
-        let mut decided = blaze_engine::Buffer::new_in();
+        let mut decided = blaze_engine::Buffer::new();
         let mut defines = SVec::new();
         defines.push((crate::engine_tasks::WHOLE, source));
         decided.push(Done { name, key: tasks[0].key, out: source, defines, reads: SVec::new(), findings: 0, failed: false }, Stands::ByReads);
@@ -785,7 +785,7 @@ mod tests {
     fn sink_lock_free_lanes_collect_across_chunk_rollovers() {
         let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let sink: Sink<'_> = Sink::new(blaze_engine::Buffer::new_in(), alloc);
+        let sink: Sink<'_> = Sink::new(blaze_engine::Buffer::new(), alloc);
 
         // Push 400 failures across all 16 lanes (25 per lane => crosses chunk 0..1 rollover).
         let mut names = SVec::with_capacity(400);

@@ -2364,7 +2364,7 @@ use crate::tests::{present, success};
         let mut body = Bb::new();
         let root = body.bool();
         let reads = crate::world::Reads::new_in(&fx);
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let mut machine = super::Machine::new_in(
             body.view(ItemKey(42), root), reads, &mut cx, crate::machine::Plant::None,
         )?;
@@ -2486,7 +2486,7 @@ use crate::tests::{present, success};
             *pats.get_mut(id.ix()).ok_or(CheckError::Malformed(crate::Malformed::Pat(id)))? = pat;
         }
         body.pats = &pats;
-        let mut ty = InferCtx::new_in();
+        let mut ty = InferCtx::new();
         match crate::check(&body, &world, &mut ty, &Needs::new_in())? {
             Outcome::Done(c) => Ok(c),
             Outcome::Need(n) => panic!("missing match facts: {:?}", n.questions),

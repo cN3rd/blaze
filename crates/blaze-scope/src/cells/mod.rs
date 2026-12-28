@@ -1059,7 +1059,7 @@ struct DenseMap<K: Copy, V: Copy> {
 }
 
 impl<'a, K: Copy + TryInto<usize>, V: Copy> DenseMap<K, V> {
-    fn new_in() -> Self {
+    fn new() -> Self {
         DenseMap {
             slots: Vec::new(),
             touched: Vec::new(),
@@ -1117,10 +1117,10 @@ struct Guess {
 }
 
 impl<'a> Guess {
-    fn new_in() -> Guess {
+    fn new() -> Guess {
         Guess {
-            cells: DenseMap::new_in(),
-            items: DenseMap::new_in(),
+            cells: DenseMap::new(),
+            items: DenseMap::new(),
             epoch: 0,
         }
     }
@@ -1178,7 +1178,7 @@ struct QuietScratch {
 }
 
 impl<'a> QuietScratch {
-    fn new_in() -> QuietScratch {
+    fn new() -> QuietScratch {
         QuietScratch {
             scan_cell: 0,
             scan_item: 0,
@@ -1195,7 +1195,7 @@ impl<'a> QuietScratch {
             srcs: Vec::new(),
             discovered: Vec::new(),
             sink_members: Vec::new(),
-            base_guess: Guess::new_in(),
+            base_guess: Guess::new(),
             guess_start: None,
             guess_end: 0,
         }
@@ -1236,13 +1236,13 @@ struct StallScratch<N> {
 }
 
 impl<'a, N> StallScratch<N> {
-    fn new_in() -> StallScratch<N> {
+    fn new() -> StallScratch<N> {
         StallScratch {
-            calls: Guess::new_in(),
+            calls: Guess::new(),
             picked: Vec::new(),
             kept: Vec::new(),
             spared: Vec::new(),
-            spared_set: DenseMap::new_in(),
+            spared_set: DenseMap::new(),
             blocking: Vec::new(),
         }
     }
@@ -1257,9 +1257,9 @@ struct WeakScratch {
 }
 
 impl<'a> WeakScratch {
-    fn new_in() -> WeakScratch {
+    fn new() -> WeakScratch {
         WeakScratch {
-            view: Guess::new_in(),
+            view: Guess::new(),
             todo: Vec::new(),
             srcs: Vec::new(),
             members: Vec::new(),
@@ -1277,7 +1277,7 @@ struct WeakCache<N> {
 }
 
 impl<'a, N: crate::Name> WeakCache<N> {
-    fn new_in() -> WeakCache<N> {
+    fn new() -> WeakCache<N> {
         WeakCache {
             active: false,
             views: BTreeMap::new(),
@@ -1312,11 +1312,11 @@ impl<'a, N: crate::Name> SolverScratch<N> {
     fn new() -> SolverScratch<N> {
         SolverScratch {
             edges: Vec::new(),
-            quiet: QuietScratch::new_in(),
-            fixpoint: Guess::new_in(),
-            stall: StallScratch::new_in(),
-            weak: WeakScratch::new_in(),
-            weak_cache: WeakCache::new_in(),
+            quiet: QuietScratch::new(),
+            fixpoint: Guess::new(),
+            stall: StallScratch::new(),
+            weak: WeakScratch::new(),
+            weak_cache: WeakCache::new(),
         }
     }
 }
@@ -3794,7 +3794,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 return hit;
             }
         }
-        let mut w = core::mem::replace(&mut self.scratch.weak, WeakScratch::new_in());
+        let mut w = core::mem::replace(&mut self.scratch.weak, WeakScratch::new());
         let res = match self.weak_guess_into(m, ns, name, me, &mut w) {
             Step::Done(()) => self.own_view(m, ns, name, me, Skip::Weak, Some(&w.view)),
             Step::Wait(n) => Step::Wait(n),
@@ -3814,7 +3814,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 return hit;
             }
         }
-        let mut w = core::mem::replace(&mut self.scratch.weak, WeakScratch::new_in());
+        let mut w = core::mem::replace(&mut self.scratch.weak, WeakScratch::new());
         let res = match self.weak_guess_into(m, ns, name, me, &mut w) {
             Step::Done(()) => {
                 let g = self.cell(m, ns, name, Layer::Globs);
@@ -5326,7 +5326,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// Condenses the undecided nodes; decides the sinks of cells alone (glob cycles), else
     /// fails the items of the sinks (stalls). `false` when nothing is undecided.
     fn quiet_point(&mut self, transparent: &dyn Fn(ItemKey, ItemKey) -> bool) -> Result<bool, CellError> {
-        let mut q = core::mem::replace(&mut self.scratch.quiet, QuietScratch::new_in());
+        let mut q = core::mem::replace(&mut self.scratch.quiet, QuietScratch::new());
         let res = self.run_quiet_point(&mut q, transparent);
         self.scratch.quiet = q;
         res
@@ -5668,7 +5668,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         }
                         return Ok(true);
                     }
-                    let mut guess = core::mem::replace(&mut self.scratch.fixpoint, Guess::new_in());
+                    let mut guess = core::mem::replace(&mut self.scratch.fixpoint, Guess::new());
                     let fp = self.fixpoint_step(&q.sink_members, &mut guess);
                     let res = match fp {
                         Ok(FixpointStep::Converged) => {
@@ -5920,7 +5920,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// round: the earlier call fails first), every import takes its guess,
     /// and the cells are decided only when no call was spared (a spared call may still write).
     fn stall_with_calls(&mut self, members: &[Node], guess: &Guess, transparent: &dyn Fn(ItemKey, ItemKey) -> bool) -> Result<(), CellError> {
-        let mut s = core::mem::replace(&mut self.scratch.stall, StallScratch::new_in());
+        let mut s = core::mem::replace(&mut self.scratch.stall, StallScratch::new());
         let res = self.stall_with_calls_in(members, guess, &mut s, transparent);
         self.scratch.stall = s;
         res

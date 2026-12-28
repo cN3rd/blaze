@@ -78,7 +78,7 @@ pub struct Runs<K, V> {
 
 impl<K: Ord + Copy, V: Copy> Runs<K, V> {
     /// An empty table: nothing allocated until the first write.
-    pub fn new_in() -> Runs<K, V> {
+    pub fn new() -> Runs<K, V> {
         Runs { runs: CapVec::new(), tail: CapVec::new(), allocations: 0, seals: 0 }
     }
 

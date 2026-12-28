@@ -898,7 +898,7 @@ mod tests {
 
     #[test]
     fn const_and_comptime_share_typed_arguments() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let handle = ComptimeType(37);
         let resolve = |ty: ComptimeType| (ty == handle).then_some(Ty::CHAR);
         for (air, typed) in [

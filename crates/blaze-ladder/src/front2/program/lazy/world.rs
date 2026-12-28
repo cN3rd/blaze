@@ -102,7 +102,7 @@ impl<'w> SharedWorld<'w> {
         let mut decoded = Vec::new();
         decoded.extend((0..count).map(|_| super::typed::Decoded::default()));
         let tables = Tables { rows: index_in(image, alloc), decoded };
-        Self { image, index: Arc::new_in(tables, alloc) }
+        Self { image, index: Arc::new(tables) }
     }
 
     pub fn image(&self) -> WorldImage<'w> {

@@ -81,7 +81,7 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     assert_eq!(linear.impls_of(tr, Shape::Param)?, &[blanket]);
     linear.predicates(chosen)?;
     linear.predicates(blanket)?;
-    let mut facts = FactCache::new_in();
+    let mut facts = FactCache::new();
     let expected = observations(&linear.finish().0, &facts);
     // First discard, then commit, then require a replay in a fresh context.
     for (owner, commit, replayed) in [(1, false, false), (2, true, false), (3, true, true)] {
@@ -129,7 +129,7 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
 
 #[test]
 fn identical_impl_keys_with_changed_headers_do_not_reuse_a_tree() -> Result<(), ResolveError> {
-    let mut facts = FactCache::new_in();
+    let mut facts = FactCache::new();
     let mut original = None;
     for (scope, chosen) in [(Some(1), 17), (Some(2), 14), (None, 9), (None, 2)] {
         let mut fx = Fx::new();

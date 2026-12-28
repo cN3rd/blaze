@@ -407,8 +407,8 @@ pub(crate) struct ChildSent {
 impl<'a> ChildSent {
     pub(crate) fn new(alloc: std::alloc::Global) -> ChildSent {
         ChildSent {
-            told: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
-            sent_records: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
+            told: Set::with_hasher(BuildKeyHasher::default()),
+            sent_records: Set::with_hasher(BuildKeyHasher::default()),
             warm_cursor: 0,
         }
     }
@@ -484,18 +484,18 @@ impl<'h> SuiteCache<'h> {
             scratch: Scratch::new_in(tables),
             list: DeclaredList::new_in(tables),
             maker: None,
-            verified_closed: Set::with_hasher_in(FixedState::default(), tables),
-            verified_workspace: Set::with_hasher_in(FixedState::default(), tables),
+            verified_closed: Set::with_hasher(FixedState::default()),
+            verified_workspace: Set::with_hasher(FixedState::default()),
             verified_dirty: false,
-            code_keys: Set::with_hasher_in(FixedState::default(), tables),
-            toolchain_keys: Set::with_hasher_in(FixedState::default(), tables),
+            code_keys: Set::with_hasher(FixedState::default()),
+            toolchain_keys: Set::with_hasher(FixedState::default()),
             code_keys_dirty: false,
-            pubs: Map::with_hasher_in(BuildKeyHasher::default(), tables),
-            datums: Map::with_hasher_in(BuildKeyHasher::default(), tables),
-            by_record: Map::with_hasher_in(BuildKeyHasher::default(), tables),
+            pubs: Map::with_hasher(BuildKeyHasher::default()),
+            datums: Map::with_hasher(BuildKeyHasher::default()),
+            by_record: Map::with_hasher(BuildKeyHasher::default()),
             warm_order: { let alloc = tables; std::vec::Vec::new() },
-            in_flight: Map::with_hasher_in(FixedState::default(), tables),
-            unkeyed_entries: Map::with_hasher_in(FixedState::default(), tables),
+            in_flight: Map::with_hasher(FixedState::default()),
+            unkeyed_entries: Map::with_hasher(FixedState::default()),
             next_epoch: 1,
         }
     }
@@ -733,7 +733,7 @@ impl<'h> SuiteCache<'h> {
             entry: std::vec::Vec<u8>,
         }
         let mut staged = { std::vec::Vec::new() };
-        let mut seen_statics: Set<[u8; 32], FixedState> = Set::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut seen_statics: Set<[u8; 32], FixedState> = Set::with_hasher(foldhash::fast::FixedState::default());
         let mut next = 0usize;
         while let Some(&at) = static_work.get(next) {
             next += 1;
@@ -2274,9 +2274,9 @@ fn preflight_entry_wire_bytes(
     };
 
     let mut seen_told: Set<[u8; 32], BuildKeyHasher> =
-        Set::with_hasher_in(BuildKeyHasher::default(), scratch_alloc);
+        Set::with_hasher(BuildKeyHasher::default());
     let mut seen_records: Set<[u8; 32], BuildKeyHasher> =
-        Set::with_hasher_in(BuildKeyHasher::default(), scratch_alloc);
+        Set::with_hasher(BuildKeyHasher::default());
     let mut work_named: std::vec::Vec<Symbol> = { let alloc = scratch_alloc; std::vec::Vec::with_capacity(entry.named.len()) };
     {  work_named.extend_from_slice(entry.named.as_slice()); }
 
@@ -2409,7 +2409,7 @@ mod preflight_tests {
         let mut d1_named = { std::vec::Vec::new() };
         d1_named.push(d2_sym);
         let mut datums: Map<[u8; 32], CachedDatum, BuildKeyHasher> =
-            Map::with_hasher_in(BuildKeyHasher::default(), alloc);
+            Map::with_hasher(BuildKeyHasher::default());
         datums.insert(
             d1_sym.0,
             CachedDatum {

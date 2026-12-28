@@ -2572,7 +2572,7 @@ mod contract_erasure_tests {
         view.decreases = &measures;
         view.ensures = &enss;
 
-        let mut infer = InferCtx::new_in();
+        let mut infer = InferCtx::new();
         let checked = match blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in()) {
             Ok(Outcome::Done(checked)) => checked,
             Ok(Outcome::Need(_)) => panic!("fixture needs additional facts"),

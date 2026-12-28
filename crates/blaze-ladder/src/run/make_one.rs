@@ -1603,7 +1603,8 @@ pub(super) struct QueryCache {
 }
 
 impl QueryCache {
-    pub(super) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(super) fn new() -> Self {
+        let alloc = std::alloc::Global;
         Self {
             alloc,
             normalize: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -1796,7 +1797,7 @@ impl RefGaps {
         Ok(())
     }
 
-    fn new_in(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self {
             seen: CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             first_ask: None,
@@ -1864,7 +1865,7 @@ impl MakerState {
         let tables = Tables {
             closures: ClosureTable::new(alloc),
             coroutines: Coroutines::of(program, empty, alloc),
-            const_at: ConstTable::new_in(std::alloc::Global),
+            const_at: ConstTable::new(),
         };
         let ground = PortableTys::new_in();
         let work = Work {
@@ -1886,8 +1887,8 @@ impl MakerState {
             last_make_reportable: false,
             reads: ReadLog::new(ReadPlant::None, alloc),
             ref_reads: ReadLog::new(ReadPlant::None, alloc),
-            answers: Answers::new_in(alloc),
-            query_cache: core::cell::RefCell::new(QueryCache::new_in(alloc)),
+            answers: Answers::new(),
+            query_cache: core::cell::RefCell::new(QueryCache::new()),
             poly_cache: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             poly_entries: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             shapes: core::array::from_fn(|_| ShapeDeduper::new_in(alloc)),
@@ -2911,7 +2912,7 @@ fn pull_constants_until_done<P: FrontEnd, T: Typing<P>>(
     pull_owners: &mut usize,
     fn_alloc: std::alloc::Global,
 ) -> Result<(), RunError> {
-    let mut pulled = AskProgress::new_in(fn_alloc);
+    let mut pulled = AskProgress::new();
     loop {
         let const_from = core.work.clock.map(|c| c.now());
         let step = pull_constants(program, core, target_i, target_instance, fn_alloc);
@@ -3085,7 +3086,7 @@ fn run_build_phase1<'f, P: FrontEnd, T: Typing<P>>(
     owners: &mut usize,
     pull_owners: &mut usize,
 ) -> Result<BuiltPhase<'f>, RunError> {
-    let mut asked = AskProgress::new_in(fn_alloc);
+    let mut asked = AskProgress::new();
     loop {
         let step = core.with_bodies(tabled, fn_alloc, |bodies, work| {
             build_lir_phase(&*program, bodies, work, build_i, build_instance, witness_trampoline, stream_cold_air, fn_alloc)
@@ -3172,7 +3173,7 @@ fn run_resolve_and_emit_phase2<'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Al
     owners: &mut usize,
     sink: &mut BuildSink<'_, A>,
 ) -> Result<(), RunError> {
-    let mut ref_asked = AskProgress::new_in(fn_alloc);
+    let mut ref_asked = AskProgress::new();
     let mut tried_table = CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut tried_poly = CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut built_phase = Some(built_phase);
@@ -3348,7 +3349,7 @@ struct AskProgress {
 }
 
 impl<'a> AskProgress {
-    fn new_in(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self { rounds: 0, stalled: 0, seen: CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
@@ -4533,7 +4534,7 @@ fn verify_instance_in<P: FrontEnd, T: Typing<P>>(
         if !verify_held(program, typing, core, checks, &need_tys, tabled, fn_alloc)? {
             return Ok(gone);
         }
-        let mut ask_progress = AskProgress::new_in(fn_alloc);
+        let mut ask_progress = AskProgress::new();
         let mut checked_owners = 0usize;
         while !need_tys.is_empty() {
             let found = core.with_bodies(tabled, fn_alloc, |bodies, work| {
@@ -4596,7 +4597,7 @@ fn verify_instance_in<P: FrontEnd, T: Typing<P>>(
     let mut relaid = CapVec::new();
     let mut recorded = CapVec::new();
     let mut lay_owners = 0usize;
-    let mut lay_asks = AskProgress::new_in(fn_alloc);
+    let mut lay_asks = AskProgress::new();
     while !roots.is_empty() {
         let out = core.with_bodies(tabled, fn_alloc, |bodies, work| {
             super::lay_states::relay(&*program, &work.langs, bodies, &work.query_cache, &mut work.ground, &mut work.layouts, i, &roots, fn_alloc)
@@ -4644,7 +4645,7 @@ fn verify_instance_in<P: FrontEnd, T: Typing<P>>(
     // left to make is the instance's refusal (`RunError::ConstAt`, as the make returns it),
     // never "stale". Every way out passes the forgetting below.
     let verdict = 'asked: {
-        let mut pull_asks = AskProgress::new_in(fn_alloc);
+        let mut pull_asks = AskProgress::new();
         while !core.work.needs.is_empty() {
             let MakerCore { checked, tables, work, .. } = &mut *core;
             let Some(table) = tables.as_mut() else {
@@ -4851,10 +4852,10 @@ fn verify_rows<P: FrontEnd>(
     fn_alloc: std::alloc::Global,
 ) -> Result<Verdict, RunError> {
     let refused = |program: &P, error| with_name(program, i, |function| RunError::CodeRecord { function, error });
-    let mut rounds = AskProgress::new_in(fn_alloc);
+    let mut rounds = AskProgress::new();
     // Reuse Resolve rows only within this verification. Today::resolve can
     // still reuse canonical instances after checking both ends of the binding.
-    let mut known = Answers::new_in(fn_alloc);
+    let mut known = Answers::new();
     for row in rows.clone() {
         let (question, _) = row.map_err(|e| refused(&*program, CodeRecordError::Entry(e)))?;
         if let Some(answer) = core.work.answers.get(question) {
@@ -5524,9 +5525,9 @@ fn resolve_and_emit_phase<'f, P: FrontEnd, A: core::alloc::Allocator + Copy>(
     };
     let asking = Asking::new(program, i, &work.langs, bodies, &work.query_cache, &work.ref_reads);
     work.thread_locals |= !built.thread_locals.is_empty();
-    let mut reach = Reach::new_in(fn_alloc);
+    let mut reach = Reach::new();
     let mut funcs = {  CapVec::with_capacity(built.refs.len()) };
-    let mut gaps = RefGaps::new_in(fn_alloc);
+    let mut gaps = RefGaps::new();
     let mut layouts: Layouts<std::alloc::Global> = super::native_layouts(work.isa, fn_alloc);
     let mut round_poly_stats = PolyCanonStats::default();
     // Deterministic mode for callee-side interprocedural polymorphization (Rules 16, 25, 73):
@@ -5903,7 +5904,7 @@ struct Reach<'a> {
 }
 
 impl<'a> Reach<'a> {
-    fn new_in(alloc: std::alloc::Global) -> Reach<'a> {
+    fn new() -> Reach<'a> {
         Reach {
             rows: CapVec::new(),
             seen: CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -7568,7 +7569,7 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
     let cache = &core.work.query_cache;
     // Unlike callee resolution, witness planning runs outside the Phase 2 retry loop.
     // A cold worker may still need a field ADT or its Drop impl before analysis.
-    let mut asked = AskProgress::new_in(fn_alloc);
+    let mut asked = AskProgress::new();
     for &k in adt_keys.iter() {
         loop {
             let facts = program.function(i).ok_or_else(|| missing_row(i))?;
@@ -7996,7 +7997,7 @@ fn prepare_poly_instance_reuse<'f, P: FrontEnd, T: Typing<P>>(
         }
     }
 
-    let mut ask_progress = AskProgress::new_in(fn_alloc);
+    let mut ask_progress = AskProgress::new();
     let (canon_inst, extra_reads) = loop {
         core.work.ref_reads.clear();
         let mut layouts: Layouts<std::alloc::Global> = super::native_layouts(core.work.isa, fn_alloc);
@@ -10051,7 +10052,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
             }
             symbols
         };
-        let mut reach = Reach::new_in(fn_alloc);
+        let mut reach = Reach::new();
         let mut vtable_data = CapVec::new();
         if !resolved.is_empty() {
             // A fresh pooled worker whose first job is a static with vtables starts with
@@ -10079,12 +10080,12 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
                     why: "a static references a vtable, and no function row could be seeded to build its vtable datum (make_one.rs `static_over`)",
                 });
             }
-            let mut asked = AskProgress::new_in(fn_alloc);
+            let mut asked = AskProgress::new();
             let mut owners = 0usize;
             loop {
-                reach = Reach::new_in(fn_alloc);
+                reach = Reach::new();
                 vtable_data.clear();
-                let mut gaps = RefGaps::new_in(fn_alloc);
+                let mut gaps = RefGaps::new();
                 let step = core.with_bodies(item, fn_alloc, |bodies, work| {
                     work.reads.clear();
                     let asking = Asking::new(&*program, 0, &work.langs, bodies, &work.query_cache, &work.reads);
@@ -10738,14 +10739,14 @@ fn main() -> i32 { 0 }
     #[test]
     fn ask_progress_allows_forward_progress_and_caps_stuck_loops() {
         let alloc = std::alloc::Global;
-        let mut progressing = AskProgress::new_in(alloc);
+        let mut progressing = AskProgress::new();
         for r in 0..400u128 {
             let key = AskKey::Question(Question::ImplsOf(ItemKey(1), Shape::Adt(ItemKey(r + 1))));
             assert!(progressing.allow_key(Some(key)), "distinct ImplsOf round {r} must be allowed past MOST_ROUNDS");
         }
         assert!(400 > MOST_ROUNDS && 400 < MOST_PROGRESS_ROUNDS);
 
-        let mut stuck = AskProgress::new_in(alloc);
+        let mut stuck = AskProgress::new();
         let repeated = AskKey::Question(Question::ImplsOf(ItemKey(1), Shape::Adt(ItemKey(42))));
         let mut allowed = 0u32;
         while stuck.allow_key(Some(repeated)) {
@@ -10753,7 +10754,7 @@ fn main() -> i32 { 0 }
         }
         assert_eq!(allowed, MOST_ROUNDS, "a stuck loop repeating one ImplsOf stops at MOST_ROUNDS");
 
-        let mut ceiling = AskProgress::new_in(alloc);
+        let mut ceiling = AskProgress::new();
         let mut total = 0u32;
         while ceiling.allow_key(Some(AskKey::Adt(ItemKey(u128::from(total) + 1)))) {
             total += 1;
@@ -11678,7 +11679,7 @@ fn main() -> i32 {
 
         // Reverse-order check on a fresh `SharedLazyFront`: compile `ptr_addr` first, then `caller`.
         let shared_rev: SharedLazyFrontHandle =
-            std::sync::Arc::new_in(SharedLazyFront::new_in(shared_alloc), shared_alloc);
+            std::sync::Arc::new(SharedLazyFront::new_in(shared_alloc));
         let frame_rev = crate::front2::locals::LocalSources::default();
         let mut lazy_rev = crate::must_ok(LazyProgram::new(&names, &frame_rev, &files, Some(main_key), alloc), "lazy_rev");
         lazy_rev.attach_shared(&shared_rev);
@@ -11757,15 +11758,14 @@ fn main() -> i32 {
         crate::must_ok(Walk::publish_poly_artifact(&mut store, CodeClass::Program, &artifact), "publish canonical artifact");
         let content = crate::must_some(crate::must_ok(store.pointed(canonical_key), "look up canonical pointer"), "canonical code pointer");
         let persisted_bytes = crate::must_some(crate::must_ok(store.get(content), "read canonical content"), "canonical code content");
-        let backing: crate::front2::program::lazy::BackingPolyCodeHandle = std::sync::Arc::new_in(
+        let backing: crate::front2::program::lazy::BackingPolyCodeHandle = std::sync::Arc::new(
             Backing {
                 key: canonical_key,
                 loaded: LoadedPolyCode {
                     target: content,
                     bytes: crate::front2::program::lazy::shared::shared_bytes(persisted_bytes, shared_alloc),
                 },
-            },
-            shared_alloc,
+            }
         );
         let persisted = SharedLazyFrontHandle::new_in(
             SharedLazyFront::new_in(shared_alloc).with_backing_poly_code(backing),
@@ -12361,7 +12361,7 @@ pub extern "C" fn main() -> i32 {
 
         let alloc = std::alloc::Global;
         let shared_alloc = std::alloc::Global;
-        let shared: SharedLazyFrontHandle = std::sync::Arc::new_in(SharedLazyFront::new_in(shared_alloc), shared_alloc);
+        let shared: SharedLazyFrontHandle = std::sync::Arc::new(SharedLazyFront::new_in(shared_alloc));
 
         let files = [SourceFile { path: "src/main.rs", text: SRC }];
         let tc = Toolchain::none(alloc);
@@ -12473,7 +12473,7 @@ pub extern "C" fn main() -> i32 {
             })
         };
         for attempt in 1..=2 {
-            let mut reach = super::Reach::new_in(alloc);
+            let mut reach = super::Reach::new();
             for concrete in 0..108 {
                 let table = VtableRef {
                     concrete: PTy(concrete), principal: ItemKey(13), args: List::EMPTY, slot_mask: None,
@@ -12491,7 +12491,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn failed_supertable_stays_visible_to_later_roots() {
-        let mut reach = super::Reach::new_in(std::alloc::Global);
+        let mut reach = super::Reach::new();
         let table = blaze_build::vtable::VtableRef {
             concrete: PTy(0), principal: ItemKey(13), args: List::EMPTY, slot_mask: None,
         };
@@ -12507,7 +12507,7 @@ pub extern "C" fn main() -> i32 {
 
         let alloc = std::alloc::Global;
         let mut ground = PortableTys::new_in();
-        let mut cache = super::QueryCache::new_in(alloc);
+        let mut cache = super::QueryCache::new();
         let table = VtableRef { concrete: PTy(0), principal: ItemKey(13), args: List::EMPTY, slot_mask: None };
         assert!(cache.table_symbol(table, ground.view(), alloc).is_err());
         assert!(cache.refs.vtables.is_empty());
@@ -12534,7 +12534,7 @@ pub extern "C" fn main() -> i32 {
     fn missing_methods_keep_the_first_instance_per_row() {
         use crate::callee_shown::CalleeGap;
 
-        let mut gaps = super::RefGaps::new_in(std::alloc::Global);
+        let mut gaps = super::RefGaps::new();
         let row = ItemKey(5);
         let first = super::Instance { item: ItemKey(6), args: List { start: 1, len: 2 } };
         gaps.record_untabled(row, first, CalleeGap::VtableWord);

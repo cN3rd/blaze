@@ -86,7 +86,7 @@ fn unsizing_filter_defers_to_the_solver_past_its_budget() {
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let reads = Reads::new_in(&world);
     let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None));
     let wide = [m.common.u8_; crate::u32_to_usize(MAX_WALK) + 1];

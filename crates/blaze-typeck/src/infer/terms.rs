@@ -385,10 +385,10 @@ fn met(n: Node) -> Met {
 }
 
 impl Terms {
-    pub fn new_in() -> Terms {
+    pub fn new() -> Terms {
         Terms {
             cx: TermCx {
-                arena: TyCx::new_in(),
+                arena: TyCx::new(),
                 probes: Vec::new(),
                 re_binds: Vec::new(),
                 re_log: Vec::new(),
@@ -408,7 +408,7 @@ impl Terms {
     /// numeric node handles, item metadata and type properties match a fresh context.
     pub(super) fn reset_body(&mut self, root: blaze_ty::VarSnapshot) {
         self.cx.vars.rollback_to(root);
-        let mut fresh = TyCx::new_in();
+        let mut fresh = TyCx::new();
         core::mem::swap(&mut fresh.vars, &mut self.cx.vars);
         self.cx.arena = fresh;
         self.args.clear();
@@ -1344,7 +1344,7 @@ impl blaze_solve::Tys for Terms {
 fn solver_indices_keep_their_kind_and_exact_high_water_mark() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     assert_eq!(terms.var_count(), 0);
     for kind in [VarKind::Ty, VarKind::Int, VarKind::Float, VarKind::Region, VarKind::Const] {
         let last = VarId { kind, index: u32::MAX / 8 };
@@ -1370,7 +1370,7 @@ fn solver_indices_keep_their_kind_and_exact_high_water_mark() -> Result<(), Solv
 fn rollback_rejects_reused_marks_and_nested_stale_variables() {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let mark = terms.cx.snapshot();
     let var = terms.cx.next_ty_var();
     let slice = terms.cx.tys.slice(var);
@@ -1399,7 +1399,7 @@ fn unknown_abi_cannot_alias_rust_or_header_flags() {
 fn wake_cursor_sees_interleaved_region_and_type_bindings() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let mut deferred = Vec::new();
     let r = terms.fresh(SVarKind::Region)?;
     let s = terms.fresh(SVarKind::Region)?;
@@ -1429,7 +1429,7 @@ fn wake_cursor_sees_interleaved_region_and_type_bindings() -> Result<(), SolveEr
 fn region_union_balances_a_chain_and_undo_restores_sizes() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let first = terms.fresh(SVarKind::Region)?;
     let snap = terms.snapshot();
     let mut previous = first;
@@ -1452,7 +1452,7 @@ fn region_union_balances_a_chain_and_undo_restores_sizes() -> Result<(), SolveEr
 fn repeated_region_is_one_binding_across_relations_and_probes() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let mut deferred = Vec::new();
     let a = terms.mk(K::RePlaceholder(1, 0))?;
     let b = terms.mk(K::RePlaceholder(1, 1))?;
@@ -1486,7 +1486,7 @@ fn repeated_region_is_one_binding_across_relations_and_probes() -> Result<(), So
 fn region_union_cannot_leak_a_newer_placeholder() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let mut deferred = Vec::new();
     let outer = terms.fresh(SVarKind::Region)?;
     let a = terms.mk(K::RePlaceholder(1, 0))?;
@@ -1507,7 +1507,7 @@ fn region_union_cannot_leak_a_newer_placeholder() -> Result<(), SolveError> {
 fn reindexing_a_bound_variable_preserves_its_sort() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let old = [
         terms.cx.tys.bound(2, 3).node(),
         terms.cx.tys.re_bound(2, 3).node(),
@@ -1550,13 +1550,13 @@ fn rigid_round_trip(terms: &mut Terms, t: STy) -> Result<Vec<u32>, SolveError> {
 fn type_and_const_slots_are_distinct_in_terms_and_canonical_keys() -> Result<(), SolveError> {
     use blaze_solve::{Tys as _, fold};
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let mut deferred = Vec::new();
     let mut scratch = fold::Scratch::new();
     let wide = terms.cx.tys.const_placeholder(Universe(1), u32::MAX);
     let wide_ty = terms.cx.tys.placeholder(Universe(1), u32::MAX);
     let wide_bound = terms.cx.tys.const_bound(1, u32::MAX);
-    let mut other = Terms::new_in();
+    let mut other = Terms::new();
     let _ = other.cx.tys.const_bound(0, 1);
     for node in [wide.node(), wide_ty.node(), wide_bound.node()] {
         let words = rigid_round_trip(&mut terms, STy(node.bits()))?;
@@ -1612,7 +1612,7 @@ fn type_and_const_slots_are_distinct_in_terms_and_canonical_keys() -> Result<(),
 fn rigid_regions_and_object_bounds_keep_their_scope_and_slot() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let mut deferred = Vec::new();
     let f = terms.bdef(SDef(1));
     let g = terms.bdef(SDef(2));
@@ -1653,7 +1653,7 @@ fn rigid_regions_and_object_bounds_keep_their_scope_and_slot() -> Result<(), Sol
 fn higher_ranked_signatures_survive_canonical_decode_and_changed_children() -> Result<(), SolveError> {
     use blaze_solve::{Tys as _, fold};
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let mut deferred = Vec::new();
     let mut scratch = fold::Scratch::new();
     let a = terms.cx.tys.re_bound(0, 0);
@@ -1695,8 +1695,8 @@ fn higher_ranked_signatures_survive_canonical_decode_and_changed_children() -> R
 fn canonical_regions_use_the_defining_item_across_arenas() -> Result<(), SolveError> {
     use blaze_solve::{Tys as _, canon::Decode};
 
-    let mut source = Terms::new_in();
-    let mut target = Terms::new_in();
+    let mut source = Terms::new();
+    let mut target = Terms::new();
     let _ = target.mk_region_param(Some(SDef(92)), 4)?;
     for scope in [None, Some(SDef(91))] {
         let original = source.mk_region_param(scope, u32::MAX)?;
@@ -1715,7 +1715,7 @@ fn canonical_regions_use_the_defining_item_across_arenas() -> Result<(), SolveEr
 fn portable_const_and_region_slots_open_in_their_own_sorts() -> Result<(), SolveError> {
     use blaze_solve::{Tys as _, facts::Portable, fold};
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let mut scratch = fold::Scratch::new();
     let nodes = [
         K::ReParam(0), K::Param(0), K::Bound(0, CONST_SLOT),
@@ -1740,7 +1740,7 @@ fn canonical_slots_decode_as_fresh_variables_of_their_original_sort() -> Result<
     use blaze_solve::Tys as _;
     use blaze_solve::canon::{Canon, Decode};
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let t = terms.fresh(SVarKind::Ty)?;
     let n = terms.fresh(SVarKind::Const)?;
     let r = terms.fresh(SVarKind::Region)?;
@@ -1768,7 +1768,7 @@ fn canonical_slots_decode_as_fresh_variables_of_their_original_sort() -> Result<
 fn free_variables_cannot_capture_a_signature_binder() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in();
+    let mut terms = Terms::new();
     let mut deferred = Vec::new();
     let var = terms.fresh(SVarKind::Ty)?;
     let r = terms.mk(K::ReBound(0, 0))?;

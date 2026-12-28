@@ -155,7 +155,7 @@ struct Groups {
 }
 
 impl Groups {
-    fn new_in(a: std::alloc::Global) -> Groups {
+    fn new() -> Groups {
         Groups { by: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
@@ -442,11 +442,11 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
     world.set_cost(Some(cost));
     let mut t = Tally {
         no_body: 0,
-        not_clean: Groups::new_in(alloc),
+        not_clean: Groups::new(),
         panics: Vec::new(),
         whole: 0,
         accepted: 0,
-        refused: Groups::new_in(alloc),
+        refused: Groups::new(),
         findings: Vec::new(),
         finding_bodies: 0,
         kinds: BTreeMap::new(),

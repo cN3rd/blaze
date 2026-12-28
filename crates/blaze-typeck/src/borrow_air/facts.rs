@@ -808,7 +808,7 @@ pub struct ShapeBuf {
 }
 
 impl ShapeBuf {
-    pub fn new_in() -> ShapeBuf {
+    pub fn new() -> ShapeBuf {
         ShapeBuf {
             marks: Vec::new(),
             ends: Vec::new(),

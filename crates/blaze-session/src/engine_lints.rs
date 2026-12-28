@@ -545,8 +545,8 @@ impl LintsStage {
         LintsStage {
             rules,
             tool,
-            priors: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g),
-            in_hand: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g),
+            priors: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            in_hand: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             made: std::vec::Vec::new(),
             refused: std::vec::Vec::new(),
             counts: Tally::new(),

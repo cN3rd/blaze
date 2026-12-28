@@ -269,7 +269,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let ctrl_root = b_ctrl.block(&[], Some(safe_asm));
     b_ctrl.unsafe_blocks.clear();
     let view_ctrl = b_ctrl.view(MAIN, ctrl_root);
-    let mut ty_ctrl = InferCtx::new_in();
+    let mut ty_ctrl = InferCtx::new();
     let checked_ctrl = match blaze_typeck::check(&view_ctrl, &w, &mut ty_ctrl, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("control check needed {:?}", n.questions),

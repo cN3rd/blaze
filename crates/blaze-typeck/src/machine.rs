@@ -564,7 +564,7 @@ pub(crate) struct Lowered {
 }
 
 impl Lowered {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self { memo: HashMap::with_hasher(foldhash::fast::FixedState::default()), pool: Vec::new() }
     }
 }
@@ -578,9 +578,9 @@ struct LowerScratch {
 }
 
 impl LowerScratch {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self {
-            low: Lowered::new_in(),
+            low: Lowered::new(),
             holey: HashSet::with_hasher(foldhash::fast::FixedState::default()),
             stack: Vec::new(),
             kids: Vec::new(),
@@ -1068,7 +1068,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             diverges: false,
             suspends: false,
             in_device_body: false,
-            uniformity: crate::rules::uniformity::UniformityTracker::new_in(),
+            uniformity: crate::rules::uniformity::UniformityTracker::new(),
             soa_len_env: crate::rules::soa_bounds::SoaLenEnv::new(),
             soa_locals: Vec::new(),
             soa_col_exprs: Vec::new(),
@@ -1081,7 +1081,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             frames: Vec::new(),
             lowering_records: Vec::new(),
             record_steps_left: MAX_TYPE_STEPS,
-            lower_scratch: LowerScratch::new_in(),
+            lower_scratch: LowerScratch::new(),
             max_frames: body.nodes().saturating_mul(4).saturating_add(64),
             expr_buckets,
             expr_ty,
@@ -3231,11 +3231,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             return Err(e.into());
         }
         if self.lower_scratch.kids.is_empty() && !matches!(node, PNode::Infer) {
-            return self.lower_node(root, node, types, &mut Lowered::new_in(), mode, cause);
+            return self.lower_node(root, node, types, &mut Lowered::new(), mode, cause);
         }
         // A foreign record can re-enter lowering. Keep the active walk private and
         // return its buffers empty on success, malformed input and stop-for-facts.
-        let mut scratch = core::mem::replace(&mut self.lower_scratch, LowerScratch::new_in());
+        let mut scratch = core::mem::replace(&mut self.lower_scratch, LowerScratch::new());
         let result = self.lower_tree(types, root, mode, cause, dyn_at, &mut scratch);
         scratch.clear();
         self.lower_scratch = scratch;
@@ -4153,7 +4153,7 @@ fn substitution_collapses_identical_tuple_union_members() -> Result<(), Stop> {
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let reads = Reads::new_in(&world);
     let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let nodes = [
@@ -4185,7 +4185,7 @@ fn lowering_reuses_scratch_after_a_rejected_hole() -> Result<(), Stop> {
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let reads = Reads::new_in(&world);
     let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let nodes = [
@@ -4250,7 +4250,7 @@ fn normalization_reuses_scratch_after_projection_bindings_change() -> Result<(),
 
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let reads = Reads::new_in(&world);
     let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let (boolean, byte) = (m.common.bool_, m.common.u8_);
@@ -4307,7 +4307,7 @@ fn projection_equality_keeps_the_term_and_place() -> Result<(), Stop> {
 
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let reads = Reads::new_in(&world);
     let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let name = Name::of("Output");

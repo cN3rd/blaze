@@ -995,10 +995,10 @@ impl FactCache {
         self.reuse_mode.then_some(&mut self.obligations)
     }
 
-    pub fn new_in() -> FactCache {
+    pub fn new() -> FactCache {
         FactCache {
             idle_buffers: None,
-            obligations: crate::obligation_cache::ObligationCache::new_in(),
+            obligations: crate::obligation_cache::ObligationCache::new(),
             nodes: Vec::new(),
             lists: Vec::new(),
             preds: Vec::new(),
@@ -1087,7 +1087,7 @@ impl FactCache {
     /// Discard all facts, including committed stretch entries.
     pub(super) fn clear_for_next_body(&mut self) {
         if self.oversized() {
-            *self = Self::new_in();
+            *self = Self::new();
             return;
         }
         self.idle_buffers = None;
@@ -1231,7 +1231,7 @@ impl FactCache {
             // No active solver or borrowed column remains at this boundary.
             // Evict all related spans together, keeping only empty body buffers.
             let buffers = self.idle_buffers.take();
-            *self = Self::new_in();
+            *self = Self::new();
             self.idle_buffers = buffers;
             return;
         }
@@ -3489,7 +3489,7 @@ mod fingerprint_tests {
         let object = t.intern(PNode::Dynamic(preds))?;
         let sig = t.intern_list(&[reference, object])?;
         let second = t.intern(PNode::FnPtr(sig, FnPtrHeader::RUST))?;
-        let mut facts = FactCache::new_in();
+        let mut facts = FactCache::new();
         let c = facts.table(Question::Predicates(ItemKey(8)), t.view());
         let mut scope = RegionScope { path: BinderPath::new(1), clause_vars: 1, used_clause: false, params: 0 };
         facts.ty_with_regions(c, first, &[], &NoNominals, &mut scope)?;
@@ -3526,7 +3526,7 @@ mod fingerprint_tests {
 
     #[test]
     fn cached_portable_prefix_excludes_later_conversions() -> Result<(), super::CheckError> {
-        let mut cache = FactCache::new_in();
+        let mut cache = FactCache::new();
         let empty = cache.portable_prefix()?;
         cache.nodes.push(super::K::Bool);
         cache.lists.push(super::STy(0));
@@ -3559,7 +3559,7 @@ mod fingerprint_tests {
             }
         }
         world.finish();
-        let mut terms = crate::infer::Terms::new_in();
+        let mut terms = crate::infer::Terms::new();
         let elem = terms.mk(K::Adt(SDef(10093), SList::EMPTY)).map_err(super::CheckError::Solve)?;
         let slice = terms.mk(K::Slice(elem)).map_err(super::CheckError::Solve)?;
         let goal = terms.mk_list(&[slice]).map_err(super::CheckError::Solve)?;
@@ -3577,7 +3577,7 @@ mod fingerprint_tests {
         }
         assert!(expected.contains(&all[93]) && expected.contains(&all[129]));
         let baseline = linear.finish().0;
-        let mut cache = FactCache::new_in();
+        let mut cache = FactCache::new();
         for reuse in [false, true] {
             let mut reads = Reads::new_in(&world);
             if reuse {
@@ -3619,8 +3619,8 @@ mod fingerprint_tests {
         use super::{K, Reads, SDef, SQ, SShape, Shape};
         use blaze_solve::Tys as _;
 
-        let mut cache = FactCache::new_in();
-        let mut terms = crate::infer::Terms::new_in();
+        let mut cache = FactCache::new();
+        let mut terms = crate::infer::Terms::new();
         let elem = terms.mk(K::Char).map_err(super::CheckError::Solve)?;
         let slice = terms.mk(K::Slice(elem)).map_err(super::CheckError::Solve)?;
         let goal = terms.mk_list(&[slice]).map_err(super::CheckError::Solve)?;
@@ -3661,7 +3661,7 @@ mod fingerprint_tests {
         world.imp("for char", 0, character, Some((tr, &[])), &[], Default::default());
         world.finish();
         let mut reads = Reads::new_in(&world);
-        let mut cache = FactCache::new_in();
+        let mut cache = FactCache::new();
         let bucket = |s| SQ::Impls(SDef(tr.0), s);
         let local = bucket(SShape::Adt(SDef(1 << 63)));
         cache.begin_body_reuse(ItemKey(100));
@@ -3673,7 +3673,7 @@ mod fingerprint_tests {
         assert_eq!(size, prefilter::WIDTH * 32);
 
         cache.begin_body_reuse(ItemKey(101));
-        let terms = crate::infer::Terms::new_in();
+        let terms = crate::infer::Terms::new();
         let mut out = alloc::vec::Vec::new();
         for _ in 0..2 {
             out.clear();
@@ -3709,7 +3709,7 @@ mod fingerprint_tests {
             let child = world.tr("Child", 1, [PClause::Trait { trait_: parent, args }].into(), &[]);
             world.finish();
             let mut reads = Reads::new_in(&world);
-            let mut cache = FactCache::new_in();
+            let mut cache = FactCache::new();
             if reuse {
                 cache.begin_body_reuse(ItemKey(100));
             }
@@ -3760,7 +3760,7 @@ mod fingerprint_tests {
 
         // Pass 1 (fresh check): record the ground-truth reads for `SQ::TraitDef(AtomicPrimitive)`.
         let mut fresh_reads = Reads::new_in(&world);
-        let mut fresh_cache = FactCache::new_in();
+        let mut fresh_cache = FactCache::new();
         fresh_cache.fill(SQ::TraitDef(SDef(atomic_primitive.0)), &mut fresh_reads)?;
         let (fresh_list, _) = fresh_reads.finish();
         let mut fresh_set: alloc::vec::Vec<(Question, u64)> = fresh_list
@@ -3780,7 +3780,7 @@ mod fingerprint_tests {
         );
 
         // Pass 2 (warm cache population in body 100, then cache hit in body 101).
-        let mut cache = FactCache::new_in();
+        let mut cache = FactCache::new();
         {
             let mut pop_reads = Reads::new_in(&world);
             cache.begin_body_reuse(ItemKey(100));
@@ -3857,7 +3857,7 @@ mod fingerprint_tests {
         ];
 
         let view = t.view();
-        let mut cache = FactCache::new_in();
+        let mut cache = FactCache::new();
         let q = Question::ImplHeader(ItemKey(1));
         for &(self_ty, rest_list, rest) in cases {
             let direct = fingerprint_portable_impl(view, self_ty, rest_list);

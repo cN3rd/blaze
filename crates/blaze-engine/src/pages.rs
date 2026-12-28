@@ -462,9 +462,9 @@ impl<'a> Kept<'a> {
         Ok(&self.answer)
     }
 
-    pub fn new_in() -> Kept<'a> {
+    pub fn new() -> Kept<'a> {
         Kept {
-            answer: Answer::new_in(),
+            answer: Answer::new(),
             causes: BTreeMap::new(),
             records: BTreeMap::new(),
             places: BTreeMap::new(),
@@ -942,7 +942,7 @@ struct PageBuf<'p> {
 }
 
 impl<'p> PageBuf<'p> {
-    fn new_in() -> PageBuf<'p> {
+    fn new() -> PageBuf<'p> {
         PageBuf { entries: core::array::from_fn(|_| CapVec::new()), merged_readers: CapVec::new() }
     }
 
@@ -3408,7 +3408,7 @@ fn restore_pages<'a, 'g>(
     mut get: impl FnMut(Key) -> Got<'g>,
 ) -> Result<Kept<'a>, PagesError> {
     root.validate_geometry()?;
-    let mut kept = Kept::new_in();
+    let mut kept = Kept::new();
     kept.answer.serial = root.serial;
     for (&file, &place) in root.places.iter() {
         let _ = kept.places.insert(file, place);
@@ -3597,7 +3597,7 @@ mod codex_regression_tests {
 
     #[test]
     fn exhaustive_restore_reconciles_directory_totals_and_obligations() {
-        let encoded = encode(&Kept::new_in(), None).require("encode whole answer");
+        let encoded = encode(&Kept::new(), None).require("encode whole answer");
         let (_, bytes) = encoded.puts.last().require("root");
         let mut root = decode_root_hashed(encoded.root, bytes).require("empty root");
         root.bytes = 1;
@@ -3610,11 +3610,11 @@ mod codex_regression_tests {
 
     #[test]
     fn root_keys_and_sizes_are_checked_before_lazy_use() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(1);
         let of = Name::new(Kind::BodyCheck, ContentId([3; ID]));
         kept.answer.owed_cells.insert(CellId { of, cell: Cell([1; CELL]) }, Gen(1));
-        let encoded = encode_compact(&kept, &mut TaskTable::new_in(), None).require("one chunk");
+        let encoded = encode_compact(&kept, &mut TaskTable::new(), None).require("one chunk");
         let (_, bytes) = encoded.puts.last().require("root");
         let read = |bytes: &[u8]| decode_root_hashed(content_key(bytes), bytes);
         assert!(read(bytes).is_ok());
@@ -3686,7 +3686,7 @@ mod codex_regression_tests {
 
     #[test]
     fn try_encode_par_matches_serial_for_a_whole_answer() {
-        let kept = Kept::new_in();
+        let kept = Kept::new();
         let parallel = try_encode_par(
             &kept,
             None,
@@ -3726,7 +3726,7 @@ mod codex_regression_tests {
 
     #[test]
     fn try_encode_par_rejects_delta_before_scheduling() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         let overlay =
             crate::Overlay::new_in(kept.answer, Gen(8), crate::Plant::None).require("overlay");
         let (answer, work) = overlay.into_parts();
@@ -3748,7 +3748,7 @@ mod codex_regression_tests {
     fn try_encode_par_rejects_stored_before_scheduling() {
         let opened = BTreeMap::new();
         let stored = TestStored { bits: 1, pages: &opened };
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer = Answer::from_pages(&stored, Gen(9));
         let result = try_encode_par(
             &kept,
@@ -3763,7 +3763,7 @@ mod codex_regression_tests {
 
     #[test]
     fn try_encode_par_rejects_missing_partition() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         let of = Name::new(Kind::BodyCheck, ContentId::of("partition", b"task"));
         kept.answer.owed_cells.insert(CellId { of, cell: Cell([1; 16]) }, Gen(1));
         let result = try_encode_par(
@@ -3779,7 +3779,7 @@ mod codex_regression_tests {
 
     #[test]
     fn try_encode_par_rejects_missing_or_duplicate_pages() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(1);
         let of = Name::new(Kind::BodyCheck, ContentId::of("page", b"producer"));
         let reader = Name::new(Kind::BodyCheck, ContentId::of("page", b"reader"));
@@ -3827,11 +3827,11 @@ mod codex_regression_tests {
 
     #[test]
     fn compact_retry_rejects_stale_results_and_reemits_unpublished_chunks() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(1);
         let of = Name::new(Kind::BodyCheck, ContentId::of("retry", b"task"));
         kept.answer.owed_cells.insert(CellId { of, cell: Cell([1; 16]) }, Gen(1));
-        let mut tasks = TaskTable::new_in();
+        let mut tasks = TaskTable::new();
         let mut stale = Vec::new();
         let cancelled = encode_compact_par(
             &kept,
@@ -3874,7 +3874,7 @@ mod codex_regression_tests {
 
     #[test]
     fn encode_par_matches_serial_and_round_trips_out_of_order() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(7);
         let phase = Phase::new(Stage::Bodies, 0);
         let mut reader_pairs = Vec::new();
@@ -4014,7 +4014,7 @@ mod codex_regression_tests {
 
     #[test]
     fn partitioned_content_and_readers_round_trip_flat_and_radix() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(3);
         let phase = Phase::new(Stage::Bodies, 0);
         let mut reader_pairs = Vec::new();
@@ -4176,7 +4176,7 @@ mod codex_regression_tests {
                 (CellId { of: producer, cell }, dig)
             });
 
-            let mut cold = Kept::new_in();
+            let mut cold = Kept::new();
             cold.answer.serial = Gen(1);
             for &(cid, dig) in producer_cells.iter() {
                 if !sparse || cid == producer_cells[0].0 {
@@ -4279,7 +4279,7 @@ mod codex_regression_tests {
             for &(cid, dig) in producer_cells.iter() {
                 reads.push((cid, dig));
             }
-            let mut batch = crate::Buffer::new_in();
+            let mut batch = crate::Buffer::new();
             batch.done.push(crate::Done {
                 name: added_body, key: task.key, out: body_rec.0,
                 defines: Vec::new(), reads, findings: 0, failed: false,
@@ -4370,7 +4370,7 @@ mod codex_regression_tests {
         let reader_src = ContentId::of("hydrate src", b"reader");
         let reader_out = ContentId::of("hydrate out", b"reader");
 
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(4);
 
         let mut defines = Vec::new();
@@ -4443,7 +4443,7 @@ mod codex_regression_tests {
         rpairs.push((absent_cid, reader));
         kept.answer.readers = Readers::from_pairs(rpairs);
 
-        let mut tasks = TaskTable::new_in();
+        let mut tasks = TaskTable::new();
         let encoded = encode_compact(&kept, &mut tasks, None).require("encode_compact");
         let mut store: BTreeMap<Key, &[u8]> = BTreeMap::new();
         for (k, bytes) in encoded.puts.iter() {
@@ -4469,7 +4469,7 @@ mod codex_regression_tests {
 
     #[test]
     fn encode_compact_par_matches_serial_byte_for_byte_across_workers_and_schedules() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(9);
         let phase_heads = Phase::new(Stage::Heads, 0);
         let phase_bodies = Phase::new(Stage::Bodies, 0);
@@ -4608,13 +4608,13 @@ mod codex_regression_tests {
         };
 
         // 1. Serial `encode_compact` reference.
-        let mut serial_tasks = TaskTable::new_in();
+        let mut serial_tasks = TaskTable::new();
         let serial =
             encode_compact(&kept, &mut serial_tasks, None).require("serial encode_compact");
         assert!(serial.task_chunks.len() >= 2, "must exercise multi-chunk BEX2 TaskTable");
 
         // 2. Single-worker reversed `encode_compact_par` with CRC callback + causal fan-out checks.
-        let mut rev_tasks = TaskTable::new_in();
+        let mut rev_tasks = TaskTable::new();
         let mut part_jobs_seen = 0usize;
         let mut page_jobs_seen = 0usize;
         let par_rev_out = encode_compact_par(
@@ -4655,7 +4655,7 @@ mod codex_regression_tests {
 
         // 3. Deterministic 4-worker striped & interleaved execution order (simulating N=4 workers
         // completing shards/pages/chunks out of order without spawning threads).
-        let mut mt_tasks = TaskTable::new_in();
+        let mut mt_tasks = TaskTable::new();
         let par_mt_out = encode_compact_par(
             &kept,
             &mut mt_tasks,
@@ -4726,7 +4726,7 @@ mod codex_regression_tests {
             decoded_tasks.cell_no_of(&orphan_read_cid).is_some(),
             "orphan read cell must be interned"
         );
-        let mut re_tasks = TaskTable::new_in();
+        let mut re_tasks = TaskTable::new();
         let reencoded = encode_compact(&decoded, &mut re_tasks, None).require("re-encode");
         assert_eq!(
             reencoded.root, par_mt_out.encoded.root,
@@ -4736,7 +4736,7 @@ mod codex_regression_tests {
 
     #[test]
     fn encode_compact_par_with_prepopulated_nonmonotonic_task_table_matches_serial() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(5);
         let phase = Phase::new(Stage::Bodies, 0);
         let mut task_names = Vec::with_capacity(32);
@@ -4793,7 +4793,7 @@ mod codex_regression_tests {
         // so `TaskId` is non-monotonic with `Name` and `tasks_monotonic == false`.
         task_names.sort_unstable();
         let make_prepopulated = || {
-            let mut t = TaskTable::new_in();
+            let mut t = TaskTable::new();
             let retired = Name::new(Kind::BodyCheck, ContentId::of("nonmono retired", b"r"));
             let _ = t.intern(retired).require("intern retired");
             for &n in task_names.iter().rev().take(16) {
@@ -4875,7 +4875,7 @@ mod codex_regression_tests {
         const QUERIED: usize = 10;
         const BLOOM_READERS: u32 = 32;
 
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(7);
         let phase = Phase::new(Stage::Bodies, 0);
         let hub_file = Name::new(Kind::FileItems, make_id(0x1111, 0));
@@ -4982,7 +4982,7 @@ mod codex_regression_tests {
 
         // Encode all 50,000 rows into compact BEP9 + BEX2 at `MOST_BITS` (32,768 content pages,
         // ~1.5 rows/page average).
-        let mut tasks = TaskTable::new_in();
+        let mut tasks = TaskTable::new();
         let encoded =
             encode_compact_at_bits(&kept, &mut tasks, MOST_BITS).require("encode 50k compact");
         let mut store: BTreeMap<Key, &[u8]> = BTreeMap::new();
@@ -5203,7 +5203,7 @@ mod codex_regression_tests {
     #[test]
     fn encode_compact_radix_reuses_unchanged_pages_inside_dirty_shards() {
         let make_kept = |mutated_idx: Option<u32>, serial: Gen| {
-            let mut kept = Kept::new_in();
+            let mut kept = Kept::new();
             kept.answer.serial = serial;
             let phase = Phase::new(Stage::Bodies, 0);
             let file = Name::new(Kind::FileItems, ContentId::of("radix dedup file", b"f"));
@@ -5243,7 +5243,7 @@ mod codex_regression_tests {
 
         let bits = RADIX_FLAT_MAX_BITS + 1; // 10 bits => 4 radix leaf shards of 256 pages each
         let kept_v1 = make_kept(None, Gen(1));
-        let mut tasks_v1 = TaskTable::new_in();
+        let mut tasks_v1 = TaskTable::new();
         let enc_v1 = encode_compact_with(
             &kept_v1,
             &mut tasks_v1,
@@ -5278,7 +5278,7 @@ mod codex_regression_tests {
         let kept_v2 = make_kept(Some(42), Gen(2));
         // A supplied failed verification must not be mistaken for an
         // unavailable optional shard. The staged task edit must roll back.
-        let mut retry = TaskTable::new_in();
+        let mut retry = TaskTable::new();
         let torn = encode_compact_with(
             &kept_v2,
             &mut retry,

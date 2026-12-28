@@ -272,15 +272,14 @@ impl crate::engine_check::EarlyJit {
             Err(why) => Err(why),
         };
         self.emitted.get_or_init(|| {
-            std::boxed::Box::new_in(
+            std::boxed::Box::new(
                 EarlyEntry {
                     item,
                     builder: self.builder,
                     symbol,
                     bytes: Some(bytes),
                     calls: parking_lot::Mutex::new(calls),
-                },
-                std::alloc::Global,
+                }
             )
         });
         for &callee in pending.as_slice() {
@@ -619,9 +618,8 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     let backing_heads = standing.frozen_heads_for(list)?;
     let backing_poly_code =
         crate::engine_seeds::StandingPolyCodeBacking::from_store(standing.store, std::alloc::Global)?;
-    let shared_front: SharedLazyFrontHandle = std::sync::Arc::new_in(
-        front.with_backing_heads(backing_heads).with_backing_poly_code(backing_poly_code),
-        std::alloc::Global,
+    let shared_front: SharedLazyFrontHandle = std::sync::Arc::new(
+        front.with_backing_heads(backing_heads).with_backing_poly_code(backing_poly_code)
     );
     let export_workers =
         usize::try_from(standing.workers.get().saturating_sub(1)).unwrap_or(0).min(MAX_WORKERS);
@@ -695,7 +693,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
 
     let sync_typed_export =
         crate::engine_body_record::SyncTypedFrom { records: standing.records(), ids: ids.lookup() };
-    let dep_air_pool = DepBodyIrPool::new_in(std::alloc::Global);
+    let dep_air_pool = DepBodyIrPool::new();
     let mut walk_state = WalkState {
         walk,
         next_row: 0,

@@ -342,7 +342,7 @@ fn run(sim: &mut Sim, actors: &mut [Actor<'_>], budget: &mut Option<u32>) -> boo
 /// The trace only observes: every statement of the untraced run is the same, in the same
 /// order, and the trace reads (never takes) what the run holds.
 fn run_traced(sim: &mut Sim, actors: &mut [Actor<'_>], budget: &mut Option<u32>, taken: &mut u32, trace: &mut Option<Trace>) -> bool {
-    let mut owners = Map::with_capacity_and_hasher_in(actors.len(), BuildKeyHasher::default(), Global);
+    let mut owners = Map::with_capacity_and_hasher(actors.len(), BuildKeyHasher::default());
     for (i, actor) in actors.iter().enumerate() {
         assert_eq!(actor.tags % TAGS, 0);
         assert!(owners.insert(actor.tags / TAGS, i).is_none());
@@ -3003,10 +3003,9 @@ fn tier_landed(
     committed: &Committed<&Global>,
 ) -> Result<(), String> {
     ledger.land(keys, committed)?;
-    let mut rows = Map::with_capacity_and_hasher_in(
+    let mut rows = Map::with_capacity_and_hasher(
         store.named_rows().len(),
-        BuildKeyHasher::default(),
-        Global,
+        BuildKeyHasher::default()
     );
     rows.extend(store.named_rows().iter().map(|row| (row.id, row)));
     for id in committed.segments.iter() {

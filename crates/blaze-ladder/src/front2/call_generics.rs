@@ -88,7 +88,7 @@ pub(crate) struct CallBoundsTable {
 }
 
 impl<'a> CallBoundsTable {
-    pub(crate) fn new_in(_alloc: std::alloc::Global) -> CallBoundsTable {
+    pub(crate) fn new() -> CallBoundsTable {
         CallBoundsTable {
             rows: Vec::new(),
             reads: Vec::new(),

@@ -257,7 +257,7 @@ other => { panic!("expected DecodeResult::Data, got: {other:?}") }
     // 3. `Cfg::attr` on the exact `ParquetMetaDataPushDecoder` attribute stack must NOT manufacture a
     //    bogus `got` attribute macro.
     let cfg = Cfg::from_atoms(&[("feature", Some("arrow"))]);
-    let mut attrs = Attrs::new_in();
+    let mut attrs = Attrs::new();
     let mut stack = alloc::vec::Vec::new();
     let parquet_attr = r###"cfg_attr(
         feature = "arrow",

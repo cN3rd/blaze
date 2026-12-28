@@ -3206,7 +3206,7 @@ fn scoped_ready_requires_overlap_and_refuses_blocking_debt() {
     use crate::engine_ready_edit::{Chosen, DriverFacts, PhasesWhy, StoredBase, choose_driver};
     use blaze_engine::pages::{self, Kept, Sealed};
     let alloc = std::alloc::Global;
-    let encoded = try_encode_fixture(&Kept::new_in(), alloc).expect("encode empty answer");
+    let encoded = try_encode_fixture(&Kept::new(), alloc).expect("encode empty answer");
     let get = |key| encoded.puts.iter().find(|(k, _)| *k == key).map(|(_, bytes)| Sealed::hashed(key, bytes));
     let mut root = pages::decode_root_with(get(encoded.root).expect("root").expect("seal"), get).expect("directory");
     let decide = |root: &pages::Root, overlap, lines| {

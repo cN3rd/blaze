@@ -575,7 +575,7 @@ pub(super) fn compact(
     if types.fn_hazards.is_some() || !types.param_callables.is_empty() || !types.block_hazards.is_empty()
         || !types.callables.is_empty() || !types.is_patterns.is_empty()
     {
-        let mut rows = BodyMetadata::new_in();
+        let mut rows = BodyMetadata::new();
         rows.fn_hazards = body.fn_hazards();
         crate::error::extend(&mut rows.param_callables, types.param_callables).map_err(table_alloc)?;
         for &(old, hazards) in types.block_hazards {

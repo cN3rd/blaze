@@ -51,7 +51,7 @@ pub(crate) struct CoroutineTable {
 impl CoroutineTable {
     /// The table of every checked body of `program` (`checked[i]` is fn `i`'s record).
     pub(crate) fn of<P: FrontEnd>(program: &P, checked: &[Option<Checked<'static>>], alloc: std::alloc::Global) -> CoroutineTable {
-        let mut table = CoroutineTable::new_in(alloc);
+        let mut table = CoroutineTable::new();
         for (i, done) in checked.iter().enumerate() {
             let Some(done) = done else { continue };
             table.add(program, i, done, alloc);
@@ -60,7 +60,7 @@ impl CoroutineTable {
     }
 
     /// An empty table, its columns in `alloc` (rule 75).
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> CoroutineTable {
+    pub(crate) fn new() -> CoroutineTable {
         CoroutineTable { tys: PortableTys::new_in(), rows: Vec::new() }
     }
 

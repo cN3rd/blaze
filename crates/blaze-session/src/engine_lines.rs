@@ -206,7 +206,8 @@ pub(crate) struct Lines<'a, State = Result<(), SizeError>> {
 
 impl<'a> Lines<'a, ()> {
     /// An empty answer has a fixed wire representation and no append methods.
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+        let alloc = std::alloc::Global;
         Self { blocks: SMap::new(), alloc, written: () }
     }
 
@@ -1805,7 +1806,7 @@ struct Drawn {
 }
 
 impl<'a> Drawn {
-    fn new_in(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Drawn { index: SVec::new(), stream: SVec::new(), rows: 0, section_ids: 0, reused: 0 }
     }
 
@@ -2532,10 +2533,10 @@ impl<'m> ViewSlot<'m> {
             None => Previous::none(alloc),
         };
         let (mut tally, drawn) = if blocks.clone().next().is_none() {
-            (Tally::default(), Drawn::new_in(alloc))
+            (Tally::default(), Drawn::new())
         } else {
             let Previous { blocks: drawings, files, ids } = previous;
-            let sink = Capture { previous: drawings, sources, drawn: RefCell::new(Drawn::new_in(alloc)), section: RefCell::new(None), alloc };
+            let sink = Capture { previous: drawings, sources, drawn: RefCell::new(Drawn::new()), section: RefCell::new(None), alloc };
             let mut sections = Sectioned { files: &files, ids: ids.as_slice(), texts, presentation, alloc, replayed: 0 };
             let tally = print_with(root, blocks.clone(), shown, alloc, &sink, &mut sections, FoldViews)?;
             crate::engine_head_notes::print_grouped(blocks, shown, &sink)?;
@@ -3016,7 +3017,7 @@ mod section_tests {
     #[test]
     fn empty_answer_matches_validated_empty_builder() -> Result<(), crate::CliError> {
         let alloc = std::alloc::Global;
-        let (key, bytes) = Lines::new_in(alloc).record();
+        let (key, bytes) = Lines::new().record();
         let (built_key, built_bytes) = Lines::builder_in(alloc).validated()?.record();
         assert_eq!(key, built_key);
         assert_eq!(bytes.as_slice(), built_bytes.as_slice());

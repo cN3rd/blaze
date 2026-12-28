@@ -231,7 +231,7 @@ impl StandingPolyCodeBacking {
         snapshot: crate::store::SharedSnapshot,
         alloc: std::alloc::Global,
     ) -> blaze_ladder::front2::program::lazy::BackingPolyCodeHandle {
-        std::sync::Arc::new_in(Self { snapshot, fault: OnceLock::new() }, alloc)
+        std::sync::Arc::new(Self { snapshot, fault: OnceLock::new() })
     }
 
     pub(crate) fn from_store(
@@ -260,7 +260,7 @@ impl blaze_ladder::front2::program::lazy::PolyCodeBacking for StandingPolyCodeBa
                 return None;
             }
         };
-        let bytes = std::sync::Arc::new_in((bytes).to_vec(), alloc);
+        let bytes = std::sync::Arc::new((bytes).to_vec());
         Some(LoadedPolyCode { target, bytes })
     }
 
@@ -318,11 +318,11 @@ impl blaze_ladder::front2::program::lazy::FrozenHeadSource for StandingFrozenHea
             }
         };
         match dependency_head_decoded(bytes, names_at, cell, alloc) {
-            Ok(crate::store::record_codec::Decoded::Owned(decoded)) => Some(std::sync::Arc::new_in(decoded, alloc)),
+            Ok(crate::store::record_codec::Decoded::Owned(decoded)) => Some(std::sync::Arc::new(decoded)),
             Ok(crate::store::record_codec::Decoded::Borrowed(raw)) => {
                 let mut owned = std::vec::Vec::with_capacity(raw.len());
                 owned.extend_from_slice(raw);
-                Some(std::sync::Arc::new_in(owned, alloc))
+                Some(std::sync::Arc::new(owned))
             }
             Err(why) => {
                 let _ = self.fault.set(HeadReadFault::Form(why));
@@ -1707,7 +1707,7 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
             failed,
             names,
             owners: RefCell::new(owners),
-            memo: RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g)),
+            memo: RefCell::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default())),
             g,
         }
     }

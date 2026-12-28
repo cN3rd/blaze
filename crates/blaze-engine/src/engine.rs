@@ -501,7 +501,7 @@ pub struct Buffer {
 }
 
 impl Buffer {
-    pub fn new_in() -> Buffer {
+    pub fn new() -> Buffer {
         Buffer {
             done: Vec::new(),
             made: Vec::new(),
@@ -686,7 +686,7 @@ pub struct Readers {
 }
 
 impl Readers {
-    pub fn new_in() -> Readers {
+    pub fn new() -> Readers {
         Readers {
             keys: CapVec::new(),
             items: CapVec::new(),
@@ -698,7 +698,7 @@ impl Readers {
 
     fn with_capacity(cells: usize, edges: usize) -> Self {
         // Install the owner before the first reservation so every allocation is guarded.
-        let mut out = Self::new_in();
+        let mut out = Self::new();
         {
             out.keys.reserve_exact(cells);
             out.items.reserve_exact(edges);
@@ -841,7 +841,7 @@ impl Readers {
     /// buffers (zero B-tree nodes).
     pub fn from_pairs(mut pairs: SVec<(CellId, Name)>) -> Readers {
         if pairs.is_empty() {
-            return Readers::new_in();
+            return Readers::new();
         }
         crate::readers::canonicalize_in_place(&mut pairs);
         pairs.dedup();
@@ -910,7 +910,7 @@ impl Readers {
             value: cells,
         })?;
         let allocation = |error| PagesError::allocation(ROOT_PAGE, "reverse index", error);
-        let mut out = Self::new_in();
+        let mut out = Self::new();
         out.keys.try_reserve_exact(cells).map_err(allocation)?;
         out.items.try_reserve_exact(pairs.len()).map_err(allocation)?;
         out.ends =
@@ -1116,7 +1116,7 @@ pub struct Answer<'a> {
 }
 
 impl<'a> Answer<'a> {
-    pub fn new_in() -> Answer<'a> {
+    pub fn new() -> Answer<'a> {
         Answer {
             stored: None,
             invalid_page: core::sync::atomic::AtomicBool::new(false),
@@ -1124,8 +1124,8 @@ impl<'a> Answer<'a> {
             read_audit: None,
             serial: Gen(0),
             rows: BTreeMap::new(),
-            cells: CellTable::new_in(),
-            readers: Readers::new_in(),
+            cells: CellTable::new(),
+            readers: Readers::new(),
             reader_blooms: BTreeMap::new(),
             by_file: BTreeMap::new(),
             owed_cells: BTreeMap::new(),
@@ -1808,7 +1808,7 @@ struct ReaderBatch {
 }
 
 impl ReaderBatch {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self { detached: None, owed: None, rows: Map::with_hasher(DigestState::default()) }
     }
 }
@@ -1962,7 +1962,7 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             open: None,
             saved: BTreeMap::new(),
             saved_files: BTreeMap::new(),
-            moved: CellTable::new_in(),
+            moved: CellTable::new(),
             entered: Vec::new(),
             merged_from: 0,
             causes: Vec::new(),
@@ -1976,7 +1976,7 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             has_prior_rows: had_serial,
             had_stale_cell: false,
             bloom_skipped_by_reader: Map::with_hasher(DigestState::default()),
-            bloom_skipped_by_cell: CellTable::new_in(),
+            bloom_skipped_by_cell: CellTable::new(),
         };
         // Both paths must see one complete plan per file. Overwriting a task here
         // would key it from the last entry but retire it through either owner.
@@ -2011,7 +2011,7 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         if !cells.is_empty() {
             engine.has_prior_rows = true;
         }
-        let mut batch = ReaderBatch::new_in();
+        let mut batch = ReaderBatch::new();
         if engine.plant == Plant::None {
             let mut retire_stack = Vec::with_capacity(0);
             let mut file_entries = {
@@ -3881,7 +3881,7 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         phase: Option<Phase>,
         opening: Option<(&mut ReaderBatch, &[CellId])>,
     ) -> Result<(), EngineError> {
-        let mut local = ReaderBatch::new_in();
+        let mut local = ReaderBatch::new();
         let (batch, owed) = opening.unwrap_or((&mut local, &[]));
         let detached = &mut batch.detached;
         let mut orphan_candidates = Set::with_hasher(DigestState::default());
@@ -3944,7 +3944,7 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         }
         for &id in owed {
             if !self.moved.contains_key(&id) {
-                batch.owed.get_or_insert_with(|| CellTable::new_in()).insert(id, self.view.digest(&id));
+                batch.owed.get_or_insert_with(|| CellTable::new()).insert(id, self.view.digest(&id));
             }
         }
         self.readers_of(&retired_cells, phase, Some(batch))
@@ -4427,7 +4427,7 @@ mod readers_csr_tests {
         let files = [(file, &plan[..])];
         let mut engine = Engine::new_in(
             tools,
-            Answer::new_in(),
+            Answer::new(),
             &Edit { files: &files },
             Everything,
             Plant::None,
@@ -4450,14 +4450,14 @@ mod readers_csr_tests {
         for reverse in [false, true] {
             let mut engine = Engine::new_in(
                 tools,
-                Answer::new_in(),
+                Answer::new(),
                 &Edit { files: &files },
                 Everything,
                 Plant::None,
             )
             .require("plan");
             assert_eq!(engine.next_phase(), Ok(Some(phase)));
-            let mut buffers = [Buffer::new_in(), Buffer::new_in()];
+            let mut buffers = [Buffer::new(), Buffer::new()];
             let key = engine.tasks()[0].key;
             let mut wrong = key;
             wrong.0.0[0] ^= 1;
@@ -4480,7 +4480,7 @@ mod readers_csr_tests {
         let file = Name::new(Kind::FileItems, ContentId([1; 32]));
         let task = Planned { name: reader(1), file, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]) };
         let refusal = |files: &[(Name, &[Planned])]| {
-            Engine::new_in(tools, Answer::new_in(), &Edit { files }, Everything, Plant::None).err()
+            Engine::new_in(tools, Answer::new(), &Edit { files }, Everything, Plant::None).err()
         };
         assert_eq!(
             refusal(&[(file, &[task]), (file, &[])]),
@@ -4502,7 +4502,7 @@ mod readers_csr_tests {
             let files = [(file, tasks)];
             Engine::new_in(
                 tools,
-                Answer::new_in(),
+                Answer::new(),
                 &Edit { files: &files },
                 Everything,
                 Plant::None,
@@ -4523,7 +4523,7 @@ mod readers_csr_tests {
         };
         let mut all = start(&plan);
         assert_eq!(all.next_phase(), Ok(Some(phase)));
-        let mut buffers = [Buffer::new_in()];
+        let mut buffers = [Buffer::new()];
         for &task in all.tasks() {
             push(&mut buffers[0], task);
         }
@@ -4596,7 +4596,7 @@ mod readers_csr_tests {
         for early in [true, false] {
             let mut engine = Engine::new_in(
                 tools,
-                Answer::new_in(),
+                Answer::new(),
                 &Edit { files: &files },
                 Everything,
                 Plant::None,
@@ -4606,7 +4606,7 @@ mod readers_csr_tests {
             if early {
                 assert_eq!(engine.admit_body(child), Ok(BodyAdmission::Admitted));
             }
-            let mut buffers = [Buffer::new_in()];
+            let mut buffers = [Buffer::new()];
             let mut made = result(child);
             made.defines.push((id.cell, child.source));
             let mut parent = result(maker);
@@ -4646,7 +4646,7 @@ mod readers_csr_tests {
         let files = [(file, core::slice::from_ref(&root))];
         let mut engine = Engine::new_in(
             tools,
-            Answer::new_in(),
+            Answer::new(),
             &Edit { files: &files },
             Selected(reader(2)),
             Plant::None,
@@ -4659,7 +4659,7 @@ mod readers_csr_tests {
             Err(EngineError::FiledUnplanned { file: unknown }));
         assert_eq!(engine.edited_phase_size(phase), 1);
         assert!(!engine.has_pending_stage(Stage::Bodies));
-        let mut buffers = [Buffer::new_in()];
+        let mut buffers = [Buffer::new()];
         buffers[0].push(Done {
             name: root.name, key: engine.tasks()[0].key, out: root.source,
             defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
@@ -4681,7 +4681,7 @@ mod readers_csr_tests {
         for step in 0..5 {
             let mut engine = Engine::new_in(
                 tools,
-                Answer::new_in(),
+                Answer::new(),
                 &Edit { files: &files },
                 Everything,
                 Plant::None,
@@ -4691,7 +4691,7 @@ mod readers_csr_tests {
             assert_eq!(engine.admit_body(Planned { phase: Phase::new(Stage::Heads, 0), ..child }),
                 Ok(BodyAdmission::NotBody));
             assert_eq!(engine.admit_body(child), Ok(BodyAdmission::Admitted));
-            let mut buffers = [Buffer::new_in()];
+            let mut buffers = [Buffer::new()];
             if step == 4 {
                 // The producing batch failed before the newly admitted one ran.
                 let error = EngineError::NoResult { name: root.name };
@@ -4731,7 +4731,7 @@ mod readers_csr_tests {
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn readers_csr_widens_only_past_the_last_compact_end() {
-        let mut readers = Readers::new_in();
+        let mut readers = Readers::new();
         let ends = &mut readers.ends;
         let last = usize::try_from(u32::MAX).require("64-bit host");
         {
@@ -4748,7 +4748,7 @@ mod readers_csr_tests {
 
     #[test]
     fn readers_csr_matches_btreemap_oracle_cold_and_incremental() {
-        let mut csr = Readers::new_in();
+        let mut csr = Readers::new();
         let mut oracle: StdMap<CellId, StdSet<Name>> = StdMap::new();
 
         // Step 1: cold apply_edits fast path (empty -> populated, with a no-op removal ignored).
@@ -4844,14 +4844,14 @@ mod readers_csr_tests {
         let files = [(file, &plan[..])];
         let mut engine = Engine::new_in(
             tools,
-            Answer::new_in(),
+            Answer::new(),
             &Edit { files: &files },
             Everything,
             Plant::None,
         )
         .require("cold engine init");
         assert!(!engine.has_prior_rows, "empty Answer must mark has_prior_rows = false");
-        let mut buf = [Buffer::new_in()];
+        let mut buf = [Buffer::new()];
         assert_eq!(engine.next_phase().require("heads phase"), Some(Phase::new(Stage::Heads, 0)));
         let task_p = engine.tasks()[0];
         let mut defines = Vec::new();
@@ -4947,13 +4947,13 @@ mod readers_csr_tests {
         let files_v1 = [(file, &plan_v1[..])];
         let mut e1 = Engine::new_in(
             tools,
-            Answer::new_in(),
+            Answer::new(),
             &Edit { files: &files_v1 },
             Everything,
             Plant::None,
         )
         .require("e1");
-        let mut buf = [Buffer::new_in()];
+        let mut buf = [Buffer::new()];
         assert_eq!(e1.next_phase().require("names"), Some(Phase::new(Stage::Names, 0)));
         let tp = e1.tasks()[0];
         let mut defs = Vec::new();
@@ -5054,7 +5054,7 @@ mod readers_csr_tests {
             let miss = reader(4);
             let output = CellId { of: shared, cell: Cell([9; 16]) };
             let later = CellId { of: shared, cell: Cell([10; 16]) };
-            let mut prior = Answer::new_in();
+            let mut prior = Answer::new();
             prior.serial = Gen(1);
             let mut add = |name: Name,
                            file: Name,
@@ -5137,7 +5137,7 @@ mod readers_csr_tests {
 
             // Both are masked on output. The later cell wakes hit, whose cause
             // must still be the first changed read in observation order.
-            let mut buffers = [Buffer::new_in()];
+            let mut buffers = [Buffer::new()];
             buffers[0].push(
                 Done {
                     name: shared,
@@ -5204,7 +5204,7 @@ mod readers_csr_tests {
         let phase_names = Phase::new(Stage::Names, 0);
         let phase_bodies = Phase::new(Stage::Bodies, 0);
 
-        let mut prior = Answer::new_in();
+        let mut prior = Answer::new();
         prior.serial = Gen(1);
         let mut reader_pairs = Vec::with_capacity(0);
         let hub_out = make_id(9, 0);
@@ -5369,7 +5369,7 @@ mod readers_csr_tests {
         assert!(fin.answer.rows.contains_key(&survivor_name), "surviving row stays intact");
 
         // Twin check: a surviving reader of the retired hub cell MUST still wake and run.
-        let mut prior2 = Answer::new_in();
+        let mut prior2 = Answer::new();
         prior2.serial = Gen(1);
         let mut defs2 = Vec::new();
         defs2.push((hub_cell, hub_out));

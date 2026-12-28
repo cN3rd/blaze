@@ -146,7 +146,7 @@ impl ConstWorld for OneBodyWorld<'_> {
 
 fn check_and_eval_u32(fx: &Fx, bv: &BodyView<'_>, owner: ItemKey, lit_text: &str, lit_exprs: (&[ExprId], &[Range])) -> u32 {
     let alloc = heap();
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let checked: Checked<'static> = match check(bv, fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "check diagnostics: {:?}", c.diags);
@@ -606,7 +606,7 @@ fn eval_reflect_call(
     bv.exprs = &exprs;
     bv.expr_ranges = &expr_ranges;
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let checked: Checked<'static> = match check(&bv, fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "check diagnostics for `{fn_name}`: {:?}", c.diags);

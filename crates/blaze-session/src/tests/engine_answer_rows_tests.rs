@@ -245,7 +245,7 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     let tools = Tools([Tool(ContentId([37; 32])); blaze_drive::key::KINDS]);
     let target = crate::graph::TargetTriple::Aarch64AppleDarwin;
     let rows = crate::sweep::Rows::new();
-    let lines = crate::engine_lines::Lines::new_in(alloc).record();
+    let lines = crate::engine_lines::Lines::new().record();
     let reach_name = format!("cut.{REACH_ROOT}");
     let page_index = |root: &pages::Root, name: Name| {
         let slot = usize::try_from(pages::content_page_of(name, root.bits)).unwrap_or(usize::MAX);
@@ -279,7 +279,7 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
         (name, record)
     };
 
-    let mut kept = Kept::new_in();
+    let mut kept = Kept::new();
     let mut expected = List::new();
     let mut acknowledged = {
         let writer = open(1);

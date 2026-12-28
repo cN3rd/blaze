@@ -210,7 +210,7 @@ fn world() -> World {
 }
 
 fn checked_of(w: &World, view: &BodyView<'_>, what: &str) -> Result<Checked<'static>, String> {
-    let mut ty = InferCtx::new_in(alloc::alloc::Global);
+    let mut ty = InferCtx::new();
     let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => return Err(format!("the check of {what} needed {:?}", n.questions)),

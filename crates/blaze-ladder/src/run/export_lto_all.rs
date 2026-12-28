@@ -6172,7 +6172,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
 
     let mut folded_count = 0usize;
     let mut pass1_aliases: Map<[u8; 32], Symbol, FixedState> =
-        Map::with_capacity_and_hasher_in(64, FixedState::default(), shared);
+        Map::with_capacity_and_hasher(64, FixedState::default());
     let node_symbols = nodes.symbols();
     let node_sccs = nodes.sccs();
     let node_flags = nodes.flags();
@@ -8109,7 +8109,7 @@ where
     //    levels.
     let mut nodes = { NodeTable::with_capacity(num_nodes, alloc) };
     let mut node_by_sym: SymIndexMap =
-        Map::with_capacity_and_hasher_in(num_nodes, FixedState::default(), shared);
+        Map::with_capacity_and_hasher(num_nodes, FixedState::default());
 
     for (u, &row) in eligible_rows.iter().enumerate() {
         let sym = walk.symbol(row);
@@ -9550,7 +9550,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         let shared = std::alloc::Global;
         let mut node_by_sym: Map<[u8; 32], usize, FixedState> =
-            Map::with_capacity_and_hasher_in(4, FixedState::default(), shared);
+            Map::with_capacity_and_hasher(4, FixedState::default());
         node_by_sym.insert(walk.symbol(r_call).0, 0);
         node_by_sym.insert(walk.symbol(r_tail).0, 1);
         node_by_sym.insert(walk.symbol(r_addr).0, 2);
@@ -9783,7 +9783,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         fn new(shared: std::alloc::Global) -> Self {
             Self {
                 lir_keys: core::cell::RefCell::new([Some([1; 32]), Some([2; 32]), Some([3; 32]), Some([4; 32])]),
-                store: core::cell::RefCell::new(Map::with_hasher_in(FixedState::default(), shared)),
+                store: core::cell::RefCell::new(Map::with_hasher(FixedState::default())),
                 gets: core::cell::Cell::new(0),
                 shared,
             }
@@ -10093,7 +10093,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         let cache = StrictCache {
             lir_keys: [Some([0x11; 32]), Some([0x22; 32])],
-            store: RefCell::new(Map::with_hasher_in(FixedState::default(), shared)),
+            store: RefCell::new(Map::with_hasher(FixedState::default())),
             shared,
         };
         let mut opts = ExportLtoOpts::for_export(blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs });
@@ -11291,7 +11291,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let s_func_addr = Symbol::of_name("addr_only_callee");
 
         let mut node_by_sym: Map<[u8; 32], usize, FixedState> =
-            Map::with_capacity_and_hasher_in(8, FixedState::default(), shared);
+            Map::with_capacity_and_hasher(8, FixedState::default());
         node_by_sym.insert(s_direct.0, 1);
         node_by_sym.insert(s_tail.0, 2);
         node_by_sym.insert(s_got_call.0, 3);
@@ -11631,7 +11631,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             row_lir_keys: row_lir_keys1,
             row_lir_bytes: row_lir_bytes1,
             hide_key: RefCell::new(None),
-            records: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
+            records: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
             two_values: RefCell::new(None),
             shared,
         };
@@ -11928,7 +11928,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         }
 
-        let mut initial_records = Map::with_capacity_and_hasher_in(16, FixedState::default(), shared);
+        let mut initial_records = Map::with_capacity_and_hasher(16, FixedState::default());
         for (k, bytes) in lir_keys.iter().zip(lir_payloads.into_iter()) {
             initial_records.insert(*k, bytes);
         }
@@ -11939,7 +11939,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 hits: AtomicUsize::new(0),
                 began: std::time::Instant::now(),
             },
-            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
+            puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
             put_batches: AtomicUsize::new(0),
             shared,
         };
@@ -12006,7 +12006,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
                 hits: AtomicUsize::new(0),
                 began: std::time::Instant::now(),
             },
-            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
+            puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
             put_batches: AtomicUsize::new(0),
             shared,
         };
@@ -12274,7 +12274,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             }
         }
 
-        let mut map = Map::with_capacity_and_hasher_in(32, FixedState::default(), shared);
+        let mut map = Map::with_capacity_and_hasher(32, FixedState::default());
         for (k, p) in lir_keys.iter().zip(lir_payloads.into_iter()) {
             map.insert(*k, (p.as_slice()).to_vec());
         }
@@ -13022,7 +13022,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             lir_keys,
             lir_bytes: encode_all(),
             lir_reads: AtomicUsize::new(0),
-            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
+            puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
             shared,
         };
         let mut builder = UnusedBuilder("all LIRs provided by cache or slab");
@@ -13046,7 +13046,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             lir_keys,
             lir_bytes: encode_all(),
             lir_reads: AtomicUsize::new(0),
-            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
+            puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
             shared,
         };
         let out_par = crate::must_ok(optimize_export_all_par_with_calls(
@@ -13073,7 +13073,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             lir_keys,
             lir_bytes: Vec::new(),
             lir_reads: AtomicUsize::new(0),
-            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
+            puts: RefCell::new(Map::with_capacity_and_hasher(16, FixedState::default())),
             shared,
         };
         let mut mem_opts = base_opts;
@@ -14037,7 +14037,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
             // 3. Shared strict TwoValues store proof: both binary versions write different encoded
             //    payloads for the exact same LIR body into one shared store with ZERO collision.
             let mut store: Map<[u8; 32], &[u8], FixedState> =
-                Map::with_capacity_and_hasher_in(8, FixedState::default(), shared);
+                Map::with_capacity_and_hasher(8, FixedState::default());
             let put_strict = |map: &mut Map<[u8; 32], &[u8], FixedState>, k: [u8; 32], val: &'static [u8]| -> bool {
                 if let Some(&prev) = map.get(&k) {
                     return prev == val;
@@ -14135,7 +14135,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
 
         let cache = ThinMemCache {
             lir_keys: RefCell::new([Some([1; 32]), Some([2; 32]), Some([3; 32]), Some([4; 32])]),
-            store: RefCell::new(Map::with_hasher_in(FixedState::default(), shared)),
+            store: RefCell::new(Map::with_hasher(FixedState::default())),
             shared,
         };
         let mut opts_thin = ExportLtoOpts::for_export(blaze_emit::Isa {

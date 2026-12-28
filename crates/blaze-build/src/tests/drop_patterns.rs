@@ -645,7 +645,7 @@ fn plain_adt_lowers_without_an_alloc_type() {
     body.params.0.push(binding);
     let root = body.block(&[], None);
     let view = body.view(F, root);
-    let mut infer = InferCtx::new_in(alloc);
+    let mut infer = InferCtx::new();
     let Outcome::Done(checked) = fixture_ok(
         blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in(alloc), alloc), "check Plain",
     ) else { panic!("missing fixture facts") };
@@ -735,7 +735,7 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
         body.block(&[let_stmt(pat, init)], tail)
     };
     let view = body.view(F, root);
-    let mut infer = InferCtx::new_in(alloc);
+    let mut infer = InferCtx::new();
     let Outcome::Done(checked) = fixture_ok(
         blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in(alloc), alloc), "check buffer binding",
     ) else { panic!("missing fixture facts") };
@@ -1061,7 +1061,7 @@ fn region_drops(
         bindings.push(binding);
     }
     let view = BodyView { with_stmts: &bindings, with_blocks: blocks, ..body.view(F, root) };
-    let mut infer = InferCtx::new_in(alloc);
+    let mut infer = InferCtx::new();
     let Outcome::Done(mut checked) = fixture_ok(
         blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in(alloc), alloc), "check with alloc",
     ) else { panic!("missing lexical capability facts") };

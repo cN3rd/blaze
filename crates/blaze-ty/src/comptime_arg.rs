@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn type_and_evaluated_const_round_trip() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let ty = Ty::uint(UintTy::U128);
         let scalar = cx.tys.const_value(ty, u128::MAX);
         let value = ComptimeValue { ty, bits: u128::MAX };

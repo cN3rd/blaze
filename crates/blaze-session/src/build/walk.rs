@@ -101,7 +101,7 @@ where
     let spellings = elsa::FrozenVec::new();
     let mut sym_name_buf = String::new();
     let mut item_paths: Map<ItemKey, Option<&str>, FixedState> =
-        Map::with_capacity_and_hasher_in(16, FixedState::default(), std::alloc::Global);
+        Map::with_capacity_and_hasher(16, FixedState::default());
     let alloc = std::alloc::Global;
     let mut lib_paths = {
         hashbrown::HashMap::with_capacity_and_hasher(16, foldhash::fast::FixedState::default())
@@ -2624,7 +2624,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
 ) -> Result<u64, CliError> {
     let ids: &crate::run_ids::RunIds<'_> = &**inputs.ids;
     let mut serial_made_buf = body_ids::EntryBuffer::new();
-    let failures = WalkFailureCollector::new_in(std::alloc::Global);
+    let failures = WalkFailureCollector::new();
     let walk_began = inputs.phases.now();
     // A multi-item handoff already paid for the shared front. Let deferred
     // checks and ready instances share workers from the first wide frontier.

@@ -826,7 +826,7 @@ fn settle_with_mapped<E, A: core::alloc::AllocatorClone>(
 where
     A: core::alloc::Allocator + Clone + core::alloc::AllocatorClone,
 {
-    let mut done: Vec<Completion> = Vec::new_in(Global);
+    let mut done: Vec<Completion> = Vec::new();
     for _ in 0..200_000u32 {
         sim.submit(effects);
         if sim.in_flight() == 0 {

@@ -21,7 +21,7 @@ fn pair(fx: &mut Fx) -> (ItemKey, PTy) {
 }
 
 fn check(fx: &Fx, body: &BodyView<'_>) -> Checked<'static> {
-    let mut tc = InferCtx::new_in();
+    let mut tc = InferCtx::new();
     let c = match check_with(body, fx, &mut tc, &Needs::new_in(), Plant::None).expect("check") {
         Outcome::Done(c) => c,
         Outcome::Need(n) => panic!("unexpected miss: {:?}", n.questions),
@@ -282,7 +282,7 @@ fn open_enum_is_inhabited_even_without_a_live_variant() {
         // The lint only sees Outer. The nested ownership query must come from
         // the exhaustiveness proof and block publication until answered.
         fx.withhold(Question::SameCrate(key));
-        let mut tc = InferCtx::new_in();
+        let mut tc = InferCtx::new();
         let result = check_with(&b.view(f, root), &fx, &mut tc, &Needs::new_in(), Plant::None).expect("check");
         assert!(matches!(result, Outcome::Need(n) if n.questions.contains(&Question::SameCrate(key))));
         fx.clear_withheld();

@@ -115,7 +115,7 @@ impl fmt::Display for ArgvError {
 
 impl<'a> Argv<'a> {
     /// The command line `name`, then `rest`, in both Rust and C forms.
-    pub fn new_in(name: &'a str, rest: &'a [&'a str], _: std::alloc::Global) -> Result<Argv<'a>, ArgvError> {
+    pub fn new(name: &'a str, rest: &'a [&'a str]) -> Result<Argv<'a>, ArgvError> {
         let count = rest.len().checked_add(1).ok_or(ArgvError::TooMany { count: usize::MAX })?;
         let argc = i32::try_from(count).map_err(|_| ArgvError::TooMany { count })?;
         // Each argument's bytes and its NUL; refused before anything is allocated.
@@ -198,7 +198,7 @@ mod tests {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
         let rest = ["one", "", "three"];
-        let argv = Argv::new_in("ladder", &rest, std::alloc::Global).unwrap_or_else(|e| panic!("ARGV: {e}"));
+        let argv = Argv::new("ladder", &rest).unwrap_or_else(|e| panic!("ARGV: {e}"));
         let c = argv.c();
         assert_eq!(c.argc, 4);
         let expected = ["ladder", "one", "", "three"];
@@ -236,7 +236,7 @@ mod tests {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
         let frame = crate::front2::locals::LocalSources::default();
         let rest = ["fine", "cut\0short"];
-        match Argv::new_in("ladder", &rest, std::alloc::Global) {
+        match Argv::new("ladder", &rest) {
             Err(error) => {
                 assert_eq!(error, ArgvError::Nul { index: 2 });
                 println!("ARGV NUL: {error}");

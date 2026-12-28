@@ -45,7 +45,8 @@ pub(crate) struct WhyBlock {
 
 impl<'a> WhyBlock {
     #[cfg(test)]
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> WhyBlock {
+    pub(crate) fn new() -> WhyBlock {
+        let alloc = std::alloc::Global;
         let lines = {
             Vec::with_capacity(MOST_LINES)
         };
@@ -339,7 +340,7 @@ mod tests {
     #[test]
     fn census_why_block_is_bounded() {
         let alloc = std::alloc::Global;
-        let mut block = WhyBlock::new_in(alloc);
+        let mut block = WhyBlock::new();
         for i in 0..(MOST_LINES + 3) {
             block.line(format_args!("link {i}\nsecond half"));
         }

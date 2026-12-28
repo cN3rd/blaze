@@ -60,7 +60,7 @@ pub(super) fn compare_machine<'a>(
 
 fn check_source(world: &TestWorld, view: &BodyView<'_>) -> blaze_typeck::Checked<'static> {
     let alloc = alloc::alloc::Global;
-    let mut infer = InferCtx::new_in();
+    let mut infer = InferCtx::new();
     let outcome = match blaze_typeck::check(view, world, &mut infer, &Needs::new_in()) {
         Ok(outcome) => outcome,
         Err(err) => panic!("type check: {err:?}"),

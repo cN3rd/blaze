@@ -227,12 +227,11 @@ struct ParDagState {
 }
 
 impl ParDagState {
-    fn new_in(
+    fn new(
         node_count: usize,
         deps_count: &[u32],
         initial_ready: usize,
-        worker_count: usize,
-        alloc: std::alloc::Global,
+        worker_count: usize
     ) -> Self {
         use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize};
 
@@ -776,12 +775,11 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         }
 
         let worker_count = active_workers.min(node_count);
-        let state = ParDagState::new_in(
+        let state = ParDagState::new(
             node_count,
             deps_count,
             initial_roots.len(),
-            worker_count,
-            out_alloc,
+            worker_count
         );
         // Sort ascending by `(priority, Reverse(node))` so LIFO bucket push puts the heaviest
         // straggler root at the very top of its LPT bucket.
@@ -916,7 +914,7 @@ impl<'a> CliLtoProgress<'a> {
             started,
             bin,
             row_labels,
-            slots: ActiveWorkerSlots::new_in(slot_cap, enabled, shared),
+            slots: ActiveWorkerSlots::new(slot_cap, enabled),
             slot_busy,
             slot_cursor: core::sync::atomic::AtomicUsize::new(0),
             total: core::sync::atomic::AtomicUsize::new(0),
@@ -1969,7 +1967,7 @@ pub(super) fn run_export_lto_phase<'a, 'n, D: blaze_core::Driver>(
             let alloc = std::alloc::Global;
             std::vec::Vec::new()
         };
-        let extra_failures = crate::code_pool::WalkFailureCollector::new_in(std::alloc::Global);
+        let extra_failures = crate::code_pool::WalkFailureCollector::new();
         walk_remaining_parallel(
             root,
             crates,
@@ -2370,7 +2368,7 @@ mod tests {
         {
             let deps = [0u32; 5];
             let prios = [10u64, 50_000, 100, 1_000_000, 50_000];
-            let state = ParDagState::new_in(5, &deps, 5, 1, shared);
+            let state = ParDagState::new(5, &deps, 5, 1);
             let mut roots = Vec::with_capacity(5);
             for (u, &p) in prios.iter().enumerate() {
                 roots.push((p, u32::try_from(u).expect("priority index fits u32")));

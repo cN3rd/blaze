@@ -102,7 +102,7 @@ fn a_lookup_derives_no_key_and_a_distinct_read_one() {
 #[test]
 fn the_memo_keys_each_read_once_and_equal() {
     let erased = crate::resolve::ScopeStorage::default();
-    let mut memo = BindingKeys::new_in();
+    let mut memo = BindingKeys::new();
     let modules = [ItemKey(ContentId([1; 32])), ItemKey(ContentId([2; 32]))];
     let names = ["Vec", "Ve", "", "a\u{e9}b", "String", "x"];
     let (mut n, mut fresh) = (0u64, 0u64);

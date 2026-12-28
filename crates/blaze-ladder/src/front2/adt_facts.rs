@@ -117,7 +117,8 @@ pub(crate) struct AdtFactsInput<'s> {
 }
 
 impl<'s, 'a> AdtFactsInput<'s> {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+        let alloc = std::alloc::Global;
         AdtFactsInput {
             rows: Vec::new(),
             declared: Vec::new(),
@@ -598,8 +599,8 @@ impl<'s, 'a> AdtFactsInput<'s> {
         let mut new = Vec::with_capacity(capacity);
         let mut most_rounds = 2u32;
         for &m in members.iter() {
-            old.push(OutlivesBuf::new_in(alloc));
-            new.push(OutlivesBuf::new_in(alloc));
+            old.push(OutlivesBuf::new());
+            new.push(OutlivesBuf::new());
             let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
             // Each round adds at least one requirement, of at most this many.
             let regions = row.lifetimes.saturating_add(1);
@@ -908,7 +909,8 @@ pub(crate) const IMPLIED_DETAIL: u64 = 8;
 const IMPLIED_DOMAIN: &str = "blaze-ladder front2 implied v1";
 
 impl<'a> ImpliedInput {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+        let alloc = std::alloc::Global;
         ImpliedInput {
             laid: Vec::new(),
             cols: Vec::new(),
@@ -1113,7 +1115,7 @@ fn lay_hashed<F: Arity + ?Sized>(
 /// nodes by discovery order so unrelated table entries cannot move a digest.
 fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy, alloc: std::alloc::Global) {
     let mut stack = Vec::new();
-    let mut seen = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut seen = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
     stack.push(root);
     while let Some(ty) = stack.pop() {
         if let Some(&ordinal) = seen.get(&ty.0) {
@@ -1349,7 +1351,7 @@ mod digest_tests {
     }
 
     fn refused_read(nodes: &[tc::PNode], col: Result<&[Region], RegionsUnread>, bound: Option<Region>) -> u64 {
-        let mut input = AdtFactsInput::new_in(std::alloc::Global);
+        let mut input = AdtFactsInput::new();
         input.adt(1, AdtLang::Plain, 1, 0);
         let tys = tc::PTys::flat(nodes, &[]);
         let ty = tc::PTy(crate::must_ok(u32::try_from(nodes.len() - 1), "test node index"));
@@ -1369,7 +1371,7 @@ mod digest_tests {
     #[test]
     fn explicit_outlives_refusal_hashes_the_record_version() {
         let read = |found: u32| {
-            let mut input = AdtFactsInput::new_in(std::alloc::Global);
+            let mut input = AdtFactsInput::new();
             input.adt(1, AdtLang::Plain, 0, 0);
             input.outlives_refused(AdtFactsRefusal::Regions(RegionsUnread {
                 item: tc::ItemKey(1),
@@ -1405,7 +1407,7 @@ mod digest_tests {
         assert_ne!(field, refused_read(&other, Ok(&col), None));
         assert_ne!(field, refused_read(&nodes, Ok(&[Region::Param(0)]), None));
         let implied = |nodes: &[tc::PNode]| {
-            let mut input = ImpliedInput::new_in(std::alloc::Global);
+            let mut input = ImpliedInput::new();
             input.piece(1, tc::PTys::flat(nodes, &[]), &NoNominal, tc::PTy(1), &col);
             assert!(matches!(input.refused, Some(ImpliedRefusal::Laid(LaidError::Column { .. }))));
             let (_, digest) = crate::must_some(input.reads().next(), "implied bound read");

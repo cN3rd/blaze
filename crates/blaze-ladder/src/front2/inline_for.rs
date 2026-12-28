@@ -893,7 +893,7 @@ fn head_spelling<'n, S: NamesSource<'n>>(
                         tags.push(tag);
                     }
                 }
-                Ok(Rc::new_in(AdtSpelling { names, tags }, alloc))
+                Ok(Rc::new(AdtSpelling { names, tags }))
             })??;
             entry.insert(spelling.clone());
             Ok(spelling)

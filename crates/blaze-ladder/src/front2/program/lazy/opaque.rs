@@ -155,7 +155,7 @@ pub(super) struct Owners {
 
 impl<'n> Owners {
     pub(super) fn new_in(alloc: std::alloc::Global) -> Self {
-        Self { crates: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), twins: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
+        Self { crates: HashMap::with_hasher(foldhash::fast::FixedState::default()), seen: HashMap::with_hasher(foldhash::fast::FixedState::default()), twins: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
     pub(super) fn loaded_twin(&mut self, store: &super::Store<'_>, opaque: ItemKey) -> Option<ItemKey> {

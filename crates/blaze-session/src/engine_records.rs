@@ -209,8 +209,8 @@ pub(crate) struct EngineRecords<'r> {
 impl<'r> EngineRecords<'r> {
     pub(crate) fn new(alloc: std::alloc::Global) -> EngineRecords<'r> {
         EngineRecords {
-            read: Map::with_hasher_in(FixedState::default(), alloc),
-            exports_cache: Map::with_hasher_in(FixedState::default(), alloc),
+            read: Map::with_hasher(FixedState::default()),
+            exports_cache: Map::with_hasher(FixedState::default()),
             counts: ReadCounts::default(),
             unreadable: None,
         }

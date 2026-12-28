@@ -75,7 +75,7 @@ fn validate_native_exports(
     if words.is_empty() {
         return Ok(());
     }
-    let mut missing = Set::with_capacity_and_hasher_in(words.len(), FixedState::default(), alloc);
+    let mut missing = Set::with_capacity_and_hasher(words.len(), FixedState::default());
     for word in words {
         missing.insert(word.0);
     }

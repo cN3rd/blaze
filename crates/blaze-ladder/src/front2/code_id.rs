@@ -972,7 +972,7 @@ use hashbrown::HashSet as Set;
             let item = checker_of(root.key);
             let symbol = item_code_id(names, item, Some(root.text));
             let keys = Keys::new_in(alloc);
-            let mut inputs = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            let mut inputs = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
             let mut code = |deps: &[blaze_typeck::ItemKey]| {
                 super::linked_code_id(names, None, &keys, item, root.key, root.text, deps, &mut inputs, alloc)
             };

@@ -168,7 +168,7 @@ pub struct UniformityTracker {
 
 impl UniformityTracker {
     /// Creates an empty tracker with zero heap allocation on the host fast path.
-    pub fn new_in() -> Self {
+    pub fn new() -> Self {
         Self::with_plant_in(UniformityPlant::None)
     }
 
@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn tracker_reports_both_divergent_branch_and_convergent_call() {
-        let mut tr = UniformityTracker::new_in();
+        let mut tr = UniformityTracker::new();
 
         let cond_varying = ExprId(10);
         let cond_subgroup = ExprId(11);
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn divergent_early_break_taints_enclosing_loop() {
-        let mut tr = UniformityTracker::new_in();
+        let mut tr = UniformityTracker::new();
         let cond = ExprId(5);
         let brk = ExprId(6);
         let after_barrier = ExprId(7);
@@ -684,7 +684,7 @@ mod tests {
         fx.finish();
 
         let run = |b: &Bb, owner: ItemKey, root: ExprId| -> crate::Checked<'static> {
-            let mut cx = InferCtx::new_in();
+            let mut cx = InferCtx::new();
             match crate::check_with(
                 &b.view(owner, root),
                 &fx,

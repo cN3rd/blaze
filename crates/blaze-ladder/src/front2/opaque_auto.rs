@@ -164,7 +164,8 @@ pub(crate) enum HiddenAnswer<'t> {
 }
 
 impl<'a> HiddenTable<'a> {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> HiddenTable<'a> {
+    pub(crate) fn new() -> HiddenTable<'a> {
+        let alloc = std::alloc::Global;
         HiddenTable {
             alloc,
             tys: PortableTys::new_in(),
@@ -1078,7 +1079,7 @@ fn main() {}
         // File the same defining check without its flow facts, then with them.
         // This holds the caller, the body and the type table contents of the
         // defining check constant across the two reads.
-        let mut provisional = HiddenTable::new_in(alloc);
+        let mut provisional = HiddenTable::new();
         let mut root_coroutine = None;
         let producer = world.check_then(body("dropped_before"), Stalls::Gap, alloc, |r, lowered, done| {
             let view = lowered.typeck.view(blaze_typeck::PTys::EMPTY);

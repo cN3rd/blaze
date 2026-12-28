@@ -176,7 +176,7 @@ impl<'a> Answer<'a> {
     /// Open a request over a stored directory. The caller supplies the root's sparse
     /// findings and owed columns in the corresponding tables before handing it to the engine.
     pub fn from_pages(stored: &'a dyn StoredPages, serial: Gen) -> Self {
-        let mut answer = Self::new_in();
+        let mut answer = Self::new();
         answer.stored = Some(stored);
         answer.serial = serial;
         answer

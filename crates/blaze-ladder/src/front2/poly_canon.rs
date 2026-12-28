@@ -7013,7 +7013,8 @@ pub(crate) struct CanonTable {
 
 impl<'a> CanonTable {
     #[cfg(test)]
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> CanonTable {
+    pub(crate) fn new() -> CanonTable {
+        let alloc = std::alloc::Global;
         CanonTable { alloc, symbols: CapVec::new(), slots: CapVec::new(), stats: CanonStats::default() }
     }
 
@@ -7703,7 +7704,7 @@ mod tests {
             };
             for item in [ItemKey(10), ItemKey(11)] { // Vec::get and Option::is_some
                 let usage = [ParamUse::BY_VALUE | ParamUse::SIZE_ALIGN];
-                let mut table = CanonTable::new_in(alloc);
+                let mut table = CanonTable::new();
                 for tier in [OptTier::Cold, OptTier::Baseline] {
                     let mut first = None;
                     for arg in args {
@@ -7725,7 +7726,7 @@ mod tests {
             for item in [ItemKey(12), ItemKey(13)] { // Vec::clear and drop_val
                 let usage = [ParamUse::BY_VALUE | ParamUse::DROP_GLUE];
                 let drop_args = [args[2], ArgInfo::sized(box_d, LayoutShape::NON_NULL_PTR, true)];
-                let mut table = CanonTable::new_in(alloc);
+                let mut table = CanonTable::new();
                 let (ref_key, _) = crate::must_ok(table.intern(item, &usage, &args[..1], ground.view(), alloc), "intern canonical instance");
                 let mut last = ref_key;
                 for arg in drop_args {
@@ -8134,7 +8135,7 @@ mod tests {
         let alloc = std::alloc::Global;
 
         let mut ground = PortableTys::new_in();
-        let mut table = CanonTable::new_in(alloc);
+        let mut table = CanonTable::new();
 
         let fn_vec_len = ItemKey(0x5001);
         let fn_vec_as_ptr = ItemKey(0x5002);

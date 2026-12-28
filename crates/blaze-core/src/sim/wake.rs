@@ -111,7 +111,7 @@ pub(super) enum Lands {
 impl Wakes {
     pub(super) fn new() -> Wakes {
         Wakes {
-            wake: Arc::new_in(SimWake { asked: AtomicBool::new(false) }, Global),
+            wake: Arc::new(SimWake { asked: AtomicBool::new(false) }),
             given: core::cell::Cell::new(false),
             posts: Vec::new(),
             lose_parked: false,
@@ -313,7 +313,7 @@ mod tests {
         };
         // Locked: another thread's act is `Send` (`Sim::wake_at`).
         let inbox: Arc<Mutex<Vec<(usize, Duration)>>> =
-            Arc::new_in(Mutex::new(Vec::new()), Global);
+            Arc::new(Mutex::new(Vec::new()));
         let gaps = tape.vec(1..=12, "posts", |tape| {
             Duration::from_micros(tape.int_in(0..=30_000u64, "gap us"))
         });

@@ -456,7 +456,7 @@ pub(crate) fn block_on<F: core::future::Future>(
     };
     let clock = Monotonic::new();
     let deadline = within.map(|it| Deadline::after(Clock::now(&clock), it));
-    let parker = Arc::new_in(Parker::new(), Global);
+    let parker = Arc::new(Parker::new());
     let waker = core::task::Waker::from(Arc::clone(&parker));
     let mut cx = Context::from_waker(&waker);
     let mut future = core::pin::pin!(future);

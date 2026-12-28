@@ -556,9 +556,9 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
             driver,
             root: root.to_owned(),
             core,
-            effects: Vec::new_in(Global),
-            done: Vec::new_in(Global),
-            own: Vec::new_in(Global),
+            effects: Vec::new(),
+            done: Vec::new(),
+            own: Vec::new(),
             files: BTreeMap::new(),
             opened_maps: 0,
             unsettled_root_maps: 0,
@@ -1621,7 +1621,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
                     segment, what: "a fetched segment does not fit the address space", at: want.size(),
                 });
             };
-            let mut bytes = Vec::new_in(Global);
+            let mut bytes = Vec::new();
             bytes.try_reserve_exact(len).map_err(|e| StoreError::Io {
                 doing: "allocating a fetched segment", file: StoreFile::Segment { id: format::segment_id(&segment.0) },
                 error: format!("{len} bytes: {e}"),

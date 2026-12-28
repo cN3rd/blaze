@@ -458,7 +458,7 @@ impl<'t> SimPool<'t> {
             shared: std::alloc::Global,
             in_flight_compiles: CapVec::new(),
             in_flight_tier_ups: CapVec::new(),
-            compile_counts: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            compile_counts: ByHash::with_hasher(foldhash::fast::FixedState::default()),
             tier_up_dispatches: 0,
             max_concurrent_compiles: 0,
             fail_dispatch_symbol: None,

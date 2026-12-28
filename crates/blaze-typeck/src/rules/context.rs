@@ -345,7 +345,7 @@ impl ContextEnv {
     pub fn new_in(owner: ItemKey) -> Self {
         Self {
             owner,
-            scope: ContextScope::new_in(),
+            scope: ContextScope::new(),
             origins: Vec::new(),
         }
     }

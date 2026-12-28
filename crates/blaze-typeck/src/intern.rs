@@ -18,7 +18,7 @@ pub(crate) struct ListIndex {
 }
 
 impl ListIndex {
-    pub(crate) fn new_in() -> ListIndex {
+    pub(crate) fn new() -> ListIndex {
         ListIndex { newest: ByHash::with_hasher(foldhash::fast::FixedState::default()), prev: Vec::new() }
     }
 

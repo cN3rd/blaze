@@ -27,12 +27,12 @@ pub(crate) struct ScopedWitnessTable {
 
 impl Default for ScopedWitnessTable {
     fn default() -> Self {
-        Self::new_in(std::alloc::Global)
+        Self::new()
     }
 }
 
 impl ScopedWitnessTable {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             root: Scope(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             scopes: Vec::new(),

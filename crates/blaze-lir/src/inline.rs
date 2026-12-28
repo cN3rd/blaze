@@ -1332,7 +1332,8 @@ struct MaxHeap<T> {
 }
 
 impl<'a, T: Ord> MaxHeap<T> {
-    fn new_in(grant: alloc::alloc::Global) -> Self {
+    fn new() -> Self {
+        let grant = alloc::alloc::Global;
         Self { data: guard_vec(alloc::vec::Vec::new(), grant) }
     }
 
@@ -1669,7 +1670,7 @@ fn plan_guided<'a, 'v, A: Allocator + Copy>(
     });
     raw_summaries.push(None);
 
-    let mut heap = MaxHeap::new_in(grant);
+    let mut heap = MaxHeap::new();
     enqueue_sites(
         &raw_nodes, 0, 0, bodies, weights, policy, base, summaries, &mut heap, alloc, grant,
     )?;

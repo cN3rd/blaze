@@ -1699,7 +1699,7 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
         let low_water = 2usize;
 
         let mut sched: blaze_ladder::run::closure::AffinityScheduler<usize> =
-            blaze_ladder::run::closure::AffinityScheduler::new_in(workers, cap, low_water, alloc);
+            blaze_ladder::run::closure::AffinityScheduler::new(workers, cap, low_water);
         let (mut running, mut completed) = {
             let mut running = std::vec::Vec::with_capacity(workers);
             for _ in 0..workers {
@@ -1790,7 +1790,7 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
         let workers = 8usize;
         let total = 64usize;
         let mut sched: blaze_ladder::run::closure::AffinityScheduler<(usize, usize)> =
-            blaze_ladder::run::closure::AffinityScheduler::new_in(workers, 4, 2, alloc);
+            blaze_ladder::run::closure::AffinityScheduler::new(workers, 4, 2);
         if !steal {
             sched.disable_stealing_for_test();
         }

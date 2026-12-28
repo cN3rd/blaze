@@ -1881,7 +1881,7 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// Walk syntactic occurrences, without normalization. Only exhaustion
     /// establishes absence. Charge children before growing the work stack.
     fn any_node(&self, tab: &dyn RegionTypes, root: PTy, mut visit: impl FnMut(PNode) -> bool) -> Result<bool, Refused> {
-        let mut stack = crate::lower::SmallStack::<PTy, 64>::new_in();
+        let mut stack = crate::lower::SmallStack::<PTy, 64>::new();
         stack.push(root);
         let mut budget = crate::types::MOST_COUNT_STEPS - 1;
         while let Some(ty) = stack.pop() {
@@ -3191,7 +3191,7 @@ impl<'w, 'c> Walk<'w, 'c> {
 
     /// Index parameter bounds separately so duplicate probes never reorder emission.
     fn param_index(&self, params: &[(Region, Region)]) -> SmallBuf<(Region, Region), 4> {
-        let mut index = SmallBuf::new_in();
+        let mut index = SmallBuf::new();
         index.reserve(params.len());
         for &pair in params {
             index.push(pair);
@@ -3499,8 +3499,8 @@ impl<'w, 'c> Walk<'w, 'c> {
     fn impl_where_in(&mut self, w: crate::inst::ImplWhere<'c>, trait_: ItemKey, node: PTy, env: EnvId, extra_ty: Option<PTy>) -> Result<(), Refused> {
         // Clause ordinals can be sparse and views need not be in ordinal order.
         // Join once, keeping the original order of every pass over the clauses.
-        let mut views = SmallBuf::<(u32, usize), 8>::new_in();
-        let mut subjects = SmallBuf::<u32, 8>::new_in();
+        let mut views = SmallBuf::<(u32, usize), 8>::new();
+        let mut subjects = SmallBuf::<u32, 8>::new();
         for o in w.outlives {
             if let Outlives::Type { clause, .. } = *o {
                 subjects.push(clause);
@@ -5788,7 +5788,7 @@ pub(crate) fn prove_operator_impl<'c, 'k: 'c>(
     head: crate::ImplHead<'c>,
     args: &[Arg],
 ) -> Result<(), Refused> {
-    let mut envs = Envs::new_in();
+    let mut envs = Envs::new();
     let mut seen = Vec::new();
     let mut w = walker(cx, &mut envs, &mut seen, head.imp);
     let ty = head.trait_ref.ty;
@@ -5864,7 +5864,7 @@ pub fn relate_sides<'c, 'k: 'c>(
 
 /// Two of the caller's values related under `v` (an assignment, a coercion site's subtyping).
 pub fn relate(cx: &mut Cx<'_, '_>, a: Arg, b: Arg, v: Variance, item: ItemKey) -> Result<(), Refused> {
-    let mut envs: Envs<'_> = Envs::new_in();
+    let mut envs: Envs<'_> = Envs::new();
     relate_sides(cx, &mut envs, item, Side::caller(a), Side::caller(b), v)
 }
 

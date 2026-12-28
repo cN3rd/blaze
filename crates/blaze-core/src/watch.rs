@@ -1026,7 +1026,7 @@ pub(crate) struct Room {
 impl Room {
     fn new() -> io::Result<Room> {
         Ok(Room {
-            dirs: Map::with_hasher_in(FixedState::default(), Global),
+            dirs: Map::with_hasher(FixedState::default()),
             names: Strings::new()?,
             root: Vec::new(),
             top: String::new(),
@@ -1342,9 +1342,9 @@ mod tests {
                 <crate::sim::Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed);
             let mut strings = ok(Strings::new());
             let mut ours: Map<u32, Span, FixedState> =
-                Map::with_hasher_in(FixedState::default(), Global);
+                Map::with_hasher(FixedState::default());
             let mut theirs: Map<u32, String, FixedState> =
-                Map::with_hasher_in(FixedState::default(), Global);
+                Map::with_hasher(FixedState::default());
             for step in 0..4_000u32 {
                 let key = ok(u32::try_from(crate::sim::random::below(&mut rng, 64)));
                 if crate::sim::random::below(&mut rng, 3) == 0 {

@@ -178,7 +178,7 @@ pub fn escapes_closure(
     let mut edges = Vec::with_capacity(known.len());
     edges.extend_from_slice(known);
     edges.sort_unstable_by_key(|&(a, _)| a);
-    let mut todo = crate::lower::SmallStack::<Origin, 16>::new_in();
+    let mut todo = crate::lower::SmallStack::<Origin, 16>::new();
     todo.push(from);
     while let Some(cur) = todo.pop() {
         let start = edges.partition_point(|&(a, _)| a < cur);
@@ -333,7 +333,7 @@ fn closure_walk<'b, 'c, F: Facts>(
     l.inherit_call_bindings(bindings);
     l.from_trait = from_trait;
     if lin {
-        l.lin = Some(crate::lower::linear::Hooks::new_in());
+        l.lin = Some(crate::lower::linear::Hooks::new());
     }
     let mut externals: Vec<(Origin, External)> = Vec::new();
     l.run_closure(closure, row, inner, params, (inputs, output), kind, &mut externals)?;
@@ -1956,7 +1956,7 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
     /// destructuring assignment target (`(target, _) = ...`, `[target, _] = ...`,
     /// `S { a: target } = ...`, `Wrap(target) = ...`).
     fn assign_lhs_writes_local(&self, lhs: ExprId, target: PatId) -> bool {
-        let mut stack = super::SmallStack::<ExprId, 32>::new_in();
+        let mut stack = super::SmallStack::<ExprId, 32>::new();
         stack.push(lhs);
         let mut steps = 0usize;
         let max_steps = self.body.exprs.len().saturating_add(1);
@@ -2017,7 +2017,7 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
         skip_use: Option<ExprId>,
     ) -> bool {
         use blaze_typeck::AdjustKind;
-        let mut stack = super::SmallStack::<ExprId, 32>::new_in();
+        let mut stack = super::SmallStack::<ExprId, 32>::new();
         stack.push(root);
         let mut steps = 0usize;
         let max_steps = self.body.exprs.len().saturating_add(1);
@@ -2948,7 +2948,7 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
         for &root in roots {
             // A rejected child or exhausted budget can leave siblings pending.
             // They must never consume the next root's traversal budget.
-            let mut stack = super::SmallStack::<PTy, 16>::new_in();
+            let mut stack = super::SmallStack::<PTy, 16>::new();
             stack.push(root);
             let mut steps = 0u32;
             while let Some(t) = stack.pop() {

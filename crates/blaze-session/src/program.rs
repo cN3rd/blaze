@@ -91,7 +91,7 @@ pub(crate) fn run_builder(
 ) -> Result<blaze_ladder::code_records::Builder, CliError> {
     let overflow = dev_overflow(root)?;
     let panic = dev_panic(root)?;
-    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new_in(crate::own_process::OwnError::Parent(why), std::alloc::Global));
+    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new(crate::own_process::OwnError::Parent(why)));
     let isa = crate::run_parent::isa().map_err(parent)?;
     crate::run_parent::builder_for(edition, overflow, panic, producer, isa).map_err(parent)
 }
@@ -141,9 +141,8 @@ pub(crate) fn run<'h>(
     let run_verified_id = blaze_ids::ContentId::of(RUN_VERIFIED_DOMAIN, &today.name.id().0);
     let mut verified = crate::test_cache::VerifiedCache::new(std::alloc::Global);
     if let Err(why) = verified.load_split(lent, run_verified_id, *today.certificate.bytes(), closed_crates_digest) {
-        return Err(CliError::OwnProcess(std::boxed::Box::new_in(
-            crate::own_process::OwnError::Parent(crate::run_parent::ParentError::VerifiedCache(why)),
-            std::alloc::Global,
+        return Err(CliError::OwnProcess(std::boxed::Box::new(
+            crate::own_process::OwnError::Parent(crate::run_parent::ParentError::VerifiedCache(why))
         )));
     }
     // EVERY program runs in its own process under the lazy parent (own_process.rs, D103, D124;
@@ -177,7 +176,7 @@ pub(crate) fn run<'h>(
         top_compile,
         heap,
     )
-    .map_err(move |error| CliError::OwnProcess(std::boxed::Box::new_in(error, std::alloc::Global)))
+    .map_err(move |error| CliError::OwnProcess(std::boxed::Box::new(error)))
 }
 
 /// The `dev` profile's `overflow-checks` (decision D101), which `blaze run` builds the program

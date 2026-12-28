@@ -2034,11 +2034,11 @@ impl SharedAnyFilter {
         let mut by_trait_mark: hashbrown::HashMap<
             u64,
             Vec<usize>,
-            foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
         let mut by_bucket_mark: hashbrown::HashMap<
             u64,
             Vec<usize>,
-            foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
 
         for (pos, &(key, _)) in linked.iter().enumerate() {
             let filter = read_no_impls_of(&tables, key)?;
@@ -3865,7 +3865,7 @@ mod read_id_tests {
             assert_eq!(zir.item_name_text(0), "mapped");
             assert!(zir.tags.as_ptr().addr().wrapping_sub(image.as_ptr().addr()) < image.len());
         }
-        let mut pool = blaze_ty::InternPool::new_in();
+        let mut pool = blaze_ty::InternPool::new();
         pool.intern_ty_primitive(47);
         let pool_bytes = pool.encode_flat_aligned();
         let pool_view = crate::must_ok(SharedPages::open_pool(&pool_bytes), "open pool page");

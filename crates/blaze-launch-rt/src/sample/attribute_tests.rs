@@ -213,7 +213,7 @@ fn the_ret_words() {
 /// Prints `test sample::attribute_tests::startup_is_first_calls_in_order ... ok`.
 #[test]
 fn startup_is_first_calls_in_order() {
-    let mut calls = FirstCalls::new_in();
+    let mut calls = FirstCalls::new();
     for n in [5, 3, 5, 9, 3, 1] {
         calls.called(symbol(n)).expect("record first call");
     }
@@ -225,7 +225,7 @@ fn startup_is_first_calls_in_order() {
 
 #[test]
 fn startup_preserves_descending_calls_across_tree_splits() {
-    let mut calls = FirstCalls::new_in();
+    let mut calls = FirstCalls::new();
     for n in (0..256).rev().chain(0..256) {
         calls.called(symbol(n)).expect("record first call");
     }

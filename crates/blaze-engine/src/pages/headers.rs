@@ -879,7 +879,7 @@ mod cold_fast_path_tests {
 
     #[test]
     fn cold_two_pointer_header_encode_is_bit_identical_to_reference_and_supports_crc() {
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(9);
         let kinds = [
             Kind::Units,

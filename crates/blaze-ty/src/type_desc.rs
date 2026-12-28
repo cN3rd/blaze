@@ -747,7 +747,7 @@ mod tests {
 
     #[test]
     fn nested_types_keep_identity_and_canonical_field_indices() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let mut arena = TypeDescArena::new();
         let b = arena.of_ty(Ty::BOOL);
         let n = arena.of_ty(Ty::uint(UintTy::U32));
@@ -782,7 +782,7 @@ mod tests {
 
     #[test]
     fn rejects_excess_fanout_and_nested_unsized_values() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let mut arena = TypeDescArena::new();
         let b = arena.of_ty(Ty::BOOL);
         let stale = arena.of_ty(Ty(crate::ids::MOST_ROWS));
@@ -832,7 +832,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_hot_field_spans() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let mut arena = TypeDescArena::new();
         let b = arena.of_ty(Ty::BOOL);
         let pair = arena.tuple(&[b, b]);
@@ -859,7 +859,7 @@ mod tests {
 
     #[test]
     fn direct_of_ty_and_named_field_lookup_eliminate_positional_arg_indices() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let person = cx.tys.adt(Def(1), List::EMPTY);
         let string_ty = cx.tys.adt(Def(2), List::EMPTY);
@@ -925,7 +925,7 @@ mod tests {
 
     #[test]
     fn type_desc_builds_canonical_unions_and_pattern_types() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let fs_err = cx.tys.adt(Def(10), List::EMPTY);
         let net_err = cx.tys.adt(Def(11), List::EMPTY);
@@ -952,7 +952,7 @@ mod tests {
 
     #[test]
     fn type_desc_builds_canonical_const_set_pattern_type_for_semver() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let semver = cx.tys.adt(Def(99), List::EMPTY);
         let encode = |major: u16, minor: u16, patch: u16| -> [u8; 6] {
@@ -1009,7 +1009,7 @@ mod tests {
     #[test]
     fn type_desc_field_by_index_and_eval_fields_of_cover_structs_tuples_and_records()
     -> Result<(), TypeDescError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let point = cx.tys.adt(Def(20), List::EMPTY);
         let pair_struct = cx.tys.adt(Def(21), List::EMPTY);

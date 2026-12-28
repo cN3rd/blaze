@@ -1522,8 +1522,8 @@ mod tests {
                 func,
                 prev_summary: summary,
                 summary,
-                read: super::Vec::new_in(alloc),
-                imported_refs: super::Vec::new_in(alloc),
+                read: super::Vec::new(),
+                imported_refs: super::Vec::new(),
                 summary_changed: false,
             });
         }

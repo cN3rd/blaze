@@ -247,7 +247,7 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
     let checked: StdVec<_> = views
         .iter()
         .map(|view| {
-            let mut ty = InferCtx::new_in(alloc::alloc::Global);
+            let mut ty = InferCtx::new();
             let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
                 Ok(Outcome::Done(c)) => c,
                 Ok(Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),

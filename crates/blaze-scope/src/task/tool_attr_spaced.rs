@@ -27,7 +27,7 @@ use alloc::vec::Vec;
 /// The attributes `contents` give under an empty configuration.
 fn attrs_of<'t>(contents: &[&'t str]) -> Attrs<'t> {
     let cfg = Cfg::from_atoms(&[]);
-    let mut attrs = Attrs::new_in();
+    let mut attrs = Attrs::new();
     let mut stack = Vec::new();
     for &c in contents {
         cfg.attr(&mut attrs, c, &mut stack);

@@ -357,7 +357,7 @@ impl<'h> SyncTypedFrom<'h> {
         'h: 'w,
     {
         let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
-            std::boxed::Box::new_in(self.ids, alloc);
+            std::boxed::Box::new(self.ids);
         SnapshotTyped { snapshot, records: self.records, ids, alloc, pending: None }
     }
 
@@ -374,7 +374,7 @@ impl<'h> SyncTypedFrom<'h> {
         'h: 'w,
     {
         let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
-            std::boxed::Box::new_in(self.ids, alloc);
+            std::boxed::Box::new(self.ids);
         SnapshotTyped {
             snapshot,
             records: self.records,

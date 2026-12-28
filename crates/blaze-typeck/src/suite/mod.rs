@@ -358,7 +358,7 @@ fn pull_asks_no_goal_again() {
 /// One check of the body; `stop`: the stop strategy. Also how many goals were asked again
 /// after a fact was filled.
 pub(super) fn check_body_by(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId, plant: Plant, ip: InferPlant, stop: bool) -> (Checked<'static>, u64) {
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     cx.plant = ip;
     cx.stop_for_facts = stop;
     cx.facts.first_impl_only = ip == InferPlant::FirstImpl;
@@ -1048,7 +1048,7 @@ fn solver_cases_over_terms() {
     let hook = std::panic::take_hook();
     std::panic::set_hook(alloc::boxed::Box::new(|_| {}));
     let base = run_all_with(&all, &TestTys::new);
-    let real = run_all_with(&all, &|| crate::infer::Terms::new_in());
+    let real = run_all_with(&all, &|| crate::infer::Terms::new());
     std::panic::set_hook(hook);
     let base = base.unwrap_or_else(|e| panic!("the case files: {e:?}"));
     let real = real.unwrap_or_else(|e| panic!("the case files: {e:?}"));

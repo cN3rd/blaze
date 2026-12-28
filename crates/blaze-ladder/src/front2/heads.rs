@@ -875,13 +875,13 @@ impl Maps {
             alias_effects: Rows::new(),
             alias_gaps: Rows::new(),
             trait_aliases: Rows::new(),
-            const_lens: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            const_bits: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            const_tys: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            const_lens: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            const_bits: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            const_tys: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             const_text_reads: None,
             const_proofs: None,
             anon_asked: core::cell::RefCell::new(Vec::new()),
-            anon_failed: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            anon_failed: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             qpaths: core::cell::RefCell::new(super::const_qpath::Table::new_in(alloc)),
             inherents: core::cell::RefCell::new(super::const_inherent::Table::new_in(alloc)),
             const_params: Rows::new(),
@@ -945,13 +945,13 @@ impl Maps {
 
     /// Swap the per-body tables in both directions, leaving persistent heads in self.alloc.
     fn rebind_body(&mut self, work: std::alloc::Global) {
-        self.const_lens = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
-        self.const_bits = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
-        self.const_tys = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
+        self.const_lens = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        self.const_bits = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        self.const_tys = HashMap::with_hasher(foldhash::fast::FixedState::default());
         self.const_text_reads = None;
         self.const_proofs = None;
         *self.anon_asked.get_mut() = Vec::new();
-        self.anon_failed = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
+        self.anon_failed = HashMap::with_hasher(foldhash::fast::FixedState::default());
         *self.qpaths.get_mut() = super::const_qpath::Table::new_in(work);
         *self.inherents.get_mut() = super::const_inherent::Table::new_in(work);
         self.written_depth.set(0);
@@ -3797,7 +3797,7 @@ mod partial_trait_cache {
     }
 
     impl PartialTraitDefCache {
-        pub(super) fn new_in(alloc: std::alloc::Global) -> Self {
+        pub(super) fn new() -> Self {
             Self { rows: Rows::new() }
         }
 
@@ -4836,7 +4836,7 @@ impl<'n> Store<'n> {
             from_trait: core::cell::Cell::new(None),
             alloc_shims: core::cell::Cell::new([None; 6]),
             pointers: super::receiver::Pointers::NOT_LOOKED_UP,
-            trait_defs: PartialTraitDefCache::new_in(alloc),
+            trait_defs: PartialTraitDefCache::new(),
             fn_gaps: Rows::new(),
             gat_const_params: Rows::new(),
             member_frames: Rows::new(),
@@ -4847,15 +4847,15 @@ impl<'n> Store<'n> {
             rpitit_traits: Rows::new(),
             rpitit_defaults: Rows::new(),
             rpitit_impls: Rows::new(),
-            hidden: super::opaque_auto::HiddenTable::new_in(alloc),
+            hidden: super::opaque_auto::HiddenTable::new(),
             locals: super::locals::Locals::new(frame, alloc),
             anon_marks: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             lives: super::lifetimes::Lives::new_in(alloc),
             sources: None,
             observed_sources: None,
             prepared: None,
-            reads: super::body_reads::Digests::new_in(alloc),
-            closures: super::foreign_closures::ClosureRows::new_in(alloc),
+            reads: super::body_reads::Digests::new(),
+            closures: super::foreign_closures::ClosureRows::new(),
             type_misses: Rows::new(),
             cost: None,
             round_watch: None,
@@ -4864,7 +4864,7 @@ impl<'n> Store<'n> {
             trace: None,
             traced: None,
             more_needs: CapVec::new(),
-            inferred_outputs: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            inferred_outputs: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             inferring_output_stack: Vec::new(),
             inferred_output_wanted: None,
             inferred_output_cycle: None,
@@ -5019,10 +5019,10 @@ impl<'n> Store<'n> {
         self.from_trait.set(None);
         self.alloc_shims.set([None; 6]);
         self.const_waits = Rows::new();
-        self.hidden = super::opaque_auto::HiddenTable::new_in(work);
+        self.hidden = super::opaque_auto::HiddenTable::new();
         self.anon_marks.clear();
-        self.reads = super::body_reads::Digests::new_in(work);
-        self.closures = super::foreign_closures::ClosureRows::new_in(work);
+        self.reads = super::body_reads::Digests::new();
+        self.closures = super::foreign_closures::ClosureRows::new();
         self.cost = None;
         self.round_watch = None;
         self.goals = None;
@@ -5030,7 +5030,7 @@ impl<'n> Store<'n> {
         self.trace = None;
         self.traced = None;
         self.more_needs = CapVec::new();
-        self.inferred_outputs = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
+        self.inferred_outputs = HashMap::with_hasher(foldhash::fast::FixedState::default());
         self.inferring_output_stack = Vec::new();
         self.inferred_output_wanted = None;
         self.inferred_output_cycle = None;
@@ -7893,7 +7893,7 @@ impl<'n> Store<'n> {
         let ck = checker_of(key);
         let reader = self.regions.reader(alloc);
         let arity = HeadsArity { heads: &self.maps, opaques: &[], names };
-        let mut input = AdtFactsInput::new_in(alloc);
+        let mut input = AdtFactsInput::new();
         let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut todo = CapVec::new();
         seen.insert(ck);

@@ -185,7 +185,7 @@ impl Iterator for ProjectionRows<'_> {
 }
 
 impl ParamBounds {
-    pub(super) fn new_in() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             by_param: BTreeMap::new(),
             seen: BTreeSet::new(),
@@ -307,7 +307,7 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
     pub(crate) fn sig_param_bounds(&mut self, t: TyD, start: u32, e: ExprId) -> Result<(), Refusal> {
         // (type, its first position, the position of the nearest enclosing reference or
         // `u32::MAX`, under an ADT with lifetimes)
-        let mut stack: crate::lower::SmallStack<(PTy, u32, u32, bool), 16> = crate::lower::SmallStack::new_in();
+        let mut stack: crate::lower::SmallStack<(PTy, u32, u32, bool), 16> = crate::lower::SmallStack::new();
         if t.wrap.is_some() {
             stack.push((t.ty, 1, 0, false));
         } else {
@@ -812,7 +812,7 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
             Err(blaze_typeck::region_facts::RegionsUnread { .. }) => None,
         };
         let arity = crate::lower::one_call::FactsArity { facts };
-        let mut stack: crate::lower::SmallStack<(PTy, ArgumentSlots<'_>), 16> = crate::lower::SmallStack::new_in();
+        let mut stack: crate::lower::SmallStack<(PTy, ArgumentSlots<'_>), 16> = crate::lower::SmallStack::new();
         stack.push((arg, ArgumentSlots::Body(start)));
         // An equality may feed itself. Expand each distinct RHS once for this outer origin.
         let mut followed = BTreeSet::new();

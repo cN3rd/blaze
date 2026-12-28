@@ -680,7 +680,7 @@ fn home(h: u64, capacity: usize) -> usize {
 }
 
 impl InternPool {
-    pub fn new_in() -> Self {
+    pub fn new() -> Self {
         Self {
             tags: Vec::new(),
             payloads: Vec::new(),
@@ -1287,7 +1287,7 @@ impl<'a> InternPoolView<'a> {
 
 impl InternPool {
     fn copy_columns(view: InternPoolView<'_>) -> Self {
-        let mut pool = Self::new_in();
+        let mut pool = Self::new();
         allocated(pool.try_reserve_columns(view.len(), view.extra.len(), view.item_count()));
         {
             pool.tags.extend_from_slice(view.tags);
@@ -1537,7 +1537,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "expected pool type list")]
     fn ty_list_rejects_a_const_list_with_the_same_layout() {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let constants = pool.intern_const_list(&[]);
         let _ = pool.ty_list(PoolTyListId::from_raw(constants.raw()));
     }
@@ -1546,7 +1546,7 @@ mod tests {
     fn local_list_survives_mono_key_remapping() -> Result<(), PoolSnapshotError> {
         let mut tys = Tys::new_in();
         let list = tys.intern_ty_slice(&[Ty::BOOL]);
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let local = pool.intern_ty_list_id(list);
         assert_eq!(pool.ty_list(local), PoolTyList::Local(list));
         let args = pool.intern_const_list(&[]);
@@ -1582,7 +1582,7 @@ mod tests {
     #[test]
     fn local_handles_and_portable_nodes_have_distinct_identities() {
         let mut tys = Tys::new_in();
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let pair = tys.tuple_of(&[Ty::BOOL, Ty::CHAR]);
         let list = tys.intern_ty_slice(&[pair, Ty::BOOL]);
         let local = pool.intern_ty_from_tys(&tys, pair);
@@ -1609,7 +1609,7 @@ mod tests {
 
     #[test]
     fn scalar_identity_includes_type_tag_and_every_bit() {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         for (kind, bits) in [
             (IntTy::I8, 0xff_u128),
             (IntTy::I16, 0xffff),
@@ -1642,7 +1642,7 @@ mod tests {
 
     #[test]
     fn byte_lengths_and_little_endian_tail_padding() {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let ty = pool.intern_ty_id(Ty::STR);
         let data = [1, 2, 3, 4, 5, 6, 7, 8];
         for len in 0..=data.len() {
@@ -1672,7 +1672,7 @@ mod tests {
 
     #[test]
     fn aggregate_fields_and_mixed_argument_positions_are_structural() {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let ty = pool.intern_ty_primitive(4);
         let flag = pool.intern_bool(ty, true);
         assert_eq!(pool.const_val(flag), ConstValRef::Bool { ty, value: true });
@@ -1703,7 +1703,7 @@ mod tests {
 
     #[test]
     fn repeated_growth_preserves_dense_handles_and_full_equality() {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let ty = pool.intern_ty_primitive(0);
         let start = pool.len();
         for i in 0..1024_u32 {
@@ -1721,7 +1721,7 @@ mod tests {
 
     #[test]
     fn colliding_rows_and_items_wrap_and_survive_growth() {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         // The last bucket at capacity 32 also lands last at capacity 16.
         // Repeat the same probes after both tables have doubled.
         for _ in 0..2 {
@@ -1752,7 +1752,7 @@ mod tests {
 
     #[test]
     fn empty_lists_keep_their_classes_after_hydration() -> Result<(), PoolSnapshotError> {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let item = ItemKey(ContentId([12; 32]));
         let mono = pool.intern_mono_key_pooled(item, &[], &[], &[]);
         let (image, map) = pool.encode_snapshot_with_remap();
@@ -1780,8 +1780,8 @@ mod tests {
 
     #[test]
     fn permutation_remaps_all_edges_and_hydrates_both_indexes() -> Result<(), PoolSnapshotError> {
-        let mut left = InternPool::new_in();
-        let mut right = InternPool::new_in();
+        let mut left = InternPool::new();
+        let mut right = InternPool::new();
         for i in 0..64_u8 {
             instance(&mut left, i);
             instance(&mut right, 63 - i);
@@ -1818,7 +1818,7 @@ mod tests {
     #[test]
     fn portable_item_and_multiword_argument_order_survive_remapping()
     -> Result<(), PoolSnapshotError> {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let item = ItemKey(ContentId([11; 32]));
         let base = pool.intern_ty_primitive(17);
         let adt = pool.intern_ty_item(item, &[base]);
@@ -1849,7 +1849,7 @@ mod tests {
 
     #[test]
     fn rejects_resealed_byte_tail_and_oversized_length() {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let ty = pool.intern_ty_primitive(0);
         pool.intern_bytes(ty, &[1]);
         let mut image = pool.encode_snapshot();
@@ -1869,7 +1869,7 @@ mod tests {
 
     #[test]
     fn rejects_truncation_and_resealed_invalid_rows() {
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let ty = pool.intern_ty_primitive(1);
         let zst = pool.intern_zst(ty);
         let (mut image, remap) = pool.encode_snapshot_with_remap();

@@ -87,7 +87,7 @@ pub struct CellTable<V> {
 }
 
 impl<V> CellTable<V> {
-    pub fn new_in() -> Self {
+    pub fn new() -> Self {
         Self { slots: Vec::new(), rows: Vec::new(), order: Vec::new() }
     }
 
@@ -337,7 +337,7 @@ impl<V> CellTable<Option<V>> {
     ///   slot array once to `(present * 2).next_power_of_two()` and populates in one pass,
     ///   projecting `order` linearly when already established.
     pub fn into_present(mut self) -> Result<CellTable<V>, TryReserveError> {
-        let mut dense = CellTable::new_in();
+        let mut dense = CellTable::new();
         let old_len = self.rows.len();
         let present = self.rows.iter().filter(|(_, value)| value.is_some()).count();
         if present == 0 {
@@ -490,8 +490,8 @@ mod into_present_tests {
             let seed = tape.next_u64("seed");
             let finish_first = tape.coin("finish order before into_present");
             for size in [0usize, 1, 2, 6, 64, 128, 129, 513] {
-                let mut src: CellTable<Option<(ContentId, Gen)>> = CellTable::new_in();
-                let mut reference: CellTable<(ContentId, Gen)> = CellTable::new_in();
+                let mut src: CellTable<Option<(ContentId, Gen)>> = CellTable::new();
+                let mut reference: CellTable<(ContentId, Gen)> = CellTable::new();
                 let mut probes = alloc::vec::Vec::with_capacity(size + 2);
                 let count = u64::try_from(size).require("simulation size fits u64");
                 for i in 0..count {
@@ -537,8 +537,8 @@ mod into_present_tests {
             let count = u64::try_from(size).require("simulation size fits u64");
             let mode = tape.index(4, "tombstone density");
             let finish_first = tape.coin("finish order before into_present");
-            let mut src: CellTable<Option<(ContentId, Gen)>> = CellTable::new_in();
-            let mut reference: CellTable<(ContentId, Gen)> = CellTable::new_in();
+            let mut src: CellTable<Option<(ContentId, Gen)>> = CellTable::new();
+            let mut reference: CellTable<(ContentId, Gen)> = CellTable::new();
             let mut probes = alloc::vec::Vec::with_capacity(size + 2);
             for i in 0..count {
                 let id = make_key(seed, i);

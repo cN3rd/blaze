@@ -1368,7 +1368,7 @@ fn ok_or_and_option_require_their_own_try_impl_in_either_result_order() -> Resul
             fx.finish();
             let mut b = Bb::new();
             let root = b.block(&[], None);
-            let mut ctx = InferCtx::new_in();
+            let mut ctx = InferCtx::new();
             let reads = Reads::new_in(&*fx);
             let mut machine = crate::machine_boxed(b.view(branch, root), reads, &mut ctx, Plant::None)?;
             let carriers = (machine.try_kind(result)?, machine.try_kind(option)?);
@@ -1416,7 +1416,7 @@ fn const_try_distinguishes_registered_types_from_variant_lookalikes() -> Result<
             let mut b = Bb::new();
             let empty = b.block(&[], None);
             let root = b.loop_(empty);
-            let mut ctx = InferCtx::new_in();
+            let mut ctx = InferCtx::new();
             let reads = Reads::new_in(&*fx);
             let mut machine = crate::machine_boxed(b.view(owner, root), reads, &mut ctx, Plant::None)?;
             crate::walk(&mut *machine, None)?;
@@ -1544,7 +1544,7 @@ mod union_tests {
         let fx = Fx::new();
         let mut builder = Bb::new();
         let root = builder.bool();
-        let mut cx = crate::InferCtx::new_in();
+        let mut cx = crate::InferCtx::new();
         let mut machine = crate::machine_boxed(
             builder.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, Plant::None,
         )?;

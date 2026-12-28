@@ -214,7 +214,7 @@ impl BatchWalkDriver {
         let started_ns = pool_clock.now_ns();
 
         if max_workers == 0 {
-            let slots = ActiveWorkerSlots::new_in(1, reporter.is_active(), shared);
+            let slots = ActiveWorkerSlots::new(1, reporter.is_active());
             while *next_row < host.total_rows() {
                 if let Some(by) = CancelToken::active().reason() {
                     return Err(host.cancelled(by));
@@ -252,7 +252,7 @@ impl BatchWalkDriver {
             pool_queue::<WorkerDone<S::PendingBatch>>("blaze code_pool: walk done", done_cap, shared);
         let procs_relay = WorkerProcsRelay::new(max_workers);
         let procs_side = ProcsSide::of(procs);
-        let active_slots = ActiveWorkerSlots::new_in(max_workers, reporter.is_active(), shared);
+        let active_slots = ActiveWorkerSlots::new(max_workers, reporter.is_active());
 
         std::thread::scope(|scope| {
         let mut tasks = { let alloc = std::alloc::Global; Vec::with_capacity(max_workers) };
@@ -293,7 +293,7 @@ impl BatchWalkDriver {
         let active_workers = tasks.len();
         let run_res: Result<(), H::Error> = (|| {
             if active_workers == 0 {
-                let inline_slots = ActiveWorkerSlots::new_in(1, reporter.is_active(), shared);
+                let inline_slots = ActiveWorkerSlots::new(1, reporter.is_active());
                 while *next_row < host.total_rows() {
                     if let Some(by) = CancelToken::active().reason() {
                         return Err(host.cancelled(by));
@@ -319,7 +319,7 @@ impl BatchWalkDriver {
 
             let max_queued = active_workers.saturating_mul(config.max_queued_per_worker).max(1);
             let mut scheduler: AffinityScheduler<CompileRequest<S::Grant>> =
-                AffinityScheduler::new_in(active_workers, per_worker, config.steal_low_water, alloc);
+                AffinityScheduler::new(active_workers, per_worker, config.steal_low_water);
             let max_in_flight = scheduler.max_in_flight();
             let drain_burst = active_workers.max(8);
 
@@ -578,7 +578,7 @@ impl TierAdmission {
     ) -> Self {
         let budget = match cache {
             Some(cache) => Arc::clone(&cache.admission),
-            None => Arc::new_in(TierBudget::default(), shared),
+            None => Arc::new(TierBudget::default()),
         };
         Self { budget, compiling: Cell::new(0), optimizing: Cell::new(None) }
     }
@@ -937,9 +937,9 @@ impl TieredJitDriver {
         }
         let wake = match wake_override {
             Some(w) => w,
-            None => Arc::new_in(WakePipe::new().map_err(TieredJitError::WakePipe)?, shared),
+            None => Arc::new(WakePipe::new().map_err(TieredJitError::WakePipe)?),
         };
-        let channels = Arc::new_in(
+        let channels = Arc::new(
             TieredJitChannels {
                 compile_inboxes,
                 compile_done: pool_queue("blaze code_pool: Tier-0 done", compile_done_cap, shared),
@@ -948,8 +948,7 @@ impl TieredJitDriver {
                 procs_relay: WorkerProcsRelay::with_wake(total_slots, Some(Arc::clone(&wake))),
                 wake,
                 stop: CachePadded::new(AtomicBool::new(false)),
-            },
-            shared,
+            }
         );
 
         let procs_side = ProcsSide::of(procs);
@@ -1211,14 +1210,13 @@ impl CachedLirTierDriver {
         for _ in 0..want {
             inboxes.push(pool_queue("blaze code_pool: cached-LIR Tier-1 inbox", inbox_cap, shared));
         }
-        let channels = Arc::new_in(
+        let channels = Arc::new(
             CachedLirChannels {
                 inboxes,
                 done: pool_queue("blaze code_pool: cached-LIR Tier-1 done", done_cap, shared),
                 wake,
                 stop: CachePadded::new(AtomicBool::new(false)),
-            },
-            shared,
+            }
         );
         let mut tasks = { let alloc = std::alloc::Global; Vec::with_capacity(want) };
         let mut spawned = 0usize;
@@ -1635,7 +1633,7 @@ impl MultiSuiteDriver {
     {
         let shared = std::alloc::Global;
         let want_workers = config.workers.clamp(1, MAX_WORKERS);
-        let channels = Arc::new_in(MultiSuiteChannels::new(want_workers, shared), shared);
+        let channels = Arc::new(MultiSuiteChannels::new(want_workers, shared));
         let procs_side = ProcsSide::of(procs);
         let hand_wait = config.hand_wait;
 
@@ -1793,7 +1791,7 @@ mod tests {
             let channels = CachedLirChannels {
                 inboxes,
                 done: pool_queue("cached reply", NonZeroUsize::MIN, shared),
-                wake: Arc::new_in(WakePipe::new().expect("wake pipe"), shared),
+                wake: Arc::new(WakePipe::new().expect("wake pipe")),
                 stop: CachePadded::new(AtomicBool::new(false)),
             };
             let jobs = &channels.inboxes[0];
@@ -1868,7 +1866,7 @@ mod tests {
     #[test]
     fn demand_blocks_both_opt_paths_until_the_last_completion() {
         let shared = std::alloc::Global;
-        let cache = crate::code_pool::body_cache::BlzlirBodyCache::new_in(shared);
+        let cache = crate::code_pool::body_cache::BlzlirBodyCache::new();
         let cached = TierAdmission::for_pool(Some(&cache), shared);
         let full = TierAdmission::for_pool(Some(&cache), shared);
         // A demand arriving during opt starts immediately. Explore both orders
@@ -1896,7 +1894,7 @@ mod tests {
     #[test]
     fn abandoning_one_pool_releases_only_its_own_admissions() {
         let shared = std::alloc::Global;
-        let cache = crate::code_pool::body_cache::BlzlirBodyCache::new_in(shared);
+        let cache = crate::code_pool::body_cache::BlzlirBodyCache::new();
         let cached = TierAdmission::for_pool(Some(&cache), shared);
         let full = TierAdmission::for_pool(Some(&cache), shared);
         let next = TierAdmission::for_pool(Some(&cache), shared);
@@ -2051,7 +2049,7 @@ mod tests {
         let isa = blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true };
         let machine = export_machine(isa);
         let tier_storage = TierStorage::default();
-        let cache = crate::code_pool::body_cache::BlzlirBodyCache::new_in(shared);
+        let cache = crate::code_pool::body_cache::BlzlirBodyCache::new();
         let builder = match crate::run_parent::builder_for(
             "2024",
             OverflowChecks::On,
@@ -2064,14 +2062,14 @@ mod tests {
         };
         let source = StubSource { builder };
         let shared_front: SharedLazyFrontHandle =
-            std::sync::Arc::new_in(SharedLazyFront::new_in(shared), shared);
+            std::sync::Arc::new(SharedLazyFront::new_in(shared));
 
         std::thread::scope(|scope| {
             let pool_clock = PoolClock::new();
             let tier_up_want = 1u32;
             let compile_want = 4u32;
 
-            let wake = Arc::new_in(WakePipe::new().expect("wake"), shared);
+            let wake = Arc::new(WakePipe::new().expect("wake"));
             // 1. Spawn `CachedLirTierPool` FIRST (warm boot proactive PGO path).
             let cached = CachedLirTierDriver::start(
                 scope,

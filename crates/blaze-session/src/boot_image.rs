@@ -636,7 +636,7 @@ impl<'b> ImageView<'b> {
 
     /// Stub slots are callable on demand but carry no start-list proof.
     pub(crate) fn bound_symbols<'a>(&self, alloc: std::alloc::Global) -> ByHash<[u8; 32], (), foldhash::fast::FixedState> {
-        let mut bound = ByHash::with_capacity_and_hasher_in(self.slot_count(), foldhash::fast::FixedState::default(), alloc);
+        let mut bound = ByHash::with_capacity_and_hasher(self.slot_count(), foldhash::fast::FixedState::default());
         for index in 0..self.slot_count() {
             let slot = self.slot(index);
             if slot.code_off != NONE_U32 {
@@ -1906,10 +1906,9 @@ pub(crate) fn standing(
 ) -> bool {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
     let mut own = {
-        Set::with_capacity_and_hasher_in(
+        Set::with_capacity_and_hasher(
             data.len().min(MOST_STATICS),
-            BuildKeyHasher::default(),
-            std::alloc::Global,
+            BuildKeyHasher::default()
         )
     };
     for datum in data {
@@ -2006,7 +2005,7 @@ where
     V: Iterator<Item = &'g [u8]>,
 {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
-    let mut available = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut available = ByHash::with_hasher(foldhash::fast::FixedState::default());
     let mut symbols = Map::with_hasher(BuildKeyHasher::default());
     let mut staged = { Vec::new() };
     let mut result = BootImageBuild::default();
@@ -3190,7 +3189,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
 
-        let mut opt_map: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut opt_map: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher(foldhash::fast::FixedState::default());
         opt_map.insert(
             hot_sym,
             OptOverride::new(
@@ -3286,7 +3285,7 @@ mod tests {
             (live.symbol.0, descriptor, true),
         ] {
             let promoted = make_test_code_record(alloc, callee, data, "getpid", lands, false);
-            let mut overrides = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            let mut overrides = ByHash::with_hasher(foldhash::fast::FixedState::default());
             overrides.insert(live.symbol.0, OptOverride::new(
                 live, &[], read_record(promoted.as_slice()).expect("promoted code").verified_bytes(), &[],
             ));

@@ -132,7 +132,7 @@ pub fn project_kept_base<'a>(
     if base.invalid_page.load(core::sync::atomic::Ordering::Acquire) {
         return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "invalid projection base" });
     }
-    let mut answer = Answer::new_in();
+    let mut answer = Answer::new();
     answer.serial = base.serial;
     let mut records: SMap<Name, Key> = BTreeMap::new();
     let mut causes: SMap<Name, (Gen, Cause)> = BTreeMap::new();
@@ -555,7 +555,7 @@ mod tests {
 
         mut work: impl FnMut(Phase, &[Task], &mut Buffer),
     ) -> crate::Finished<Answer<'a>> {
-        let mut buffers = [Buffer::new_in()];
+        let mut buffers = [Buffer::new()];
         while let Some(phase) = engine.next_phase().require("next_phase") {
             let tasks = engine.tasks();
             work(phase, tasks, &mut buffers[0]);
@@ -672,7 +672,7 @@ mod tests {
         let file = file_name(1);
         let name = sig_name(1, 0);
         let id = CellId { of: name, cell: cell_tag(1) };
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(2);
         kept.answer.by_file.insert(file, Vec::from(&[name]));
         kept.answer.rows.insert(
@@ -696,7 +696,7 @@ mod tests {
             if let Some(at) = stamp {
                 kept.answer.cells.insert(id, (src(4), at));
             }
-            let mut tasks = TaskTable::new_in();
+            let mut tasks = TaskTable::new();
             let encoded = pages::encode_compact_at_bits(&kept, &mut tasks, 2).require("compact fixture");
             let mut backing = StdBTreeMap::new();
             for (key, bytes) in encoded.puts.iter() {
@@ -760,7 +760,7 @@ mod tests {
 
         let cold_engine = Engine::new_in(
             t,
-            Answer::new_in(),
+            Answer::new(),
             &Edit { files: &edit_refs },
             Everything,
             Plant::None,
@@ -815,7 +815,7 @@ mod tests {
         }
         let cold_kept =
             Kept::after(BTreeMap::new(), cold_finished.answer, &cold_finished.causes, cold_records);
-        let mut encode_tasks = TaskTable::new_in();
+        let mut encode_tasks = TaskTable::new();
         // Use `bits = 10` (1,024-page 2-level radix `BER9` root) so the test directly exercises
         // radix leaf shards and proves `pages_read_on_open` scales with `O(kept)` not `O(total_pages)`.
         let encoded = pages::encode_compact_at_bits(&cold_kept, &mut encode_tasks, 10)
@@ -993,7 +993,7 @@ mod tests {
         }];
         let eng1 = Engine::new_in(
             t,
-            Answer::new_in(),
+            Answer::new(),
             &Edit { files: &[(owner_file, &initial_plan)] },
             Everything,
             Plant::None,

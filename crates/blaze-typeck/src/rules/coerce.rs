@@ -1024,7 +1024,7 @@ fn dyn_walks_bound_wide_lists_before_enqueue_and_reject_partial_inference() -> R
     world.finish();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let reads = Reads::new_in(&world);
     let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let bytes = [m.common.u8_; MAX_DYN_WALK + 1];
@@ -1072,7 +1072,7 @@ fn nominal_union_widening_still_checks_type_arguments_and_repeated_heads() -> Re
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let reads = Reads::new_in(&world);
     let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let (byte, boolean) = (m.common.u8_, m.common.bool_);

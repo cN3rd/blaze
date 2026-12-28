@@ -161,7 +161,7 @@ pub(crate) struct CallOneScratch<'b> {
 }
 
 impl<'b> CallOneScratch<'b> {
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             by_trait: OnceCell::new(),
             bodies: Vec::new(),
@@ -184,7 +184,7 @@ impl<'b> CallOneScratch<'b> {
             subjects: Vec::new(),
             clause_index: Vec::new(),
             declared: Vec::new(),
-            borrow: crate::CallScratch::new_in(),
+            borrow: crate::CallScratch::new(),
         }
     }
 
@@ -1506,7 +1506,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             Ok(params) => params.count(),
             Err(u) => return self.refuse(Form::RegionsUnread { item: u.item, why: u.why }, e),
         };
-        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new_in());
+        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new());
         sc.clear();
         let res = (|| {
             let arity = FactsArity { facts };
@@ -1588,7 +1588,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// `closures_related`: `false` only under the census's control ([`OneRuleUntied`]): no
     /// closure-argument tie, and every body type taken to hold no type parameter.
     pub(crate) fn call_one(&mut self, site: &CallSite<'_>, output_override: Option<Typed<'b>>, drop_first: bool, closures_related: bool) -> Result<(), Refusal> {
-        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new_in());
+        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new());
         sc.clear();
         let res = self.call_one_in(site, output_override, drop_first, closures_related, None, &mut sc);
         self.call_scratch = Some(sc);
@@ -1606,7 +1606,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let PNode::FnPtr(..) = self.node(ty.ty, e)? else { return Ok(false) };
         if R::RELATES {
             let site = CallSite { e, vs: &[], ins: &[], tp, ty, out: self.info(tp), callee: Some((item, g)) };
-            let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new_in());
+            let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new());
             sc.clear();
             let res = self.call_one_in(&site, None, false, true, Some(v), &mut sc);
             self.call_scratch = Some(sc);
@@ -2691,7 +2691,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         // Mode::Owner instantiates exactly one ordinal by equality. Reserve
         // MAX for "none" and reject a colliding GAT variable at the caller.
         let binder = outer_binder.unwrap_or(u32::MAX);
-        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new_in());
+        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new());
         sc.clear();
         let res = (|| -> Result<bool, Refusal> {
             if <R::Grain as Grain>::SLOTS {
@@ -2869,7 +2869,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         if pred_at != dest_end {
             return unlaid(self);
         }
-        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new_in());
+        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new());
         sc.clear();
         let res = (|| -> Result<super::UnsizeDone, Refusal> {
             let facts: &'b F = self.facts;
@@ -3058,7 +3058,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     inputs: Vec::new(),
                     output: crate::Side::caller(from_arg),
                     clauses,
-                    envs: crate::Envs::new_in(),
+                    envs: crate::Envs::new(),
                 };
                 crate::clauses(&mut cx, &mut inst)
             };
@@ -3119,7 +3119,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             return Ok(None);
         }
         let want = self.npos_d(field_ty, e)?;
-        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new_in());
+        let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new());
         let res = (|| -> Result<Option<(u32, u32)>, Refusal> {
             sc.clear();
             let arity = FactsArity { facts };

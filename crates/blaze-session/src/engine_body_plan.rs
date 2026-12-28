@@ -424,7 +424,7 @@ fn walk_files(
     g: std::alloc::Global,
 ) -> Result<Vec<Name>, Unoutlined> {
     { let alloc = g;
-        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
+        let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut reached = Vec::new();
         let mut next: Vec<Name> = Vec::new();
         let mut cut_next: Vec<Name> = Vec::new();
@@ -715,7 +715,7 @@ impl LazyReach {
         Self {
             members,
             member_at,
-            cache: core::cell::RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            cache: core::cell::RefCell::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default())),
             matches: [const { core::cell::OnceCell::new() }; LAZY_REACH_MATERIALIZE_AT],
             flat: core::cell::OnceCell::new(),
             alloc,
@@ -868,7 +868,7 @@ impl Reach {
             }
             by_root.sort_unstable();
             let mut files: Vec<(Name, u32)> = Vec::new();
-            let mut test_cut = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
+            let mut test_cut = HashSet::with_hasher(foldhash::fast::FixedState::default());
             let cuts = PlanCuts::of(outlined, g);
             for group in crate::adjacent_runs(&by_root, |a, b| (a.0, a.1) == (b.0, b.1)) {
                 let Some(&(root, _, rank)) = group.first() else { break };
@@ -964,7 +964,7 @@ impl Reach {
     /// `ready_pre_heads` so every member reaching an entering `Signature` task has its complete
     /// module tree outlined before `HeadsStage::run_phase` runs.
     pub(crate) fn roots_reaching(&self, files: &[Name], out: &mut std::vec::Vec<Name>, alloc: std::alloc::Global) {
-        let mut visited = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut visited = HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &file in files {
             for &(_, rank) in self.ranks(file) {
                 if visited.insert(rank) {

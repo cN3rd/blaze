@@ -387,7 +387,7 @@ pub(crate) struct Hooks {
 }
 
 impl Hooks {
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         Hooks { place_ty: Vec::new(), aggs: Vec::new(), arms: Vec::new(), lets: Vec::new(), ors: Vec::new() }
     }
 
@@ -983,7 +983,7 @@ pub fn check_linear<F: Facts>(
         crate::lower::coroutine::lower_async_linear(body, ck, body.root, facts).map_err(NotChecked::Lowering)?
     } else {
         let mut l: alloc::boxed::Box<crate::lower::Lower<'_, '_, F, crate::lower::one_call::Production>> = crate::lower::Lower::new(body, ck, facts);
-        l.lin = Some(Hooks::new_in());
+        l.lin = Some(Hooks::new());
         l.run().map_err(NotChecked::Lowering)?;
         let flow = l.take_flow(crate::lower::range_of(body, body.root)).map_err(NotChecked::Lowering)?;
         (l, flow)

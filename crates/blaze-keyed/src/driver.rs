@@ -3308,7 +3308,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             return Ok(false);
         }
         if let Some(at) = waiter.slot().filter(|&at| self.reaches(k, at)) {
-            let mut items = Vec::with_capacity_in(2, Global);
+            let mut items = Vec::with_capacity(2);
             items.push(item);
             let waiting = self.units.get(crate::index(at.0)).and_then(|unit| unit.slots.get(crate::index(at.1)))
                 .ok_or(Failure::Misused("a waiter outside its unit"))?;
@@ -3474,7 +3474,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
         let alloc = self.alloc;
         let slot = &mut self.units[crate::index(u)].slots[crate::index(s)];
         if slot.redos >= SETTLES_MOST {
-            let mut items = Vec::with_capacity_in(1, Global);
+            let mut items = Vec::with_capacity(1);
             items.push(slot.item);
             return self.fail(Failure::MadeCycle { unit: u, items });
         }
@@ -3640,7 +3640,7 @@ impl<'s, 'm, M: Memo, X: Executor, A: Allocator + Copy, W: Walker> Driver<'s, 'm
             if !redo.is_empty() {
                 let unit = &mut self.units[crate::index(u)];
                 if redo.iter().any(|&s| unit.slots[crate::index(s)].settles >= SETTLES_MOST) {
-                    let mut items = Vec::with_capacity_in(redo.len(), Global);
+                    let mut items = Vec::with_capacity(redo.len());
                     items.extend(redo.iter().map(|&s| unit.slots[crate::index(s)].item));
                     return self.fail(Failure::MadeCycle { unit: u, items });
                 }

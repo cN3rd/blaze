@@ -1481,7 +1481,7 @@ fn growth_skips_are_local_and_appended_calls_still_run() {
     let nested = w.call(first, "m", crate::CallShape::FnLike);
     let mut c = Cells::load(&w, root).expect("load");
     let (a, b) = (c.call_ids[&first], c.call_ids[&second]);
-    let mut guess = super::Guess::new_in();
+    let mut guess = super::Guess::new();
     guess.items.insert(a, None);
     assert_eq!(c.growing(c.root, a, None), Some(b));
     assert_eq!(c.growing_root_for(c.root, b, Some(&guess)), None);

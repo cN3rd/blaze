@@ -940,11 +940,11 @@ impl Sim {
             boots: <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(
                 seed ^ 0xB007_B007_B007_B007,
             ),
-            files: Map::with_hasher_in(FixedState::default(), Global),
+            files: Map::with_hasher(FixedState::default()),
             names: Vec::new(),
             // alloc: none until a test sets folders above the root.
             above: Vec::new(),
-            access: Map::with_hasher_in(FixedState::default(), Global),
+            access: Map::with_hasher(FixedState::default()),
             pending: Wheel::new(),
             spawns: Tagged::new(RESERVE),
             ready: Vec::with_capacity(RESERVE),
@@ -953,7 +953,7 @@ impl Sim {
             disk: journal::Disk::default(),
             told: Vec::with_capacity(RESERVE),
             later: Vec::with_capacity(RESERVE),
-            programs: Map::with_hasher_in(FixedState::default(), Global),
+            programs: Map::with_hasher(FixedState::default()),
             listens: Tagged::new(RESERVE),
             ends: Ends(SlotMap::new()),
             receiving: Vec::with_capacity(RESERVE),
@@ -978,10 +978,10 @@ impl Sim {
             recording: Vec::new(),
             recorded: Vec::new(),
             room: None,
-            locks: Map::with_hasher_in(FixedState::default(), Global),
+            locks: Map::with_hasher(FixedState::default()),
             // alloc: none until a locked file is removed.
             unlinked: Vec::new(),
-            outside: Map::with_hasher_in(FixedState::default(), Global),
+            outside: Map::with_hasher(FixedState::default()),
             // alloc: none until memory pressure is watched.
             pressures: Vec::new(),
             stall_holders: None,
@@ -5983,7 +5983,7 @@ mod tests {
                 tag: Tag(1),
             }]);
             let mut model: Map<usize, Old, FixedState> =
-                Map::with_hasher_in(FixedState::default(), Global);
+                Map::with_hasher(FixedState::default());
             let mut conns: Vec<Conn> = Vec::new();
             let mut rng =
                 <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed ^ 0x5eed);

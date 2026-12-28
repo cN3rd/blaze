@@ -1616,7 +1616,7 @@ pub(crate) struct Answers {
 }
 
 impl<'a> Answers {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Answers {
+    pub(crate) fn new() -> Answers {
         Answers {
             rows: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
@@ -1931,7 +1931,7 @@ pub(crate) fn verify(
             Err(ReadsError::Unanswered { kind: ReadKind::Laid })
         }
     }
-    let mut known = Answers::new_in(scratch);
+    let mut known = Answers::new();
     verify_today(entry.reads(), world, &mut Calls(resolve), &mut known, false, ground, scratch, |_, _, _| {})
         .map(|v| v.verdict)
 }
@@ -2230,7 +2230,7 @@ mod tests {
         let mut rows = view.reads();
         let (warm_question, warm_answer) = crate::must_ok(crate::must_some(rows.next(), "warm row"), "valid row");
         let cold_row = crate::must_ok(crate::must_some(rows.next(), "cold row"), "valid row");
-        let mut known = Answers::new_in(alloc);
+        let mut known = Answers::new();
         known.keep(warm_question, warm_answer);
 
         let mut newly_kept = None;

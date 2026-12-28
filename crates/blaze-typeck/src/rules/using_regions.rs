@@ -783,7 +783,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             return Ok(());
         }
 
-        let mut region_env = RegionEnv::new_in();
+        let mut region_env = RegionEnv::new();
         // Keep the last resolution for each expression, including non-constructors.
         let mut constructors = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &(at, def) in self.defs.iter() {
@@ -795,7 +795,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 }
             }
         }
-        let mut lattice = RegionLattice::new_in();
+        let mut lattice = RegionLattice::new();
         let current_module = ModuleScopeId::new(1);
         let current_actor = ActorScopeId::new(1);
         let spawned_actor = ActorScopeId::new(2);
@@ -3534,7 +3534,7 @@ mod tests {
         owner: ItemKey,
         root: crate::ids::ExprId,
     ) -> crate::Checked<'static> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         match check(&bb.view(owner, root), fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("world missed {:?}", n.questions),
@@ -3566,7 +3566,7 @@ mod tests {
         }
         let pat = b.tuple_pat(fields.as_slice());
         let e = b.bool();
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let reads = Reads::new_in(&fx);
         let mut m = Machine::new_in(b.view(ItemKey(42), e), reads, &mut cx, Plant::None)?;
         let mut work = alloc::vec::Vec::new();
@@ -4149,7 +4149,7 @@ mod tests {
         use crate::ty::Ty;
         use blaze_ty::{List, Region};
 
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let tys = &mut cx.terms.cx.tys;
         let param = tys.re_early_param(0);
         let a = Ty(tys.dynamic(List::EMPTY, param).node().bits());
@@ -4222,7 +4222,7 @@ mod tests {
         let owner = fx.func("deep", 0, &[], output, [].into());
         fx.finish();
         let root = bb.block(&[region, binding], Some(tail));
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         assert!(matches!(
             check(&bb.view(owner, root), &fx, &mut cx, &Needs::new_in()),
             Err(CheckError::Limit(Limit::RegionAnalysis(blaze_ty::region_ty::RegionAnalysisError::DepthLimit(_))))

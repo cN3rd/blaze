@@ -4133,7 +4133,7 @@ mod record_ops_tests {
         let body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
         let body = { body.clone() };
         assert_eq!(body.fn_mode, mode, "{src}");
-        let mut cx = tc::InferCtx::new_in();
+        let mut cx = tc::InferCtx::new();
         let input = body.view(tys.view());
         let checked = match success(tc::check(&input, &fx, &mut cx, &tc::Needs::new_in())) {
             tc::Outcome::Done(checked) => checked,
@@ -4195,7 +4195,7 @@ mod record_ops_tests {
         };
         *ty = Some(success(tys.intern(tc::PNode::Uint(UintTy::U8))));
         let input = body.view(tys.view());
-        let mut cx = tc::InferCtx::new_in();
+        let mut cx = tc::InferCtx::new();
         let tc::Outcome::Done(checked) = success(tc::check(&input, &fx, &mut cx, &tc::Needs::new_in())) else {
             return Err("unexpected union dependency");
         };

@@ -438,7 +438,7 @@ impl<'c, 'a, N: crate::Name> Decider<'c, 'a, N> {
 
     /// The guess node `p` is evaluated under: the open nodes it read, at the bottom.
     fn guess_of(&self, p: usize) -> Guess {
-        let mut g = Guess::new_in();
+        let mut g = Guess::new();
         let mut k = self.open[p].reads;
         while k != NONE {
             let (r, next) = self.reads[k as usize];
@@ -550,7 +550,7 @@ impl<'c, 'a, N: crate::Name> Decider<'c, 'a, N> {
     fn close(&mut self, p: usize) -> Result<Option<DecideWait>, DecideError> {
         let mut members: Vec<Node> = Vec::with_capacity(self.open.len() - p);
         members.extend(self.open[p..].iter().map(|o| o.node));
-        let mut guess = Guess::new_in();
+        let mut guess = Guess::new();
         for &n in members.iter() {
             match n {
                 Node::Cell(c) => {
@@ -857,7 +857,7 @@ pub(crate) fn check<'a, 'o, N: crate::Name>(core: &mut Cells<'a, N>, now: &dyn F
         freeze(d.core)?;
         let start = now();
         for &(c, _) in text.iter() {
-            let g = Guess::new_in();
+            let g = Guess::new();
             if let Step::Done(GuessStep::Cell(v)) = d.core.member_step(Node::Cell(c), &g) {
                 d.core.decide(c, v.unwrap_or(Value::NotFound));
             }

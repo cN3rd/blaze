@@ -688,7 +688,7 @@ fn warm_with_flags(
                 },
                 None,
             )
-            .map_err(|error| CliError::ClangShelf(std::boxed::Box::new_in(error, std::alloc::Global)))?;
+            .map_err(|error| CliError::ClangShelf(std::boxed::Box::new(error)))?;
             let line = format_warm_clang_line(crate::graph::TRIPLE, &clang_outcome);
             writeln!(out, "{}", line.as_str()).map_err(CliError::Out)?;
     }
@@ -1663,7 +1663,7 @@ impl<'r, 'm> Standing<'r, 'm> {
         globals.probe_lent(self.lent, &crates)?;
         let heads = crate::engine_seeds::StandingFrozenHeads::new(snapshot, crates, tool, globals);
         let handle: blaze_ladder::front2::program::lazy::BackingHeadsHandle =
-            std::sync::Arc::new_in(heads, std::alloc::Global);
+            std::sync::Arc::new(heads);
         Ok(Some(handle))
     }
 
@@ -5771,7 +5771,7 @@ fn board_in<'f>(
     began: core::time::Duration,
     workers: u16,
 ) -> std::boxed::Box<crate::engine_status::Board<'f>> {
-    let board = std::boxed::Box::new_in(crate::engine_status::Board::new(asking, began), std::alloc::Global);
+    let board = std::boxed::Box::new(crate::engine_status::Board::new(asking, began));
     board.set_workers(workers);
     board
 }
@@ -5790,7 +5790,7 @@ type BoxedChecked = std::boxed::Box<Checked>;
 /// does. A box, not the request's frame: the value's drop must run.
 #[inline(never)]
 fn made_boxed<T>(heap: std::alloc::Global, make: impl FnOnce() -> T) -> std::boxed::Box<T> {
-    std::boxed::Box::new_in(make(), std::alloc::Global)
+    std::boxed::Box::new(make())
 }
 
 /// Whether writing `.blaze/profile.txt` needs to check/create `.blaze/.gitignore`.
@@ -6808,13 +6808,11 @@ fn checking<'f, 's: 'f>(
         });
         (grains, members)
     };
-    let pack_outlines = std::sync::Arc::new_in(
-        crate::front_load::SharedPackOutlines::new(heap),
-        std::alloc::Global,
+    let pack_outlines = std::sync::Arc::new(
+        crate::front_load::SharedPackOutlines::new(heap)
     );
-    let expansion_cache = std::sync::Arc::new_in(
-        crate::front_load::SharedExpansionCache::new(heap),
-        std::alloc::Global,
+    let expansion_cache = std::sync::Arc::new(
+        crate::front_load::SharedExpansionCache::new(heap)
     );
     let mut bodies = made_boxed(heap, || crate::engine_bodies::BodiesStage::new(scope_reads));
     // Both the exhaustive walk and the bounded JIT warmup can consume checked columns.
@@ -6822,15 +6820,15 @@ fn checking<'f, 's: 'f>(
         .then(|| BodyReadyStream::new(std::alloc::Global));
     if let Some(JitTarget { target, stream: true }) = jit {
         if workers.get() > 1 {
-            bodies.early_jit = Some(std::boxed::Box::new_in(EarlyJit {
+            bodies.early_jit = Some(std::boxed::Box::new(EarlyJit {
                 file: Name::file(target.root.as_bytes()),
                 builder: crate::program::run_builder(root, target.edition,
                     producers.get::<blaze_ids::producer::CodeBuilder>())?,
-                front: std::sync::Arc::new_in(
-                    blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(std::alloc::Global), std::alloc::Global,
+                front: std::sync::Arc::new(
+                    blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(std::alloc::Global)
                 ),
                 emitted: std::sync::OnceLock::new(),
-            }, std::alloc::Global));
+            }));
         }
     }
     bodies.set_unsafe_policy(unsafe_policy);
@@ -7028,7 +7026,7 @@ fn checking<'f, 's: 'f>(
                 command_probes.clear_checked_dep_probe_hex();
             }
             phases.mark("ready wake (the entering names from the stored pages, admitted, their tasks)");
-            Ok(Ok(std::boxed::Box::new_in(
+            Ok(Ok(std::boxed::Box::new(
                 CheckedSetup {
                     elided_macros: std::vec::Vec::new(),
                     laid: None,
@@ -7054,8 +7052,7 @@ fn checking<'f, 's: 'f>(
                     lazy_demand,
                     lint_texts,
                     resplit_sidecars,
-                },
-                std::alloc::Global,
+                }
             )))
         })?;
         match attempt {
@@ -7085,7 +7082,7 @@ fn checking<'f, 's: 'f>(
         }
     }
 
-    let mut start = stored.as_ref().map_or_else(|| Answer::new_in(), |source| source.answer());
+    let mut start = stored.as_ref().map_or_else(|| Answer::new(), |source| source.answer());
     let mut records = RecordKeys { base: stored.as_ref().map(|one| one as &dyn StoredPages), changes: SMap::new() };
     let mut setup = match ready_preflight {
         Some(pre) => pre,
@@ -7520,10 +7517,10 @@ fn checking<'f, 's: 'f>(
                 planned.retain(|one| !(matches!(one.name.kind, Kind::Signature | Kind::Lint) && skipped.files.binary_search(&one.file).is_ok()));
             }
             planned.sort_unstable_by_key(|one| (one.file, one.name));
-            Ok(std::boxed::Box::new_in(
+            Ok(std::boxed::Box::new(
                 CheckedSetup {
                     elided_macros,
-                    laid: laid_here.map(|laid| std::boxed::Box::new_in(laid, std::alloc::Global)),
+                    laid: laid_here.map(|laid| std::boxed::Box::new(laid)),
                     standing_lock,
                     standing_members,
                     rows,
@@ -7546,8 +7543,7 @@ fn checking<'f, 's: 'f>(
                     lazy_demand,
                     lint_texts,
                     resplit_sidecars,
-                },
-                std::alloc::Global,
+                }
             ))
         })?,
     };
@@ -7970,18 +7966,18 @@ fn checking<'f, 's: 'f>(
     bodies.plant_rows(ready_plant);
     // Each phase's wall, its tasks' times, its merge and its put (engine_times.rs).
     let clock = &request_clock;
-    let mut times = made_boxed(heap, || crate::engine_times::Times::new_in(alloc));
+    let mut times = made_boxed(heap, || crate::engine_times::Times::new());
     let mut phase_times = std::vec::Vec::new();
     // The request's frozen heads, counted at the Bodies phase's merge (engine_seeds.rs).
     // Boxed ([`made_boxed`]): 2.1 KiB by value (wave-1119 t59), unboxed into `Checked` at the end.
     let mut seed_counts = made_boxed(heap, crate::engine_seeds::SeedCounts::default);
 
-    let mut upstream = std::boxed::Box::new_in(Upstream {
+    let mut upstream = std::boxed::Box::new(Upstream {
         world: world::Builder::new(&live_buckets),
         globals: global::Globals::new(place.target.as_str(), crate::engine_seeds::tool_of(&tools), heap),
         pack_outlines: Clone::clone(&pack_outlines),
         expansion_cache: Clone::clone(&expansion_cache),
-    }, std::alloc::Global);
+    });
 
     // 1c. On `Ready`, when `Signature` or `ImplBucket` tasks entered, pre-run them now (and
     // wake any second-wave caller bodies + load their deferred outlines) before creating `Drive`.
@@ -8052,7 +8048,7 @@ fn checking<'f, 's: 'f>(
     let mut projected_records: Option<SMap<Name, blaze_drive::Key>> = None;
     let mut projected_causes: Option<SMap<Name, (blaze_engine::Gen, blaze_engine::Cause)>> = None;
     let mut did_project = false;
-    let mut admissions = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), std::alloc::Global);
+    let mut admissions = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     let driving = match chosen {
         crate::engine_ready_edit::Chosen::Phases(why) => {
             phases.mark("plan (tasks pruned and edit built)");
@@ -8108,7 +8104,7 @@ fn checking<'f, 's: 'f>(
                 // Keep the complete plans for producer edges, file digests and publication.
                 let files = if edit.is_empty() { files.as_slice() } else { edit.as_slice() };
                 Engine::new_in(tools, start, &Edit { files }, Everything, blaze_engine::Plant::None)
-                    .map(|engine| std::boxed::Box::new_in(engine, std::alloc::Global))
+                    .map(|engine| std::boxed::Box::new(engine))
             })?;
             drop(_index_op);
             phases.mark("engine setup (index loaded)");
@@ -8122,7 +8118,7 @@ fn checking<'f, 's: 'f>(
     let mut pool = made_boxed(heap, || Workers::new(WorkersOpts { clock, workers, board }));
     let mut buffers: SVec<Buffer> = SVec::new();
     for _ in 0..pool.runs() {
-        buffers.push(Buffer::new_in());
+        buffers.push(Buffer::new());
     }
     let members = crate::names::member_dirs(laid_now).or(setup.standing_members.as_deref());
     let lock_now = laid_now.and_then(|laid| laid.lock.as_ref()).or(setup.standing_lock.as_ref());
@@ -8297,7 +8293,7 @@ fn checking<'f, 's: 'f>(
         }
         // Boxed on the process heap: 7 KiB by value (wave-1119 t59 type sizes), it rode in this
         // stretch's result, whose slots are [`checking`]'s for the whole call (rule 54).
-        let accounts = std::boxed::Box::new_in(std::boxed::Box::into_inner(times).finish(&mut phase_times, workers), std::alloc::Global);
+        let accounts = std::boxed::Box::new(std::boxed::Box::into_inner(times).finish(&mut phase_times, workers));
         // Every expansion of this command is done: its proc-macro answers to their store, once, so
         // the next command reads them by key (proc_runner.rs `keep`, lane M14).
         // The macro modules this command loaded: compiled now, or taken from their compiled records
@@ -8720,7 +8716,7 @@ fn checking<'f, 's: 'f>(
         drop(store);
         #[cfg(not(test))]
         let store_mapped_all = false;
-        Ok(std::boxed::Box::new_in((finished.causes, report, request_gen, saved, stored_keys, (task_pages_read, header_pages_read, pages_read), (tally, status, oracle), accounts, (macro_modules, reflect_patch_stats), driver_line, signatures_entered, audited, store_mapped_all), std::alloc::Global))
+        Ok(std::boxed::Box::new((finished.causes, report, request_gen, saved, stored_keys, (task_pages_read, header_pages_read, pages_read), (tally, status, oracle), accounts, (macro_modules, reflect_patch_stats), driver_line, signatures_entered, audited, store_mapped_all)))
     })?;
     // The whole cleanup line: this profile is written after the commit (store.rs).
     #[cfg(test)]
@@ -8851,7 +8847,7 @@ fn checking<'f, 's: 'f>(
         };
         let clean = status == 0 && shown.counts.errors == 0
             && shown.counts.failures == 0 && tally.failures == 0;
-        Ok(std::boxed::Box::new_in(Checked {
+        Ok(std::boxed::Box::new(Checked {
             early_jit: bodies.early_jit.take().filter(|_| clean)
                 .and_then(|jit| std::boxed::Box::into_inner(jit).emitted.into_inner()),
             ready_bodies: bodies.ready.take().filter(|_| clean),
@@ -8898,7 +8894,7 @@ fn checking<'f, 's: 'f>(
             stored: stored_keys,
             members_stood: bodies.members_stood(),
             member_rows: bodies.member_row_counts(),
-        }, std::alloc::Global))
+        }))
     })
 }
 
@@ -9498,7 +9494,7 @@ fn certificate_checked(
     std::fs::write(root.join(print::PROFILE), text.as_bytes()).map_err(CliError::Fs)?;
     // PHASE-MEM-DEBT(CHECKED): `Checked` outlives the request (main.rs prints it, the tests read
     // it) and has no lifetime, so its lists are on the process heap; boxed there ([`BoxedChecked`]).
-    Ok(std::boxed::Box::new_in(Checked {
+    Ok(std::boxed::Box::new(Checked {
         early_jit: None,
         ready_bodies: None,
         status,
@@ -9547,7 +9543,7 @@ fn certificate_checked(
         // No Bodies phase: no member set up.
         members_stood: (0, 0),
         member_rows: crate::engine_member_rows::RowCounts::default(),
-    }, std::alloc::Global))
+    }))
 }
 
 struct Upstream<'m> {
@@ -10534,7 +10530,7 @@ impl ScopeIndex {
                 alias_groups: Vec::new(),
                 alias_slots: Vec::new(),
                 member_held_scanned,
-                held_files: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+                held_files: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default()),
             })
         }
     }
@@ -13364,7 +13360,7 @@ fn keep_unread(
             }
         }
     }
-    bodies.unread_outlines(unread, (!digests.is_empty()).then(|| std::sync::Arc::new_in(digests, std::alloc::Global)));
+    bodies.unread_outlines(unread, (!digests.is_empty()).then(|| std::sync::Arc::new(digests)));
 }
 
 /// Maximum pre-heads fixpoint waves on the `Ready` path when `Signature` / `ImplBucket` tasks
@@ -13576,7 +13572,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
                 what: "pre-heads wave scope was not sorted and unique (engine_check.rs `ready_pre_heads`)",
             })?;
         let mut wave_engine = Engine::new_in(*tools, stored.answer(), &Edit { files }, wave_entering, blaze_engine::Plant::None)?;
-        let mut wave_buf = [Buffer::new_in()];
+        let mut wave_buf = [Buffer::new()];
         while let Some(phase) = wave_engine.next_phase()? {
             match phase.stage {
                 Stage::Outlines => {
@@ -13651,7 +13647,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
             reachable,
         };
         let crate::engine_bodies::BodiesStage { kept, shelf, .. } = &mut *bodies;
-        let mut head_buf = Buffer::new_in();
+        let mut head_buf = Buffer::new();
         heads.run_phase(
             &mut *store,
             &mut *read,
@@ -13899,7 +13895,7 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     }
     let listing_snapshot = crate::store::Store::snapshot(&*store)?;
     let listings = rq.heads.listings(heap, listing_snapshot.as_ref(), handles.tool);
-    let mut decided = Buffer::new_in();
+    let mut decided = Buffer::new();
     for task in unit_tasks.iter() {
         decided.push(publish(rq.discovered, task, alloc), rq.discovered.stands(task.planned.name));
     }
@@ -14123,8 +14119,8 @@ struct NameResults {
 impl<'r> NameResults {
     fn new(alloc: std::alloc::Global) -> Self {
         Self {
-            by_name: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), indexed_len: 0,
-            scripts: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), scripts_indexed: 0,
+            by_name: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), indexed_len: 0,
+            scripts: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), scripts_indexed: 0,
         }
     }
 
@@ -17009,7 +17005,7 @@ mod ready_notes_tests {
         let units = Name::units();
         let id = ContentId::of("units", b"standing");
         let key = blaze_drive::Key(id);
-        let mut answer = Answer::new_in();
+        let mut answer = Answer::new();
         answer.serial = Gen(1);
         answer.rows.insert(units, Row {
             key, phase: Phase::new(Stage::Units, 0), file: units, source: id, out: id, serial: answer.serial,
@@ -18438,7 +18434,7 @@ mod scope_index_tests {
             alloc,
         );
 
-        let mut unsettled = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut unsettled = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for n in [
             s_core, s_dep_fast, s_mem_fast, s_dep_slow, s_mem_slow,
             i_core, i_dep_fast, i_mem_fast, i_dep_slow, i_mem_slow,
@@ -18530,7 +18526,7 @@ mod scope_index_tests {
         dag.mark_held_for_test(f_lib);
         dag.mark_held_for_test(f_bench);
 
-        let mut unsettled = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut unsettled = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for n in [s_test, i_lib, i_bench, i_test, sig_lib, sig_bench] {
             unsettled.insert(n);
         }
@@ -19006,7 +19002,7 @@ mod scope_index_tests {
         dag.add_aliases(f_sub_phys, [f_sub_slot, sibling].into_iter());
         dag.slot_aliases.sort_unstable();
 
-        let mut unsettled = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut unsettled = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for n in [i_mem, sig_sub, body_lib] {
             unsettled.insert(n);
         }

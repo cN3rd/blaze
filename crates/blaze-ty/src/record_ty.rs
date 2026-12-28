@@ -817,7 +817,7 @@ mod tests {
 
     #[test]
     fn typed_default_must_match_parameter() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let found = Ty::uint(UintTy::U32);
         let default = Some(make_const(&mut cx, found, 0));
         let fields = [RecordParamField { name: "flag", ty: Ty::BOOL, default }];
@@ -829,7 +829,7 @@ mod tests {
 
     #[test]
     fn functional_update_cannot_lengthen_base_lifetime() -> Result<(), RecordError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let expected = cx.tys.reference(crate::Region::STATIC, Ty::BOOL, crate::Mutability::Not);
         let region = cx.tys.re_early_param(0);
         let found = cx.tys.reference(region, Ty::BOOL, crate::Mutability::Not);
@@ -845,7 +845,7 @@ mod tests {
 
     #[test]
     fn exact_reference_type_accepted_for_calls_and_updates() -> Result<(), RecordError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let ty = cx.tys.reference(crate::Region::STATIC, Ty::BOOL, crate::Mutability::Not);
         let fields = [RecordParamField { name: "x", ty, default: None }];
         let sig = RecordParamSig::new(&mut cx, &fields, ParamContext::FnParam)?;
@@ -898,7 +898,7 @@ mod tests {
 
     #[test]
     fn order_independent_canonical_identity_and_name_string() -> Result<(), RecordError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let str_ty = Ty::STR;
         let u32_ty = Ty::uint(UintTy::U32);
         let bool_ty = Ty::BOOL;
@@ -925,7 +925,7 @@ mod tests {
 
     #[test]
     fn duplicate_and_invalid_field_names_rejected() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         assert_eq!(
             RecordTy::from_fields(&mut cx, &[("x", Ty::BOOL), ("x", Ty::BOOL)]).unwrap_err(),
             RecordError::DuplicateField { name: "x" }
@@ -942,7 +942,7 @@ mod tests {
 
     #[test]
     fn named_args_with_defaults_obj_row_scenario() -> Result<(), RecordError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u32_ty = Ty::uint(UintTy::U32);
         let c_zero = make_const(&mut cx, u32_ty, 0);
         let c_false = make_const(&mut cx, Ty::BOOL, 0);
@@ -1052,7 +1052,7 @@ mod tests {
 
     #[test]
     fn default_placement_and_orphan_rules() -> Result<(), RecordError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let c0 = make_const(&mut cx, Ty::BOOL, 0);
         let fields = [RecordParamField { name: "open", ty: Ty::BOOL, default: Some(c0) }];
 
@@ -1087,7 +1087,7 @@ mod tests {
 
     #[test]
     fn extend_override_update_pattern_and_layout() -> Result<(), RecordError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u32_ty = Ty::uint(UintTy::U32);
         let i64_ty = Ty::int(IntTy::I64);
 
@@ -1139,7 +1139,7 @@ mod tests {
     #[test]
     fn subrecord_projection_and_arbitrary_arity_beyond_12_fields()
     -> Result<(), RecordError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u32_ty = Ty::uint(UintTy::U32);
         let c0 = make_const(&mut cx, u32_ty, 0);
 

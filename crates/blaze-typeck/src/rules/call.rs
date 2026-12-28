@@ -564,7 +564,7 @@ mod tests {
         let result = body.bool();
         let expr = body.closure(&[], result);
         let world = Fx::new();
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let reads = Reads::new_in(&world);
         let mut m = Machine::new_in(body.view(ItemKey(42), expr), reads, &mut cx, Plant::None)?;
         m.record_closure(PendingClosure {

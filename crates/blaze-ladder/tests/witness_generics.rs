@@ -894,7 +894,7 @@ impl Measure for A { fn measure(&self) -> u64 { self.0 + 1 } }
         let shared_alloc = std::alloc::Global;
         let shared = SharedLazyFront::new_in(shared_alloc).with_witness_specializations(selected);
         let shared = if profile { shared.with_witness_profiling() } else { shared };
-        maker.share_front(std::sync::Arc::new_in(shared, shared_alloc));
+        maker.share_front(std::sync::Arc::new(shared));
         let (walk, _) = must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
             "walk lowered PGO fixture");
         let callees = |row: usize| {

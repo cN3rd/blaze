@@ -365,7 +365,7 @@ impl<'a> StageBProgram {
         facts.stage_b_air_complete = false;
         // Borrow the root name directly. Only discovered declarations need owned storage.
         let mut work: Vec<Instance> = { Vec::new() };
-        let mut indices: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut indices: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher(foldhash::fast::FixedState::default());
         indices.insert(root.symbol.0, 0);
         let mut program = Self { functions: { Vec::new() } };
         facts.functions = 1;
@@ -405,7 +405,7 @@ impl<'a> StageBProgram {
                 return Ok(None);
             }
             // Hash each declared name once, even when many references share the same callee.
-            let mut declarations: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            let mut declarations: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher(foldhash::fast::FixedState::default());
             for (index, (_, bytes)) in declared.iter().enumerate() {
                 let symbol = blaze_ladder::symbols::fn_symbol_of_name(bytes.as_slice());
                 declarations.entry(symbol.0).or_insert(index);

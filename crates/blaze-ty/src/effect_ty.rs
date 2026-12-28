@@ -1981,7 +1981,7 @@ mod tests {
 
     #[test]
     fn fn_ptr_prints_declared_effects_and_keeps_rust_unchanged() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u32_ty = Ty::uint(UintTy::U32);
         let sig = cx.tys.mk_list(&[u32_ty.arg(), u32_ty.arg()]);
 

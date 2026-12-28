@@ -2885,7 +2885,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Stream<A> {
             });
         }
         let capacity = usize::try_from(take).unwrap_or(usize::MAX);
-        let mut bytes = Vec::with_capacity_in(capacity, Global);
+        let mut bytes = Vec::with_capacity(capacity);
         while (bytes.len() as u64) < take {
             let (pick, within) = match self.current.take() {
                 Some(it) => it,
@@ -2945,7 +2945,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Stream<A> {
             .checked_mul(ENTRY)
             .filter(|&len| len <= (usize::MAX >> 1))
             .ok_or(StoreError::Other { what: "merge index chunk too large" })?;
-        let mut bytes = Vec::with_capacity_in(capacity, Global);
+        let mut bytes = Vec::with_capacity(capacity);
         for row in self.indexed..self.indexed + fit {
             let location = *self
                 .copied
@@ -3004,7 +3004,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Stream<A> {
         let foot = format::footer_head(temperature, count, index_at);
         self.hasher.update_par(&foot, &Serial, alloc);
         let digest: ContentId = self.hasher.finish();
-        let mut footer = Vec::with_capacity_in(FOOTER, Global);
+        let mut footer = Vec::with_capacity(FOOTER);
         footer.extend_from_slice(&format::footer(foot, digest));
         self.sealed = Some(format::Described { namespace, count, index_at, digest });
         self.leg = Leg::Sealed;
@@ -12342,7 +12342,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             fresh: false,
             new_log: false,
             log: self.head.clone(),
-            manifest_bytes: Vec::new_in(Global),
+            manifest_bytes: Vec::new(),
             files: FlipFiles {
                 alloc: self.alloc.clone(),
                 removals: CapVec::new(),
@@ -12835,7 +12835,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         fifo_order.sort_unstable_by_key(|&(name, idx)| (name, idx));
                         let mut moved = CapVec::<Option<Root>>::with_capacity(plan.fifo.len());
                         moved.extend((0..plan.fifo.len()).map(|_| None));
-                        let mut kept = Vec::with_capacity_in(m.roots.len(), Global);
+                        let mut kept = Vec::with_capacity(m.roots.len());
                         for mut root in core::mem::take(&mut m.roots) {
                             let hi = fifo_order.partition_point(|&(n, _)| n <= root.name.as_str());
                             let target = hi.checked_sub(1).and_then(|i| fifo_order.get(i))
@@ -16715,7 +16715,7 @@ fn laid_of_split<A: Allocator + Clone>(
     entries.sort_unstable_by(|a, b| a.key.cmp(&b.key));
     {
         let mut chunk_entries = CapVec::<Entry>::new();
-        let mut chunk_bytes: Vec<u8> = Vec::new_in(Global);
+        let mut chunk_bytes: Vec<u8> = Vec::new();
         let mut payload_bytes = 0u64;
         let flush = |chunk_entries: &mut CapVec<Entry>,
                      chunk_bytes: Vec<u8>,
@@ -16751,7 +16751,7 @@ fn laid_of_split<A: Allocator + Clone>(
                 let next_count = (chunk_entries.len().saturating_add(1) as u64);
                 let next_len = header_u64.saturating_add(next_payload).saturating_add(next_count.saturating_mul(entry_u64)).saturating_add(footer_u64);
                 if header_u64.saturating_add(payload_bytes).saturating_add(rec_len) > OFFSET_MOST || next_len > most || chunk_entries.len() == (u32::MAX as usize) {
-                    let done_bytes = core::mem::replace(&mut chunk_bytes, Vec::new_in(Global));
+                    let done_bytes = core::mem::replace(&mut chunk_bytes, Vec::new());
                     flush(&mut chunk_entries, done_bytes, payload_bytes, &mut laid)?;
                     payload_bytes = 0;
                 }

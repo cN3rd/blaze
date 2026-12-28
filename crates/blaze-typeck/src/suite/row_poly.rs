@@ -36,7 +36,7 @@ fn open_record_pattern_requires_rest_dots() {
         let init = b.local(pe);
         let st = b.let_(rec_pat, None, init);
         let root = b.block(&[st], None);
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let Outcome::Done(c) = check(&b.view(f, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
             panic!("unexpected need");
         };
@@ -52,7 +52,7 @@ fn open_record_pattern_requires_rest_dots() {
         let init = b.local(pe);
         let st = b.let_(rec_pat, None, init);
         let root = b.block(&[st], None);
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let Outcome::Done(c) = check(&b.view(f, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
             panic!("unexpected need");
         };
@@ -95,7 +95,7 @@ fn transitive_lacks_forwarding_requires_caller_bound() {
     // With `where R: Lacks<"hp">` -> CLEAN!
     {
         let (b, root) = make_call_body();
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let Outcome::Done(c) = check(&b.view(ok_fwd, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
             panic!("unexpected need");
         };
@@ -105,7 +105,7 @@ fn transitive_lacks_forwarding_requires_caller_bound() {
     // Without `where R: Lacks<"hp">` -> DiagCode::RowMissingLacksBound naming `"hp"`!
     {
         let (b, root) = make_call_body();
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let Outcome::Done(c) = check(&b.view(bad_fwd, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
             panic!("unexpected need");
         };
@@ -164,7 +164,7 @@ fn open_to_open_disjoint_unification_joins_tails_cleanly() {
     let s3 = b.semi(f_pos);
     let root = b.block(&[s1, s2, s3], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let Outcome::Done(c) = check(&b.view(caller, root), &fx, &mut cx, &Needs::new_in()).expect("check") else {
         panic!("unexpected need");
     };

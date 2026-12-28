@@ -108,7 +108,7 @@ pub(super) struct Cancellation {
 }
 
 impl Cancellation {
-    pub(super) fn new_in() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             end: None,
             runs: Vec::new(),
@@ -263,7 +263,7 @@ pub(crate) fn lower_async_linear<'b, 'c, F: Facts>(
         return Err(Refusal { form: Form::Malformed, range });
     };
     let mut l: alloc::boxed::Box<Lower<'b, 'c, F, crate::lower::one_call::Production>> = Lower::new_nested(body, ck, facts, inner);
-    l.lin = Some(crate::lower::linear::Hooks::new_in());
+    l.lin = Some(crate::lower::linear::Hooks::new());
     l.async_root = Some(block);
     // Linearity needs only the body and its flow, not the exported origins.
     l.run_async(block, inner, None, |_| {})?;

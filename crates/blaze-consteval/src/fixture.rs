@@ -1061,7 +1061,7 @@ impl World {
         let PendingBody { text, body, tys, lits } = pending;
         let checked = {
             let bv = body.view(tys.view());
-            let mut cx = InferCtx::new_in();
+            let mut cx = InferCtx::new();
             match check(&bv, &self.fx, &mut cx, &Needs::new_in()) {
                 Ok(blaze_typeck::Outcome::Done(c)) => c,
                 Ok(blaze_typeck::Outcome::Need(_)) => return Err(Skip::WorldMissed),

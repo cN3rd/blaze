@@ -632,7 +632,7 @@ pub(crate) struct Run {
 
 /// `view` checked by the real type checker, which must find it clean.
 pub(crate) fn checked(fx: &Fx, view: &BodyView<'_>) -> Checked<'static> {
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     match blaze_typeck::check(view, fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "the fixture type-checks clean: {:?}", c.diags);

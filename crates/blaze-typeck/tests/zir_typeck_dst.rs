@@ -335,7 +335,7 @@ fn compare(expected: BodyView<'_>, actual: BodyView<'_>, domain: Domain, source:
 }
 
 fn checked<'a>(view: BodyView<'_>, world: &Fx) -> Result<Checked<'a>, Failure> {
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     match blaze_typeck::check(&view, world, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(result)) if result.expr_ty.len() == view.exprs.len()
             && result.pat_ty.len() == view.pats.len() && result.local_ty.len() == view.pats.len() => Ok(result),

@@ -1249,13 +1249,12 @@ impl<'h, 'r> Front for CommandFront<'h, '_> {
     fn set_witness_specializations(&mut self, builder: Builder, selected: &[blaze_ladder::run::make_one::CallContextKey]) {
         let shared = std::alloc::Global;
         self.builder = builder;
-        self.shared_front = Some(std::sync::Arc::new_in(
+        self.shared_front = Some(std::sync::Arc::new(
             blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(shared)
                 .with_backing_heads(self.backing_heads.clone())
                 .with_backing_poly_code(self.backing_poly_code.clone())
                 .with_witness_profiling()
-                .with_witness_specializations(selected),
-            shared,
+                .with_witness_specializations(selected)
         ));
     }
 
@@ -1276,11 +1275,10 @@ impl<'h, 'r> Front for CommandFront<'h, '_> {
         let shared_front = self
             .shared_front
             .get_or_insert_with(|| {
-                std::sync::Arc::new_in(
+                std::sync::Arc::new(
                     blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(shared)
                         .with_backing_heads(self.backing_heads.clone())
-                        .with_backing_poly_code(self.backing_poly_code.clone()),
-                    shared,
+                        .with_backing_poly_code(self.backing_poly_code.clone())
                 )
             })
             .clone();
@@ -2331,7 +2329,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
             placed: CapVec::new(),
             declares: CapVec::new(),
             ahead: CapVec::new(),
-            told: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
+            told: Set::with_hasher(BuildKeyHasher::default()),
             data: CapVec::new(),
             statics: CapVec::new(),
             named: CapVec::new(),
@@ -3410,7 +3408,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
         let builder = *builder;
 
         let mut placed_set: Set<[u8; 32], BuildKeyHasher> =
-            Set::with_capacity_and_hasher_in(already_placed.len(), BuildKeyHasher::default(), alloc);
+            Set::with_capacity_and_hasher(already_placed.len(), BuildKeyHasher::default());
         let mut placed_sorted: CapVec<([u8; 32], Runnable, CodeKey)> = { CapVec::with_capacity(already_placed.len()) };
         for &(sym, proof, key) in already_placed {
             placed_set.insert(sym);
@@ -3419,7 +3417,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
         placed_sorted.sort_unstable_by_key(|p| p.0);
 
         let mut avail_statics: Set<[u8; 32], BuildKeyHasher> =
-            Set::with_capacity_and_hasher_in(available_statics_in.len().saturating_add(16), BuildKeyHasher::default(), alloc);
+            Set::with_capacity_and_hasher(available_statics_in.len().saturating_add(16), BuildKeyHasher::default());
         avail_statics.insert(blaze_ladder::symbols::tls_desc_symbol().0);
         for &st in available_statics_in {
             avail_statics.insert(st);
@@ -3461,7 +3459,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
         // reveal unchanged workspace callees in pass k + 1. Edited functions miss CAS and stay stubbed.
         const OVERLAY_PASSES_MOST: usize = 8;
         let mut attempted: Set<[u8; 32], BuildKeyHasher> =
-            Set::with_capacity_and_hasher_in(symbols.len(), BuildKeyHasher::default(), alloc);
+            Set::with_capacity_and_hasher(symbols.len(), BuildKeyHasher::default());
         for _ in 0..OVERLAY_PASSES_MOST {
             let mut progressed = false;
             for &sym in symbols {
@@ -5144,7 +5142,7 @@ pub(crate) struct DemandReplay {
 
 impl<'a> DemandReplay {
     pub(crate) fn new(symbols: &[[u8; 32]], alloc: std::alloc::Global) -> Self {
-        let mut ranks = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut ranks = ByHash::with_hasher(foldhash::fast::FixedState::default());
         for (rank, &symbol) in symbols.iter().take(DEMAND_LIMIT).enumerate() {
             ranks.entry(symbol).or_insert(rank);
         }
@@ -5298,18 +5296,18 @@ impl<'a> Needs<'a> {
         Needs {
             replay: None,
             demand_order: CapVec::new(),
-            demand_seen: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            met: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            demand_seen: ByHash::with_hasher(foldhash::fast::FixedState::default()),
+            met: ByHash::with_hasher(foldhash::fast::FixedState::default()),
             slots: CapVec::new(),
             pairs: CapVec::new(),
             first: start_list::Rows::new_in(alloc),
-            sent: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
-            first_sent: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
+            sent: Set::with_hasher(BuildKeyHasher::default()),
+            first_sent: Set::with_hasher(BuildKeyHasher::default()),
             spec_batches: CapVec::new(),
-            spec_datum_batch: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            speculated: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            cleared: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
-            positioned: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            spec_datum_batch: ByHash::with_hasher(foldhash::fast::FixedState::default()),
+            speculated: ByHash::with_hasher(foldhash::fast::FixedState::default()),
+            cleared: Set::with_hasher(BuildKeyHasher::default()),
+            positioned: ByHash::with_hasher(foldhash::fast::FixedState::default()),
             batch: CapVec::new(),
             next_id: 0,
             published: false,

@@ -1077,7 +1077,7 @@ pub(crate) fn entering_tasks<'a>(
 ) -> Result<SVec<blaze_engine::Task>, CliError> {
     let task_of = |planned: blaze_engine::Planned| blaze_engine::Task { planned, key: tools.key(planned.name, &planned.source) };
     let mut tasks: SVec<blaze_engine::Task> = SVec::with_capacity(names.len());
-    let mut edited_files = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut edited_files = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     for &(file, group) in files.iter() {
         edited_files.insert(file);
         tasks.extend(group.iter().filter(|one| names.binary_search(&one.name).is_ok()).map(|one| task_of(*one)));

@@ -1137,7 +1137,7 @@ pub extern "C-unwind" fn main() -> u64 {
         let b = builder();
         let mut maker = Maker::new(names, Some(ids.entry), &b, alloc());
         let shared = if with_shared_front {
-            let sf = std::sync::Arc::new_in(SharedLazyFront::new_in(shared_alloc), shared_alloc);
+            let sf = std::sync::Arc::new(SharedLazyFront::new_in(shared_alloc));
             maker.share_front(std::sync::Arc::clone(&sf));
             Some(sf)
         } else {
@@ -1290,7 +1290,7 @@ pub extern "C-unwind" fn main() -> u64 {
             let f_ref = fixture(&v_reflect);
             let ids_ref = ids_of(&f_ref);
             let names_ref = reader(&f_ref);
-            let sf_ref = std::sync::Arc::new_in(SharedLazyFront::new_in(shared_alloc), shared_alloc);
+            let sf_ref = std::sync::Arc::new(SharedLazyFront::new_in(shared_alloc));
             let mut maker_ref = Maker::new(names_ref, Some(ids_ref.entry), &b, alloc());
             maker_ref.share_front(sf_ref);
             maker_ref.enable_lto_lir_only(machine, shared_alloc);
@@ -1361,7 +1361,7 @@ pub fn main() -> usize {
     let ids = ids_of(&f);
     let outer_key = fn_named(&f, "outer");
     let shared_alloc = std::alloc::Global;
-    let sf = std::sync::Arc::new_in(SharedLazyFront::new_in(shared_alloc), shared_alloc);
+    let sf = std::sync::Arc::new(SharedLazyFront::new_in(shared_alloc));
     let b = builder();
     let mut store = MemoryStore::new_in(alloc());
 

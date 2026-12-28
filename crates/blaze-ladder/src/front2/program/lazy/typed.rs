@@ -291,7 +291,7 @@ impl Decoded {
     {
         let body = self.0.get_or_init(|| {
             checked_record::decode(bytes())
-                .map(|body| Frozen(std::boxed::Box::new_in(body, shared)))
+                .map(|body| Frozen(std::boxed::Box::new(body)))
         }).as_ref().map_err(|why| *why)?;
         body.0.copy_in().map_err(CheckedRecordError::Types)
     }
@@ -328,7 +328,7 @@ impl Slot {
         let bytes = checked_record::encode(&copy)?;
         Ok(Self {
             bytes: super::shared::shared_bytes(&bytes, shared),
-            checked: Decoded(OnceLock::from(Ok(Frozen(std::boxed::Box::new_in(copy, shared))))),
+            checked: Decoded(OnceLock::from(Ok(Frozen(std::boxed::Box::new(copy))))),
         })
     }
 

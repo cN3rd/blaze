@@ -102,7 +102,7 @@ fn const_block_walk<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule>(
     let mut l: alloc::boxed::Box<Lower<'b, 'c, F, R>> = Lower::new_nested(body, ck, facts, block);
     l.from_trait = from_trait;
     if lin {
-        l.lin = Some(crate::lower::linear::Hooks::new_in());
+        l.lin = Some(crate::lower::linear::Hooks::new());
     }
     l.run_const_block(block, stmts, tail)?;
     Ok(l)

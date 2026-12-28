@@ -170,13 +170,14 @@ struct SharedNativeCodeCache {
 }
 
 impl SharedNativeCodeCache {
-    fn new_in(shared: std::alloc::Global) -> Self {
+    fn new() -> Self {
+        let shared = std::alloc::Global;
         Self {
             inner: Mutex::new(SharedNativeCodeInner {
-                    entries: Map::with_hasher_in(FixedState::default(), shared),
-                    pointers: Map::with_hasher_in(FixedState::default(), shared),
+                    entries: Map::with_hasher(FixedState::default()),
+                    pointers: Map::with_hasher(FixedState::default()),
                     loaded_paths: std::vec::Vec::new(),
-                    dirty_gens: Map::with_hasher_in(FixedState::default(), shared),
+                    dirty_gens: Map::with_hasher(FixedState::default()),
                     saved_path_gens: std::vec::Vec::new(),
                 },
             ),
@@ -739,7 +740,8 @@ pub(crate) fn steady_worker_budget(total_workers: usize) -> usize {
 }
 
 impl CompileGate {
-    fn new_in(shared: std::alloc::Global) -> Self {
+    fn new() -> Self {
+        let shared = std::alloc::Global;
         Self {
             state: Mutex::new(CompileGateInner {
                     active_workers: 0,
@@ -1031,7 +1033,7 @@ fn open_dep_linux_native_run(
     .map_err(|error| setup_error(shared, "", &error))?;
 
     let s = run.setting();
-    Ok(OwnArc::new_in(
+    Ok(OwnArc::new(
         DepLinuxNativeRun {
             shelf: copy_str(s.shelf),
             sdk: copy_str(s.sdk),
@@ -1059,8 +1061,7 @@ fn open_dep_linux_native_run(
             raw_lib_dir: resolved.sysroot.lib_dir.map(copy_str),
             raw_dynamic_linker: resolved.sysroot.dynamic_linker.map(copy_str),
             sysroot_id: resolved.id,
-        },
-        shared,
+        }
     ))
 }
 
@@ -1222,9 +1223,8 @@ fn decode_cached_dep_scope(
     if pos != body.len() {
         return None;
     }
-    Some(OwnArc::new_in(
-        CachedDepScope { exports, inner, read, names, items, link_table, files, expansions, origins },
-        shared,
+    Some(OwnArc::new(
+        CachedDepScope { exports, inner, read, names, items, link_table, files, expansions, origins }
     ))
 }
 
@@ -1274,9 +1274,9 @@ struct WaveDepScopeCache {
 }
 
 impl WaveDepScopeCache {
-    fn new_in(shared: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self {
-            inner: Mutex::new(Map::with_hasher_in(FixedState::default(), shared),
+            inner: Mutex::new(Map::with_hasher(FixedState::default()),
             ),
         }
     }
@@ -1439,15 +1439,16 @@ const _: fn() = || {
 };
 
 impl NativeWaveCache {
-    fn new_in(shared: std::alloc::Global) -> Self {
+    fn new() -> Self {
+        let shared = std::alloc::Global;
         Self {
-            toolchain: SharedNativeCodeCache::new_in(shared),
-            toolchain_positions: SharedNativePosCache::new_in(shared),
-            shared_front: core::array::from_fn(|_| Arc::new_in(SharedLazyFront::new_in(shared), shared)),
-            shared_code: core::array::from_fn(|_| SharedNativeCodeCache::new_in(shared)),
-            dep_scopes: WaveDepScopeCache::new_in(shared),
-            compile_gate: CompileGate::new_in(shared),
-            sysroot: crate::native_sysroot::HostSysrootSingleflight::new_in(shared),
+            toolchain: SharedNativeCodeCache::new(),
+            toolchain_positions: SharedNativePosCache::new(),
+            shared_front: core::array::from_fn(|_| Arc::new(SharedLazyFront::new_in(shared))),
+            shared_code: core::array::from_fn(|_| SharedNativeCodeCache::new()),
+            dep_scopes: WaveDepScopeCache::new(),
+            compile_gate: CompileGate::new(),
+            sysroot: crate::native_sysroot::HostSysrootSingleflight::new(),
             _sysroot_lease: crate::native_sysroot::acquire_command_lease(),
             script_runtime: Mutex::new(None),
             linux_native_run: std::sync::OnceLock::new(),
@@ -1641,7 +1642,7 @@ fn acquire_wave_cache(
         return existing;
     }
     let shared = std::alloc::Global;
-    let created = OwnArc::new_in(NativeWaveCache::new_in(shared), shared);
+    let created = OwnArc::new(NativeWaveCache::new());
     guard.active = Some((key, OwnArc::downgrade(&created)));
     created
 }
@@ -5326,7 +5327,7 @@ fn compile_unit_in(
                                 OwnArc::<[u8], std::alloc::Global>::from(bytes),
                             ));
                         }
-                        let cached = OwnArc::new_in(
+                        let cached = OwnArc::new(
                             CachedDepScope {
                                 exports,
                                 inner,
@@ -5337,8 +5338,7 @@ fn compile_unit_in(
                                 files: cached_files,
                                 expansions: cached_exps,
                                 origins: cached_origs,
-                            },
-                            shared_alloc,
+                            }
                         );
                         let scope_path = native_dep_scope_cache_path(
                             store,
@@ -6193,7 +6193,7 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
             toolchain: &wave.toolchain,
             overlay: wave.shared_code_for(ids.mode),
             ids,
-            pinned: RefCell::new(Map::with_hasher_in(FixedState::default(), alloc)),
+            pinned: RefCell::new(Map::with_hasher(FixedState::default())),
             entries,
             publication: Publication::Idle,
             owner_name: std::vec::Vec::new(),
@@ -6497,11 +6497,12 @@ struct SharedNativePosCache {
 }
 
 impl SharedNativePosCache {
-    fn new_in(shared: std::alloc::Global) -> Self {
+    fn new() -> Self {
+        let shared = std::alloc::Global;
         Self {
             shared,
             shards: core::array::from_fn(|_| {
-                Mutex::new(Map::with_hasher_in(FixedState::default(), shared),
+                Mutex::new(Map::with_hasher(FixedState::default()),
                 )
             }),
         }
@@ -6954,7 +6955,7 @@ fn assemble_native_rows<'r, 'a, P: NativePosSource>(
     let parallel = worker_count > 1;
     let dispatch = parallel.then(|| (
         native_assemble_dispatch_order(inputs, shared),
-        SharedNativePosCache::new_in(shared),
+        SharedNativePosCache::new(),
     ));
     let assembly = NativeAssembly {
         inputs,
@@ -7519,7 +7520,7 @@ fn emit_native_from_records<'a, 'p>(
     ({ functions.try_reserve(results.len().saturating_add(2)) })
         .map_err(|why| SelfCompileError::StoreError(std::format!("reserving native functions: {why:?}")))?;
     let mut seen_data: Set<Target, FixedState> =
-        Set::with_capacity_and_hasher_in(results.len() / 4 + 8, FixedState::default(), alloc);
+        Set::with_capacity_and_hasher(results.len() / 4 + 8, FixedState::default());
 
     for assembled in &ok_rows {
         if assembled.touches_tls {
@@ -8203,7 +8204,7 @@ use crate::own_process::TestValue;
             let store = tempfile::Builder::new().prefix("blaze-native-shared-").tempdir_in(".").unwrap();
             let path = super::native_code_cache_path(store.path(), &source.producers_digest, &keys, &lang);
             assert_eq!(path, super::native_code_cache_path(store.path(), &dest.producers_digest, &keys, &lang));
-            let wave = NativeWaveCache::new_in(std::alloc::Global);
+            let wave = NativeWaveCache::new();
             let mut writer = WaveCodeStore::new(&wave, &source, &entries, alloc, std::alloc::Global);
             let same = WaveCodeStore::new(&wave, &source, &entries, alloc, std::alloc::Global);
             let other = WaveCodeStore::new(&wave, &dest, &entries, alloc, std::alloc::Global);
@@ -8213,7 +8214,7 @@ use crate::own_process::TestValue;
             let poly_key = CodeKey(ContentId([0x1a; 32]));
             let artifact = PolyCanonicalArtifact::Publish {
                 key: poly_key,
-                bytes: std::sync::Arc::new_in((poly.as_slice()).to_vec(), std::alloc::Global),
+                bytes: std::sync::Arc::new((poly.as_slice()).to_vec()),
             };
             writer.set_next_put_owner(item, name.as_slice(), Some(&artifact));
             super::Walk::publish_poly_artifact(&mut writer, CodeClass::Toolchain, &artifact).must("poly");
@@ -8228,7 +8229,7 @@ use crate::own_process::TestValue;
             let retained = PolyCanonicalArtifact::Retain {
                 key: poly_key,
                 target: content_key(poly.as_slice()),
-                bytes: std::sync::Arc::new_in((poly.as_slice()).to_vec(), std::alloc::Global),
+                bytes: std::sync::Arc::new((poly.as_slice()).to_vec()),
             };
             let retained_key = CodeKey(ContentId([0x1c; 32]));
             writer.set_next_put_owner(item, name.as_slice(), Some(&retained));
@@ -8289,7 +8290,7 @@ use crate::own_process::TestValue;
             assert_eq!(writer.get(target).must("local get"), Some(private.as_slice()));
             assert_eq!(same.get(target).must("private lookup"), None);
 
-            let fresh = NativeWaveCache::new_in(std::alloc::Global);
+            let fresh = NativeWaveCache::new();
             assert!(!fresh.toolchain.load_from_disk_once(&path).must("load toolchain"));
             assert!(fresh.toolchain.inner.lock().loaded_paths.is_empty());
             wave.toolchain.save_shard_to_disk_if_dirty(super::CodeShard::Toolchain, &path).must("save shard");
@@ -8412,7 +8413,7 @@ use crate::own_process::TestValue;
 
         let heap = std::alloc::Global;
         let shared = std::alloc::Global;
-        let gate = std::sync::Arc::new(CompileGate::new_in(shared));
+        let gate = std::sync::Arc::new(CompileGate::new());
         let mut leader = gate.acquire_capped(18, None).must("leader acquires");
         assert_eq!(leader.worker_budget(), 18);
 
@@ -8438,7 +8439,7 @@ use crate::own_process::TestValue;
 
         // Wave 26A causal proof: on 8 workers, 4 warmed wave-0 compiles acquire concurrently
         // (`4 * 2 == 8` workers, eliminating the previous `1.02x` serialization where `max == 1`).
-        let gate8 = CompileGate::new_in(shared);
+        let gate8 = CompileGate::new();
         gate8.mark_warmed();
         let g1 = gate8.acquire_capped(8, None).must("slot 1/4");
         let g2 = gate8.acquire_capped(8, None).must("slot 2/4");
@@ -8595,7 +8596,7 @@ use crate::own_process::TestValue;
     #[test]
     fn compile_gate_retries_failed_leader_and_warms_both_modes() {
         let shared = std::alloc::Global;
-        let wave = super::NativeWaveCache::new_in(shared);
+        let wave = super::NativeWaveCache::new();
         let gate = wave.compile_gate();
         let failed = gate.acquire_capped(18, Some(2)).must("capped leader");
         assert_eq!(failed.worker_budget(), 2);
@@ -8624,13 +8625,13 @@ use crate::own_process::TestValue;
         let payload = b"compiled-toolchain-code-record-bytes";
 
         let content = blaze_ladder::code_records::content_key(payload);
-        let writer = SharedNativeCodeCache::new_in(shared);
+        let writer = SharedNativeCodeCache::new();
         writer.put(content, payload).must("put entry");
         writer.point(key, content);
         writer.save_shard_to_disk_if_dirty(super::CodeShard::Toolchain, &tmp).must("save shard");
         assert!(tmp.is_file(), "cache file should be written atomically");
 
-        let reader = SharedNativeCodeCache::new_in(shared);
+        let reader = SharedNativeCodeCache::new();
         assert!(reader.load_from_disk_once(&tmp).must("valid shard"), "valid cache must load");
         assert_eq!(reader.pointed(key), Some(content));
         assert_eq!(
@@ -8651,7 +8652,7 @@ use crate::own_process::TestValue;
         for cache in [&writer, &reader] {
             cache.save_shard_to_disk_if_dirty(super::CodeShard::Toolchain, &tmp).must("merge shard");
         }
-        let merged = SharedNativeCodeCache::new_in(shared);
+        let merged = SharedNativeCodeCache::new();
         assert!(merged.load_from_disk_once(&tmp).must("merged shard"));
         assert_eq!(merged.pointed(key), Some(replacement));
         assert_eq!(merged.pointed(other), Some(content));
@@ -8661,7 +8662,7 @@ use crate::own_process::TestValue;
         assert!(super::decode_native_code_cache(std::path::Path::new("different-shard.bin"), &bad, shared).is_none());
         bad[20] ^= 0xff;
         std::fs::write(&tmp, &bad).must("write corrupted cache");
-        let corrupted_reader = SharedNativeCodeCache::new_in(shared);
+        let corrupted_reader = SharedNativeCodeCache::new();
         assert!(
             corrupted_reader.load_from_disk_once(&tmp).is_err(),
             "corrupted cache file must be rejected by BLAKE3 verification"
@@ -8670,7 +8671,7 @@ use crate::own_process::TestValue;
 
         // Truncated file must also be rejected cleanly.
         std::fs::write(&tmp, &bad[..24]).must("write truncated cache");
-        let truncated_reader = SharedNativeCodeCache::new_in(shared);
+        let truncated_reader = SharedNativeCodeCache::new();
         assert!(truncated_reader.load_from_disk_once(&tmp).is_err());
     }
 
@@ -8926,7 +8927,7 @@ use crate::own_process::TestValue;
     fn wave_positions_reuse_only_successful_answers_for_the_same_host_owner() {
         use super::{PositionError, SharedNativePosCache};
         let shared = std::alloc::Global;
-        let cache = SharedNativePosCache::new_in(shared);
+        let cache = SharedNativePosCache::new();
         let owner = CrateItemKey(ContentId::of("host position", b"core"));
         let mut other = owner;
         other.0.0[31] ^= 1; // Same prefix and item, distinct full crate identity.
@@ -8938,7 +8939,7 @@ use crate::own_process::TestValue;
         assert_eq!(cache.resolve(Some(other), item, 7, || Ok((4, 5))), Ok((4, 5)));
         assert_eq!(cache.resolve(Some(owner), item, 8, || Ok((6, 7))), Ok((6, 7)));
         assert_eq!(cache.resolve(Some(owner), item_in_crate(owner, 10), 7, || Ok((8, 9))), Ok((8, 9)));
-        let next_wave = SharedNativePosCache::new_in(shared);
+        let next_wave = SharedNativePosCache::new();
         assert_eq!(next_wave.resolve(Some(owner), item, 7, || Ok((10, 11))), Ok((10, 11)));
         let ambiguous = [owner, other].map(|key| (key.prefix(), key, true, true, super::NO_SHAREABLE_SLOT));
         assert!(NativeToolchainBodyIds::lookup_crate(&ambiguous, item).is_none());
@@ -9003,7 +9004,7 @@ use crate::own_process::TestValue;
             };
             let source = FrozenNativePosSource {
                 keys: &[app.key], crate_names: &[app.name], kept: &frozen,
-                crates: &[], toolchain_positions: &super::SharedNativePosCache::new_in(std::alloc::Global),
+                crates: &[], toolchain_positions: &super::SharedNativePosCache::new(),
             };
             let mut seen = [false; 100];
             let mut built = false;
@@ -9174,7 +9175,7 @@ use crate::own_process::TestValue;
 
         let run_interleaved_4 = |src: &SyntheticPosSource| {
             let dispatch = native_assemble_dispatch_order(inputs.as_slice(), shared);
-            let shared_pos = SharedNativePosCache::new_in(shared);
+            let shared_pos = SharedNativePosCache::new();
             let assembly = NativeAssembly {
                 inputs: inputs.as_slice(),
                 module_name: "pm_test",
@@ -9193,7 +9194,7 @@ use crate::own_process::TestValue;
                 (ItemKey, u32),
                 (u32, u32),
                 foldhash::fast::FixedState>; 4] = core::array::from_fn(|_| {
-                hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), shared)
+                hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default())
             });
             let mut locals: [super::NativeRowPart<'_>; 4] = core::array::from_fn(|_| OwnVec::new());
 
@@ -9251,7 +9252,7 @@ use crate::own_process::TestValue;
         let par_calls = par_src.resolve_calls.load(Ordering::Acquire);
         // A second module in the same wave must not even open a reader for known host sites.
         let mut host = source(None);
-        host.host = Some(SharedNativePosCache::new_in(shared));
+        host.host = Some(SharedNativePosCache::new());
         assert!(run_serial(&host).must("first host assembly").iter().all(Result::is_ok));
         assert!(run_interleaved_4(&host).iter().all(Result::is_ok));
         assert_eq!(host.resolve_calls.load(Ordering::Acquire), serial_calls);
@@ -9405,7 +9406,7 @@ use crate::own_process::TestValue;
 
         let heap = std::alloc::Global;
         let shared = std::alloc::Global;
-        let gate = CompileGate::new_in(shared);
+        let gate = CompileGate::new();
         let _leader = gate
             .acquire_capped(4, Some(1))
             .must("leader acquires compile gate");
@@ -9439,7 +9440,7 @@ use crate::own_process::TestValue;
         let fs_root = tmp.clone();
 
         // (1) Missing exe_dir must fail explicitly as HostToolUnavailable (zero ambient current_exe).
-        let wave_no_exe = NativeWaveCache::new_in(std::alloc::Global);
+        let wave_no_exe = NativeWaveCache::new();
         let err = match wave_no_exe.linux_native_run_for_script(
             &store,
             host,
@@ -9461,7 +9462,7 @@ use crate::own_process::TestValue;
         std::fs::create_dir_all(&bin_dir).expect("bin");
         std::fs::write(bin_dir.join(blaze_build_script::fact_shim::SHIM_NAME), b"#!/bin/sh\n")
             .expect("fact shim");
-        let wave = NativeWaveCache::new_in(std::alloc::Global);
+        let wave = NativeWaveCache::new();
         let env = NativeHostEnv {
             exe_dir: Ok(bin_dir.to_str().expect("bin utf8")),
             shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
@@ -9595,7 +9596,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         let shared = std::alloc::Global;
         let entries = elsa::FrozenVec::new();
         let alloc = std::alloc::Global;
-        let wave = NativeWaveCache::new_in(shared);
+        let wave = NativeWaveCache::new();
         let producers = crate::producers::table(b"test-shareable-dep-reuse").must("producer table");
         let edition = edition::PackageEdition::of_manifest("2024").must("2024 edition");
         let builder = Builder {
@@ -9745,7 +9746,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         assert_eq!(wave.shared_code_for(part).disk_saved_shard_count(), 1);
 
         // Simulate a second, completely fresh `blaze` command (`wave2`) compiling `pm_b`:
-        let wave2 = NativeWaveCache::new_in(shared);
+        let wave2 = NativeWaveCache::new();
         let loaded = wave2
             .shared_code_for(part)
             .load_shard_from_disk_once(super::CodeShard::Dep(syn_crate), &syn_dep_path).must("load shard");
@@ -9781,7 +9782,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
             syn_dep_path, syn_mutated_path,
             "changing dep CrateItemKey must move its disk shard path"
         );
-        let wave3 = NativeWaveCache::new_in(shared);
+        let wave3 = NativeWaveCache::new();
         assert!(
             !wave3
                 .shared_code_for(part)
@@ -9814,7 +9815,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
             LibKey(ContentId([0xaa; 32])),
             std::sync::Arc::from(&b"orig"[..]),
         ));
-        let cached = OwnArc::new_in(
+        let cached = OwnArc::new(
             super::CachedDepScope {
                 exports: std::sync::Arc::from(&b"exp"[..]),
                 inner: std::sync::Arc::from(&b"inn"[..]),
@@ -9825,8 +9826,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
                 files: cached_files,
                 expansions: cached_exps,
                 origins: cached_origs,
-            },
-            shared,
+            }
         );
         let scope_path = super::native_dep_scope_cache_path(
             tmp_dir.path(),
@@ -9985,13 +9985,13 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
 
         let content_key = blaze_ladder::code_records::content_key(payload);
         // Command 1 saves `content_key` + `call_site_key_1` to `native-code-v2/deps/`.
-        let cmd1 = SharedNativeCodeCache::new_in(shared);
+        let cmd1 = SharedNativeCodeCache::new();
         cmd1.put_in_shard(content_key, payload, dep_shard).must("put syn entry");
         cmd1.point_in_shard(call_site_key_1, content_key, dep_shard);
         cmd1.save_shard_to_disk_if_dirty(dep_shard, &dep_path).must("dep shard");
         assert!(dep_path.is_file());
 
-        let wave = NativeWaveCache::new_in(shared);
+        let wave = NativeWaveCache::new();
         let cmd2 = wave.shared_code_for(part);
         assert!(cmd2.load_shard_from_disk_once(dep_shard, &dep_path).must("dep shard"));
         let mut store2 = WaveCodeStore::new(&wave, &ids, &entries, alloc, std::alloc::Global);
@@ -10002,7 +10002,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         cmd2.save_shard_to_disk_if_dirty(dep_shard, &dep_path).must("dep shard");
 
         // Command 3 reloads from disk and observes `call_site_key_2` immediately!
-        let cmd3 = SharedNativeCodeCache::new_in(shared);
+        let cmd3 = SharedNativeCodeCache::new();
         assert!(cmd3.load_shard_from_disk_once(dep_shard, &dep_path).must("dep shard"));
         assert_eq!(cmd3.pointed(call_site_key_1), Some(content_key));
         assert_eq!(cmd3.pointed(call_site_key_2), Some(content_key));

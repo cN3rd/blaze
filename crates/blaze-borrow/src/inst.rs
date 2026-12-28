@@ -338,7 +338,7 @@ pub(crate) enum SmallBuf<T, const N: usize> {
 
 impl<T, const N: usize> SmallBuf<T, N> {
     #[inline]
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         Self::Inline { buf: ArrayVec::new() }
     }
 
@@ -470,7 +470,7 @@ pub(crate) struct EnvPools {
 }
 
 impl EnvPools {
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         Self { envs: Vec::new(), regs: Vec::new(), late: Vec::new() }
     }
 
@@ -524,13 +524,13 @@ fn late_origin(late: &[(u32, u32, Origin)], binder: u32, var: u32) -> Option<Ori
 }
 
 impl<'c> Envs<'c> {
-    pub fn new_in() -> Envs<'c> {
+    pub fn new() -> Envs<'c> {
         Envs {
             envs: Vec::new(),
             regs: Vec::new(),
             late: Vec::new(),
-            types: SmallBuf::new_in(),
-            changes: SmallBuf::new_in(),
+            types: SmallBuf::new(),
+            changes: SmallBuf::new(),
             free_change: END_CHANGE,
             epoch: 0,
             owner: None,
@@ -543,8 +543,8 @@ impl<'c> Envs<'c> {
             envs: pools.envs,
             regs: pools.regs,
             late: pools.late,
-            types: SmallBuf::new_in(),
-            changes: SmallBuf::new_in(),
+            types: SmallBuf::new(),
+            changes: SmallBuf::new(),
             free_change: END_CHANGE,
             epoch: 0,
             owner: None,
@@ -1198,7 +1198,7 @@ pub fn instantiate<'c>(
     fresh: &mut impl FnMut(Late) -> Origin,
 ) -> Result<Inst<'c>, Refused> {
     let item = callee.item();
-    let mut envs: Envs<'c> = Envs::new_in();
+    let mut envs: Envs<'c> = Envs::new();
     let mut inputs = Vec::new();
     let mut clauses = Vec::new();
     let output = instantiate_into(callee, generics, fresh, &mut envs, &mut inputs, &mut clauses)?;

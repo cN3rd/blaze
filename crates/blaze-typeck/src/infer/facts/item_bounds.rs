@@ -130,7 +130,7 @@ impl FactCache {
         let mut read = 0u64;
         let mut put = alloc::vec::Vec::new();
         let mut subst = alloc::vec::Vec::new();
-        let mut seen = ListIndex::new_in();
+        let mut seen = ListIndex::new();
         let mut indexed = start;
         let mut i = start;
         while i < self.preds.len() {
@@ -349,7 +349,7 @@ impl FactCache {
 #[cfg(test)]
 #[test]
 fn indexed_bounds_compare_terms_and_polarity_and_only_dedup_traits() {
-    let mut cache = FactCache::new_in();
+    let mut cache = FactCache::new();
     cache.lists.extend_from_slice(&[STy(1), STy(2), STy(1), STy(2), STy(1), STy(3)]);
     let bound = |start, polarity| Pred::Trait { trait_: SDef(7), args: SList { start, len: 2 }, polarity };
     cache.preds.push(bound(0, Polarity::Negative)); // An earlier item's bounds are out of scope.
@@ -357,7 +357,7 @@ fn indexed_bounds_compare_terms_and_polarity_and_only_dedup_traits() {
     for _ in 0..crate::machine::NAME_HASH_THRESHOLD {
         cache.preds.push(bound(0, Polarity::Positive));
     }
-    let mut seen = ListIndex::new_in();
+    let mut seen = ListIndex::new();
     let mut indexed = from;
     assert_eq!(cache.bound_listed(from, bound(2, Polarity::Positive), &mut seen, &mut indexed), Ok(true));
     assert_eq!(indexed, from);

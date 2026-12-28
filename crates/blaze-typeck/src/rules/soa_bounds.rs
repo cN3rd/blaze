@@ -2545,7 +2545,7 @@ mod tests {
         let param = world.param(0);
         let row = world.strukt("Row", 1, &[("field", param)]);
         world.finish();
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let reads = Reads::new_in(&world);
         let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None));
 
@@ -3175,7 +3175,7 @@ mod tests {
         let s_lp = b.semi(lp);
         let root = b.block(&[s_lp], None);
 
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -3226,7 +3226,7 @@ mod tests {
             let p7 = b.bind("p7");
             let s1 = b.let_(p7, None, b7);
             let root = b.block(&[s0, s1], None);
-            let mut cx = InferCtx::new_in();
+            let mut cx = InferCtx::new();
             let checked = match check(&b.view(owner_conflict, root), &fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(c)) => c,
                 Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -3252,7 +3252,7 @@ mod tests {
             let p8 = b.bind("p8");
             let s1 = b.let_(p8, None, b8);
             let root = b.block(&[s0, s1], None);
-            let mut cx = InferCtx::new_in();
+            let mut cx = InferCtx::new();
             let checked = match check(&b.view(owner_distinct, root), &fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(c)) => c,
                 Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -3278,7 +3278,7 @@ mod tests {
             let p7 = b.bind("p7");
             let s1 = b.let_(p7, None, b7);
             let root = b.block(&[s0, s1], None);
-            let mut cx = InferCtx::new_in();
+            let mut cx = InferCtx::new();
             let checked = match check(&b.view(owner_shared, root), &fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(c)) => c,
                 Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -3381,7 +3381,7 @@ mod tests {
         let s_if = b.semi(if_expr);
         let root = b.block(&[s_lp, s_if], None);
 
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -3459,7 +3459,7 @@ mod tests {
         let s_unguarded = b.semi(idx_unguarded);
         let root = b.block(&[s_pat, s_if_range, s_unguarded], None);
 
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -3609,7 +3609,7 @@ mod tests {
 
         let root_ok = b.block(&[s_xs, s_ys, s_if_p, s_rx, s_ract, s_if_r], None);
 
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let checked_ok = match check(&b.view(ok_fn, root_ok), &world, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -3634,7 +3634,7 @@ mod tests {
         let s_vis = b2.let_(vis_pat, None, vis_call);
         let root_bad = b2.block(&[s_alive, s_vis], None);
 
-        let mut cx2 = InferCtx::new_in();
+        let mut cx2 = InferCtx::new();
         let checked_bad = match check(&b2.view(bad_fn, root_bad), &world, &mut cx2, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -4017,7 +4017,7 @@ mod tests {
         ];
         let root = b.block(&stmts, None);
 
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -4179,7 +4179,7 @@ mod tests {
         let root_stmts = [b.semi(wide_loop), b.semi(outer_if)];
         let root = b.block(&root_stmts, None);
 
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),

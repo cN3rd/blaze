@@ -492,7 +492,7 @@ fn probe_scope(
     }.store_id());
     let kept = std::alloc::Global;
     let resolved = crate::engine_check::global_names::probe(store, key, task, kept)?
-        .map(|scope| std::boxed::Box::new_in(scope, kept));
+        .map(|scope| std::boxed::Box::new(scope));
     Ok(Probe { global: Some(GlobalScope { key, hit: resolved.is_some() }), resolved })
 }
 
@@ -4107,7 +4107,7 @@ fn shadowed_in_names(pool: NamesPool, names_bytes: &[u8], dep_exports: &[Verifie
             let (mut shadowed_test, mut expr_all) = initial;
             let mut direct_expr = Vec::new();
             let mut glob_work = Vec::new();
-            let mut glob_seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), Global);
+            let mut glob_seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
             const MAX_GLOB_STEPS: usize = 256;
 
             let mut record_direct_expr = |module: blaze_id::ItemKey, expr_all: &mut bool| {
@@ -4430,7 +4430,7 @@ fn record_shadowed_definition_reads<A: core::alloc::Allocator>(
             }
         }).collect::<std::vec::Vec<_>>(),
         |range| {
-            let mut matched = Vec::new_in(Global);
+            let mut matched = Vec::new();
             // FileItemsView verifies the u32 row count before exposing the iterator.
             for (index, entry) in (0u32..).zip(view.items()).skip(range.start).take(range.len()) {
                 let item_idx = blaze_surface::ItemIndex(index);
@@ -5539,7 +5539,7 @@ mod proc_macro_reads_tests {
         // No Heads rows, store flush or even a prior Names answer. A dependent
         // must see the sealed generation through the live producer's sidecar.
         let overlay = blaze_engine::Overlay::new_in(
-            blaze_engine::Answer::new_in(), blaze_engine::Gen(0),
+            blaze_engine::Answer::new(), blaze_engine::Gen(0),
             blaze_engine::Plant::None,
         ).expect("empty overlay");
         let view = blaze_engine::View::from_overlay(&overlay);

@@ -700,7 +700,7 @@ const SHARED_BINDING_MODULE: ItemKey = ItemKey(blaze_id::ContentId([0; 32]));
 
 impl SharedBindingKeys {
     pub fn new(alloc: std::alloc::Global) -> SharedBindingKeys {
-        SharedBindingKeys { inner: RefCell::new(BindingKeys::new_in()) }
+        SharedBindingKeys { inner: RefCell::new(BindingKeys::new()) }
     }
 
     /// How many distinct `(ns, name)` cell keys this stretch cache has derived via BLAKE3.
@@ -840,7 +840,7 @@ pub struct Recorder<'a> {
 impl<'a> Recorder<'a> {
     pub fn new(opts: RecorderOpts) -> Recorder<'a> {
         let alloc = opts.alloc;
-        Self::new_with_cache(opts, BindingCache::Owned(RefCell::new(BindingKeys::new_in())))
+        Self::new_with_cache(opts, BindingCache::Owned(RefCell::new(BindingKeys::new())))
     }
 
     /// Creates a recorder sharing `shared`'s stretch-scoped `(ns, name) -> CellKey` BLAKE3 memo

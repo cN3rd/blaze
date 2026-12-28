@@ -1677,7 +1677,7 @@ mod tests {
 
     #[test]
     fn const_sets_cannot_alias_integer_ranges() -> Result<(), PatTyError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let base = IdxIntTy::I128.to_ty();
         let members = [ConstPatMember::from_str("a"), ConstPatMember::from_str("b")];
         let set = ConstSetPatTy::from_values(base, true, &members)?;
@@ -1692,7 +1692,7 @@ mod tests {
 
     #[test]
     fn contradictory_lengths_and_foreign_rows_cannot_prove_bounds() -> Result<(), SoaLayoutError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let elem = IdxIntTy::U8.to_ty();
         let len = SymLen(1);
         let symbolic = LenRefinedIdx::new(IdxIntTy::U8, len);
@@ -1738,7 +1738,7 @@ mod tests {
     #[test]
     fn int_pattern_type_replaces_int_wrapper_with_niche_and_interval_math() -> Result<(), PatTyError>
     {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u8_ty = Ty::uint(UintTy::U8);
         let i32_ty = Ty::int(IntTy::I32);
 
@@ -1789,7 +1789,7 @@ mod tests {
 
     #[test]
     fn variant_pattern_type_narrowing_sole_field_access_and_uniq_guard() -> Result<(), PatTyError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let conn = cx.tys.adt(Def(42), List::EMPTY);
 
         // Conn has 3 variants: 0=Closed, 1=Open, 2=Draining.
@@ -1822,7 +1822,7 @@ mod tests {
     #[test]
     fn const_set_pattern_type_semver_and_str_canonical_subtyping_narrowing_and_guards()
     -> Result<(), PatTyError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let semver = cx.tys.adt(Def(77), List::EMPTY);
         let other_adt = cx.tys.adt(Def(78), List::EMPTY);
         let str_ref =
@@ -1929,7 +1929,7 @@ mod tests {
 
     #[test]
     fn len_refined_idx_proves_cross_column_soa_bounds_and_refuses_other_vec() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let dom_row = cx.tys.adt(Def(101), List::EMPTY);
         let u32_ty = Ty::uint(UintTy::U32);
         let u64_ty = Ty::uint(UintTy::U64);
@@ -2020,7 +2020,7 @@ mod tests {
     #[test]
     fn flux_assoc_refinement_proves_slice_vec_array_and_soa_index_bounds()
     -> Result<(), IndexBoundError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let index_trait = Def(200);
         let index_mut_trait = Def(201);
@@ -2133,7 +2133,7 @@ mod tests {
     #[test]
     fn flux_assoc_refinement_rejects_out_of_bounds_and_mismatched_indices() -> Result<(), PatTyError>
     {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let index_trait = Def(220);
         let vec_ty = cx.tys.adt(Def(221), List::EMPTY);

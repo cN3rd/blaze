@@ -857,7 +857,7 @@ mod parallel {
             )
         };
         const SEC: u64 = 1_000_000_000;
-        let mut times = crate::engine_times::Times::new_in(std::alloc::Global);
+        let mut times = crate::engine_times::Times::new();
         times.interval(name("a"), 3 * SEC, 5 * SEC);
         times.interval(name("b"), 0, 2 * SEC);
         times.interval(name("c"), 4 * SEC, 6 * SEC);

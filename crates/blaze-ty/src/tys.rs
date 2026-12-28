@@ -474,7 +474,7 @@ impl Tys {
         let types = types.max(64);
         let slices = alloc::vec![Vec::new()];
         let mut t = Tys {
-            props: TyProperties::new_in(),
+            props: TyProperties::new(),
             slices,
             slice_index: Index::with_capacity(0),
             ty: Rows::with_capacity_in(types, "type"),

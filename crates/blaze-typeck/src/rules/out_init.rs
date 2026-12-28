@@ -2276,7 +2276,7 @@ mod tests {
                 b.block(&[stmt], Some(cond))
             };
 
-            let mut cx = InferCtx::new_in();
+            let mut cx = InferCtx::new();
             let ck = match check(&b.view(f, root), &fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(ck)) => ck,
                 Ok(Outcome::Need(n)) => panic!("unexpected world miss: {:?}", n.questions),
@@ -2302,7 +2302,7 @@ mod tests {
         use crate::{Outcome, check};
 
         let check_body = |fx: &Fx, bv: &crate::body::BodyView<'_>| -> alloc::vec::Vec<DiagCode> {
-            let mut cx = InferCtx::new_in();
+            let mut cx = InferCtx::new();
             match check(bv, fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),
                 Ok(Outcome::Need(n)) => panic!("unexpected world miss: {:?}", n.questions),
@@ -2592,7 +2592,7 @@ mod tests {
         use crate::{Outcome, check};
 
         let check_body = |fx: &Fx, bv: &crate::body::BodyView<'_>| -> alloc::vec::Vec<DiagCode> {
-            let mut cx = InferCtx::new_in();
+            let mut cx = InferCtx::new();
             match check(bv, fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),
                 Ok(Outcome::Need(n)) => panic!("unexpected world miss: {:?}", n.questions),

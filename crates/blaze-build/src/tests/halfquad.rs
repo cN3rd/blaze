@@ -20,7 +20,7 @@ const F128: PNode = PNode::Float(blaze_typeck::FloatTy::F128);
 /// `owner` and builds its one instance, verified.
 fn built_unemitted(world: &TestWorld, body: &BodyBuf, owner: ItemKey, root: ExprId) -> Built<Global> {
     let view = body.view(owner, root);
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let checked = match blaze_typeck::check(&view, world, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),

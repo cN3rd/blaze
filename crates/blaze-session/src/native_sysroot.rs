@@ -1336,7 +1336,7 @@ impl InFlightSysroot {
     ) -> Result<OwnArc<ResolvedHostSysroot>, std::string::String> {
         let wait_clock = WaitClock(std::time::Instant::now());
         let deadline = bounded_deadline(&wait_clock, SYSROOT_SINGLEFLIGHT_WAIT);
-        let parker = OwnArc::new_in(Parker::new(), shared);
+        let parker = OwnArc::new(Parker::new());
         let mut registered = false;
         loop {
             {
@@ -1395,9 +1395,10 @@ const _: fn() = || {
 };
 
 impl HostSysrootSingleflight {
-    pub(crate) fn new_in(shared: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+        let shared = std::alloc::Global;
         Self {
-            slots: Mutex::new(Map::with_hasher_in(FixedState::default(), shared),
+            slots: Mutex::new(Map::with_hasher(FixedState::default()),
             ),
             shared,
         }
@@ -2441,7 +2442,7 @@ pub(crate) fn resolve_or_load_host_sysroot<'tc>(
 
     match singleflight {
         Some(sf) => sf.get_or_resolve(dir_key, resolve_fn),
-        None => Ok(OwnArc::new_in(resolve_fn()?, shared)),
+        None => Ok(OwnArc::new(resolve_fn()?)),
     }
 }
 
@@ -2490,7 +2491,7 @@ pub(crate) fn load_verified_sysroot_from_store<'tc>(
         }
         if all_ok {
             let crates = OwnArc::from(loaded);
-            return Some(OwnArc::new_in(ResolvedHostSysroot { crates, target_cfg }, shared));
+            return Some(OwnArc::new(ResolvedHostSysroot { crates, target_cfg }));
         }
     }
     None
@@ -2517,7 +2518,7 @@ mod tests {
     fn singleflight_runs_leader_once_across_concurrent_followers() {
         let heap = std::alloc::Global;
         let shared = std::alloc::Global;
-        let sf = OwnArc::new_in(HostSysrootSingleflight::new_in(shared), shared);
+        let sf = OwnArc::new(HostSysrootSingleflight::new());
         let runs = Arc::new(AtomicUsize::new(0));
         let key = ContentId([0x42; 32]);
         let barrier = Arc::new(std::sync::Barrier::new(8));

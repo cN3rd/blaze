@@ -1048,8 +1048,8 @@ impl<L: LastAnswer> Overlay<L> {
             serial,
             plant,
             rows: BTreeMap::new(),
-            cells: CellTable::new_in(),
-            readers: ReaderEdits::new_in(),
+            cells: CellTable::new(),
+            readers: ReaderEdits::new(),
             reader_blooms: BTreeMap::new(),
             by_file: BTreeMap::new(),
             findings: BTreeMap::new(),
@@ -1061,7 +1061,7 @@ impl<L: LastAnswer> Overlay<L> {
             work,
             plant,
             refused: AtomicBool::new(false),
-            stale: CellTable::new_in(),
+            stale: CellTable::new(),
             replaced_again: BTreeSet::new(),
             saw_calls: 0,
             compared: 0,
@@ -2111,7 +2111,7 @@ mod cold_apply_tests {
         assert_eq!(row.try_read_of(&id), Err(invalid.clone()));
         row.by_cell.push(u32::MAX);
         assert_eq!(row.read_of(&id).0, Some(digest));
-        let mut answer = Answer::new_in();
+        let mut answer = Answer::new();
         answer.rows.insert(name, row);
         assert!(
             matches!(answer.read_of(name, id), Err(LastError::ReaderIndex(error)) if error == invalid)
@@ -2125,7 +2125,7 @@ mod cold_apply_tests {
         let file_kept = mk_name(Kind::FileItems, 1);
         let file_dropped = mk_name(Kind::FileItems, 2);
         let mut rows: SMap<Name, Option<Row>> = BTreeMap::new();
-        let mut cells: CellTable<Option<(ContentId, Gen)>> = CellTable::new_in();
+        let mut cells: CellTable<Option<(ContentId, Gen)>> = CellTable::new();
         let mut by_file: SMap<Name, Option<SVec<Name>>> = BTreeMap::new();
         let mut findings: SMap<Name, bool> = BTreeMap::new();
 
@@ -2287,8 +2287,8 @@ mod cold_apply_tests {
             let work_cold = build_cold_work(seed, use_paired)
                 .map_err(|e| broke_harness(format_args!("cold work: {e}")))?;
 
-            let mut ans_ref = Answer::new_in();
-            let mut ans_cold = Answer::new_in();
+            let mut ans_ref = Answer::new();
+            let mut ans_cold = Answer::new();
             apply_reference(work_ref, &mut ans_ref);
             work_cold
                 .apply_to(&mut ans_cold)
@@ -2326,7 +2326,7 @@ mod cold_apply_tests {
             (1, 2, 1, true),
         ] {
             for direct in [false, true] {
-                let mut last = Answer::new_in();
+                let mut last = Answer::new();
                 last.serial = Gen(base);
                 let mut overlay = Overlay::new_in(last, Gen(next), Plant::None)?;
                 overlay.set_cell(id, Some(ContentId([1; 32])));
@@ -2397,7 +2397,7 @@ mod cold_apply_tests {
         let file = mk_name(Kind::FileItems, 1);
         let id = mk_cell(mk_name(Kind::CrateScope, 1), 1);
         let row = || mk_row(reader, Stage::Bodies, file, Vec::from(&[(id, ABSENT)]));
-        let mut overlay = Overlay::new_in(Answer::new_in(), Gen(1), Plant::None)?;
+        let mut overlay = Overlay::new_in(Answer::new(), Gen(1), Plant::None)?;
         overlay.put_row(reader, row());
         overlay.set_reader_bloom(id, reader, ModBloom(1));
         assert!(overlay.take_row(reader)?.is_some());
@@ -2408,7 +2408,7 @@ mod cold_apply_tests {
 
     #[test]
     fn retiring_a_head_refuses_an_inconsistent_restored_count() -> Result<(), EngineError> {
-        let mut answer = Answer::new_in();
+        let mut answer = Answer::new();
         let name = mk_name(Kind::Given, 1);
         let file = mk_name(Kind::FileItems, 1);
         answer.rows.insert(name, mk_row(name, Stage::Heads, file, Vec::new()));
@@ -2433,7 +2433,7 @@ mod cold_apply_tests {
 
     #[test]
     fn uncertified_non_cold_answer_keeps_missing_read_audit() -> Result<(), EngineError> {
-        let mut answer = Answer::new_in();
+        let mut answer = Answer::new();
         let existing = mk_name(Kind::Given, 1);
         let file = mk_name(Kind::FileItems, 1);
         answer.rows.insert(existing, mk_row(existing, Stage::Heads, file, Vec::new()));

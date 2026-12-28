@@ -1071,7 +1071,7 @@ fn ensure_in_stack<'n, 'a, N: NamesSource<'n>, H: HeadSource>(
 /// caller's frame holds the box's two words, never the store ([`freeze_noting`]).
 #[inline(never)]
 pub fn store_boxed<'n>(sized: Option<LibKey>, pointers: Pointers, frame: &'n crate::front2::locals::LocalSources, scratch: std::alloc::Global) -> std::boxed::Box<Store<'n>> {
-    let mut store = std::boxed::Box::new_in(Store::new(sized, frame, scratch), scratch);
+    let mut store = std::boxed::Box::new(Store::new(sized, frame, scratch));
     store.pointers = pointers;
     store
 }
@@ -1986,7 +1986,7 @@ fn field_defaults_for_plan<A: core::alloc::Allocator + Copy>(
     if field_defaults.is_empty() {
         return Ok(());
     }
-    let mut texts = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), scratch);
+    let mut texts = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
     for (at, h) in heads {
         if let (HeadAt::Fn(k), Head::Fn { head, .. }) = (*at, &**h) {
             texts.entry(k).or_insert(head.text);

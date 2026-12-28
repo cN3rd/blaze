@@ -2087,7 +2087,7 @@ pub(crate) struct Hashes {
 }
 
 impl Hashes {
-    fn new_in() -> Hashes {
+    fn new() -> Hashes {
         Hashes {
             seen: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             memo: HashMap::with_hasher(foldhash::fast::FixedState::default()),
@@ -2634,7 +2634,7 @@ fn a_coroutine_read_requires_an_exact_witness_in_its_key() -> Result<(), CheckEr
     let nodes = [crate::portable::PNode::Bool, crate::portable::PNode::Tuple(List::EMPTY)];
     let types = PTys::flat(&nodes, &[]);
     let record = CoroutineFacts { output: PTy(0), interior: PTy(1), types, is: InteriorIs::Exact };
-    let mut hashes = Hashes::new_in();
+    let mut hashes = Hashes::new();
     let exact = hashes.rooted(&Some(record))?;
     // A superset record of the same types is another answer: a reader checked against it is
     // entered again when the producer's flow gives the exact one.
@@ -2696,14 +2696,14 @@ impl Tabled for Hidden<'_> {
 impl Hidden<'_> {
     /// The digest a caller records after revealing this opaque's hidden type.
     pub fn answer_digest(self) -> Result<u64, CheckError> {
-        Hashes::new_in().rooted(&Some(self))
+        Hashes::new().rooted(&Some(self))
     }
 }
 
 impl CoroutineFacts<'_> {
     /// The digest a caller records for this exact output and interior.
     pub fn answer_digest(self) -> Result<u64, CheckError> {
-        Hashes::new_in().rooted(&Some(self))
+        Hashes::new().rooted(&Some(self))
     }
 }
 
@@ -2742,7 +2742,7 @@ impl<'w, W: World> Reads<'w, W> {
             hole_plant: HolePlant::None,
             log,
             tally,
-            hashes: Hashes::new_in(),
+            hashes: Hashes::new(),
             heard: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default()),
             digests: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             trait_arities: HashMap::with_hasher(foldhash::fast::FixedState::default()),

@@ -188,7 +188,7 @@ impl<H: Send + Sync + 'static> Table<H> {
             found: SharedMap::with_hasher(FixedState::default()),
             owned: Mutex::new(Owned {
                 opened: 0,
-                files: Map::with_hasher_in(FixedState::default(), Global),
+                files: Map::with_hasher(FixedState::default()),
             }),
             bound,
             tick: AtomicU64::new(0),

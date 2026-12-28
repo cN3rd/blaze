@@ -1304,7 +1304,7 @@ impl<'t, 'a> Attrs<'t> {
         Ok(())
     }
 
-    pub fn new_in() -> Self {
+    pub fn new() -> Self {
         Attrs {
             cfg_ok: true,
             cfg_attrs: 0,
@@ -1742,7 +1742,7 @@ pub(crate) fn read_item_attrs<'t, 'a>(
     cfg: &Cfg<'_>, outline: &Outline, item: &Item, text: &'t str,
     include_disabled: bool,
 ) -> Attrs<'t> {
-    let mut attrs = Attrs::new_in();
+    let mut attrs = Attrs::new();
     let mut stack = Vec::new();
     for attr in outline.attrs(item) {
         if attr.kind == AttrKind::Doc {
@@ -1763,7 +1763,7 @@ pub(crate) fn read_item_attrs<'t, 'a>(
 /// as removing all of the following crate contents."): a crate root's `#![no_std]` after it is
 /// not the crate's. A module file whose `#![cfg]` is false is not walked at all.
 pub fn file_attrs<'t, 'a>(cfg: &Cfg<'_>, outline: &Outline, text: &'t str) -> Attrs<'t> {
-    let mut attrs = Attrs::new_in();
+    let mut attrs = Attrs::new();
     let mut stack = Vec::new();
     for attr in outline.file_attrs() {
         if attr.kind == AttrKind::Doc {
@@ -3634,7 +3634,7 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
     }
 
     fn attrs(&mut self, item: &Item) -> Attrs<'t> {
-        let mut attrs = Attrs::new_in();
+        let mut attrs = Attrs::new();
         let outline = self.outline;
         for attr in outline.attrs(item) {
             if attr.kind == AttrKind::Doc {
@@ -4618,12 +4618,12 @@ mod tests {
         for path in ["core::prelude::v1::test", "core/**/::prelude::v1::test", "core/* :: */::prelude::v1::test"] {
             assert_eq!(super::head(path), path);
             assert_eq!(super::prelude_attr(path), "test");
-            let mut attrs = super::Attrs::new_in();
+            let mut attrs = super::Attrs::new();
             cfg.attr(&mut attrs, path, &mut stack);
             assert!(!attrs.cfg_ok);
         }
         for path in ["blaze::provide", "blaze\u{200e}::provide", "blaze/* :: */::/**/provide"] {
-            let mut attrs = super::Attrs::new_in();
+            let mut attrs = super::Attrs::new();
             cfg.attr(&mut attrs, path, &mut stack);
             assert!(attrs.provide);
             assert_eq!(attrs.attr_macro, None);
@@ -4695,7 +4695,7 @@ mod tests {
             ("macro_export(/* ( */ local_inner_macros,)", true),
             ("r#macro_export(r#local_inner_macros)", true),
         ] {
-            let mut attrs = super::Attrs::new_in();
+            let mut attrs = super::Attrs::new();
             cfg.attr(&mut attrs, content, &mut alloc::vec::Vec::new());
             assert!(attrs.macro_export);
             assert_eq!(attrs.local_inner, local);
@@ -4706,7 +4706,7 @@ mod tests {
     fn cfg_argument_list_accepts_one_trailing_comma() {
         let cfg = Cfg::from_atoms(&[]);
         for raw in ["#[cfg(true,)]", "#[cfg(all(), /* end */)]"] {
-            let mut attrs = super::Attrs::new_in();
+            let mut attrs = super::Attrs::new();
             cfg.attr(&mut attrs, super::strip_attr(raw), &mut alloc::vec::Vec::new());
             assert!(attrs.cfg_ok);
             assert_eq!(attrs.cfg_unread, 0);

@@ -51,7 +51,7 @@ fn unpredictable_function_pointer_comparisons() {
 mod wave2;
 
 fn check(fx: &Fx, view: BodyView<'_>, active: ActiveLintMask, source: Option<&str>) -> alloc::vec::Vec<TypedLintFinding> {
-    let mut tys = InferCtx::new_in();
+    let mut tys = InferCtx::new();
     let (outcome, findings) =
         check_with_typed_lints(&view, fx, &mut tys, &Needs::new_in(), active, source).unwrap();
     let findings = findings;

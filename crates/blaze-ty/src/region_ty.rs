@@ -285,8 +285,8 @@ pub struct RegionAnalysis {
 
 impl RegionAnalysis {
     /// Creates an empty [`RegionAnalysis`] backed by `alloc`.
-    pub fn new_in() -> Self {
-        Self { scope_rows: Memo::new_in(), scopes: Vec::new(), nodes: Vec::new(), pool: Vec::new() }
+    pub fn new() -> Self {
+        Self { scope_rows: Memo::new(), scopes: Vec::new(), nodes: Vec::new(), pool: Vec::new() }
     }
 
     /// Registers a new lexical [`RegionScope`], validating its parent exists and no duplicate id is added.
@@ -718,7 +718,7 @@ mod tests {
 
     #[test]
     fn only_strict_ancestors_can_cross_a_block_and_none_can_leave_all_scopes() {
-        let mut a = RegionAnalysis::new_in();
+        let mut a = RegionAnalysis::new();
         let outer = LexicalRegionId(1);
         let inner = LexicalRegionId(2);
         let sibling = LexicalRegionId(3);
@@ -739,7 +739,7 @@ mod tests {
 
     #[test]
     fn exact_chain_budget_and_wide_aggregate() {
-        let mut a = RegionAnalysis::new_in();
+        let mut a = RegionAnalysis::new();
         let sibling = LexicalRegionId(0);
         assert_eq!(a.push_scope(RegionScope::new(sibling, None, None)), Ok(()));
         let mut parent = None;
@@ -758,7 +758,7 @@ mod tests {
 
     #[test]
     fn region_inside_an_unevaluated_length_is_visible() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let r = cx.tys.re_early_param(0);
         let args = cx.tys.mk_list(&[r.arg()]);
         let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([1; 32])));
@@ -769,7 +769,7 @@ mod tests {
 
     #[test]
     fn non_escaping_small_region_promotes_to_stack() {
-        let mut analysis = RegionAnalysis::new_in();
+        let mut analysis = RegionAnalysis::new();
         let r0 = LexicalRegionId::new(1);
         assert_eq!(analysis.push_scope(RegionScope::new(r0, None, Some(1024))), Ok(()));
 
@@ -793,7 +793,7 @@ mod tests {
 
     #[test]
     fn non_escaping_large_or_dynamic_region_uses_bump_reset() {
-        let mut analysis = RegionAnalysis::new_in();
+        let mut analysis = RegionAnalysis::new();
 
         let r_large = LexicalRegionId::new(1);
         assert_eq!(
@@ -819,7 +819,7 @@ mod tests {
 
     #[test]
     fn refuses_all_four_escape_reasons_including_transitive_aggregates() {
-        let mut analysis = RegionAnalysis::new_in();
+        let mut analysis = RegionAnalysis::new();
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);
         assert_eq!(analysis.push_scope(RegionScope::new(r_outer, None, Some(512))), Ok(()));
@@ -889,7 +889,7 @@ mod tests {
 
     #[test]
     fn depth_bound_stops_excessively_nested_type_walks() {
-        let mut analysis = RegionAnalysis::new_in();
+        let mut analysis = RegionAnalysis::new();
         let r0 = LexicalRegionId::new(1);
         assert_eq!(analysis.push_scope(RegionScope::new(r0, None, Some(64))), Ok(()));
 
@@ -905,7 +905,7 @@ mod tests {
 
     #[test]
     fn tys_bridge_detects_region_in_references_and_tuples() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let r_target = cx.tys.re_early_param(0);
         let r_other = cx.tys.re_early_param(1);
         let u32_ty = Ty::uint(UintTy::U32);

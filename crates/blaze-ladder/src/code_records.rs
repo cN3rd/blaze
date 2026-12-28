@@ -1895,7 +1895,7 @@ pub(crate) fn instance_declares(
     alloc: std::alloc::Global,
 ) -> Result<crate::declared_names::DeclaredNames, CodeRecordError> {
     let large = |_| CodeRecordError::Seal(FormError::TooLarge { what: "an instance's declared names" });
-    let mut d = crate::declared_names::DeclaredNames::new_in(alloc);
+    let mut d = crate::declared_names::DeclaredNames::new();
     for row in reached {
         d.instance(row.tabled, row.name).map_err(large)?;
     }

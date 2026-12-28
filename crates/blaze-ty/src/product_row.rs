@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn matching_erased_keys_do_not_prove_value_lifetimes() -> Result<(), ProductRowError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let expected = cx.tys.reference(crate::Region::STATIC, Ty::BOOL, crate::Mutability::Not);
         let region = cx.tys.re_early_param(0);
         let found = cx.tys.reference(region, Ty::BOOL, crate::Mutability::Not);
@@ -650,7 +650,7 @@ mod tests {
 
     #[test]
     fn reject_open_concrete_and_recursive_substitutions() -> Result<(), ProductRowError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let r = RowVar(1);
         let x = ProductRow::from_entries(&mut cx, &[(Some("x"), Ty::BOOL)], Some(r), &[])?;
         let y = ProductRow::from_entries(&mut cx, &[(Some("y"), Ty::BOOL)], Some(RowVar(2)), &[])?;
@@ -679,7 +679,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "open product row")]
     fn open_row_has_no_layout() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let Ok(row) = ProductRow::from_entries(&mut cx, &[], Some(RowVar(0)), &[]) else {
             panic!("failed to construct row");
         };
@@ -705,7 +705,7 @@ mod tests {
     #[test]
     fn open_row_polymorphism_works_on_named_records_and_mixed_type_sets()
     -> Result<(), ProductRowError<'static>> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let u32_ty = Ty::uint(UintTy::U32);
         let i64_ty = Ty::int(IntTy::I64);
@@ -772,7 +772,7 @@ mod tests {
 
     #[test]
     fn bridges_cleanly_from_record_ty_and_type_set_with_identical_layout() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u32_ty = Ty::uint(UintTy::U32);
         let i64_ty = Ty::int(IntTy::I64);
 
@@ -809,7 +809,7 @@ mod tests {
     #[test]
     fn open_to_open_row_unification_and_lacks_propagation() -> Result<(), ProductRowError<'static>>
     {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let f32_ty = Ty::float(crate::ids::FloatTy::F32);
         let i32_ty = Ty::int(IntTy::I32);
 

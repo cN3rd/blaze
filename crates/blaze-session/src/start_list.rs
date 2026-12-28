@@ -798,8 +798,8 @@ pub(crate) fn read<'b>(bytes: &'b [u8], alloc: std::alloc::Global) -> Result<Lis
     if open > 0 {
         return Err(ReadError::Dangling { rows: open });
     }
-    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState> = ByHashSet::with_capacity_and_hasher_in(count as usize, foldhash::fast::FixedState::default(), alloc);
-    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState> = ByHashSet::with_capacity_and_hasher_in(count as usize, foldhash::fast::FixedState::default(), alloc);
+    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState> = ByHashSet::with_capacity_and_hasher(count as usize, foldhash::fast::FixedState::default());
+    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState> = ByHashSet::with_capacity_and_hasher(count as usize, foldhash::fast::FixedState::default());
     for group in view.groups() {
         if !seen.insert(group.code().symbol.0) {
             return Err(ReadError::Twice { symbol: group.code().symbol });

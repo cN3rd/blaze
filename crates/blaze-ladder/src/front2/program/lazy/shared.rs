@@ -102,7 +102,7 @@ pub type SharedBytes = Arc<std::vec::Vec<u8>>;
 
 /// Keep the CLI's backing-store representation at this boundary.
 pub(crate) fn shared_bytes(bytes: &[u8], alloc: std::alloc::Global) -> SharedBytes {
-    Arc::new_in((bytes).to_owned(), alloc)
+    Arc::new((bytes).to_owned())
 }
 
 /// Command-scoped read-only backing store of pre-frozen `BZFZ` dependency heads produced during
@@ -318,13 +318,13 @@ struct ShardedMap<K, V> {
 }
 
 impl<K: Eq + core::hash::Hash, V> ShardedMap<K, V> {
-    fn new_in(_lock_name: &'static str, cap: usize, alloc: std::alloc::Global) -> Self {
+    fn new(_lock_name: &'static str, cap: usize) -> Self {
         // Tiny tables need a single write lock for the capacity check and insert.
         // Summing counts under independent locks lets two writers take the last slot.
         let shard_count = if cap < SHARDS { 1 } else { SHARDS };
         let mut shards = Vec::with_capacity(shard_count);
         for _ in 0..shard_count {
-            let map = Map::with_hasher_in(FixedState::default(), alloc);
+            let map = Map::with_hasher(FixedState::default());
             shards.push(CachePadded(MapShard {
                 map: RwLock::new(map),
                 count: AtomicUsize::new(0),
@@ -527,10 +527,10 @@ fn current_thread_id() -> u64 {
 }
 
 impl<K: Copy + Eq + core::hash::Hash> ShardedSingleflight<K> {
-    fn new_in(_lock_name: &'static str, _sig_name: &'static str, alloc: std::alloc::Global) -> Self {
+    fn new(_lock_name: &'static str, _sig_name: &'static str) -> Self {
         let mut shards = Vec::with_capacity(SHARDS);
         for _ in 0..SHARDS {
-            let map = Map::with_hasher_in(FixedState::default(), alloc);
+            let map = Map::with_hasher(FixedState::default());
             shards.push(CachePadded(SingleflightShard {
                 state: Mutex::new(map),
                 active: AtomicUsize::new(0),
@@ -756,7 +756,7 @@ pub(super) struct SharedMemberIndex {
 impl SharedMemberIndex {
     pub(super) fn new_in(containers: u32, alloc: std::alloc::Global) -> Self {
         Self {
-            rows: Map::with_hasher_in(FixedState::default(), alloc),
+            rows: Map::with_hasher(FixedState::default()),
             names: String::new(),
             containers,
         }
@@ -902,7 +902,7 @@ pub struct SharedVerifiedTexts {
 
 impl SharedVerifiedTexts {
     pub(crate) fn new_in(cap: usize, alloc: std::alloc::Global) -> Self {
-        Self { entries: ShardedMap::new_in("lazy.shared.verified_texts", cap, alloc) }
+        Self { entries: ShardedMap::new("lazy.shared.verified_texts", cap) }
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -1130,32 +1130,31 @@ impl SharedLazyFront {
             witness_specializations_digest: ContentId([0; 32]),
             backing_heads: None,
             backing_poly_code: None,
-            heads: ShardedMap::new_in("lazy.shared.heads", max_heads, alloc),
+            heads: ShardedMap::new("lazy.shared.heads", max_heads),
             imports: FrozenImportPlans::new(alloc),
-            heads_flight: ShardedSingleflight::new_in("lazy.shared.heads.flight", "lazy.shared.heads.wait", alloc),
-            const_bits: ShardedMap::new_in("lazy.shared.const_bits", max_const_bits, alloc),
-            pure_consts: ShardedMap::new_in("lazy.shared.pure_consts", max_pure_consts, alloc),
-            pure_statics: ShardedMap::new_in("lazy.shared.pure_statics", max_pure_statics, alloc),
-            typed: ShardedMap::new_in("lazy.shared.typed", max_typed, alloc),
-            typed_flight: ShardedSingleflight::new_in("lazy.shared.typed.flight", "lazy.shared.typed.wait", alloc),
-            poly_usage: ShardedMap::new_in("lazy.shared.poly_usage", MAX_POLY_USAGE, alloc),
-            poly_witness_free: ShardedMap::new_in("lazy.shared.poly_witness_free", MAX_POLY_USAGE, alloc),
-            poly_code_entries: ShardedMap::new_in("lazy.shared.poly_code_entries", MAX_POLY_CODE_ENTRIES, alloc),
-            adt_param_use: ShardedMap::new_in("lazy.shared.adt_param_use", MAX_POLY_USAGE, alloc),
-            crate_members: ShardedMap::new_in("lazy.shared.crate_members", MAX_CRATE_MEMBER_INDEXES, alloc),
-            opaque_catalogs: ShardedMap::new_in("lazy.shared.opaque_catalogs", MAX_CRATE_MEMBER_INDEXES, alloc),
-            crate_members_flight: ShardedSingleflight::new_in(
+            heads_flight: ShardedSingleflight::new("lazy.shared.heads.flight", "lazy.shared.heads.wait"),
+            const_bits: ShardedMap::new("lazy.shared.const_bits", max_const_bits),
+            pure_consts: ShardedMap::new("lazy.shared.pure_consts", max_pure_consts),
+            pure_statics: ShardedMap::new("lazy.shared.pure_statics", max_pure_statics),
+            typed: ShardedMap::new("lazy.shared.typed", max_typed),
+            typed_flight: ShardedSingleflight::new("lazy.shared.typed.flight", "lazy.shared.typed.wait"),
+            poly_usage: ShardedMap::new("lazy.shared.poly_usage", MAX_POLY_USAGE),
+            poly_witness_free: ShardedMap::new("lazy.shared.poly_witness_free", MAX_POLY_USAGE),
+            poly_code_entries: ShardedMap::new("lazy.shared.poly_code_entries", MAX_POLY_CODE_ENTRIES),
+            adt_param_use: ShardedMap::new("lazy.shared.adt_param_use", MAX_POLY_USAGE),
+            crate_members: ShardedMap::new("lazy.shared.crate_members", MAX_CRATE_MEMBER_INDEXES),
+            opaque_catalogs: ShardedMap::new("lazy.shared.opaque_catalogs", MAX_CRATE_MEMBER_INDEXES),
+            crate_members_flight: ShardedSingleflight::new(
                 "lazy.shared.crate_members.flight",
-                "lazy.shared.crate_members.wait",
-                alloc,
+                "lazy.shared.crate_members.wait"
             ),
-            lang_members: ShardedMap::new_in("lazy.shared.lang_members", MAX_CRATE_MEMBER_INDEXES, alloc),
-            verify_answers: ShardedMap::new_in("lazy.shared.verify_answers", MAX_VERIFY_ANSWERS, alloc),
+            lang_members: ShardedMap::new("lazy.shared.lang_members", MAX_CRATE_MEMBER_INDEXES),
+            verify_answers: ShardedMap::new("lazy.shared.verify_answers", MAX_VERIFY_ANSWERS),
             verified_texts: SharedVerifiedTexts::new_in(MAX_VERIFIED_TEXTS, alloc),
-            fn_row_facts: ShardedMap::new_in("lazy.shared.fn_row_facts", MAX_FN_ROW_FACTS, alloc),
-            resolve_cache: ShardedMap::new_in("lazy.shared.resolve_cache", MAX_RESOLVE_CACHE, alloc),
-            drop_impl_cache: ShardedMap::new_in("lazy.shared.drop_impl_cache", MAX_DROP_IMPL_CACHE, alloc),
-            track_caller_cache: ShardedMap::new_in("lazy.shared.track_caller_cache", MAX_TRACK_CALLER_CACHE, alloc),
+            fn_row_facts: ShardedMap::new("lazy.shared.fn_row_facts", MAX_FN_ROW_FACTS),
+            resolve_cache: ShardedMap::new("lazy.shared.resolve_cache", MAX_RESOLVE_CACHE),
+            drop_impl_cache: ShardedMap::new("lazy.shared.drop_impl_cache", MAX_DROP_IMPL_CACHE),
+            track_caller_cache: ShardedMap::new("lazy.shared.track_caller_cache", MAX_TRACK_CALLER_CACHE),
             counters: ShardCounters::new(),
         }
     }
@@ -2099,7 +2098,7 @@ mod tests {
     #[test]
     fn shared_front_multithreaded_concurrent_inserts_and_reads_are_deterministic() {
         let alloc = std::alloc::Global;
-        let shared = Arc::new_in(SharedLazyFront::new_in(alloc), alloc);
+        let shared = Arc::new(SharedLazyFront::new_in(alloc));
         let threads = 8usize;
         let items = 128usize;
 
@@ -2427,7 +2426,7 @@ mod tests {
         let alloc = std::alloc::Global;
         let cap = 32usize;
         let universe = 96usize;
-        let shared = Arc::new_in(SharedLazyFront::with_caps_in(alloc, 16, cap, 16, 16, 16), alloc);
+        let shared = Arc::new(SharedLazyFront::with_caps_in(alloc, 16, cap, 16, 16, 16));
         std::thread::scope(|scope| {
             for t in 0..4u64 {
                 let s = Arc::clone(&shared);
@@ -2458,7 +2457,7 @@ mod tests {
         use std::sync::Barrier;
 
         let alloc = std::alloc::Global;
-        let shared = Arc::new_in(SharedLazyFront::new_in(alloc), alloc);
+        let shared = Arc::new(SharedLazyFront::new_in(alloc));
 
         // 1. Concurrent typed-body storm on one key: exactly 1 worker runs the producer while
         //    siblings wait via bounded singleflight and receive the published bytes.
@@ -2581,7 +2580,7 @@ mod tests {
         use std::sync::Barrier;
 
         let alloc = std::alloc::Global;
-        let shared = Arc::new_in(SharedLazyFront::new_in(alloc), alloc);
+        let shared = Arc::new(SharedLazyFront::new_in(alloc));
         let krate = CrateItemKey(ContentId([0x42; 32]));
 
         // Error path must release claim immediately so subsequent callers rebuild cleanly.
@@ -2636,9 +2635,8 @@ mod tests {
         let alloc = std::alloc::Global;
         let target = Want::Head(LibKey(ContentId([0x41; 32])));
         let missing = Want::Head(LibKey(ContentId([0x42; 32])));
-        let backing = Arc::new_in(
-            StubBacking { target, payload: b"BZFZ-stub-payload", loads: AtomicU64::new(0) },
-            alloc,
+        let backing = Arc::new(
+            StubBacking { target, payload: b"BZFZ-stub-payload", loads: AtomicU64::new(0) }
         );
         let backing_dyn: BackingHeadsHandle = Arc::clone(&backing) as BackingHeadsHandle;
         let shared = SharedLazyFront::new_in(alloc).with_backing_heads(backing_dyn.clone());
@@ -2709,7 +2707,7 @@ mod tests {
     #[test]
     fn verified_texts_shares_proofs_across_threads_and_bounds_cap() {
         let alloc = std::alloc::Global;
-        let shared = Arc::new_in(SharedLazyFront::new_in(alloc), alloc);
+        let shared = Arc::new(SharedLazyFront::new_in(alloc));
 
         let entry_a: VerifiedTextKey = (ItemKey(0x101), Some(4), [0xAA; 32], 64, 0x1122_3344_5566_7788);
         let entry_b: VerifiedTextKey = (ItemKey(0x202), None, [0xBB; 32], 128, 0x9988_7766_5544_3322);
@@ -2751,7 +2749,7 @@ mod tests {
     #[test]
     fn fn_row_facts_shares_immutable_head_facts_and_distinguishes_of_trait() {
         let alloc = std::alloc::Global;
-        let shared = Arc::new_in(SharedLazyFront::new_in(alloc), alloc);
+        let shared = Arc::new(SharedLazyFront::new_in(alloc));
 
         let key = ItemKey(0x0000_0001_0000_0000_0000_0000_0000_1234);
         assert!(shared.get_fn_row_facts(key, false).is_none());
@@ -2838,7 +2836,7 @@ mod tests {
     #[test]
     fn canonical_query_caches_share_resolve_drop_impl_and_track_caller_concurrently() {
         let alloc = std::alloc::Global;
-        let shared = Arc::new_in(SharedLazyFront::new_in(alloc), alloc);
+        let shared = Arc::new(SharedLazyFront::new_in(alloc));
 
         // 1. `resolve_cache`: canonical byte-keyed lookup & concurrent sharing.
         let req_key = b"\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10args-u32";

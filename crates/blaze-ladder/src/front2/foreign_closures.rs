@@ -75,7 +75,7 @@ impl fmt::Display for Missing {
 }
 
 impl ClosureRows {
-    pub fn new_in(_alloc: std::alloc::Global) -> ClosureRows {
+    pub fn new() -> ClosureRows {
         ClosureRows { owners: Vec::new(), rows: Vec::new() }
     }
 

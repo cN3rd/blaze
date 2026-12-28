@@ -662,7 +662,7 @@ impl fmt::Debug for ContextScope {
 
 impl ContextScope {
     /// Creates an empty lexical context scope with root frame `0`.
-    pub fn new_in() -> Self {
+    pub fn new() -> Self {
         let mut scope = Self { bindings: Vec::new(), frame_marks: Vec::new(), next_id: 0 };
         {
             scope.frame_marks.reserve_exact(8);
@@ -674,7 +674,7 @@ impl ContextScope {
     /// Initializes a lexical context scope whose root frame `0` holds the enclosing function's
     /// canonical `using` [`ContextClause`].
     pub fn from_clause_in(clause: &ContextClause) -> Result<Self, ContextError> {
-        let mut scope = Self::new_in();
+        let mut scope = Self::new();
         for &param in clause.params() {
             let _ = scope.bind(param)?;
         }
@@ -1027,7 +1027,7 @@ mod tests {
 
     #[test]
     fn arena_resolution_never_upgrades_or_moves_shared_references() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let ty = Ty::uint(UintTy::U32);
         let local = cx.tys.re_early_param(0);
         let shared = cx.tys.reference(local, ty, Mutability::Not);
@@ -1035,7 +1035,7 @@ mod tests {
         let other = cx.tys.re_early_param(1);
         let unrelated = cx.tys.reference(other, ty, Mutability::Not);
         let static_ref = cx.tys.reference(Region::STATIC, ty, Mutability::Not);
-        let mut scope = ContextScope::new_in();
+        let mut scope = ContextScope::new();
         expect_ok(scope.bind(ContextParam::mutable(shared)), "mutable binding of &T");
         for req in [ContextParam::shared(ty), ContextParam::mutable(unique)] {
             assert_eq!(
@@ -1051,10 +1051,10 @@ mod tests {
             scope.resolve_in_tys(&cx.tys, ContextParam::shared(static_ref)),
             Err(ContextError::EscapesScope { ty: static_ref })
         );
-        let mut global = ContextScope::new_in();
+        let mut global = ContextScope::new();
         expect_ok(global.bind(ContextParam::shared(static_ref)), "static reference");
         assert!(global.resolve_in_tys(&cx.tys, ContextParam::shared(shared)).is_ok());
-        let mut restricted = ContextScope::new_in();
+        let mut restricted = ContextScope::new();
         expect_ok(restricted.bind(ContextParam::shared(unique)), "shared binding of &mut T");
         assert!(restricted.resolve_in_tys(&cx.tys, ContextParam::mutable(unique)).is_err());
     }
@@ -1073,7 +1073,7 @@ mod tests {
 
     #[test]
     fn binding_exhaustion_does_not_publish_partial_frames() {
-        let mut scope = ContextScope::new_in();
+        let mut scope = ContextScope::new();
         scope.next_id = u32::MAX - 1;
         let param = ContextParam::shared(Ty::uint(UintTy::U32));
         assert!(matches!(
@@ -1097,7 +1097,7 @@ mod tests {
 
     #[test]
     fn canonical_clause_order_independence_and_duplicate_rejection() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let cx_ty = cx.tys.adt(Def(10), List::EMPTY);
         let alloc_ty = cx.tys.adt(Def(11), List::EMPTY);
@@ -1135,12 +1135,12 @@ mod tests {
 
     #[test]
     fn lexical_shadowing_and_reborrow_coercion() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let frame_ty = cx.tys.adt(Def(20), List::EMPTY);
         let state_ty = cx.tys.adt(Def(21), List::EMPTY);
 
-        let mut scope = ContextScope::new_in();
+        let mut scope = ContextScope::new();
         let outer_frame = expect_ok(
             scope.bind(ContextParam::named(1, frame_ty, Mutability::Not)),
             "bind outer frame",
@@ -1196,7 +1196,7 @@ mod tests {
 
     #[test]
     fn arena_ref_mut_to_shared_reborrow_coercion() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let state_adt = cx.tys.adt(Def(30), List::EMPTY);
         let re_a = cx.tys.re_early_param(0);
@@ -1204,7 +1204,7 @@ mod tests {
         let ref_mut_state = cx.tys.reference(re_a, state_adt, Mutability::Mut);
         let ref_shared_state = cx.tys.reference(re_b, state_adt, Mutability::Not);
 
-        let mut scope = ContextScope::new_in();
+        let mut scope = ContextScope::new();
         let bid = expect_ok(scope.bind(ContextParam::mutable(ref_mut_state)), "bind &mut State");
 
         let hit = expect_ok(
@@ -1217,7 +1217,7 @@ mod tests {
 
     #[test]
     fn subset_satisfaction_and_escape_discipline() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let cx_ty = cx.tys.adt(Def(40), List::EMPTY);
         let alloc_ty = cx.tys.adt(Def(41), List::EMPTY);
@@ -1276,12 +1276,12 @@ mod tests {
 
     #[test]
     fn ambiguity_rejection_and_mut_aliasing_rejection() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let db_ty = cx.tys.adt(Def(50), List::EMPTY);
         let state_ty = cx.tys.adt(Def(51), List::EMPTY);
 
-        let mut scope = ContextScope::new_in();
+        let mut scope = ContextScope::new();
         let primary =
             expect_ok(scope.bind(ContextParam::named(101, db_ty, Mutability::Not)), "bind primary");
         let _replica =
@@ -1326,7 +1326,7 @@ mod tests {
 
     #[test]
     fn deterministic_register_arg_lowering_plan_zero_tls() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let t0 = cx.tys.adt(Def(60), List::EMPTY);
         let t1 = cx.tys.adt(Def(61), List::EMPTY);

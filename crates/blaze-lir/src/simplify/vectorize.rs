@@ -2282,7 +2282,7 @@ fn find_vectorizable_loop<'a, 'id, A: Allocator + Copy>(
             stack.push(st.stored_value(view));
         }
         let mut inv_scalars: GuardedVec<u32> = scratch_vec(0, scratch);
-        let mut seen_inv_scalars = Set::with_hasher_in(FixedState::default(), alloc);
+        let mut seen_inv_scalars = Set::with_hasher(FixedState::default());
         for iv in sec_ptr_ivs.iter() {
             set_at(&mut secondary, to_idx(iv.param_inst), true);
             let step = at(view.extra, back_args_start + to_idx(iv.param_pos));

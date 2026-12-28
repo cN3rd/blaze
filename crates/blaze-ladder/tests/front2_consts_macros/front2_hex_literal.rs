@@ -544,9 +544,9 @@ fn caller_request<'engine>(
         files.push((app_file, app_plan.as_slice()));
     }
     let tools = Tools([Tool(ContentId::of("hex fixture tools", b"1")); blaze_drive::key::KINDS]);
-    let prior = previous.unwrap_or_else(|| Answer::new_in());
+    let prior = previous.unwrap_or_else(|| Answer::new());
     let mut engine = Engine::new_in(tools, prior, &Edit { files: &files }, Everything, Plant::None).must("plan hex caller");
-    let mut buffers = [Buffer::new_in()];
+    let mut buffers = [Buffer::new()];
     loop {
         if engine.next_phase_in(Stage::Outlines, &mut |_, _| true).must("enter outline").is_none()
             && engine.next_phase().must("enter next phase").is_none()

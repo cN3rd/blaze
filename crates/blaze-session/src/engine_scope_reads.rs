@@ -524,7 +524,7 @@ impl<'a> ReadGrains {
         let coarse_count = crates.iter().enumerate().filter(|&(at, &(_, _, _, cells, _))| {
             settled.get(at).copied().unwrap_or(false) || !cells
         }).count();
-        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher_in(coarse_count.saturating_mul(2), foldhash::fast::FixedState::default(), alloc);
+        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher(coarse_count.saturating_mul(2), foldhash::fast::FixedState::default());
         let (mut sig_targets, mut frozen_targets) = { let alloc = std::alloc::Global;
             (Vec::with_capacity(n), Vec::with_capacity(n))
         };
@@ -577,10 +577,10 @@ impl<'a> ReadGrains {
             }
         }
         prefixes.sort_unstable_by_key(|&(prefix, _)| prefix);
-        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(coarse_count, foldhash::fast::FixedState::default(), alloc);
+        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher(coarse_count, foldhash::fast::FixedState::default());
         let settled_count = frozen_targets.iter().filter(|t| t.is_some()).count();
-        let mut frozen_by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(
-            settled_count, foldhash::fast::FixedState::default(), alloc,
+        let mut frozen_by_prefix = hashbrown::HashMap::with_capacity_and_hasher(
+            settled_count, foldhash::fast::FixedState::default()
         );
         let builtin_prefix = u64::from_ne_bytes(blaze_scope::BUILTIN_PREFIX);
         let mut frozen_count = 0u32;
@@ -633,9 +633,9 @@ impl<'a> ReadGrains {
         alloc: std::alloc::Global,
     ) -> Self {
         use blaze_drive::key::crate_scope_name;
-        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher_in(frozen.len().saturating_mul(2), foldhash::fast::FixedState::default(), alloc);
-        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(frozen.len(), foldhash::fast::FixedState::default(), alloc);
-        let mut frozen_by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(frozen.len(), foldhash::fast::FixedState::default(), alloc);
+        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher(frozen.len().saturating_mul(2), foldhash::fast::FixedState::default());
+        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher(frozen.len(), foldhash::fast::FixedState::default());
+        let mut frozen_by_prefix = hashbrown::HashMap::with_capacity_and_hasher(frozen.len(), foldhash::fast::FixedState::default());
         let mut frozen_count = 0u32;
         for &(key, graph_cell, tables_frozen) in frozen {
             let scope = crate_scope_name(&key);

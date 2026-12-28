@@ -369,8 +369,8 @@ pub struct RegionLattice {
 
 impl RegionLattice {
     /// Creates an empty lattice rooted at Program.
-    pub fn new_in() -> Self {
-        Self { rows: Memo::new_in(), parents: Vec::new() }
+    pub fn new() -> Self {
+        Self { rows: Memo::new(), parents: Vec::new() }
     }
 
     fn lookup(&self, child: ParentRegion) -> Option<ParentRegion> {
@@ -958,7 +958,7 @@ mod tests {
 
     #[test]
     fn join_preserves_a_forward_referenced_ancestor_with_a_parent_hint() {
-        let mut lattice = RegionLattice::new_in();
+        let mut lattice = RegionLattice::new();
         let parent = RegionTier::Local { id: 1, parent: ParentRegion::Module(ModuleScopeId(3)) };
         assert_eq!(lattice.register_local(2, parent.as_parent()), Ok(()));
         let child = lattice.resolve_parent(ParentRegion::Local(2));
@@ -968,7 +968,7 @@ mod tests {
 
     #[test]
     fn deep_reparenting_cannot_hide_a_cycle_or_common_ancestor() {
-        let mut lattice = RegionLattice::new_in();
+        let mut lattice = RegionLattice::new();
         // Forward references become a long chain when their parents arrive.
         for i in 0..70 {
             assert_eq!(lattice.register_local(i, ParentRegion::Local(i + 1)), Ok(()));
@@ -993,7 +993,7 @@ mod tests {
 
     #[test]
     fn disjoint_borrows_stay_rejected_after_reparenting() {
-        let mut lattice = RegionLattice::new_in();
+        let mut lattice = RegionLattice::new();
         let actor = ActorScopeId(9);
         let module = ModuleScopeId(4);
         lattice.register_actor(actor, None);
@@ -1007,8 +1007,8 @@ mod tests {
 
     #[test]
     fn ownership_sees_hidden_const_regions_and_bounds_fanout() {
-        let mut cx = TyCx::new_in();
-        let lattice = RegionLattice::new_in();
+        let mut cx = TyCx::new();
+        let lattice = RegionLattice::new();
         let args = cx.tys.mk_list(&[Region::STATIC.arg()]);
         let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([1; 32])));
         let len = cx.tys.const_unevaluated(def, args);
@@ -1026,7 +1026,7 @@ mod tests {
 
     #[test]
     fn full_hierarchy_transitivity_and_meet_join() {
-        let mut lattice = RegionLattice::new_in();
+        let mut lattice = RegionLattice::new();
 
         let m1 = ModuleScopeId::new(1);
         let a1 = ActorScopeId::new(10);
@@ -1074,7 +1074,7 @@ mod tests {
 
     #[test]
     fn strict_sibling_isolation_and_module_to_program_escape_refused() {
-        let mut lattice = RegionLattice::new_in();
+        let mut lattice = RegionLattice::new();
 
         let m1 = ModuleScopeId::new(1);
         let m2 = ModuleScopeId::new(2);
@@ -1141,7 +1141,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_parent_order_and_cycles() {
-        let mut lattice = RegionLattice::new_in();
+        let mut lattice = RegionLattice::new();
 
         let r1 = LexicalRegionId::new(1);
         let r2 = LexicalRegionId::new(2);
@@ -1163,7 +1163,7 @@ mod tests {
 
     #[test]
     fn owned_check_separates_owned_from_program_borrowed_and_scoped() {
-        let mut lattice = RegionLattice::new_in();
+        let mut lattice = RegionLattice::new();
         let m1 = ModuleScopeId::new(1);
         let a1 = ActorScopeId::new(1);
         lattice.register_actor(a1, Some(m1));
@@ -1215,7 +1215,7 @@ mod tests {
         assert!(!OwnedCheck::satisfies_outlives(&lattice, disjoint, RegionTier::Program));
 
         // 4. Bridge to `Tys`: `u32` -> Owned; `&'static u32` -> ProgramBorrowed; `&'module u32` -> ScopedBorrowed.
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let u32_ty = Ty::uint(UintTy::U32);
         let r_prog = Region::STATIC;
         let r_mod = cx.tys.re_early_param(0);

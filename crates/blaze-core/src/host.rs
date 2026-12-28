@@ -289,7 +289,7 @@ use hashbrown::HashMap as Map;
             Host {
                 sink,
                 shared: None,
-                socks: Map::with_hasher_in(FixedState::default(), Global),
+                socks: Map::with_hasher(FixedState::default()),
                 next: 1,
                 stdout: None,
                 stderr: None,
@@ -362,7 +362,7 @@ use hashbrown::HashMap as Map;
                             self.next = next;
                             let (local, buffers) = (bound.local, bound.buffers);
                             // Once per socket bound, shared with its receiving thread.
-                            self.socks.insert(sock.0, Arc::new_in(bound, Global));
+                            self.socks.insert(sock.0, Arc::new(bound));
                             Done::Bound { sock, local, buffers }
                         }
                         Err((what, error)) => Done::Failed(IoError(format!(
@@ -723,7 +723,7 @@ use hashbrown::HashMap as Map;
         batch: Batch,
         start: impl FnOnce(Arc<Mutex<Batch>>) -> io::Result<()>,
     ) -> Result<(), (Batch, io::Error)> {
-        let pending = Arc::new_in(Mutex::new(batch), Global);
+        let pending = Arc::new(Mutex::new(batch));
         start(Arc::clone(&pending)).map_err(|error| {
             (core::mem::take(&mut *pending.lock()), error)
         })
@@ -866,9 +866,8 @@ use hashbrown::HashMap as Map;
             got: Mutex<Option<io::Result<Vec<SocketAddr>>>>,
             parker: Parker,
         }
-        let answer = Arc::new_in(
-            Answer { got: Mutex::new(None), parker: Parker::new() },
-            Global,
+        let answer = Arc::new(
+            Answer { got: Mutex::new(None), parker: Parker::new() }
         );
         // clone: a count, for the thread that calls getaddrinfo.
         let theirs = Arc::clone(&answer);

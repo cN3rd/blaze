@@ -104,7 +104,7 @@ pub(crate) struct DepBodyIrPool {
 }
 
 impl DepBodyIrPool {
-    pub(crate) fn new_in(_shared: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             attempted: SharedSet::with_hasher(foldhash::fast::FixedState::default()),
             attempted_count: CachePadded::new(AtomicUsize::new(0)),
@@ -275,7 +275,8 @@ pub(crate) struct BlzlirBodyCache {
 }
 
 impl BlzlirBodyCache {
-    pub(crate) fn new_in(shared: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+        let shared = std::alloc::Global;
         Self::with_limits_in(MAX_BLZLIR_BODY_CACHE_BYTES, MAX_BLZLIR_BODY_CACHE_ENTRIES, shared)
     }
 
@@ -285,7 +286,7 @@ impl BlzlirBodyCache {
         shared: std::alloc::Global,
     ) -> Self {
         Self {
-            admission: Arc::new_in(super::sched::TierBudget::default(), shared),
+            admission: Arc::new(super::sched::TierBudget::default()),
             entries: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
             writers: core::array::from_fn(|_| {
                 CachePadded::new(Mutex::new(()))
@@ -671,7 +672,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
 
         if let Some(ref bodies) = bodies_opt {
             let mut summaries: Map<BodyId, FnSummary, FixedState> =
-                Map::with_capacity_and_hasher_in(bodies.callees.len().saturating_add(1), FixedState::default(), scratch);
+                Map::with_capacity_and_hasher(bodies.callees.len().saturating_add(1), FixedState::default());
             if is_stopped() {
                 return None;
             }
@@ -919,8 +920,8 @@ mod tests {
     #[test]
     fn sharded_dep_pool_and_blzlir_cache_handle_concurrent_access_and_exact_caps() {
         let shared = std::alloc::Global;
-        let pool = Arc::new_in(DepBodyIrPool::new_in(shared), shared);
-        let cache = Arc::new_in(BlzlirBodyCache::with_limits_in(4096, 64, shared), shared);
+        let pool = Arc::new(DepBodyIrPool::new());
+        let cache = Arc::new(BlzlirBodyCache::with_limits_in(4096, 64, shared));
         let workers = 8usize;
         let keys_per_round = 128usize;
         let claims = AtomicUsize::new(0);
@@ -1081,7 +1082,7 @@ mod tests {
         assert!(isolated_view.targets() >= 1, "isolated compile must keep call target to helper");
 
         // Compile `caller` WITH cache containing `helper_v1` -> inlines `helper_v1` completely!
-        let cache = BlzlirBodyCache::new_in(shared);
+        let cache = BlzlirBodyCache::new();
         assert!(cache.insert(sym_helper, helper_v1.as_slice()));
         let inlined_v1 = compile_blzlir_to_opt_with_cache_in(
             sym_caller,

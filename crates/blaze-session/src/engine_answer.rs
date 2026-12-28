@@ -1347,7 +1347,7 @@ impl<'a> Stored<'a> {
     pub(crate) fn clone_task_table<'b>(&self, alloc: std::alloc::Global) -> Result<blaze_engine::TaskTable, PagesError> {
         match self.task_table()? {
             Some(table) => Ok(table.clone_in()),
-            None => Ok(blaze_engine::TaskTable::new_in()),
+            None => Ok(blaze_engine::TaskTable::new()),
         }
     }
 
@@ -1660,7 +1660,7 @@ impl<'a> Stored<'a> {
         } else {
             None
         };
-        let mut seen_pages = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut seen_pages = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut cas_buf: std::vec::Vec<blaze_cas::Key> = std::vec::Vec::new();
         for name in dirty_tasks {
             let Ok(page_idx) = usize::try_from(pages::content_page_of(name, self.root.bits)) else {
@@ -2483,7 +2483,7 @@ impl<'a> VerifiedRecords {
     fn new(alloc: std::alloc::Global) -> Self {
         Self {
             generation: None,
-            held: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            held: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             children: std::vec::Vec::new(),
         }
     }
@@ -2576,8 +2576,8 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
 
     let mut all_recs = std::vec::Vec::with_capacity(usize::try_from(encoded.task_puts).unwrap_or(0));
     let mut indirect = std::vec::Vec::new();
-    let mut groups = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    let mut toolchain_groups = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut groups = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+    let mut toolchain_groups = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     for (page, rows) in encoded.page_records() {
         let start = indirect.len();
         groups.clear();
@@ -2648,7 +2648,7 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
     })?;
 
     let total_pages = u32::try_from(all_recs.len()).unwrap_or(u32::MAX);
-    let mut indexed_beside: BesideCache<'a> = hashbrown::HashMap::with_capacity_and_hasher_in(all_recs.len(), foldhash::fast::FixedState::default(), alloc);
+    let mut indexed_beside: BesideCache<'a> = hashbrown::HashMap::with_capacity_and_hasher(all_recs.len(), foldhash::fast::FixedState::default());
     let mut presorted: std::vec::Vec<(blaze_cas::Key, &[u8], u32)> =
         std::vec::Vec::with_capacity(prepared.len());
     for item in &mut prepared {
@@ -2813,7 +2813,7 @@ fn save<'m, D: Driver, S: Sharing>(
                 Some(stored) if pages::reuses_compact_paging(kept, Some(stored.root)) => {
                     stored.clone_task_table(alloc).map_err(page_error)?
                 }
-                _ => blaze_engine::TaskTable::new_in(),
+                _ => blaze_engine::TaskTable::new(),
             };
             let mut snap_err: Option<CliError> = None;
             let mut part_err: Option<CliError> = None;
@@ -4191,7 +4191,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
             existing.places.clear();
             existing
         }
-        None => Kept::new_in(),
+        None => Kept::new(),
     };
     if tc_kept.answer.serial.0 < serial.0 {
         tc_kept.answer.serial = serial;
@@ -4209,8 +4209,8 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
     //   never lingering as an unowned ghost row whose `READERS` edge wakes `MissingEntry`),
     // - downstream crates (`alloc` reading `core`, `std` reading `alloc`, `ImplBucket` reading
     //   `CrateScope`, etc.) see every toolchain cell's digest instead of `ABSENT`.
-    tc_kept.answer.by_file = blaze_engine::Answer::new_in().by_file;
-    tc_kept.answer.cells = blaze_engine::Answer::new_in().cells;
+    tc_kept.answer.by_file = blaze_engine::Answer::new().by_file;
+    tc_kept.answer.cells = blaze_engine::Answer::new().cells;
     for (&name, row) in tc_kept.answer.rows.iter() {
         if !row.inline {
             tc_kept.answer.by_file.entry(row.file).or_insert_with(|| std::vec::Vec::new()).push(name);
@@ -4319,7 +4319,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
         }
     }
     drop(writes);
-    let (empty_lines_key, empty_lines_bytes) = crate::engine_lines::Lines::new_in(alloc).record();
+    let (empty_lines_key, empty_lines_bytes) = crate::engine_lines::Lines::new().record();
     put_local_answer_one(store, lent, empty_lines_key, &empty_lines_bytes, &tc_batch_par)?;
     let empty_rows = Rows::new();
     let leaves = Leaves::bytes(&empty_rows)?;
@@ -5318,7 +5318,7 @@ mod reach_shard_tests {
 
         let payload_v1 = blaze_drive::key::content_key(b"radix-v1-payload");
         store.put(payload_v1, b"radix-v1-payload").expect("put payload v1");
-        let mut cold = Kept::new_in();
+        let mut cold = Kept::new();
         cold.answer.serial = Gen(1);
         let mut task_names: std::vec::Vec<Name> = std::vec::Vec::new();
         for i in 0..200u32 {
@@ -5415,7 +5415,7 @@ mod reach_shard_tests {
         let mut eng = blaze_engine::Engine::new_in(tools, stored_v1.answer(), &edit, blaze_engine::Everything, blaze_engine::Plant::None).expect("engine");
         assert_eq!(eng.next_phase().expect("phase"), Some(phase));
         assert_eq!(eng.tasks().len(), 3);
-        let mut batch = blaze_engine::Buffer::new_in();
+        let mut batch = blaze_engine::Buffer::new();
         let mut records = std::collections::BTreeMap::new();
         for task in eng.tasks() {
             batch.done.push(blaze_engine::Done {
@@ -5565,7 +5565,7 @@ mod reach_shard_tests {
         let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
         let tools = Tools([Tool(ContentId([7; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::ToolchainId([2; 32]);
-        let lines = crate::engine_lines::Lines::new_in(alloc).record();
+        let lines = crate::engine_lines::Lines::new().record();
 
         let mut rows = Rows::new();
         rows.workspace = Workspace::of_lock(lock_bytes);
@@ -5592,7 +5592,7 @@ mod reach_shard_tests {
         store.put(grains_key, b"grains-record-bytes").expect("put grains");
         let aux = BaseAux { members: Some(members_key), grains: Some(grains_key) };
 
-        let mut cold = Kept::new_in();
+        let mut cold = Kept::new();
         cold.answer.serial = Gen(1);
         let file = Name::new(Kind::FileItems, ContentId::of("base aux test file", b"lib.rs"));
         let task = Name::new(Kind::BodyCheck, ContentId::of("base aux test body", b"f"));
@@ -5745,7 +5745,7 @@ mod reach_shard_tests {
         let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 71 }, std::alloc::Global).expect("store");
         let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
-        let empty = Kept::new_in();
+        let empty = Kept::new();
         let enc = pages::encode_at_bits(&empty, 1);
         for (k, b) in enc.puts.iter() {
             store.put(*k, b).expect("put empty root");
@@ -5848,7 +5848,7 @@ mod reach_shard_tests {
         let toolchain = blaze_toolchain::ToolchainId([2; 32]);
         let tools = Tools([Tool(ContentId([7; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new();
-        let lines = crate::engine_lines::Lines::new_in(alloc).record();
+        let lines = crate::engine_lines::Lines::new().record();
 
         let file_a = Name::new(Kind::FileItems, ContentId::of("compact-file", b"a.rs"));
         let file_b = Name::new(Kind::FileItems, ContentId::of("compact-file", b"b.rs"));
@@ -5862,8 +5862,8 @@ mod reach_shard_tests {
         let rec_b = put_test_body(&mut store, task_b, src_b, alloc);
 
         // 1. Cold compact commit via `save_edit`.
-        let mut cold = Kept::new_in();
-        cold.answer = Answer::new_in();
+        let mut cold = Kept::new();
+        cold.answer = Answer::new();
         cold.answer.serial = Gen(1);
         cold.answer.by_file.entry(file_a).or_insert_with(|| std::vec::Vec::new()).push(task_a);
         let mut defines_a = std::vec::Vec::new();
@@ -5940,7 +5940,7 @@ mod reach_shard_tests {
         let edit = Edit { files: &[(file_b, &planned_b)] };
         let mut eng = Engine::new_in(tools, stored_store.answer(), &edit, Everything, blaze_engine::Plant::None).expect("engine");
         assert_eq!(eng.next_phase().expect("phase"), Some(phase));
-        let mut batch = blaze_engine::Buffer::new_in();
+        let mut batch = blaze_engine::Buffer::new();
         let mut inc_records = std::collections::BTreeMap::new();
         for task in eng.tasks() {
             batch.done.push(Done {
@@ -6032,7 +6032,7 @@ mod reach_shard_tests {
         let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
         let tools = Tools([Tool(ContentId([9; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::ToolchainId([3; 32]);
-        let lines = crate::engine_lines::Lines::new_in(alloc).record();
+        let lines = crate::engine_lines::Lines::new().record();
 
         let mut rows = Rows::new();
         rows.workspace = Workspace::of_lock(lock_bytes);
@@ -6053,7 +6053,7 @@ mod reach_shard_tests {
             id: ContentId::of(crate::sweep::FILE_DOMAIN, lock_bytes),
         });
 
-        let mut cold = Kept::new_in();
+        let mut cold = Kept::new();
         cold.answer.serial = Gen(1);
         let file = Name::new(Kind::FileItems, ContentId::of("adopt compact file", b"lib.rs"));
         let task = Name::new(Kind::BodyCheck, ContentId::of("adopt compact body", b"f"));
@@ -6178,7 +6178,7 @@ mod reach_shard_tests {
         let toolchain = blaze_toolchain::ToolchainId([4; 32]);
         let tools = Tools([Tool(ContentId([5; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new();
-        let lines = crate::engine_lines::Lines::new_in(alloc).record();
+        let lines = crate::engine_lines::Lines::new().record();
 
         let file_a = Name::new(Kind::FileItems, ContentId::of("dp-file", b"a.rs"));
         let task_reader = Name::new(Kind::BodyCheck, ContentId::of("dp-task", b"reader"));
@@ -6191,8 +6191,8 @@ mod reach_shard_tests {
         // (`ModBloom::ALL`, omitted on disk).
         let mut cell_ids: std::vec::Vec<CellId> = std::vec::Vec::new();
         let mut reader_pairs: blaze_engine::SVec<(CellId, Name)> = std::vec::Vec::new();
-        let mut cold = Kept::new_in();
-        cold.answer = Answer::new_in();
+        let mut cold = Kept::new();
+        cold.answer = Answer::new();
         cold.answer.serial = Gen(1);
         let mut reads_v1 = std::vec::Vec::new();
         for i in 0u8..16 {
@@ -6284,7 +6284,7 @@ mod reach_shard_tests {
             let edit = Edit { files: &[(file_a, &plan[..])] };
             let mut eng = Engine::new_in(tools, stored.answer(), &edit, Everything, blaze_engine::Plant::None).expect("engine");
             assert_eq!(eng.next_phase().expect("phase"), Some(phase));
-            let mut batch = blaze_engine::Buffer::new_in();
+            let mut batch = blaze_engine::Buffer::new();
             let mut inc_records = std::collections::BTreeMap::new();
             for task in eng.tasks() {
                 let mut reads = std::vec::Vec::new();
@@ -6454,7 +6454,7 @@ mod reach_shard_tests {
         let target = crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin);
         let tools = Tools([Tool(ContentId([31; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new();
-        let lines = crate::engine_lines::Lines::new_in(alloc).record();
+        let lines = crate::engine_lines::Lines::new().record();
 
         let file = Name::new(Kind::FileItems, ContentId::of("merkle file", b"f1"));
         let krate = Name::new(Kind::CrateScope, ContentId::of("merkle scope", b"k1"));
@@ -6462,7 +6462,7 @@ mod reach_shard_tests {
         let missing_scope = Key(ContentId::of("merkle missing scope", b"rec1"));
 
         let make_kept = |rec: Key| {
-            let mut kept = Kept::new_in();
+            let mut kept = Kept::new();
             kept.answer.serial = Gen(1);
             kept.answer.by_file.entry(file).or_insert_with(|| std::vec::Vec::new()).push(krate);
             kept.answer.rows.insert(krate, Row {
@@ -6561,7 +6561,7 @@ mod reach_shard_tests {
         let sig_rec = blaze_drive::key::content_key(&sig_bytes);
         store.put(sig_rec, &sig_bytes).expect("put sig");
 
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         kept.answer.serial = Gen(1);
         kept.answer.by_file.entry(file).or_insert_with(|| std::vec::Vec::new()).push(sig);
         let mut reads = std::vec::Vec::new();
@@ -6587,7 +6587,7 @@ mod reach_shard_tests {
         kept.records.insert(sig, sig_rec);
 
         let rows = Rows::new();
-        let lines = crate::engine_lines::Lines::new_in(alloc).record();
+        let lines = crate::engine_lines::Lines::new().record();
         let _ = save_edit(&mut store, &lent, "sig.current", toolchain, target, &tools, &kept,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
             (lines.0, &lines.1), None, &rows, alloc, &[],

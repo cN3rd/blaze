@@ -2503,7 +2503,7 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
 
     let eval_case = |owner: ItemKey, bb: &Bb, root: blaze_typeck::ExprId, lit_text: &str, lit_exprs: (&[blaze_typeck::ExprId], &[Range]), is_root_static: bool, ground: &mut PortableTys<'static>| -> Result<ConstRecord<alloc::alloc::Global>, Refusal> {
         let bv = bb.view(owner, root);
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let checked: Checked<'static> = match check(&bv, &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => {
                 assert!(c.diags.is_empty(), "check diags for {owner:?}: {:?}", c.diags);

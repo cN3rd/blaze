@@ -1375,7 +1375,7 @@ mod tests {
     }
 
     fn emit_with(fx: &Fx, body: &BodyView<'_>, facts: &StructuralFacts) -> EmittedBorrowAir {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let result = success(check_with_borrow_air(
             body,
             fx,
@@ -1444,7 +1444,7 @@ mod tests {
             fn opaque_captures(&self, _: ItemKey) -> Count { Count::Known(MOST_REGION_STEPS) }
             fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Count { Count::NotKnown }
         }
-        let mut shape = ShapeBuf::new_in();
+        let mut shape = ShapeBuf::new();
         let mut fx = Fx::new();
         let hole = fx.ty(PNode::Infer);
         let ty = fx.u32();
@@ -1521,7 +1521,7 @@ mod tests {
         let first = b.block(&[], None);
         let second = b.block(&[], None);
         let root = b.match_guarded(scrutinee, &[(x, Some(guard), first), (wild, None, second)]);
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let result = success(check_with_borrow_air(
             &b.view(owner, root), &fx, &mut cx, &Needs::new_in(), &StructuralFacts::default(),
         ));

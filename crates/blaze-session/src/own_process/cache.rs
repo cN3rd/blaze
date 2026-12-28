@@ -685,7 +685,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver>(
     overrides: &mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState>,
 ) -> Result<bool, ParentError> {
     let alloc = std::alloc::Global;
-    let mut rows = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut rows = ByHash::with_hasher(foldhash::fast::FixedState::default());
     let mut probes = { std::vec::Vec::new() };
     for group in needs.first().groups() {
         probes.push(group.code.symbol.0);

@@ -982,10 +982,9 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
         if !format_symbols_in_workers {
             let mut sym_name_buf = String::new();
             let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState> =
-                Map::with_capacity_and_hasher_in(
+                Map::with_capacity_and_hasher(
                     row_count / 4,
-                    FixedState::default(),
-                    std::alloc::Global,
+                    FixedState::default()
                 );
             let alloc = std::alloc::Global;
             let mut lib_paths = {
@@ -1178,10 +1177,9 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
 ) -> Result<(), CliError> {
     let mut sym_name_buf = String::new();
     let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState> =
-        Map::with_capacity_and_hasher_in(
+        Map::with_capacity_and_hasher(
             assemble_inputs.len() / 4,
-            FixedState::default(),
-            std::alloc::Global,
+            FixedState::default()
         );
     let alloc = std::alloc::Global;
     let mut lib_paths = {

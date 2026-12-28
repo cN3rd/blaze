@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn deep_concrete_type_has_empty_flags() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let mut ty = cx.mk(TyView::Bool)?;
         for _ in 0..256 {
             let pair = cx.mk_list(&[ty, ty])?;
@@ -495,7 +495,7 @@ mod tests {
 
     #[test]
     fn projection_three_levels_deep_sets_alias_flag() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let param = cx.mk(TyView::Param(0))?;
         let args = cx.mk_list(&[param])?;
         assert!(cx.list_flags(args).has(TyFlags::HAS_PARAM));
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn type_and_const_variables_each_set_the_infer_flag() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         for kind in [VarKind::Ty, VarKind::Int, VarKind::Float, VarKind::Const] {
             let var = cx.fresh(kind)?;
             let args = cx.mk_list(&[var])?;

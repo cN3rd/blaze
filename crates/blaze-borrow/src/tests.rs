@@ -2615,7 +2615,7 @@ fn call_in_reuses_scratch() {
     let dest = arg(r_u8, 1, 1);
     let origins = [Origin(0), Origin(1)];
 
-    let mut scratch = crate::CallScratch::new_in();
+    let mut scratch = crate::CallScratch::new();
     let mut first = None;
     for iter in 0..500usize {
         let mut rec = Rec { subsets: Vec::new(), statics: Vec::new(), placeholders: Vec::new(), next: 100 };
@@ -2637,7 +2637,7 @@ fn call_in_reuses_scratch() {
 /// Flattened `Envs::truncate` rolls back speculative environments without touching a live base.
 #[test]
 fn envs_truncate_restores_base() {
-    let mut envs = crate::inst::Envs::new_in();
+    let mut envs = crate::inst::Envs::new();
     let base = crate::must_some(envs.impl_env(2, 2), "base env");
     let mark = envs.len();
     for i in 0..2_000u32 {

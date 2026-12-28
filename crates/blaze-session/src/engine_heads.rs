@@ -430,7 +430,7 @@ struct OutlinedByPath {
 impl<'p> OutlinedByPath {
     fn build(outlined: &[Outlined], at_phase: std::alloc::Global) -> Self {
         let mut map: hashbrown::HashMap<SVec<u8>, (u32, u32), foldhash::fast::FixedState> =
-            hashbrown::HashMap::with_capacity_and_hasher_in(outlined.len(), foldhash::fast::FixedState::default(), at_phase);
+            hashbrown::HashMap::with_capacity_and_hasher(outlined.len(), foldhash::fast::FixedState::default());
         let mut next: SVec<u32> = SVec::with_capacity(outlined.len());
         next.resize(outlined.len(), u32::MAX);
         let mut aliases: SVec<(Name, Name)> = SVec::new();
@@ -1240,7 +1240,7 @@ impl HeadsStage {
             listings.record_scope_key(records.key, input.at).map_err(|what| CliError::Text { what })?;
         }
         let exp_cache = self.expansion_cache.get_or_insert_with(|| {
-            std::sync::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), std::alloc::Global)
+            std::sync::Arc::new(crate::front_load::SharedExpansionCache::new(heap))
         });
         let lazy = heads_lazy.get_or_insert_with(|| {
             crate::front_load::ScopeRecords::new(lazy_snap, CrateGraph::len(&list), heap)
@@ -1370,7 +1370,7 @@ impl HeadsStage {
             // head it saw (as a head's read of a sibling head, `job_cells`).
             if !one.heads.is_empty() {
                 let index = done_index.get_or_insert_with(|| {
-                    let mut m = hashbrown::HashMap::with_capacity_and_hasher_in(buffer.done.len(), foldhash::fast::FixedState::default(), at_phase);
+                    let mut m = hashbrown::HashMap::with_capacity_and_hasher(buffer.done.len(), foldhash::fast::FixedState::default());
                     for (i, d) in buffer.done.iter().enumerate() {
                         m.entry(d.name).or_insert(i);
                     }
@@ -1429,7 +1429,7 @@ impl HeadsStage {
                     continue;
                 }
                 let index = impl_dones.get_or_insert_with(|| {
-                    let mut m = hashbrown::HashMap::with_capacity_and_hasher_in(impl_slice.len(), foldhash::fast::FixedState::default(), at_phase);
+                    let mut m = hashbrown::HashMap::with_capacity_and_hasher(impl_slice.len(), foldhash::fast::FixedState::default());
                     for (i, d) in impl_slice.iter().enumerate() {
                         if !d.failed && d.name.kind == Kind::ImplBucket {
                             m.entry(d.name).or_insert(i);
@@ -2296,7 +2296,7 @@ fn plan_head_shards<'a, 'p>(
     let mut files = SVec::new();
     let mut total = 0usize;
     let mut most_splits = 0usize;
-    let mut split_files = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut split_files = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     let ordinal = |n| u32::try_from(n).map_err(|_| CliError::Text { what: "head shard or task index exceeds u32 (engine_heads.rs `plan_head_shards`)" });
     for HeadWork { job, tasks, weights, api_end } in work {
         let len = tasks.len();
@@ -4899,7 +4899,7 @@ impl HeadsStage {
             }
         }
         let exp_cache = self.expansion_cache.get_or_insert_with(|| {
-            std::sync::Arc::new_in(crate::front_load::SharedExpansionCache::new(heap), std::alloc::Global)
+            std::sync::Arc::new(crate::front_load::SharedExpansionCache::new(heap))
         });
         let lazy = heads_lazy.get_or_insert_with(|| {
             crate::front_load::ScopeRecords::new(lazy_snap, CrateGraph::len(&list), heap)
@@ -6153,7 +6153,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
                     #[cfg(test)]
                     let mut own_block_reads: Vec<CellId> = Vec::new();
                     if mine.iter().any(|head| head.body_holds_items) {
-                        let mut containers = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), scratch_alloc);
+                        let mut containers = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
                         let mut pushed_any = false;
                         let mut push_block = |body: blaze_id::ItemKey| {
                             let call = crate::body_types::covered::block_key(crate_key, body);
@@ -6830,7 +6830,7 @@ mod nested {
         let mut accs = [(task_a, made_a), (task_b, made_b)];
         let wave_tasks = [task_a, task_b];
         let today = [(cell_a, ContentId([1; 32])), (cell_b, ContentId([2; 32]))];
-        let answer = blaze_engine::Answer::new_in();
+        let answer = blaze_engine::Answer::new();
         let tools = blaze_engine::Tools([blaze_drive::Tool(ContentId([0; 32])); blaze_drive::key::KINDS]);
         let edit = blaze_engine::Edit { files: &[] };
         let engine = blaze_engine::Engine::new_in(

@@ -92,7 +92,7 @@ fn main() {
     }
 
     // Unify small: a fresh variable with `(i32, bool)`, in one context.
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let small = cx.tys.tuple_of(&[i32_, Ty::BOOL]);
     const SMALL: usize = 200_000;
     let start = Instant::now();

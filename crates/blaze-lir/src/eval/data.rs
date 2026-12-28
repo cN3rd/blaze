@@ -98,7 +98,8 @@ pub(super) struct Data<A: Allocator> {
 }
 
 impl<A: Allocator + Clone> Data<A> {
-    pub(super) fn new_in(alloc: A, grant: alloc::alloc::Global) -> Data<A> {
+    pub(super) fn new(alloc: A) -> Data<A> {
+        let grant = alloc::alloc::Global;
         Data {
             fixed: crate::guard_vec(alloc::vec::Vec::new(), grant),
             placed: Map::with_hasher_in(FixedState::default(), alloc),

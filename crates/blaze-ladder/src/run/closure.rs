@@ -49,7 +49,7 @@ impl<'a, J> AffinityScheduler<J> {
     /// Creates a scheduler for `active_workers` (clamped to `>= 1`), with at most
     /// `per_worker_cap` (clamped to `>= 1`) jobs in flight per worker and stealing triggered
     /// whenever a worker has fewer than `steal_low_water` jobs in flight.
-    pub fn new_in(active_workers: usize, per_worker_cap: usize, steal_low_water: usize, _alloc: std::alloc::Global) -> Self {
+    pub fn new(active_workers: usize, per_worker_cap: usize, steal_low_water: usize) -> Self {
         let active_workers = active_workers.max(1);
         let per_worker_cap = per_worker_cap.max(1);
         let steal_low_water = steal_low_water.clamp(1, per_worker_cap);
@@ -487,7 +487,7 @@ mod tests {
     #[test]
     fn affinity_scheduler_routes_siblings_lifo_and_steals_fifo_deterministically() {
         let alloc = std::alloc::Global;
-        let mut sched = AffinityScheduler::<u32>::new_in(4, 3, 2, alloc);
+        let mut sched = AffinityScheduler::<u32>::new(4, 3, 2);
         assert_eq!(sched.active_workers(), 4);
         assert_eq!(sched.max_in_flight(), 12);
 
@@ -555,7 +555,7 @@ mod tests {
     #[test]
     fn affinity_scheduler_planted_control_no_steal_keeps_home_only() {
         let alloc = std::alloc::Global;
-        let mut sched = AffinityScheduler::<u32>::new_in(4, 2, 1, alloc);
+        let mut sched = AffinityScheduler::<u32>::new(4, 2, 1);
         sched.disable_stealing_for_test();
         let key = ItemKey(0xDEAD_BEEF);
         let home = sched.home_of(key);
@@ -573,7 +573,7 @@ mod tests {
     #[test]
     fn affinity_scheduler_clamps_zero_inputs_safely() {
         let alloc = std::alloc::Global;
-        let mut sched = AffinityScheduler::<u32>::new_in(0, 0, 0, alloc);
+        let mut sched = AffinityScheduler::<u32>::new(0, 0, 0);
         assert_eq!(sched.active_workers(), 1);
         assert_eq!(sched.max_in_flight(), 1);
         assert_eq!(sched.enqueue(ItemKey(7), 99), Some((0, 99)));
@@ -631,7 +631,7 @@ mod tests {
             why: Vec::new(),
             reads: ReadList { rows: Default::default() },
             needs: Needs::new_in(),
-            suggests: Suggests::new_in(),
+            suggests: Suggests::new(),
             hidden: Vec::new(),
             promoted: Vec::new(),
             stalled: Vec::new(),
@@ -659,7 +659,7 @@ mod tests {
 
         let shared_alloc = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared = Arc::new_in(SharedLazyFront::new_in(shared_alloc), shared_alloc);
+        let shared = Arc::new(SharedLazyFront::new_in(shared_alloc));
 
         // 1. Concurrent thundering herd of 8 workers on one uncached dependency body:
         //    `run_check` (`program.check_one`) must execute ONCE across all 8 threads!

@@ -436,7 +436,7 @@ fn supertrait_overflow_returns_limit_supertraits() {
     let call = b.call(take, &[cl]);
     let root = b.block(&[], Some(call));
 
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let res = check_with(
         &b.view(caller, root),
         &world,
@@ -497,7 +497,7 @@ fn supertrait_alias_walk_overflow_returns_limit_supertraits() {
     let call = b.call(take, &[cl]);
     let root = b.block(&[], Some(call));
 
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let res = check_with(
         &b.view(caller, root),
         &world,

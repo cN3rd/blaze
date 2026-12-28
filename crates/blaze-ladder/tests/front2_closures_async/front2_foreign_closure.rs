@@ -163,7 +163,7 @@ fn a_closure_whose_owner_has_an_error_is_refused_by_its_owner() {
         "no row is a closure gap without its owner: {rows:?}"
     );
     // The world's own refusal, for an owner with no clean check: the owner by path, the ordinal.
-    let rows_table = ClosureRows::new_in(std::alloc::Global);
+    let rows_table = ClosureRows::new();
     let why = crate::must_err(rows_table.get(ItemKey(0x5eed), 2), "no owner was filed");
     assert_eq!(why, Missing::NotChecked);
     let text = format!("{}", gap_text(ItemKey(0x5eed), "`bad`", 2, why));

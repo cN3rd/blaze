@@ -74,7 +74,7 @@ fn solver_calls(b_is_ref: bool, body: impl Fn(&mut Bb, PatId, PatId) -> ExprId) 
     let (pa, pb) = (bb.param("a"), bb.param("b"));
     let tail = body(&mut bb, pa, pb);
     let root = bb.block(&[], Some(tail));
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let mut tally = Tally::default();
     let clock = Ticks(core::cell::Cell::new(0));
     let out = check_counted(&bb.view(owner, root), &fx, &mut cx, &Needs::new_in(), &mut tally, &clock);

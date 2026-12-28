@@ -639,7 +639,7 @@ impl Hook for Generalize {
 mod tests {
     #[test]
     fn structural_const_relation_visits_shared_pairs_once() {
-        let mut cx = crate::TyCx::new_in();
+        let mut cx = crate::TyCx::new();
         let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([2; 32])));
         let v = cx.next_const_var();
         let value = cx.tys.const_value(crate::Ty::BOOL, 1);
@@ -657,7 +657,7 @@ mod tests {
 
     #[test]
     fn inference_cannot_capture_a_signature_binder() {
-        let mut cx = crate::TyCx::new_in();
+        let mut cx = crate::TyCx::new();
         let v = cx.next_ty_var();
         let bound = cx.tys.bound(0, 0);
         let header = crate::FnHeader::new(0, false, false, 1);
@@ -680,7 +680,7 @@ mod tests {
 
     #[test]
     fn saturated_binder_flags_need_exact_depth() {
-        let mut cx = crate::TyCx::new_in();
+        let mut cx = crate::TyCx::new();
         let v = cx.next_ty_var();
         let mut t = cx.tys.bound(crate::Flags::OUTER_ANY, 0);
         let header = crate::FnHeader::new(0, false, false, 1);
@@ -696,7 +696,7 @@ mod tests {
 
     #[test]
     fn deferred_projections_cannot_escape_their_binder() {
-        let mut cx = crate::TyCx::new_in();
+        let mut cx = crate::TyCx::new();
         let def = cx.tys.def(blaze_id::ItemKey(blaze_id::ContentId([1; 32])));
         let bound = cx.tys.bound(0, 0);
         let args = cx.tys.mk_ty_list(&[bound]);

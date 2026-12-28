@@ -146,7 +146,7 @@ impl<'a> OwnedRecorder {
             last: Cell::new(None),
             offered: Cell::new(0),
             broken: Cell::new(None),
-            binding_keys: RefCell::new(BindingKeys::new_in()),
+            binding_keys: RefCell::new(BindingKeys::new()),
             sort_buf: RefCell::new(Vec::new()),
             bloom_buf: RefCell::new(Vec::new()),
         }

@@ -205,7 +205,8 @@ pub(crate) struct Times {
 }
 
 impl<'a> Times {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+        let alloc = std::alloc::Global;
         Self { workers: WorkerBounds { first: AtomicU64::new(u64::MAX), last: AtomicU64::new(0) }, alloc,
             rows: SVec::new(), intervals: SVec::new(), queued: SVec::new(), scripts: SVec::new(),
             names: SVec::new(), coordinator: SVec::new(), admitted: SVec::new(), edges: SVec::new(),
@@ -592,7 +593,7 @@ const JOB_KINDS: [Step; 4] = [Step::BodiesRun, Step::HeadsTables, Step::HeadsSet
 #[cfg(test)]
 #[test]
 fn heads_floor_counts_the_shared_setup_barrier_once() {
-    let mut times = Times::new_in(std::alloc::Global);
+    let mut times = Times::new();
     times.job(Step::HeadsSetup, 0, 10);
     times.job(Step::HeadsSetupTables, 0, 8);
     times.job(Step::HeadsSplit, 10, 13);

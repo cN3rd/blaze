@@ -855,7 +855,8 @@ struct HitProgramAirLog {
 }
 
 impl HitProgramAirLog {
-    fn new_in(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
+        let alloc = std::alloc::Global;
         let mut lanes = Vec::with_capacity(HIT_AIR_LANES);
         for _ in 0..HIT_AIR_LANES {
             lanes.push(HitProgramAirLane::new());
@@ -951,7 +952,7 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
             lto_lir_mode,
             persist_typed,
             heap,
-            hit_program_air: HitProgramAirLog::new_in(shared),
+            hit_program_air: HitProgramAirLog::new(),
         }
     }
 
@@ -2736,7 +2737,7 @@ mod tests {
         let heap = std::alloc::Global;
         let shared = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let log = HitProgramAirLog::new_in(shared);
+        let log = HitProgramAirLog::new();
 
         let key_of = |i: u32| -> blaze_cas::Key {
             let mut b = [0u8; 32];

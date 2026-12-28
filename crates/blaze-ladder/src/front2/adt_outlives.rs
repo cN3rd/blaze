@@ -67,7 +67,7 @@ pub struct OutlivesBuf {
 }
 
 impl<'a> OutlivesBuf {
-    pub fn new_in(_alloc: std::alloc::Global) -> Self {
+    pub fn new() -> Self {
         OutlivesBuf { params: Vec::new(), regions: Vec::new() }
     }
 

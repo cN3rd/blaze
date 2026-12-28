@@ -37,7 +37,7 @@ enum Node {
 pub(super) struct CaptureIndex(BTreeMap<Edge, Node>);
 
 impl CaptureIndex {
-    pub(super) fn new_in() -> Self {
+    pub(super) fn new() -> Self {
         Self(BTreeMap::new())
     }
 

@@ -4506,7 +4506,7 @@ mod record_multi_spread_tests {
             let schemas = [(rec, blaze_typeck::zir::MULTI_SPREAD_RECORD_SCHEMA)];
             view.record_expr_schemas = &schemas;
 
-            let mut infer = InferCtx::new_in();
+            let mut infer = InferCtx::new();
             let checked = match blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in()) {
                 Ok(Outcome::Done(checked)) => checked,
                 Ok(Outcome::Need(_)) => panic!("check needs facts"),
@@ -4577,7 +4577,7 @@ mod record_multi_spread_tests {
             let schemas = [(rec, blaze_typeck::zir::MULTI_SPREAD_RECORD_SCHEMA)];
             view.record_expr_schemas = &schemas;
 
-            let mut infer = InferCtx::new_in();
+            let mut infer = InferCtx::new();
             let checked = match blaze_typeck::check(&view, &world, &mut infer, &Needs::new_in()) {
                 Ok(Outcome::Done(checked)) => checked,
                 Ok(Outcome::Need(_)) => panic!("check needs facts"),

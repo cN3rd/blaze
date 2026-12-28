@@ -344,7 +344,7 @@ pub struct SharedRecords<V> {
 }
 
 impl<'a, V> SharedRecords<V> {
-    pub fn new_in(_alloc: std::alloc::Global) -> SharedRecords<V> {
+    pub fn new() -> SharedRecords<V> {
         SharedRecords { rows: Vec::new() }
     }
 

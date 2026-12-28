@@ -65,7 +65,7 @@ pub struct SharedObligationCache {
 }
 
 impl SharedObligationCache {
-    pub fn new_in() -> Self {
+    pub fn new() -> Self {
         Self {
             selections: Table::new_in(),
             structural: Table::new_in(),
@@ -121,7 +121,7 @@ pub(crate) struct ObligationCache {
 }
 
 impl ObligationCache {
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             recent: None,
             slots: Map::with_hasher(FixedState::default()),

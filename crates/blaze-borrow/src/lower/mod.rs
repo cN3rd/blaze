@@ -1218,7 +1218,7 @@ struct TempStack {
 }
 
 impl TempStack {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self {
             cancel_prefix: 0,
             locals: Vec::new(),
@@ -1342,7 +1342,7 @@ pub(crate) struct SmallStack<T, const N: usize> {
 
 impl<T, const N: usize> SmallStack<T, N> {
     #[inline]
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         Self { inline: arrayvec::ArrayVec::new(), spill: Vec::new() }
     }
 
@@ -1575,7 +1575,7 @@ fn collect_break_targets(body: &BodyView<'_>, nested_root: Option<ExprId>) -> Ve
             }
         }
         Some(root) => {
-            let mut stack: SmallStack<ExprId, 32> = SmallStack::new_in();
+            let mut stack: SmallStack<ExprId, 32> = SmallStack::new();
             stack.push(root);
             let mut steps = 0usize;
             let limit = body.exprs.len().saturating_add(1);
@@ -1617,7 +1617,7 @@ struct CallDoneScratch {
 }
 
 impl CallDoneScratch {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self { vs: Vec::new(), ops: Vec::new(), ins: Vec::new() }
     }
 
@@ -2058,7 +2058,7 @@ struct OriginGraph {
 }
 
 impl OriginGraph {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self {
             rows: Vec::new(),
             edges: Vec::new(),
@@ -2313,7 +2313,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             temp_growth: Vec::new(),
             defer_scopes: Vec::new(),
             defer_depth: 0,
-            temps: TempStack::new_in(),
+            temps: TempStack::new(),
             temp_marks: Vec::new(),
             cond_temps: Vec::new(),
             held_marks: Vec::new(),
@@ -2331,12 +2331,12 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             call_scratch: None,
             uni: Vec::new(),
             uni_index: alloc::collections::BTreeMap::new(),
-            copy_graph: OriginGraph::new_in(),
+            copy_graph: OriginGraph::new(),
             inner_bound_origs: Vec::new(),
             field_binders: Vec::new(),
             param_origs: Vec::new(),
             param_index: alloc::collections::BTreeMap::new(),
-            param_implied: param_outlives::ParamBounds::new_in(),
+            param_implied: param_outlives::ParamBounds::new(),
             param_unsure: alloc::collections::BTreeSet::new(),
             param_all_unsure: true,
             implied_given: false,
@@ -2351,10 +2351,10 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             async_body: false,
             upvar_places: alloc::collections::BTreeMap::new(),
             env_now: Vec::new(),
-            captures_index: capture_places::CaptureIndex::new_in(),
+            captures_index: capture_places::CaptureIndex::new(),
             field_places: Vec::new(),
             points: Vec::new(),
-            cancel: coroutine::Cancellation::new_in(),
+            cancel: coroutine::Cancellation::new(),
             identity: Vec::new(),
             lin: None,
             awaiting: Vec::new(),
@@ -3126,7 +3126,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             Ty(PTy, DropMode),
             Pos(OriginLive),
         }
-        let mut todo: SmallStack<Step, 16> = SmallStack::new_in();
+        let mut todo: SmallStack<Step, 16> = SmallStack::new();
         if t.wrap.is_some() {
             // A reference itself never runs a destructor on its referent, while inner opaques
             // still respect their item outlives bounds.
@@ -4039,7 +4039,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         target: Origin,
         e: ExprId,
     ) -> Result<bool, Refusal> {
-        let mut stack: SmallStack<(PTy, u32, bool), 16> = SmallStack::new_in();
+        let mut stack: SmallStack<(PTy, u32, bool), 16> = SmallStack::new();
         stack.push((arg_ty, start_off, false));
         let mut steps = 0u32;
         while let Some((t, cur_off, in_fn_ptr)) = stack.pop() {
@@ -4256,7 +4256,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             return Ok(false);
         }
         let mut offsets = Vec::new();
-        let mut stack: SmallStack<(PTy, u32), 16> = SmallStack::new_in();
+        let mut stack: SmallStack<(PTy, u32), 16> = SmallStack::new();
         stack.push((root_ty, 0));
         let mut steps = 0u32;
         let mut saw_unknown = false;
@@ -4607,7 +4607,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         if self.call_bindings.is_empty() {
             return Ok(());
         }
-        let mut pending: SmallStack<ExprId, 32> = SmallStack::new_in();
+        let mut pending: SmallStack<ExprId, 32> = SmallStack::new();
         for expr in self.body.exprs {
             if let Expr::AsyncBlock { body, .. } = expr {
                 pending.push(*body);
@@ -5367,7 +5367,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
     /// Both passes use the same references and offsets. Keep their order so a
     /// malformed referent is refused before reading an ADT's implied bounds.
     fn walk_refs(&mut self, t: TyD, e: ExprId, mut ranges: Option<&mut Vec<(u32, u32)>>, start: u32) -> Result<(), Refusal> {
-        let mut stack: SmallStack<(PTy, u32, Option<u32>), 16> = SmallStack::new_in();
+        let mut stack: SmallStack<(PTy, u32, Option<u32>), 16> = SmallStack::new();
         if t.wrap.is_some() {
             if let Some(out) = ranges.as_deref_mut() {
                 out.push((0, self.npos(t.ty, e)?));
@@ -5529,7 +5529,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             }
             let input = (!is_out).then_some(i);
             let unaligned = |site| Form::SigPositionsUnaligned { positions: crate::index32(n), regions: regions.len(), site };
-            let mut rpit_laid = grain::RpitLaid::new_in();
+            let mut rpit_laid = grain::RpitLaid::new();
             if future {
                 let PNode::Opaque(k, _) = self.head_node(declared, root)? else {
                     return self.refuse(unaligned(SigSite::FutureNotOpaque), root);
@@ -5740,7 +5740,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             return Ok(());
         }
         ranges.sort_unstable();
-        let mut parents: SmallStack<(u32, u32), 16> = SmallStack::new_in();
+        let mut parents: SmallStack<(u32, u32), 16> = SmallStack::new();
         let mut current: Option<(u32, u32)> = None;
         let mut next = 0;
         for k in 0..len {
@@ -5837,7 +5837,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         out.clear();
         let arity = one_call::FactsArity { facts: self.facts };
         let heads = crate::Columns::new(self.facts.region_tys().unwrap_or(self.tys), &arity, &arity);
-        let mut stack: SmallStack<PTy, 16> = SmallStack::new_in();
+        let mut stack: SmallStack<PTy, 16> = SmallStack::new();
         let mut regular = 0u32;
         let mut apart = 0u32;
         let mut extent = 0u32;
@@ -6000,7 +6000,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         // then no projection after it is laid through its impl (placeholders noted
         // `SlotsUncounted { why }`).
         let mut sc: Result<usize, Uncounted> = Ok(0);
-        let mut stack: SmallStack<(PTy, PTy), 16> = SmallStack::new_in();
+        let mut stack: SmallStack<(PTy, PTy), 16> = SmallStack::new();
         stack.push((declared, body_t));
         let mut at = 0usize;
         let mut steps = 0u32;
@@ -6226,7 +6226,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             return false;
         }
         let rhs = body.unwrap_or(heads);
-        let mut stack: SmallStack<(PTy, PTy), 16> = SmallStack::new_in();
+        let mut stack: SmallStack<(PTy, PTy), 16> = SmallStack::new();
         for (&a, &b) in want.iter().zip(args.iter()) {
             stack.push((a, b));
         }
@@ -7905,7 +7905,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
     /// match ergonomics chose binds a part of a reference, not of a temporary. An `|` pattern, a
     /// `&` pattern and every other form do not extend.
     fn pat_extends(&self, p: PatId) -> Result<bool, Refusal> {
-        let mut stack: SmallStack<PatId, 16> = SmallStack::new_in();
+        let mut stack: SmallStack<PatId, 16> = SmallStack::new();
         stack.push(p);
         let mut remaining = self.body.pats.len().saturating_add(1);
         while let Some(p) = stack.pop() {
@@ -10137,7 +10137,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             }
         }
         let value_callee = value_callee && by_type.is_none();
-        let mut sc = self.call_done_scratch.take().unwrap_or_else(|| CallDoneScratch::new_in());
+        let mut sc = self.call_done_scratch.take().unwrap_or_else(|| CallDoneScratch::new());
         sc.clear();
         let res = (|| -> Result<(), Refusal> {
             let Some(values) = self.vals.get(at + usize::from(by_type.is_some())..) else {
@@ -14370,7 +14370,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         if a == b {
             return Ok(true);
         }
-        let mut stack: SmallStack<(PTy, PTy), 32> = SmallStack::new_in();
+        let mut stack: SmallStack<(PTy, PTy), 32> = SmallStack::new();
         stack.push((a, b));
         let mut remaining = MOST_POSITIONS;
         while let Some((xa, xb)) = stack.pop() {
@@ -14555,7 +14555,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
     /// the innermost), where an extended temporary goes (`extend_temp`), or
     /// [`STATIC_EXTENDED`] for a constant initializer's.
     fn mark_extended(&mut self, init: ExprId, depth: u32) -> Result<(), Refusal> {
-        let mut stack: SmallStack<ExprId, 16> = SmallStack::new_in();
+        let mut stack: SmallStack<ExprId, 16> = SmallStack::new();
         stack.push(init);
         let mut steps = 0usize;
         while let Some(e) = stack.pop() {

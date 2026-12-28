@@ -33,9 +33,9 @@ pub struct CallScratch {
 }
 
 impl CallScratch {
-    pub fn new_in() -> CallScratch {
+    pub fn new() -> CallScratch {
         CallScratch {
-            pools: Some(EnvPools::new_in()),
+            pools: Some(EnvPools::new()),
             impl_seen: Vec::new(),
         }
     }
@@ -66,10 +66,10 @@ pub fn call_in<'c, 'k: 'c>(
     scratch: &mut CallScratch,
 ) -> Result<(), Refused> {
     let item = callee.item();
-    let pools = scratch.pools.take().unwrap_or_else(|| EnvPools::new_in());
+    let pools = scratch.pools.take().unwrap_or_else(|| EnvPools::new());
     let mut envs = Envs::from_pools(pools);
-    let mut inputs: SmallBuf<Side<'c>, 8> = SmallBuf::new_in();
-    let mut clauses: SmallBuf<Clause<'c>, 8> = SmallBuf::new_in();
+    let mut inputs: SmallBuf<Side<'c>, 8> = SmallBuf::new();
+    let mut clauses: SmallBuf<Clause<'c>, 8> = SmallBuf::new();
     let res = (|| -> Result<(), Refused> {
         let output = {
             let out = &mut *cx.out;
@@ -113,6 +113,6 @@ pub fn call<'c, 'k: 'c>(
     args: &[Arg],
     dest: Arg,
 ) -> Result<(), Refused> {
-    let mut scratch = CallScratch::new_in();
+    let mut scratch = CallScratch::new();
     call_in(cx, callee, generics, args, dest, &mut scratch)
 }

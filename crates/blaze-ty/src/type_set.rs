@@ -445,7 +445,7 @@ mod tests {
 
     #[test]
     fn closed_binders_do_not_hide_region_keys() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let bound = cx.tys.re_bound(0, 0);
         let input = cx.tys.reference(bound, Ty::UNIT, Mutability::Not);
         let erased = cx.tys.reference(Region::ERASED, Ty::UNIT, Mutability::Not);
@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn row_unification_requires_full_types_and_closed_input() -> Result<(), TypeSetError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let param = cx.tys.re_early_param(0);
         let short = cx.tys.reference(param, Ty::UNIT, Mutability::Not);
         let long = cx.tys.reference(Region::STATIC, Ty::UNIT, Mutability::Not);
@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn closed_set_cannot_prove_constraints_on_unrelated_tail() -> Result<(), TypeSetError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let closed = TypeSet::from_members(&mut cx, &[], None, &[Ty::UNIT])?;
         let open = TypeSet::from_members(&mut cx, &[], Some(RowVar(1)), &[])?;
         for joined in [closed.union_disjoint(&open), open.union_disjoint(&closed)] {
@@ -528,7 +528,7 @@ mod tests {
 
     #[test]
     fn canonical_order_lifetime_erasure_row_unification_and_lacks() -> Result<(), TypeSetError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         // Distinct nominal types via ADT defs.
         let health = cx.tys.adt(Def(1), List::EMPTY);
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn erase_regions_fast_path_and_reused_engine_consistency() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         // Region-free primitives short-circuit via O(1) flags fast path.
         let u32_ty = Ty::uint(UintTy::U32);

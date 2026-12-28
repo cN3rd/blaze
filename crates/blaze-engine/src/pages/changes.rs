@@ -65,7 +65,7 @@ struct FileEdits<K: Ord> {
 }
 
 impl<K: Ord> FileEdits<K> {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self { entries: SMap::new() }
     }
 
@@ -1406,7 +1406,7 @@ impl<'w> PageEdits<'w> {
             cells: BTreeMap::new(),
             owed_cells: BTreeMap::new(),
             owed_tasks: BTreeMap::new(),
-            files: FileEdits::new_in(),
+            files: FileEdits::new(),
             causes: BTreeMap::new(),
             records: BTreeMap::new(),
             readers: BTreeMap::new(),
@@ -1978,7 +1978,7 @@ where
         root.owed_cells.insert(id, moved);
     }
 
-    let mut file_updates = FileEdits::new_in();
+    let mut file_updates = FileEdits::new();
     for &file in files.iter() {
         let replacement = work.by_file.get(&file);
         if matches!(replacement, Some(None)) {
@@ -2119,7 +2119,7 @@ where
     let mut merged_arena = ReaderColumns::guarded();
     let mut bufs = job_buffer(count);
     for _ in 0..count {
-        let page = PageBuf::new_in();
+        let page = PageBuf::new();
         {
             bufs.push(page)
         };
@@ -3803,7 +3803,7 @@ mod tests {
         let mut last = empty_directory();
         last.bits = 1;
         last.pages.resize(2, Key::default());
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         let previous = Answer::from_pages(&Empty, Gen(0));
         let overlay =
             crate::Overlay::new_in(previous, Gen(1), crate::Plant::None).require("overlay");

@@ -633,7 +633,7 @@ mod tests {
         let mut body = b.view(owner, root);
         body.asm_text = "x0w0w1x1x2x3x4";
         body.asm_operands = &ops;
-        let mut cx = crate::InferCtx::new_in();
+        let mut cx = crate::InferCtx::new();
         let result = crate::tests::success(crate::check(
             &body, &fx, &mut cx, &crate::Needs::new_in(),
         ));
@@ -650,7 +650,7 @@ mod tests {
         let mut malformed = ops;
         malformed[5].reg = None;
         body.asm_operands = &malformed;
-        let mut cx = crate::InferCtx::new_in();
+        let mut cx = crate::InferCtx::new();
         assert!(matches!(
             crate::check(&body, &fx, &mut cx, &crate::Needs::new_in()),
             Err(CheckError::Malformed(crate::error::Malformed::Expr(e))) if e == wide_input

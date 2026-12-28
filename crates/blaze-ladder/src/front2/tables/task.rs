@@ -783,7 +783,7 @@ impl<'n> StretchStore<'n> {
         let mut store = super::super::heads::Store::new(sized, body_frame, heads_alloc);
         store.pointers = pointers;
         let keys = Keys::new_in(heads_alloc);
-        let facts = blaze_typeck::infer::FactCache::new_in();
+        let facts = blaze_typeck::infer::FactCache::new();
         StretchStoreInner { store, keys, facts, facts_crate: None, bucket_index: None, heads_alloc }
     }
 
@@ -1752,7 +1752,7 @@ impl<'v, 'n, 's> BodyWorldGuard<'v, 'n, 's> {
                 drop(bucket_index);
                 None
             };
-            let facts = store.stretch_facts.take().unwrap_or_else(|| blaze_typeck::infer::FactCache::new_in());
+            let facts = store.stretch_facts.take().unwrap_or_else(|| blaze_typeck::infer::FactCache::new());
             store.stretch_facts_crate = None;
             let status = store.end_body_reuse(hold.snapshot, &mut keys);
             hold.ss.put_back(
@@ -1860,7 +1860,7 @@ fn body_world<'v, 'n, 's>(
             // never share cached `ImplsOf` answers across bodies from different crates.
             let body_crate = view.crate_of(own);
             if facts_crate != body_crate {
-                facts = blaze_typeck::infer::FactCache::new_in();
+                facts = blaze_typeck::infer::FactCache::new();
                 facts_crate = body_crate;
             }
             // Persist `BucketIndex` + `TablesCache` in `heads_alloc` across bodies when impl
@@ -1883,7 +1883,7 @@ fn body_world<'v, 'n, 's>(
             store.stretch_facts_crate = facts_crate;
             let snapshot = store.begin_body_reuse(world_alloc, &mut keys);
             let front = Front2 { names: view, resolver: crate::resolve::Paths { names: view }, texts: Texts::empty(), keys, index, frame: frame.frame };
-            let world = std::boxed::Box::new_in(ProjectWorld::over_with_store(front, store, buckets, frame.prepared, world_alloc), alloc);
+            let world = std::boxed::Box::new(ProjectWorld::over_with_store(front, store, buckets, frame.prepared, world_alloc));
             BodyWorldGuard {
                 world: Some(world),
                 reuse: Some(ReuseHold { ss, heads_alloc, snapshot, facts_crate, reuse_buckets }),
@@ -1891,7 +1891,7 @@ fn body_world<'v, 'n, 's>(
         }
         (None, _) | (Some(_), false) => {
             let front = Front2 { names: view, resolver: crate::resolve::Paths { names: view }, texts: Texts::empty(), keys: Keys::new_in(world_alloc), index, frame: frame.frame };
-            let world = std::boxed::Box::new_in(ProjectWorld::over_with_pointers(front, frame.prepared, pointers, world_alloc), alloc);
+            let world = std::boxed::Box::new(ProjectWorld::over_with_pointers(front, frame.prepared, pointers, world_alloc));
             BodyWorldGuard { world: Some(world), reuse: None }
         }
     };

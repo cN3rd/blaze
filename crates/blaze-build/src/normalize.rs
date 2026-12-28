@@ -87,7 +87,7 @@ fn normalize_rounds(
     alloc: alloc::alloc::Global,
 ) -> Result<(PTy, u32), BuildError> {
     let mut reached = Vec::<u32>::new();
-    let mut walk = crate::instance::SparseReach::new_in(alloc);
+    let mut walk = crate::instance::SparseReach::new();
     let mut mapped = Vec::<PTy>::new();
     // Whether each mapped type may still hold a projection (a solver's answer, or a node over one):
     // a projection whose arguments are dirty waits for the next round, so the solver is only

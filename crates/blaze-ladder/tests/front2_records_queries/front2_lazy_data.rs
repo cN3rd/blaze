@@ -126,7 +126,7 @@ fn lazy_static_cache_hits_still_walk_relocations_on_a_fresh_worker() {
         let main = key_of(names, Namespace::Values, "main");
         let a = key_of(names, Namespace::Values, "A");
         let b = key_of(names, Namespace::Values, "B");
-        let shared = std::sync::Arc::new_in(SharedLazyFront::new_in(std::alloc::Global), std::alloc::Global);
+        let shared = std::sync::Arc::new(SharedLazyFront::new_in(std::alloc::Global));
         for (preload, hits) in [(false, 0), (false, 2), (true, 4)] {
             let frame = blaze_ladder::front2::locals::LocalSources::default();
             let mut lazy = LazyProgram::new(names, &frame, files, Some(main), std::alloc::Global)

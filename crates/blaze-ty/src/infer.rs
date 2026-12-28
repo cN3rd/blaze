@@ -132,7 +132,7 @@ pub struct Vars {
 }
 
 impl Vars {
-    pub fn new_in() -> Vars {
+    pub fn new() -> Vars {
         Vars {
             t: [Uf::new(), Uf::new(), Uf::new(), Uf::new()],
             re_universe: Vec::new(),
@@ -491,8 +491,8 @@ impl Table {
 #[test]
 #[should_panic(expected = "rollback with a foreign snapshot")]
 fn rollback_rejects_a_matching_generation_from_another_table() {
-    let mut a = Vars::new_in();
-    let mut b = Vars::new_in();
+    let mut a = Vars::new();
+    let mut b = Vars::new();
     let foreign = a.snapshot();
     let local = b.snapshot();
     assert_ne!(foreign, local);
@@ -504,8 +504,8 @@ fn rollback_rejects_a_matching_generation_from_another_table() {
 #[test]
 #[should_panic(expected = "commit with a foreign snapshot")]
 fn commit_rejects_a_matching_generation_from_another_table() {
-    let mut a = Vars::new_in();
-    let mut b = Vars::new_in();
+    let mut a = Vars::new();
+    let mut b = Vars::new();
     let foreign = a.snapshot();
     let _local = b.snapshot();
     b.commit(foreign);
@@ -515,7 +515,7 @@ fn commit_rejects_a_matching_generation_from_another_table() {
 #[test]
 #[should_panic(expected = "rollback to a snapshot already closed")]
 fn closed_snapshot_cannot_rewind_a_later_probe_at_the_same_depth() {
-    let mut vars = Vars::new_in();
+    let mut vars = Vars::new();
     let outer = vars.snapshot();
     let stale = vars.snapshot();
     vars.rollback_to(stale);
@@ -530,7 +530,7 @@ fn closed_snapshot_cannot_rewind_a_later_probe_at_the_same_depth() {
 #[test]
 #[should_panic(expected = "snapshots commit innermost first")]
 fn commit_cannot_skip_an_open_snapshot() {
-    let mut vars = Vars::new_in();
+    let mut vars = Vars::new();
     let outer = vars.snapshot();
     let _inner = vars.snapshot();
     vars.commit(outer);
@@ -540,7 +540,7 @@ fn commit_cannot_skip_an_open_snapshot() {
 #[test]
 #[should_panic(expected = "universe overflow")]
 fn fresh_universe_cannot_wrap_to_root() {
-    let mut vars = Vars::new_in();
+    let mut vars = Vars::new();
     vars.universe = Universe(u32::MAX);
     vars.create_next_universe();
 }

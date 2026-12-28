@@ -256,7 +256,7 @@ impl StoreSnapshot {
     pub(crate) fn from_lent(lent: &CommandLent) -> Result<SharedSnapshot, blaze_cas::plain::SnapshotError> {
         let alloc = std::alloc::Global;
         let inner = lent.snapshot_in(alloc)?;
-        Ok(Arc::new_in(StoreSnapshot::new(inner), alloc))
+        Ok(Arc::new(StoreSnapshot::new(inner)))
     }
 
     /// Lazy on-demand snapshot from `lent`: maps 0 extra segments upfront on native OS drivers
@@ -264,7 +264,7 @@ impl StoreSnapshot {
     pub(crate) fn from_lent_lazy(lent: &CommandLent) -> Result<SharedSnapshot, blaze_cas::plain::SnapshotError> {
         let alloc = std::alloc::Global;
         let inner = lent.open_lazy_snapshot_in(alloc)?;
-        Ok(Arc::new_in(StoreSnapshot::new(inner), alloc))
+        Ok(Arc::new(StoreSnapshot::new(inner)))
     }
 
     pub(crate) fn get_pointed_code(&self, key: CodeKey) -> Result<Option<(CodeKey, &[u8])>, blaze_cas::plain::SnapshotError> {
@@ -544,7 +544,7 @@ impl Apart {
         let (mut held, mut put) = (held.peekable(), put.peekable());
         loop {
             match (held.peek().copied(), put.peek().copied()) {
-                (None, None) => return std::boxed::Box::new_in(apart, Global),
+                (None, None) => return std::boxed::Box::new(apart),
                 (Some(h), Some(p)) if h == p => {
                     held.next();
                     put.next();
@@ -1556,13 +1556,13 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
     fn snapshot(&self) -> Result<Option<SharedSnapshot>, CliError> {
         let alloc = std::alloc::Global;
         let inner = self.place.snapshot_in(alloc)?;
-        Ok(Some(Arc::new_in(StoreSnapshot::new(inner), alloc)))
+        Ok(Some(Arc::new(StoreSnapshot::new(inner))))
     }
 
     fn lazy_snapshot(&self) -> Result<Option<SharedSnapshot>, CliError> {
         let alloc = std::alloc::Global;
         let inner = self.place.lazy_snapshot_in(alloc)?;
-        Ok(Some(Arc::new_in(StoreSnapshot::new(inner), alloc)))
+        Ok(Some(Arc::new(StoreSnapshot::new(inner))))
     }
 
     fn public_crates(&mut self, subjects: &[ContentId]) {

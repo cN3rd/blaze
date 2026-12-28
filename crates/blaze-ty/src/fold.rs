@@ -217,7 +217,7 @@ impl Stacks {
         Stacks {
             stack: Vec::new(),
             out: Vec::new(),
-            memo: [Memo::new_in(), Memo::new_in()],
+            memo: [Memo::new(), Memo::new()],
             want: Vec::new(),
             pend: Vec::new(),
         }
@@ -808,7 +808,7 @@ pub(crate) fn var_node(tys: &mut Tys, t: Table, v: u32) -> Node {
 #[cfg(test)]
 #[test]
 fn shift_out_cannot_capture_a_variable_under_a_signature() {
-    let mut cx = crate::TyCx::new_in();
+    let mut cx = crate::TyCx::new();
     let local = cx.tys.bound(0, 0);
     let outer = cx.tys.bound(1, 0);
     let sig = cx.tys.mk_ty_list(&[local, outer]);
@@ -822,7 +822,7 @@ fn shift_out_cannot_capture_a_variable_under_a_signature() {
 #[test]
 #[should_panic(expected = "bound variable index overflow")]
 fn shift_in_cannot_merge_distinct_debruijn_indices() {
-    let mut cx = crate::TyCx::new_in();
+    let mut cx = crate::TyCx::new();
     let outer = cx.tys.bound(u32::MAX, 0);
     cx.shift_in(outer.node(), 1);
 }
@@ -830,7 +830,7 @@ fn shift_in_cannot_merge_distinct_debruijn_indices() {
 #[cfg(test)]
 #[test]
 fn landing_an_argument_reports_overflow_and_leaves_the_engine_reusable() {
-    let mut cx = crate::TyCx::new_in();
+    let mut cx = crate::TyCx::new();
     let param = cx.tys.param(0);
     let outer = cx.tys.bound(1, 0);
     let sig = cx.tys.mk_ty_list(&[param, outer]);
@@ -850,7 +850,7 @@ fn landing_an_argument_reports_overflow_and_leaves_the_engine_reusable() {
 #[cfg(test)]
 #[test]
 fn shared_signatures_publish_substitutions_before_revisiting_siblings() {
-    let mut cx = crate::TyCx::new_in();
+    let mut cx = crate::TyCx::new();
     let mut generic = cx.tys.param(0);
     let mut concrete = Ty::BOOL;
     for _ in 0..64 {

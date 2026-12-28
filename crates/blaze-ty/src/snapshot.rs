@@ -828,7 +828,7 @@ mod tests {
         use crate::unified::{PoolTyRef, WordsRef};
         #[repr(align(16))]
         struct Page([u8; 256]);
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let empty = pool.encode_flat_aligned();
         assert!(InternPoolView::open_verified(&empty)?.is_empty());
         let child = pool.intern_ty_primitive(7);

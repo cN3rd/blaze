@@ -99,7 +99,7 @@ pub(crate) struct Requirements {
 }
 
 impl<'a> Requirements {
-    pub(crate) fn new_in(_alloc: std::alloc::Global) -> Requirements {
+    pub(crate) fn new() -> Requirements {
         Requirements {
             closures: Vec::new(),
             needs: Vec::new(),

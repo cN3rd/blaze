@@ -159,9 +159,9 @@ fn collect_coroutines<'a>(
     }
     // Every ground type entered, storing the strongest `Walk` mode already run (O(1) per type).
     let mut seen: Map<PTy, Walk, FixedState> =
-        Map::with_hasher_in(FixedState::default(), alloc);
+        Map::with_hasher(FixedState::default());
     let mut out_seen: Set<(ItemKey, List, u32), FixedState> =
-        Set::with_hasher_in(FixedState::default(), alloc);
+        Set::with_hasher(FixedState::default());
     let mut args: Vec<PTy> = Vec::new();
     // Batch all missing ADT / askable needs across the reachable frontier in one traversal so
     // lazy front ends materialize the entire level in a single `make_asked` round (`O(depth)`
@@ -393,9 +393,9 @@ pub(crate) fn layout_order<'a>(
 ) -> Result<Vec<CoroutineOf>, OrderError> {
     let mut order: Vec<CoroutineOf> = Vec::new();
     let mut ordered: Set<(ItemKey, List, u32), FixedState> =
-        Set::with_hasher_in(FixedState::default(), alloc);
+        Set::with_hasher(FixedState::default());
     let mut on_stack: Set<(ItemKey, List, u32), FixedState> =
-        Set::with_hasher_in(FixedState::default(), alloc);
+        Set::with_hasher(FixedState::default());
     let mut stack: Vec<Frame> = Vec::new();
     for &root in roots {
         let root_key = coro_key(root);

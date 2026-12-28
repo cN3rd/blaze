@@ -2543,7 +2543,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     let rows = [a, b, c];
     let head = StartHead { line: EntryLine { form: LineForm::Unit, symbol: CodeSymbol(a.symbol.0) }, personality: None };
     let mut roots = CapVec::new();
-    let mut optimized = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut optimized = ByHash::with_hasher(foldhash::fast::FixedState::default());
     // A retains a recursive edge to inlined B. Both LEAF and SHOUT are cold.
     // D declares SHOUT in its baseline. C's opt-only LEAF edge must fail.
     for (row, target) in [(a, B), (b, A), (c, LEAF), (d, SHOUT), (changed_b, A)] {
@@ -2576,7 +2576,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         }
         let folder = crate::run_bytes::Chosen::Inline(crate::run_bytes::RunBytes::new(alloc));
         let mut lazy = Lazy::new(front(producer), folder, &mut store, builder(), alloc);
-        let mut selected = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut selected = ByHash::with_hasher(foldhash::fast::FixedState::default());
         assert!(crate::own_process::scan_exit_image(
             &mut lazy, &mut needs, &image_opt_storage, &mut roots, &mut selected,
         ).expect("close inline and cold edges"));

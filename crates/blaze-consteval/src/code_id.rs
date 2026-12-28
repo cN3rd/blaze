@@ -316,9 +316,9 @@ pub struct DeferredReads {
 impl DeferredReads {
     pub fn new(alloc: alloc::alloc::Global) -> Self {
         Self {
-            callers: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            deferred: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            opaque: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            callers: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            deferred: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default()),
+            opaque: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default()),
             pending: Vec::new(),
         }
     }

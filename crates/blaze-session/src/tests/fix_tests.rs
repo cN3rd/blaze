@@ -95,7 +95,7 @@ fn the_checkers_fix_in_every_view_and_applied_by_id() {
     const OWNERS: &str = "fn add(a: u32, b: u32) -> u32 { a + c }\n";
     let io = TestWorld::new();
     write(&io, "src/main.rs", OWNERS);
-    let mut suggests = Suggests::new_in();
+    let mut suggests = Suggests::new();
     let cand = |start, unused| Cand { taken: Taken::Local(PatId(start)), name: Range { start, end: start + 1 }, ty: PTy(0), unused, depth: 0 };
     suggests.cands.push(cand(7, false));
     suggests.cands.push(cand(15, true));

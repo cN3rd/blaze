@@ -771,7 +771,7 @@ pub struct TaskTable {
 
 impl TaskTable {
     /// Creates an empty [`TaskTable`] in `alloc`.
-    pub fn new_in() -> Self {
+    pub fn new() -> Self {
         Self::with_plant_in(TaskTablePlant::None)
     }
 
@@ -806,7 +806,7 @@ impl TaskTable {
         }
         sorted.sort_unstable();
         sorted.dedup();
-        let mut table = Self::new_in();
+        let mut table = Self::new();
         table.intern_sorted_names(&sorted)?;
         Ok(table)
     }
@@ -1701,7 +1701,7 @@ impl TaskTable {
         if let Some(last) = chunk_keys.len().checked_sub(1) {
             TaskId::from_parts(last, 0).ok_or(PagesError::Count { page: ROOT_PAGE, count: u32::MAX })?;
         }
-        let mut table = Self::new_in();
+        let mut table = Self::new();
         let chunks = &mut table.chunks;
         let mut total_live = 0usize;
         let mut total_cells = 0usize;
@@ -2094,7 +2094,7 @@ mod tests {
 
     #[test]
     fn bulk_edit_rolls_back_cold_indexes_and_warm_first_cells() {
-        let mut table = TaskTable::new_in();
+        let mut table = TaskTable::new();
         let name = Name::units();
         let cid = CellId { of: name, cell: Cell([1; 16]) };
         {
@@ -2264,7 +2264,7 @@ mod tests {
     /// workspaces in 1 chunk, and round-trips deterministically.
     #[test]
     fn cell_table_multi_chunk_round_trip() {
-        let mut table = TaskTable::new_in();
+        let mut table = TaskTable::new();
         let mut subjects = [0u8; 32];
         subjects[0] = 1;
         let t0 = Name::new(Kind::BodyCheck, ContentId(subjects));
@@ -2340,7 +2340,7 @@ mod tests {
         }
 
         // Incremental reference table.
-        let mut inc = TaskTable::new_in();
+        let mut inc = TaskTable::new();
         for &n in names.iter() {
             let _id = inc.intern(n).require("inc intern");
         }
@@ -2349,7 +2349,7 @@ mod tests {
         }
 
         // Cold bulk table using zero-copy two-pointer cell_ids path.
-        let mut bulk = TaskTable::new_in();
+        let mut bulk = TaskTable::new();
         bulk.intern_sorted_names(&names).require("bulk names");
         bulk.intern_cold_sorted_cell_ids(&cell_refs).require("bulk cell_ids");
 
@@ -2365,7 +2365,7 @@ mod tests {
             let tid = inc.id_of(cid.of).require("tid");
             {  pairs.push((tid, cid.cell)); }
         }
-        let mut bulk_pairs = TaskTable::new_in();
+        let mut bulk_pairs = TaskTable::new();
         bulk_pairs.intern_sorted_names(&names).require("bulk_pairs names");
         bulk_pairs.intern_sorted_cells(&pairs).require("bulk_pairs cells");
         assert_eq!(bulk_pairs.sorted_cell_prefix_len(), pairs.len());
@@ -2472,7 +2472,7 @@ mod tests {
         assert_eq!(dec_k, bulk_k2);
 
         // StaleTaskIdReuse planted bug demotes sorted prefix cleanly and still reproduces reuse.
-        let mut planted = TaskTable::new_in();
+        let mut planted = TaskTable::new();
         planted.intern_sorted_names(names.get(..32).unwrap_or(&[])).require("planted init");
         let retired_id = planted.tombstone(names.get(5).copied().require("n5")).require("retire 5");
         planted.set_plant(TaskTablePlant::StaleTaskIdReuse);
@@ -2576,7 +2576,7 @@ mod tests {
         }
 
         // Incremental reference
-        let mut inc = TaskTable::new_in();
+        let mut inc = TaskTable::new();
         inc.reserve(names.len(), cell_ids.len()).require("reserve task and cell indexes");
         for &n in names.iter() {
             let _id = inc.intern(n).require("inc intern");
@@ -2595,7 +2595,7 @@ mod tests {
         }
 
         // Bulk sorted cold path
-        let mut table = TaskTable::new_in();
+        let mut table = TaskTable::new();
         table.intern_sorted_names(&names).require("bulk names");
         table.intern_cold_sorted_cell_ids(&cell_refs).require("bulk cells");
 

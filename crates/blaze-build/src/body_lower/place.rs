@@ -715,7 +715,7 @@ mod tests {
         let tail = body.tuple(&[borrowed, call, word_read, word_call]);
         let root = body.block(&[word_let], Some(tail));
         let body = body.view(owner, root);
-        let mut infer = InferCtx::new_in();
+        let mut infer = InferCtx::new();
         let checked = match blaze_typeck::check(&body, &world, &mut infer, &Needs::new_in()) {
             Ok(Outcome::Done(checked)) => checked,
             Ok(Outcome::Need(_)) => panic!("fixture needs additional facts"),

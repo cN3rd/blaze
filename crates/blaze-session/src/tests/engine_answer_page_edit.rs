@@ -38,7 +38,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     let alloc = std::alloc::Global;
     let lent = home.open_store_par(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 31 }, std::alloc::Global).expect("store");
     let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
-    let lines = crate::engine_lines::Lines::new_in(alloc).record();
+    let lines = crate::engine_lines::Lines::new().record();
     let leaves = Rows::new();
     let tools = Tools([Tool(ContentId([3; 32])); blaze_drive::key::KINDS]);
     let toolchain = blaze_toolchain::ToolchainId([1; 32]);
@@ -47,7 +47,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     let old_source = ContentId([1; 32]);
     let old_payload = blaze_drive::key::content_key(b"before");
     store.put(old_payload, b"before").expect("old task payload");
-    let mut cold = Kept::new_in();
+    let mut cold = Kept::new();
     cold.answer.serial = first;
     let page_of = blaze_engine::pages::content_page_of;
     let edited_file = (0..ROWS).map(|n| file(ROWS + n)).find(|f| page_of(*f, 2) != page_of(task(0), 2)).expect("file and row on distinct pages");
@@ -105,7 +105,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     assert_eq!(run.planned, plan);
     let after = blaze_drive::key::content_key(b"after");
     store.put(after, b"after").expect("changed task payload");
-    let mut batch = Buffer::new_in();
+    let mut batch = Buffer::new();
     batch.done.push(Done {
         name: plan.name, key: run.key, out: after.0, defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
     });
@@ -266,7 +266,7 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     let alloc = std::alloc::Global;
     let lent = home.open_store_par(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 37 }, std::alloc::Global).expect("store");
     let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
-    let lines = crate::engine_lines::Lines::new_in(alloc).record();
+    let lines = crate::engine_lines::Lines::new().record();
     let leaves = Rows::new();
     let tools = Tools([Tool(ContentId([3; 32])); blaze_drive::key::KINDS]);
     let toolchain = blaze_toolchain::ToolchainId([1; 32]);
@@ -280,7 +280,7 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     let old_payload = blaze_drive::key::content_key(b"small-before");
     store.put(old_payload, b"small-before").expect("old payload");
 
-    let mut cold = Kept::new_in();
+    let mut cold = Kept::new();
     cold.answer.serial = Gen(1);
     cold.answer.by_file.entry(graph_file).or_insert_with(|| Vec::new()).push(graph);
     cold.answer.rows.insert(graph, Row {
@@ -329,7 +329,7 @@ fn small_one_chunk_phases_edit_keeps_current_headers_without_inflating_task_coun
     let run = engine.tasks()[0];
     let after = blaze_drive::key::content_key(b"small-after");
     store.put(after, b"small-after").expect("new payload");
-    let mut batch = Buffer::new_in();
+    let mut batch = Buffer::new();
     batch.done.push(Done {
         name: graph, key: run.key, out: after.0, defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
     });

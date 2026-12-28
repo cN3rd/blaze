@@ -467,11 +467,11 @@ mod with_sandbox {
         let locked = LockedPackages::of(side.lock.lock);
         let folders = git_folders(&modules).map_err(|e| MakeError::Store(e.to_string()))?;
         let runtime = blaze_proc_macro::host::Runtime::new().map_err(|e| MakeError::Runtime(e.to_string()))?;
-        let runtime: &'static blaze_proc_macro::host::Runtime = std::boxed::Box::leak(std::boxed::Box::new_in(runtime, Global));
+        let runtime: &'static blaze_proc_macro::host::Runtime = std::boxed::Box::leak(std::boxed::Box::new(runtime));
         let records = blaze_proc_macro::record::DirStore::on(blaze_proc_macro::record::OnDir {
             dir: modules.join(super::EXPANSIONS),
         });
-        let records: &'static blaze_proc_macro::record::DirStore = std::boxed::Box::leak(std::boxed::Box::new_in(records, Global));
+        let records: &'static blaze_proc_macro::record::DirStore = std::boxed::Box::leak(std::boxed::Box::new(records));
         let mut procs = ProcMacros::new(blaze_proc_macro::hook::ProcMacrosOpts {
             runtime,
             store: records,
@@ -547,7 +547,7 @@ mod with_sandbox {
         }
         sort_crate_names(&mut crate_names);
         let runner = ProcRunner { procs, keys, crate_names, callers };
-        Ok(std::boxed::Box::leak(std::boxed::Box::new_in(runner, Global)))
+        Ok(std::boxed::Box::leak(std::boxed::Box::new(runner)))
     }
 
 }

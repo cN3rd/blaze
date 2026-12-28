@@ -401,7 +401,7 @@ fn bb_bin(b: &mut Bb, op: BinOp, lhs: ExprId, rhs: ExprId) -> ExprId {
 
 fn check_fx(fx: &Fx, view: &BodyView<'_>) -> blaze_typeck::Checked<'static> {
     let alloc = alloc::alloc::Global;
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     match blaze_typeck::check(view, fx, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => {
             assert!(c.diags.is_empty(), "unexpected diagnostics: {:?}", c.diags);

@@ -51,7 +51,7 @@ struct CaptureWalk {
 }
 
 impl CaptureWalk {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self { active: BTreeSet::new(), widths: BTreeMap::new() }
     }
 }
@@ -76,7 +76,7 @@ pub(crate) struct RpitLaid {
 }
 
 impl RpitLaid {
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         RpitLaid { slots: Vec::new(), groups: Vec::new(), caps: Vec::new() }
     }
     pub(crate) fn clear(&mut self) {
@@ -304,7 +304,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             self.npos_cache_set(t, 0);
             return Ok(0);
         }
-        self.region_slots_in(t, &mut CaptureWalk::new_in(), e)
+        self.region_slots_in(t, &mut CaptureWalk::new(), e)
     }
 
     /// [`Lower::region_slots`] inside the bodies `path` (the body expressions whose captures
@@ -354,7 +354,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         seen: &mut BTreeSet<PTy>,
         e: ExprId,
     ) -> Result<(), Refusal> {
-        self.body_slots_in(t, table, seen, &mut CaptureWalk::new_in(), e)
+        self.body_slots_in(t, table, seen, &mut CaptureWalk::new(), e)
     }
 
     /// [`Lower::body_slots`] inside the bodies `path`. The walk recurses through captures
@@ -1177,7 +1177,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             let declared = u32::try_from(a_slots.len()).unwrap_or(u32::MAX);
             ProjectionUnbound::SelfSlotsDiffer { imp, declared }
         };
-        let mut stack: crate::lower::SmallStack<(PTy, PTy), 16> = crate::lower::SmallStack::new_in();
+        let mut stack: crate::lower::SmallStack<(PTy, PTy), 16> = crate::lower::SmallStack::new();
         stack.push((h_ty, a_ty));
         let mut hat = 0usize;
         let mut aat = 0usize;

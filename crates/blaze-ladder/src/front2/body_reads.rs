@@ -207,7 +207,7 @@ pub struct Digests {
 }
 
 impl Digests {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Digests {
+    pub(crate) fn new() -> Digests {
         Digests { by_owner: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), rows: CapVec::new() }
     }
 
@@ -604,7 +604,7 @@ mod tests {
         let alloc = std::alloc::Global;
         let owner = ItemKey(7);
         let (sig, sized, copy) = (Question::FnSig(ItemKey(9)), Question::Lang(LangItem::Sized), Question::Lang(LangItem::Copy));
-        let mut digests = Digests::new_in(std::alloc::Global);
+        let mut digests = Digests::new();
         crate::must_ok(digests.file(owner, &list(&[(sig, 1), (sized, 2)]), alloc), "first filing");
         crate::must_ok(digests.file(owner, &list(&[(sig, 1), (sized, 2)]), alloc), "the same list again is the same digest");
         let mut rows = [(sig, 1), (sized, 3), (copy, 4)];

@@ -519,7 +519,7 @@ impl Globals {
         Self {
             target: ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, target.as_bytes()), tool, heap,
             triple: target.into(), std_cache: None,
-            units: Arc::new_in(BTreeMap::new(), std::alloc::Global),
+            units: Arc::new(BTreeMap::new()),
         }
     }
 
@@ -620,7 +620,7 @@ impl Globals {
     }
 
     fn sysroot_error(&self, why: crate::std_image::StdImageError) -> CliError {
-        CliError::StdImage(std::boxed::Box::new_in(why, std::alloc::Global))
+        CliError::StdImage(std::boxed::Box::new(why))
     }
 
     fn open_std(&mut self, paths: crate::std_image::StdPaths) -> Result<(), CliError> {

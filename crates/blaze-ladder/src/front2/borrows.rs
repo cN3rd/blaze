@@ -103,7 +103,7 @@ pub(crate) struct FieldRegions {
 
 impl FieldRegions {
     pub(crate) fn new(at: Vec<(u32, u32)>, list: Vec<FieldRegion>, alloc: std::alloc::Global) -> AdtFieldRegions {
-        Arc::new_in(FieldRegions { at, list }, alloc)
+        Arc::new(FieldRegions { at, list })
     }
 
     fn field(&self, index: usize) -> Option<&[FieldRegion]> {
@@ -499,7 +499,7 @@ pub struct BorrowVerdict {
 }
 
 impl<'a> BorrowVerdict {
-    fn new_in(_alloc: std::alloc::Global) -> BorrowVerdict {
+    fn new() -> BorrowVerdict {
         BorrowVerdict { findings: Vec::new(), refused: None, within: None }
     }
 
@@ -762,7 +762,8 @@ impl<'a> BorrowFacts {
         }
     }
 
-    fn new_in(alloc: std::alloc::Global) -> BorrowFacts {
+    fn new() -> BorrowFacts {
+        let alloc = std::alloc::Global;
         BorrowFacts {
             adts: Vec::new(),
             variants: Vec::new(),
@@ -785,7 +786,7 @@ impl<'a> BorrowFacts {
             param_copy: Vec::new(),
             alias_copy: Vec::new(),
             callees: Vec::new(),
-            calls: super::call_generics::CallBoundsTable::new_in(alloc),
+            calls: super::call_generics::CallBoundsTable::new(),
             ties: ties::TiesTable::new_in(alloc),
             shapes: Vec::new(),
             shape_refused: Vec::new(),
@@ -802,7 +803,7 @@ impl<'a> BorrowFacts {
             unread: None,
             unmade: Vec::new(),
             reads: Vec::new(),
-            implied: super::adt_outlives::OutlivesBuf::new_in(alloc),
+            implied: super::adt_outlives::OutlivesBuf::new(),
             implied_state: None,
             constant_initializer: false,
             relates_nothing: [None; 4],
@@ -1547,7 +1548,7 @@ struct GatherWork {
 }
 
 impl<'a> GatherWork {
-    fn new_in(_alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self {
             items: Vec::new(),
             opaques: Vec::new(),
@@ -1566,7 +1567,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     alloc: std::alloc::Global,
 ) -> BorrowFacts {
     let ctx = GatherCtx { owner, c, langs, plant };
-    let mut g = BorrowFacts::new_in(alloc);
+    let mut g = BorrowFacts::new();
     g.fn_binders = plant != FactsPlant::FnBindersFree;
     g.relates_nothing = langs.relates_nothing;
     g.fn_traits = langs.fn_traits;
@@ -1589,7 +1590,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
         )
     );
     let param_outlives = gather_owner_param_bounds(r, owner, langs, &mut g, alloc);
-    let mut work = GatherWork::new_in(alloc);
+    let mut work = GatherWork::new();
     gather_callees_and_seeds(r, ctx, &mut g, &mut work, alloc);
     gather_selected_impls_and_traits(r, ctx, &mut g, &mut work, alloc);
     gather_transitive_trait_heads(r, owner, &mut g, &mut work, alloc);
@@ -2057,7 +2058,7 @@ pub(super) struct LocalMethodViews {
 impl LocalMethodViews {
     pub(super) fn new(alloc: std::alloc::Global) -> Self {
         Self {
-            local: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            local: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             active: Vec::new(),
             #[cfg(test)]
             checks: 0,
@@ -2482,7 +2483,7 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
     });
     r.store.observed_sources = previous;
     assert_eq!(r.store.method_views.active.pop(), Some(key));
-    let summary = Arc::new_in(result?, alloc);
+    let summary = Arc::new(result?);
     if local && !host.is_some_and(|h| h.observed.get()) && r.names.obligation_records().map_or(true, |records| records.errors().is_empty()) {
         r.store.method_views.local.insert(key, summary.clone());
     }
@@ -2498,7 +2499,7 @@ fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     // Across crates, lower_member resolves the defining crate from the method head
     // and source_member records the body read for the caller's dependencies.
     let mut queue = Vec::new();
-    let mut slots = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut slots = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
     // Items are already sorted and unique. Even with more than 32 roots,
     // every explicit parameter (including receiver views) must be emitted.
     for &k in items {
@@ -3387,7 +3388,7 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
         g.variance_list.as_slice().get(s..e)
     });
     let suppressed = if has_alias_field {
-        let guard = alias_guard.get_or_insert_with(|| fields::FieldAliasGuard::new_in(alloc));
+        let guard = alias_guard.get_or_insert_with(|| fields::FieldAliasGuard::new());
         guard.check_adt(r, owner, c.types.view(), key, &mut g.suppressed_field_regions)
     } else {
         None
@@ -3481,7 +3482,7 @@ fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
         };
         let Ok(pty_id) = u32::try_from(idx) else { continue };
         if af.needs_drop && !af.drop_impl {
-            let ev = eval.get_or_insert_with(|| fields::InstDropEval::new_in(adt_facts, alloc));
+            let ev = eval.get_or_insert_with(|| fields::InstDropEval::new(adt_facts));
             if let Some(needs) = ev.eval_body_ty(r, langs, owner, c, tc::PTy(pty_id)) {
                 g.inst_drop.push((pty_id, needs));
             }
@@ -3490,7 +3491,7 @@ fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
             && plant != FactsPlant::NoCopyArgs
             && g.copy_args.binary_search_by_key(&k.0, |&(ak, _, _)| ak).is_err()
         {
-            let ev = eval.get_or_insert_with(|| fields::InstDropEval::new_in(adt_facts, alloc));
+            let ev = eval.get_or_insert_with(|| fields::InstDropEval::new(adt_facts));
             if let Some(ans) = ev.eval_body_copy(r, langs, owner, body_tys, tc::PTy(pty_id)) {
                 let entry = match ans {
                     fields::InstCopyOwned::Yes => InstCopyEntry::Yes,
@@ -3602,7 +3603,7 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
         // the head record filed them (the signature column's own count, head_record.rs
         // `RegionReader::opaque_captures`), never the in-process maps ([`ShapeArity`]).
         let arity = ShapeArity { declared: super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names }, regions };
-        let mut shape = blaze_typeck::borrow_air::ShapeBuf::new_in();
+        let mut shape = blaze_typeck::borrow_air::ShapeBuf::new();
         let out = r.store.fn_output(key).unwrap_or(f.output);
         match blaze_typeck::borrow_air::read_shape(r.store.tys.view(), f.inputs.as_slice(), out, &arity, &mut shape) {
             Ok(()) => g.shapes.push((k, shape)),
@@ -4127,7 +4128,7 @@ fn adt_variances_in(table: &super::adt_facts::AdtFactsTable, key: u128, list: &m
 /// assumes no header. Each laid by the one region counter; one not read is the answer's
 /// refusal, by name ([`super::adt_facts::ImpliedRefusal`]).
 fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: tc::ItemKey, alloc: std::alloc::Global) -> super::adt_facts::ImpliedInput {
-    let mut input = super::adt_facts::ImpliedInput::new_in(alloc);
+    let mut input = super::adt_facts::ImpliedInput::new();
     let arity = super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names };
     let reader = r.store.regions.reader(alloc);
     let tys = r.store.tys.view();
@@ -4261,7 +4262,7 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
     let arity = super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names };
     let reader = r.store.regions.reader(alloc);
     let tys = r.store.tys.view();
-    let mut input = AdtFactsInput::new_in(alloc);
+    let mut input = AdtFactsInput::new();
     for &(k, unmade) in rows.iter() {
         if let Some(u) = unmade {
             input.refused(k, AdtFactsRefusal::Unmade(u));
@@ -4461,7 +4462,7 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
             )),
         };
         let done = exec.checked();
-        let mut interiors = AsyncInteriors::new_in(done, scratch);
+        let mut interiors = AsyncInteriors::new(done);
         let langs = BorrowLangs::of(r.index);
         let facts = gather_facts(r, body.owner, done, langs, scratch);
         append_fact_reads(&facts, reads);
@@ -4478,7 +4479,7 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
                 };
                 let mut lowering = facts.read_by(&reader, r.store.tys.view());
                 lowering.bind_calls(&calls);
-                let requirements = Requirements::new_in(scratch);
+                let requirements = Requirements::new();
                 interiors.witness_all(&view, done, &NestedFacts::with_requirements(lowering, &requirements), scratch);
             }
         }
@@ -4693,7 +4694,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         Inspection::Flow(out) => (Some(out), None),
         Inspection::Calls(visit) => (None, Some(visit)),
     };
-    let mut verdict = BorrowVerdict::new_in(alloc);
+    let mut verdict = BorrowVerdict::new();
     if !done.diags.is_empty() {
         verdict.refused = Some(BorrowRefused::Untyped(Untyped::TypeErrors));
         return verdict;
@@ -4802,7 +4803,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     // the body's own flow (and an `async fn`'s root block), asked with those requirements. The
     // verdict is all of them, and a refusal of any is the body's (findings already made are
     // kept; never a pass).
-    let mut requirements = Requirements::new_in(alloc);
+    let mut requirements = Requirements::new();
     // The first stricter relation any of the body's flows used, and which flow
     // (blaze-borrow `Lowered::coarse`; applied after the last flow, below).
     let mut coarse: Option<(Refusal, FlowOf)> = None;
@@ -5139,14 +5140,14 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     // Both the fresh and cached check callbacks supply the projected pair
     // for executable owners. Verification owners have no runtime flow.
     if body.typeck.fn_mode != tc::FnMode::Exec {
-        return (BorrowVerdict::new_in(alloc), Decision::Nothing);
+        return (BorrowVerdict::new(), Decision::Nothing);
     }
     let _cost = super::tables::cost::Cost::enter(r.store.cost, super::tables::cost::Part::Borrows);
     // Only the findings and read certificate outlive this body. The flow, its
     // facts and async witnesses must all die before the next local function.
     {
         let scratch = alloc;
-        let mut interiors = AsyncInteriors::new_in(done, scratch);
+        let mut interiors = AsyncInteriors::new(done);
         let mut rows = Vec::new();
         let checked = { let alloc = scratch; borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant, alloc) };
         let decision = if done.stalled.is_empty() || !done.diags.is_empty() {
@@ -5159,7 +5160,7 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
                 error: tc::CheckError::Malformed(tc::Malformed::ExecProjection { owner: body.owner }),
             }))
         };
-        let mut verdict = BorrowVerdict::new_in(alloc);
+        let mut verdict = BorrowVerdict::new();
         verdict.refused = checked.refused;
         verdict.within = checked.within;
         verdict.findings.extend_from_slice(&checked.findings);

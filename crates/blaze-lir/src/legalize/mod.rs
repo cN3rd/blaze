@@ -328,7 +328,7 @@ impl<'v, 'r, 'a> Out<'v, 'r> {
             map,
             parts: guard_vec(alloc::vec::Vec::new(), alloc),
             lanes: guard_vec(alloc::vec::Vec::new(), alloc),
-            mask_lanes: Map::with_hasher_in(FixedState::default(), alloc),
+            mask_lanes: Map::with_hasher(FixedState::default()),
             pending: guard_vec(alloc::vec::Vec::new(), alloc),
             holes: guard_vec(alloc::vec::Vec::new(), alloc),
             loc: 0,

@@ -101,7 +101,7 @@ fn build_under(panic: Panic) -> Result<Made, BuildError> {
     let progs = [Prog { item: a, b: &b, root, lits: &lits }];
 
     let view = b.view(a, root);
-    let mut infer = InferCtx::new_in(alloc::alloc::Global);
+    let mut infer = InferCtx::new();
     let checked = match blaze_typeck::check(&view, &w.fx, &mut infer, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),

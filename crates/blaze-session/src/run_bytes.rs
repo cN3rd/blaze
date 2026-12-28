@@ -163,7 +163,7 @@ fn baseline_functions<'a>(
 ) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
     let mut declarations = blaze_ladder::body_ids::DeclaredList::new_in(alloc);
     entry.declared(front, &mut declarations).map_err(|why| ParentError::Entry { symbol, why })?;
-    let mut functions = ByHashSet::with_capacity_and_hasher_in(declarations.len(), foldhash::fast::FixedState::default(), alloc);
+    let mut functions = ByHashSet::with_capacity_and_hasher(declarations.len(), foldhash::fast::FixedState::default());
     for i in 0..declarations.len() {
         functions.insert(blaze_ladder::symbols::fn_symbol_of_name(declarations.row(i).1).0);
     }

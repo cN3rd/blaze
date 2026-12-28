@@ -1354,7 +1354,7 @@ fn concat_checks_both_handles_before_reusing_a_list() {
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let reads = Reads::new_in(&world);
     let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None));
     let empty = m.common.empty;

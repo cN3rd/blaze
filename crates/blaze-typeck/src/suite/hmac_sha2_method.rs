@@ -313,7 +313,7 @@ fn hmac_sha2_update_with_digest_and_mac_in_scope_stays_bounded() {
     let root = b.block(&[], Some(call));
 
     let bv = b.view(w.hmac_update_both, root);
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let c = match check(&bv, &w.fx, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -341,7 +341,7 @@ fn hmac_sha2_missing_method_digest_only_reports_e0599_bounded() {
     let root = b.block(&[], Some(call));
 
     let bv = b.view(w.hmac_update_digest_only, root);
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let c = match check(&bv, &w.fx, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
@@ -376,7 +376,7 @@ fn hmac_sha2_unsatisfied_digest_bound_reports_e0277_bounded() {
     let root = b.block(&[], Some(call));
 
     let bv = b.view(w.hmac_need_digest, root);
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let c = match check(&bv, &w.fx, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),

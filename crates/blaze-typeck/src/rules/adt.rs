@@ -1396,7 +1396,7 @@ use crate::tests::success;
     use crate::portable::PNode;
 
     fn run_check(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId) -> crate::Checked<'static> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         match success(crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new_in(), crate::machine::Plant::None)) {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
@@ -1633,7 +1633,7 @@ use crate::tests::success;
                 success(crate::zir::to_typeck(&lowered.view(), owner, &mut body_tys, &mut env))
             };
             let root = tb.root;
-            let mut cx = InferCtx::new_in();
+            let mut cx = InferCtx::new();
             let checked = match success(crate::check_with(
                 &tb.view(body_tys.view()),
                 &fx,

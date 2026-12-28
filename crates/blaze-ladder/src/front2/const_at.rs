@@ -340,9 +340,10 @@ pub(crate) struct ConstTable {
 }
 
 impl<'a> ConstTable {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> ConstTable {
+    pub(crate) fn new() -> ConstTable {
+        let alloc = std::alloc::Global;
         ConstTable {
-            rows: Map::with_hasher_in(FixedState::default(), alloc),
+            rows: Map::with_hasher(FixedState::default()),
             alloc,
         }
     }
@@ -477,7 +478,7 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
         return into.intern_list(&[]).map_err(|_| CopyFail::Full);
     }
     let mut mapped: Map<PTy, PTy, FixedState> =
-        Map::with_capacity_and_hasher_in(args.len(), FixedState::default(), scratch);
+        Map::with_capacity_and_hasher(args.len(), FixedState::default());
     let mut stack: Vec<PTy> = Vec::with_capacity(args.len());
     let mut order: Vec<PTy> = Vec::with_capacity(args.len());
     // blaze-build each_child requires a stored-allocator output.

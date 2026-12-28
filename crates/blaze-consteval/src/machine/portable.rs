@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn malformed_arbitrary_widths_cannot_alias_standard_integers() {
         let alloc = alloc::alloc::Global;
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for bits in [8, 16, 32, 64, 128, 129, 255] {
             let Some(w) = core::num::NonZeroU8::new(bits) else { panic!("zero fixture width") };
@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn malformed_spans_and_forward_const_edges_are_refused_before_interning() {
         let alloc = alloc::alloc::Global;
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let overflow = List { start: u32::MAX, len: 1 };
         let nodes = [
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn mono_keys_ignore_offsets_and_retain_order_and_high_bits() -> Result<()> {
         let alloc = alloc::alloc::Global;
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let nodes = [
             PNode::Uint(UintTy::U128),
@@ -374,7 +374,7 @@ mod tests {
     #[test]
     fn nested_types_distinguish_defaults_and_owner_kinds() -> core::result::Result<(), alloc::string::String> {
         let alloc = alloc::alloc::Global;
-        let mut pool = InternPool::new_in();
+        let mut pool = InternPool::new();
         let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut tys = PortableTys::new_in();
         let setup = |err: blaze_typeck::CheckError| alloc::format!("{err:?}");

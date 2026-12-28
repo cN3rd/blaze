@@ -73,7 +73,7 @@ pub struct Suggests {
 }
 
 impl Suggests {
-    pub fn new_in() -> Suggests {
+    pub fn new() -> Suggests {
         Suggests { holes: Vec::new(), cands: Vec::new(), steps: 0 }
     }
 
@@ -314,7 +314,7 @@ fn fits(types: PTys<'_>, t: PTy, expected: Option<PTy>) -> Result<bool, CheckErr
 
 /// The side table for a finished check: nothing at all when no hole was noted.
 pub(crate) fn collect(f: &Facts<'_>) -> Result<Suggests, CheckError> {
-    let mut out = Suggests::new_in();
+    let mut out = Suggests::new();
     // Only holes whose E0425 survived (a probe rolled back may have noted one).
     if f.holes.is_empty() {
         return Ok(out);

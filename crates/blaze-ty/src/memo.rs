@@ -26,7 +26,7 @@ pub(crate) struct Memo {
 }
 
 impl Memo {
-    pub(crate) fn new_in() -> Memo {
+    pub(crate) fn new() -> Memo {
         Memo { slots: Vec::new(), gen_now: 1, len: 0 }
     }
 

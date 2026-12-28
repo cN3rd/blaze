@@ -136,7 +136,7 @@ pub(crate) mod tagged {
             // alloc: none, address space reserved.
             let slab = SlotMap::new();
             // alloc: once per driver, the room of the tags in flight at once.
-            let by_tag = Map::with_capacity_and_hasher_in(reserve, FixedState::default(), Global);
+            let by_tag = Map::with_capacity_and_hasher(reserve, FixedState::default());
             Tagged { slab, by_tag }
         }
 
@@ -240,7 +240,7 @@ pub(crate) mod tagged {
                 let mut rng = <Rng as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed);
                 let mut tagged = Tagged::new(4);
                 let mut model: Map<Tag, u64, FixedState> =
-                    Map::with_hasher_in(FixedState::default(), Global);
+                    Map::with_hasher(FixedState::default());
                 let mut ids = Vec::new();
                 for step in 0..2000u64 {
                     let tag = Tag(crate::sim::random::below(&mut rng, 16));

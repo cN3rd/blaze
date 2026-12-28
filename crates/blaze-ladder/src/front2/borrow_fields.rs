@@ -1757,7 +1757,8 @@ const LAST_FIELD_SIZED_ADT: &str = "an ADT proved `Sized` by its last field";
 pub(super) static NO_DEFAULT_SCANS: core::cell::Cell<usize> = core::cell::Cell::new(0);
 
 impl<'a, 'f> InstDropEval<'a, 'f> {
-    pub(super) fn new_in(adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable>, alloc: std::alloc::Global) -> InstDropEval<'a, 'f> {
+    pub(super) fn new(adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable>) -> InstDropEval<'a, 'f> {
+        let alloc = std::alloc::Global;
         InstDropEval {
             tys: tc::PortableTys::new_in(),
             memo: Vec::new(),
@@ -5823,7 +5824,8 @@ struct FieldAliases {
 }
 
 impl<'a> FieldAliasGuard {
-    pub(super) fn new_in(alloc: std::alloc::Global) -> FieldAliasGuard {
+    pub(super) fn new() -> FieldAliasGuard {
+        let alloc = std::alloc::Global;
         FieldAliasGuard {
             owner_projs: None,
             blanket_cache: Vec::new(),

@@ -115,7 +115,7 @@ struct ImmovableCache {
 }
 
 impl ImmovableCache {
-    fn new_in() -> Self {
+    fn new() -> Self {
         Self {
             ty_memo: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             adt_no_args_memo: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
@@ -181,7 +181,7 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     /// 2. No `&mut T` of an immovable `T` is passed to `mem::swap` / `mem::replace` / `mem::take`.
     /// 3. No immovable ADT used in this body carries a positive `Copy` impl.
     pub(crate) fn check_immovable(&mut self) -> Result<(), Stop> {
-        let mut cache = ImmovableCache::new_in();
+        let mut cache = ImmovableCache::new();
 
         // Fast gate: check whether ANY type in this body could mention an ADT. Bodies that only
         // touch primitives / references / pointers pay one linear scan and zero `World` queries.
@@ -1007,7 +1007,7 @@ mod tests {
     use crate::{CheckError, Limit, Outcome, check};
 
     fn check_diags(fx: &Fx, bv: &crate::body::BodyView<'_>) -> alloc::vec::Vec<DiagCode> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         match check(bv, fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),
             Ok(Outcome::Need(n)) => panic!("unexpected world miss: {:?}", n.questions),
@@ -1250,13 +1250,13 @@ mod tests {
         let mut b = Bb::new();
         let x = b.param("x");
         let root = b.local(x);
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let result = check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in());
         assert!(matches!(result, Err(CheckError::Limit(Limit::Steps))));
 
         // Also verify directly that a depth-exhausted query fails closed without poisoning
         // `ty_memo` or `adt_no_args_memo` with `false`.
-        let mut cx2 = InferCtx::new_in();
+        let mut cx2 = InferCtx::new();
         let reads = crate::world::Reads::new_in(&fx);
         let mut m = crate::tests::success(crate::machine::Machine::new_in(
             b.view(owner, root),
@@ -1266,7 +1266,7 @@ mod tests {
         ));
         let empty = m.common.empty;
         let outer_ty = crate::tests::success(m.mk(crate::ty::TyView::Adt(outer_key, empty)));
-        let mut cache = super::ImmovableCache::new_in();
+        let mut cache = super::ImmovableCache::new();
         assert_eq!(
             m.is_ty_immovable(outer_ty, &mut cache),
             Err(crate::error::Stop::Error(CheckError::Limit(Limit::Steps))),

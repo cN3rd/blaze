@@ -959,9 +959,8 @@ fn export_program_core<'f>(
     let backing_heads = standing.frozen_heads_for(list)?;
     let backing_poly_code =
         crate::engine_seeds::StandingPolyCodeBacking::from_store(standing.store, std::alloc::Global)?;
-    let shared_front: SharedLazyFrontHandle = std::sync::Arc::new_in(
-        walk_front.with_backing_heads(backing_heads).with_backing_poly_code(backing_poly_code),
-        std::alloc::Global,
+    let shared_front: SharedLazyFrontHandle = std::sync::Arc::new(
+        walk_front.with_backing_heads(backing_heads).with_backing_poly_code(backing_poly_code)
     );
     let export_workers =
         usize::try_from(standing.workers.get().saturating_sub(1)).unwrap_or(0).min(MAX_WORKERS);
@@ -1035,7 +1034,7 @@ fn export_program_core<'f>(
     }
     let sync_typed_export =
         crate::engine_body_record::SyncTypedFrom { records: standing.records(), ids: ids.lookup() };
-    let dep_air_pool = DepBodyIrPool::new_in(std::alloc::Global);
+    let dep_air_pool = DepBodyIrPool::new();
     let row_lir_keys = {
         let alloc = std::alloc::Global;
         std::vec::Vec::new()

@@ -114,7 +114,7 @@ impl Default for Coerced {
         Self {
             shapes: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             tables: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            named: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global),
+            named: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             open: CapVec::new(),
             open_all: false,
         }
@@ -249,7 +249,7 @@ impl Default for Instances {
         Self {
             asked: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             shapes: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            declared: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global),
+            declared: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             key_failures: Vec::new(),
             decided: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             bodies_read: 0,

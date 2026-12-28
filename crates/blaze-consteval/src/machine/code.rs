@@ -450,7 +450,7 @@ impl<A: Allocator + Copy> Codes<A> {
             table: CodeTable {
                 list: alloc::vec::Vec::new(),
                 by: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-                pool: InternPool::new_in(),
+                pool: InternPool::new(),
                 imports: Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
 
                 target: None,

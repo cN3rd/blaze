@@ -2223,7 +2223,7 @@ impl<'a> Log {
     pub fn new() -> Log {
         Log {
             cells: RefCell::new(Set::with_hasher(FixedState::default())),
-            keys: RefCell::new(BindingKeys::new_in()),
+            keys: RefCell::new(BindingKeys::new()),
         }
     }
 

@@ -449,7 +449,7 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
     ) -> Result<bool, Refusal> {
         // Both columns are in preorder. Only a substituted parameter needs
         // its actual width; recounting every child revisits entire subtrees.
-        let mut work = crate::lower::SmallStack::<(PTy, PTy), 8>::new_in();
+        let mut work = crate::lower::SmallStack::<(PTy, PTy), 8>::new();
         work.push((decl_root, act_root));
         let mut dslots = decl_slots;
         let mut pos_off = 0u32;

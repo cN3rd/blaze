@@ -820,7 +820,7 @@ fn may_partial_move_bindings_marks_expr_let_scrutinee() {
     let view = b.view(item, root);
     let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
-    let mut ty = blaze_typeck::InferCtx::new_in(a);
+    let mut ty = blaze_typeck::InferCtx::new();
     let checked = match blaze_typeck::check(&view, &w.fx, &mut ty, &blaze_typeck::Needs::new_in(a), a) {
         Ok(blaze_typeck::Outcome::Done(c)) => c,
         Ok(blaze_typeck::Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),

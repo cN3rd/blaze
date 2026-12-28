@@ -160,9 +160,9 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
     /// handle cannot map, so every row is mapped (and every parked row checked) here.
     pub fn new(mut driven: Driven<D, S>) -> Result<PlainStore<D, S>, StoreError> {
         driven.map_all_for_maintenance()?;
-        let mut reads = Vec::with_capacity_in(driven.core().reads().len(), Global);
+        let mut reads = Vec::with_capacity(driven.core().reads().len());
         reads.extend_from_slice(driven.core().reads());
-        let mut writes = Vec::with_capacity_in(driven.core().writes().len(), Global);
+        let mut writes = Vec::with_capacity(driven.core().writes().len());
         writes.extend_from_slice(driven.core().writes());
         let needles = driven.core().needles().clone();
         let sidecars = driven.core().sidecar_shared_mapped();
@@ -311,7 +311,7 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
         }) else {
             return Err(StoreError::Other { what: "more threads put into one plain store than its lane cap, LANES_MOST" });
         };
-        let mut open = Vec::with_capacity_in(self.writes.len(), Global);
+        let mut open = Vec::with_capacity(self.writes.len());
         open.extend(self.writes.iter().map(|it| Held::new(*it)));
         let lanes = self.lanes.pin();
         let lane = Mutex::new(Lane { open, flushing: None });
@@ -458,10 +458,10 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
                 if !state.holds() {
                     continue;
                 }
-                let mut fresh = Vec::with_capacity_in(self.writes.len(), Global);
+                let mut fresh = Vec::with_capacity(self.writes.len());
                 fresh.extend(self.writes.iter().map(|it| Held::new(*it)));
                 let open = core::mem::replace(&mut state.open, fresh);
-                let flushing = Arc::new_in(open, Global);
+                let flushing = Arc::new(open);
                 state.flushing = Some(Arc::clone(&flushing));
                 taken.push((lane, flushing));
             }

@@ -103,7 +103,7 @@ pub struct TyCx {
 }
 
 impl TyCx {
-    pub fn new_in() -> TyCx {
+    pub fn new() -> TyCx {
         TyCx::with_tys(Tys::new_in())
     }
 
@@ -111,13 +111,13 @@ impl TyCx {
     pub fn with_tys(tys: Tys) -> TyCx {
         TyCx {
             tys,
-            vars: Vars::new_in(),
+            vars: Vars::new(),
             rel: Relations { outlives: Vec::new(), goals: Vec::new(), stack: Vec::new() },
             outlives_cursor: OutputCursor::default(),
             goals_cursor: OutputCursor::default(),
             eng: Engine::new_in(),
-            made: Memo::new_in(),
-            rel_seen: Memo::new_in(),
+            made: Memo::new(),
+            rel_seen: Memo::new(),
             tainted: false,
             bound: false,
         }
@@ -491,7 +491,7 @@ impl TyCx {
 #[cfg(test)]
 #[test]
 fn nested_drains_preserve_the_outputs_of_each_open_snapshot() {
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     let mut taken = alloc::vec::Vec::new();
     let a = cx.next_region_var();
     let b = cx.next_region_var();
@@ -535,7 +535,7 @@ fn nested_drains_preserve_the_outputs_of_each_open_snapshot() {
 #[cfg(test)]
 #[test]
 fn numeric_variables_have_root_universes_even_inside_forall() {
-    let mut cx = TyCx::new_in();
+    let mut cx = TyCx::new();
     cx.vars.create_next_universe();
     let before = cx.snapshot();
     let i = cx.next_int_var();

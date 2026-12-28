@@ -1320,7 +1320,7 @@ mod tests {
         fx.finish();
 
         let run = |b: &crate::fixture::Bb, owner: ItemKey, root: ExprId| -> Result<Checked<'static>, CheckError> {
-            let mut tc = crate::infer::InferCtx::new_in();
+            let mut tc = crate::infer::InferCtx::new();
             match crate::check_with(
                 &b.view(owner, root),
                 &fx,

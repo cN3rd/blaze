@@ -26,7 +26,7 @@ pub(super) struct BodyBuffers {
 }
 
 impl BodyBuffers {
-    pub(super) fn new_in() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             obs: Vec::new(),
             preds: Vec::new(),
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn stretch_keeps_empty_columns_across_rounds() -> Result<(), CheckError> {
-        let mut facts = crate::infer::FactCache::new_in();
+        let mut facts = crate::infer::FactCache::new();
         let mut previous = None;
         for owner in [1, 2, 3] {
             facts.begin_body_reuse(crate::ItemKey(owner));

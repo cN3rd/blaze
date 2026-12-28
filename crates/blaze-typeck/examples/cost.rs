@@ -138,7 +138,7 @@ fn body(i: usize, reps: usize, owner: ItemKey) -> (Bb, ExprId, ItemKey) {
 
 fn check_one<'a>(f: &File, i: usize) -> (Checked<'a>, u64) {
     let (b, root, owner) = &f.bodies[i];
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     match check(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => (c, cx.need_rounds),
         Ok(Outcome::Need(n)) => panic!("body{i}: the world missed {:?}", n.questions),
@@ -233,7 +233,7 @@ fn main() -> Result<(), blaze_typeck::CheckError> {
     let mut logs = Vec::with_capacity(BODIES);
     for i in 0..BODIES {
         let (b, root, owner) = &f.bodies[i];
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let (o, log) = check_logged(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new_in(), &clock)
             .unwrap_or_else(|e| panic!("body{i}: {e:?}"));
         assert!(matches!(o, Outcome::Done(_)), "body{i}: the logged run stopped");

@@ -1143,13 +1143,12 @@ impl SharedPackOutlines {
                 continue;
             }
             let candidate = pending.take().unwrap_or_else(|| {
-                std::boxed::Box::new_in(
+                std::boxed::Box::new(
                     PackOutlineNode {
                         key,
                         slot: SingleflightSlot::new(),
                         children: core::array::from_fn(|_| std::sync::OnceLock::new()),
-                    },
-                    std::alloc::Global,
+                    }
                 )
             });
             match slot.set(candidate) {
@@ -1379,7 +1378,7 @@ impl HeadsSnaps {
             cur = &node.next;
         }
         let node = cur.get_or_init(|| {
-            std::boxed::Box::new_in(HeadsSnapNode { snap, next: core::cell::OnceCell::new() }, alloc)
+            std::boxed::Box::new(HeadsSnapNode { snap, next: core::cell::OnceCell::new() })
         });
         node.snap.as_ref()
     }
@@ -1443,7 +1442,7 @@ impl<'r> ScopeRecords<'r> {
     pub(crate) fn for_run(snapshot: &'r StoreSnapshot, crates: usize, heap: std::alloc::Global) -> Self {
         let mut outlines = SharedPackOutlines::new(heap);
         outlines.journal = Some(parking_lot::RwLock::new(PackJournal::new(heap)));
-        Self::with_pack_outlines(snapshot, crates, std::sync::Arc::new_in(outlines, std::alloc::Global), None, heap)
+        Self::with_pack_outlines(snapshot, crates, std::sync::Arc::new(outlines), None, heap)
     }
 
     /// Sort only new records, never the slot table. Validate the entire batch
@@ -1594,7 +1593,7 @@ impl<'r> ScopeRecords<'r> {
 
     /// No crate opened yet, for a crate list of `crates` crates, over the committed `snapshot`.
     pub(crate) fn new(snapshot: &'r StoreSnapshot, crates: usize, heap: std::alloc::Global) -> ScopeRecords<'r> {
-        let pack_outlines = std::sync::Arc::new_in(SharedPackOutlines::new(heap), std::alloc::Global);
+        let pack_outlines = std::sync::Arc::new(SharedPackOutlines::new(heap));
         Self::with_pack_outlines(snapshot, crates, pack_outlines, None, heap)
     }
 
@@ -2126,13 +2125,12 @@ impl SharedExpansionCache {
                 }
                 return Ok(None);
             }
-            let candidate = std::boxed::Box::new_in(
+            let candidate = std::boxed::Box::new(
                 ExpansionCacheNode {
                     key,
                     slot: SingleflightSlot::new(),
                     next: std::sync::OnceLock::new(),
-                },
-                std::alloc::Global,
+                }
             );
             match slot.set(candidate) {
                 Ok(()) => return slot.get().map(|node| Some(&**node)).ok_or(ExpansionRecordsError::Short {
@@ -4098,7 +4096,7 @@ use super::{
         let expected_items = reference.items().len();
         let expected_raw = reference.to_file_items(text, digest).expect("reference to_file_items");
 
-        let shared_outlines = std::sync::Arc::new_in(SharedPackOutlines::new(heap), shared_alloc);
+        let shared_outlines = std::sync::Arc::new(SharedPackOutlines::new(heap));
         let outline_calls = AtomicUsize::new(0);
         let arrived = AtomicUsize::new(0);
         const THREADS: usize = 8;
@@ -4214,7 +4212,7 @@ use super::{
         let text = "pub fn recover_me(v: u32) -> u32 { v.wrapping_mul(3) }\n";
         let ed = Edition::E2021;
         let expected_surface = blaze_zir::file_items::outline(text, ed).surface();
-        let shared_outlines = std::sync::Arc::new_in(SharedPackOutlines::new(heap), shared_alloc);
+        let shared_outlines = std::sync::Arc::new(SharedPackOutlines::new(heap));
 
         // First caller panics inside the singleflight claim.
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -4276,7 +4274,7 @@ use super::{
         let payloads = payloads(&names);
         let full_snap = kept(&names, true);
         let empty_snap = kept(&names, false);
-        let cache = std::sync::Arc::new_in(SharedExpansionCache::new(heap), std::alloc::Global);
+        let cache = std::sync::Arc::new(SharedExpansionCache::new(heap));
 
         let scope_storage = &ScopeStorage::default();
         let read: std::vec::Vec<_> = keys

@@ -380,7 +380,7 @@ impl From<UnionError> for InstanceError {
 
     #[test]
     fn instantiate_generic_error_member_before_assigning_tags() -> Result<(), InstanceError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let mut types = crate::PortableTys::new_in();
         let parameter = types.intern(crate::PNode::Param(0))?;
         let other = types.intern(crate::PNode::Char)?;
@@ -410,7 +410,7 @@ impl From<UnionError> for InstanceError {
 
     #[test]
     fn value_match_residual_agrees_with_direct_member_removal() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
         let (a, b, c) = (Ty::BOOL, Ty::CHAR, Ty::uint(UintTy::U8));
         let abc = UnionTy::from_members(&mut cx, &[a, b, c])?;
         let NarrowResult::Union(bc) = abc.narrow_without_member(&mut cx, a)? else {
@@ -434,7 +434,7 @@ impl From<UnionError> for InstanceError {
 
     #[test]
     fn chained_try_operator_widens_three_distinct_errors_and_sub_unions() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let d1 = cx.tys.def(item_key(1));
         let d2 = cx.tys.def(item_key(2));
@@ -496,7 +496,7 @@ impl From<UnionError> for InstanceError {
 
     #[test]
     fn try_operator_rejects_non_subset_and_reference_widening() -> Result<(), UnionError> {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let d10 = cx.tys.def(item_key(10));
         let d11 = cx.tys.def(item_key(11));
@@ -544,7 +544,7 @@ impl From<UnionError> for InstanceError {
 
     #[test]
     fn flow_sensitive_match_narrowing_collapses_to_single_concrete_error_type() {
-        let mut cx = TyCx::new_in();
+        let mut cx = TyCx::new();
 
         let d20 = cx.tys.def(item_key(20));
         let d21 = cx.tys.def(item_key(21));

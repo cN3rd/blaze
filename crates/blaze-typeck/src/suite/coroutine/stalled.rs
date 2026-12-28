@@ -41,7 +41,7 @@ fn case(inner: fn(&mut Bb) -> ExprId) -> Case {
     let call = b.call(e0, &[block]);
     let s = b.semi(call);
     let root = b.block(&[s], None);
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let needs = Needs::new_in();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &needs) {
         Ok(crate::Outcome::Done(c)) => c,
@@ -215,7 +215,7 @@ fn check_keeps_the_gap() {
     let call = b.call(e0, &[block]);
     let s = b.semi(call);
     let root = b.block(&[s], None);
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let got = crate::check(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in());
     assert!(
         matches!(got, Err(crate::error::CheckError::FutureWitness { reason, at }) if reason == crate::INTERIOR_GAP && at.start < at.end),
@@ -272,7 +272,7 @@ fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -363,7 +363,7 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -435,7 +435,7 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     let s2 = b2.semi(call2);
     let root2 = b2.block(&[s2], None);
 
-    let mut cx2 = InferCtx::new_in();
+    let mut cx2 = InferCtx::new();
     let c2 = match check_deferring(&b2.view(it2.c_sync, root2), &fx2, &mut cx2, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -509,7 +509,7 @@ fn ordinary_two_arg_trait_with_dyn_send_does_not_run_unsize_storage() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -597,7 +597,7 @@ fn non_send_future_returning_foreign_superset_emits_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -667,7 +667,7 @@ fn fn_ptr_signature_foreign_superset_witness_returns_gap() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -757,7 +757,7 @@ fn rigid_composite_self_projection_mismatch_emits_e0271() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -816,7 +816,7 @@ fn unrelated_projection_term_foreign_superset_emits_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -902,7 +902,7 @@ fn non_auto_trait_constraining_future_output_foreign_superset_returns_gap() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -1005,7 +1005,7 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -1101,7 +1101,7 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -1213,7 +1213,7 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
     let s1 = b1.semi(call1);
     let root1 = b1.block(&[s1], None);
 
-    let mut cx1 = InferCtx::new_in();
+    let mut cx1 = InferCtx::new();
     let c1 = match check_deferring(&b1.view(it.c_sync, root1), &fx, &mut cx1, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
@@ -1231,7 +1231,7 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
     let s2 = b2.semi(call2);
     let root2 = b2.block(&[s2], None);
 
-    let mut cx2 = InferCtx::new_in();
+    let mut cx2 = InferCtx::new();
     let c2 = match check_deferring(&b2.view(it.c_sync, root2), &fx, &mut cx2, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),

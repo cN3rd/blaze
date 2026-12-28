@@ -80,7 +80,7 @@ struct ClosureObsCache {
 }
 
 impl ClosureObsCache {
-    fn new_in() -> Self {
+    fn new() -> Self {
         ClosureObsCache {
             valid: false,
             scanned: 0,
@@ -240,7 +240,7 @@ pub(crate) struct BodyRows {
 }
 
 impl BodyRows {
-    fn new_in() -> BodyRows {
+    fn new() -> BodyRows {
         BodyRows {
             closures: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             foreign: Vec::new(),
@@ -810,7 +810,7 @@ impl<'a> InferCtxIn<'a> {
     /// item bounds usable (the Reference, "Impl trait", "Abstract return types"); an auto
     /// trait still sees its hidden type (blaze-solve structural.rs).
     pub fn analysis_in() -> InferCtx<'a> {
-        InferCtxIn::in_mode(FactCache::new_in(), TypingMode::Analysis)
+        InferCtxIn::in_mode(FactCache::new(), TypingMode::Analysis)
     }
 
     /// A context that answers a question AFTER type checking, at an instance's ground
@@ -821,14 +821,12 @@ impl<'a> InferCtxIn<'a> {
     /// `<F as FnOnce<()>>::Output == U` with `F` a fn returning `impl Trait` and `U` that
     /// opaque's hidden type holds only so (suite/opaque_hidden_closure.rs).
     pub fn post_analysis_in() -> InferCtx<'a> {
-        InferCtxIn::in_mode(FactCache::new_in(), TypingMode::PostAnalysis)
+        InferCtxIn::in_mode(FactCache::new(), TypingMode::PostAnalysis)
     }
 
-    /// [`InferCtx::analysis_in`] under its old name, for the callers outside this crate's
-    /// writer's files until the one rewrite of every site (`InferCtx::new_in($A)` to
-    /// `InferCtx::analysis_in($A)`) removes it: a new caller names its mode.
-    pub fn new_in() -> InferCtx<'a> {
-        InferCtxIn::in_mode(FactCache::new_in(), TypingMode::Analysis)
+    /// Create a context in analysis mode.
+    pub fn new() -> InferCtx<'a> {
+        InferCtxIn::in_mode(FactCache::new(), TypingMode::Analysis)
     }
 }
 
@@ -866,12 +864,12 @@ impl<'a> InferCtxIn<'a> {
     }
 
     fn in_mode(mut facts: FactCache, mode: TypingMode) -> InferCtxIn<'a> {
-        let buffers = facts.idle_buffers.take().unwrap_or_else(|| scratch::BodyBuffers::new_in());
+        let buffers = facts.idle_buffers.take().unwrap_or_else(|| scratch::BodyBuffers::new());
         InferCtxIn {
             mode,
             norm_memo: Map::with_hasher(FixedState::default()),
-            terms: Terms::new_in(),
-            obligations: crate::obligation_cache::ObligationCache::new_in(),
+            terms: Terms::new(),
+            obligations: crate::obligation_cache::ObligationCache::new(),
             shared_obligations: None,
             facts,
             solver: Solver::new(),
@@ -884,9 +882,9 @@ impl<'a> InferCtxIn<'a> {
             first_active_ob: 0,
             obs_2arg_by_trait: Map::with_hasher(FixedState::default()),
             obs_rollback_epoch: 0,
-            closure_obs: ClosureObsCache::new_in(),
+            closure_obs: ClosureObsCache::new(),
             error_at: 0,
-            rows: BodyRows::new_in(),
+            rows: BodyRows::new(),
             solver_reads: Vec::new(),
             fulfill: Some(Fulfill::new()),
             fulfill_env: None,
@@ -3495,7 +3493,7 @@ mod tests {
         use crate::ids::ExprId;
         use blaze_ty::union_ty::UnionError;
 
-        let mut infer = InferCtx::new_in();
+        let mut infer = InferCtx::new();
         let ok = infer.mk(TyView::Bool)?;
         let t = infer.mk(TyView::Param(0))?;
         let u = infer.mk(TyView::Param(1))?;
@@ -3524,7 +3522,7 @@ mod tests {
 
     #[test]
     fn view_lists_retain_object_bounds_and_function_headers() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let param = cx.terms.cx.tys.re_early_param(0);
         let bound = cx.terms.cx.tys.re_bound(0, 0);
         let placeholder = cx.terms.cx.tys.re_placeholder(blaze_ty::Universe(1), 0);
@@ -3573,7 +3571,7 @@ mod tests {
 
     #[test]
     fn overflow_stays_active_across_probe_rollback() -> Result<(), Stop> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let ty = cx.mk(TyView::Bool)?;
         let ob = Obligation { goal: Goal::WellFormed(ty), cause: crate::ty::Cause::Body };
         cx.register(ob)?;
@@ -3617,7 +3615,7 @@ mod tests {
 
     #[test]
     fn list_scratch_preserves_const_arguments_after_a_sort_error() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let constant = cx.mk(TyView::ConstParam(1))?;
         let bad = Ty(cx.mk_list(&[])?.0);
         let mut args = [constant; 9];
@@ -3636,7 +3634,7 @@ mod tests {
 
     #[test]
     fn list_queries_follow_bindings_and_keep_const_arguments() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let var = cx.fresh(VarKind::Ty)?;
         let args = cx.mk_list(&[var])?;
         assert!(cx.list_has_infer(args));
@@ -3658,7 +3656,7 @@ mod tests {
 
     #[test]
     fn hints_cannot_export_probe_region_handles() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let mark = cx.var_mark();
         let probe = cx.snapshot();
         let region = cx.terms.cx.next_region_var();
@@ -3680,7 +3678,7 @@ mod tests {
 
     #[test]
     fn region_inference_alone_does_not_require_list_resolution() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let region = cx.terms.cx.next_region_var();
         let reference = cx.terms.cx.tys.reference(region, blaze_ty::Ty::BOOL, blaze_ty::Mutability::Not);
         assert!(cx.terms.cx.tys.props().has_infer(reference));
@@ -3694,7 +3692,7 @@ mod tests {
 
     #[test]
     fn property_query_records_a_list_passed_as_a_type() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let bad = Ty(cx.mk_list(&[])?.0);
         assert_eq!(cx.prop_state(bad, blaze_ty::Prop::IS_COPY), blaze_ty::PropState::Unknown);
         assert_eq!(cx.take_malformed(), Some(crate::error::Malformed::Unreadable {
@@ -3705,7 +3703,7 @@ mod tests {
 
     #[test]
     fn list_flag_rejection_still_records_a_bad_handle() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let bad = TyList(cx.mk(TyView::Bool)?.0);
         let error = crate::error::Malformed::Unreadable { node: bad.0, what: crate::error::Unreadable::NotAList };
         assert!(!cx.list_has_infer(bad));
@@ -3732,7 +3730,7 @@ mod tests {
         world.imp("project", 0, input, Some((project, &[])), &[("Out", output)], std::vec![middle_bound]);
         world.finish();
 
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let mut reads = Reads::new_in(&world);
         let ty = cx.mk(TyView::Uint(UintTy::U8))?;
         let args = cx.mk_list(&[ty])?;

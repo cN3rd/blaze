@@ -383,7 +383,7 @@ fn adt_outlives_apply_skips_only_zero_param_adts() {
         }
     }
 
-    let mut out = OutlivesBuf::new_in(std::alloc::Global);
+    let mut out = OutlivesBuf::new();
 
     // 0-parameter ADT (`own == 0 && kids == 0`): short-circuits without querying `Required`.
     let zero_param = [LaidNode {

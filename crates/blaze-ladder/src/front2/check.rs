@@ -336,7 +336,7 @@ pub(super) fn visit_labels(
 /// holds the box's two words ([`check_rounds_as`]).
 #[inline(never)]
 fn infer_boxed_fresh<'r>(alloc: std::alloc::Global) -> std::boxed::Box<tc::InferCtxIn<'r>> {
-    std::boxed::Box::new_in(InferCtx::analysis_in(), alloc)
+    std::boxed::Box::new(InferCtx::analysis_in())
 }
 
 /// One round's inference context reusing a stretch [`tc::infer::FactCache<'static>`] while keeping
@@ -346,7 +346,7 @@ fn infer_boxed_reused<'r>(
     alloc: std::alloc::Global,
     facts: tc::infer::FactCache,
 ) -> std::boxed::Box<tc::InferCtxIn<'r>> {
-    std::boxed::Box::new_in(tc::InferCtxIn::analysis_with_facts_in(facts), alloc)
+    std::boxed::Box::new(tc::InferCtxIn::analysis_with_facts_in(facts))
 }
 
 
@@ -1586,7 +1586,7 @@ fn adt_args_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<
 fn names_no_param(tys: tc::PTys<'_>, t: tc::PTy, alloc: std::alloc::Global) -> bool {
     // The spelling budget counts occurrences. Charge a shared subtree its full
     // size on every use, but expand it only once. Zero marks an active node.
-    let mut sizes = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut sizes = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
     let mut todo = Vec::new();
     let mut kids = Vec::new();
     let mut steps = 0usize;
@@ -3106,7 +3106,7 @@ fn any_type_node(
     let mut work = TypeWork {
         top: last.0,
         seen: 0,
-        distant: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+        distant: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default()),
         pending: arrayvec::ArrayVec::new(),
         spill: Vec::new(),
     };

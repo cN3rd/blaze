@@ -75,7 +75,7 @@ fn test_is_a_false_cfg_out_of_test_mode_and_the_prelude_macro_in_it() {
     let off = Cfg::from_atoms(&[]);
     let on = Cfg::from_atoms(&[("test", None)]);
     for (cfg, kept) in [(&off, false), (&on, true)] {
-        let mut attrs = Attrs::new_in();
+        let mut attrs = Attrs::new();
         let mut stack = Vec::new();
         cfg.attr(&mut attrs, "test", &mut stack);
         assert_eq!(attrs.cfg_ok, kept, "`#[test]` keeps its item only in test mode");

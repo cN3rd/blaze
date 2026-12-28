@@ -199,7 +199,7 @@ pub(crate) struct TyProperties {
 }
 
 impl TyProperties {
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         let mut props = Self {
             planes: Planes { bits: core::array::from_fn(|_| BitPlane::new()) },
             summaries: Vec::new(),

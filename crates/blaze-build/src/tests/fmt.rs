@@ -604,7 +604,7 @@ fn build_fmt(
 ) -> Result<Built<Global>, String> {
     let mut view = body.view(MAIN, root);
     view.fmt_uses = uses;
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let checked = match blaze_typeck::check(&view, world, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => return Err(format!("the check needed {:?}", n.questions)),

@@ -3426,7 +3426,7 @@ use hashbrown::HashSet as Set;
     const TINY_TIERS: Tiers = Tiers::capped(TINY_FLOOR, TINY_CAP, TierPlant::None);
 
     fn local_ids(rows: &[super::format::Segment]) -> Set<u64, BuildKeyHasher> {
-        let mut ids = Set::with_capacity_and_hasher_in(rows.len(), BuildKeyHasher::default(), Global);
+        let mut ids = Set::with_capacity_and_hasher(rows.len(), BuildKeyHasher::default());
         ids.extend(rows.iter().filter(|row| row.local).map(|row| row.id));
         ids
     }
@@ -3689,7 +3689,7 @@ use hashbrown::HashSet as Set;
                             .filter(|&(seg0_id, _)| !after.contains(&seg0_id))
                         {
                             touched_candidate = true;
-                            let mut before = Set::with_capacity_and_hasher_in(before_segs.len(), BuildKeyHasher::default(), Global);
+                            let mut before = Set::with_capacity_and_hasher(before_segs.len(), BuildKeyHasher::default());
                             before.extend(before_segs.iter().filter_map(|&(id, _, local)| local.then_some(id)));
                             let max_new_touched = after_rows
                                 .iter()

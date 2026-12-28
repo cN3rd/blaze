@@ -232,7 +232,7 @@ fn reifying_a_tracked_fn_references_its_reify_shim() {
         let root = b.block(&[Stmt::Let { pat: f, ty: Some(fn_ty), init: Some(c_expr), else_: None }], Some(call));
 
         let view = b.view(MAIN, root);
-        let mut ty = InferCtx::new_in();
+        let mut ty = InferCtx::new();
         let checked = match blaze_typeck::check(&view, &w, &mut ty, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("check needed {:?}", n.questions),
@@ -459,7 +459,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
         }
         let root = gb.block(&[], None);
         let view = gb.view(DROP_IN_PLACE, root);
-        let mut ty = InferCtx::new_in();
+        let mut ty = InferCtx::new();
         let checked = match blaze_typeck::check(&view, &w, &mut ty, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("check needed {:?}", n.questions),
@@ -538,7 +538,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     }
     let groot = gb.block(&[], None);
     let gview = gb.view(DROP_IN_PLACE, groot);
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let gchecked = match blaze_typeck::check(&gview, &w, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("check needed {:?}", n.questions),
@@ -570,7 +570,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     }
     let mroot = mb.block(&[], None);
     let mview = mb.view(MAIN, mroot);
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     let mchecked = match blaze_typeck::check(&mview, &w, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("check needed {:?}", n.questions),

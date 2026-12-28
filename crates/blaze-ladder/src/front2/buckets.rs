@@ -1752,8 +1752,8 @@ impl BodyReplay {
             all_roots_recorded: false,
             unread_recorded: false,
             roots_mask: 0,
-            roots_extra: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            any_traits_recorded: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            roots_extra: HashSet::with_hasher(foldhash::fast::FixedState::default()),
+            any_traits_recorded: HashSet::with_hasher(foldhash::fast::FixedState::default()),
         }
     }
 
@@ -1887,7 +1887,7 @@ impl Buckets {
             sights: OnceCell::new(),
             whole_program_sight: false,
             inherent: Rows::new(),
-            witnesses: ScopedWitnessTable::new_in(body_alloc),
+            witnesses: ScopedWitnessTable::new(),
             scoped_answers: RefCell::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0))),
             index: RefCell::new(index),
         }
@@ -2207,7 +2207,7 @@ impl BucketIndex {
             homes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             bare: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             crate_state: CapVec::new(),
-            by_text: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            by_text: HashSet::with_hasher(foldhash::fast::FixedState::default()),
             blanket: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             bounded: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             lazy_filed: CapVec::new(),

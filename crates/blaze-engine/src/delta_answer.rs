@@ -2346,7 +2346,7 @@ mod tests {
     }
 
     fn build_base_answer(row_count: u32) -> Answer<'static> {
-        let mut answer = Answer::new_in();
+        let mut answer = Answer::new();
         answer.serial = Gen(10);
         let phase = Phase::new(Stage::Bodies, 0);
         for i in 0..row_count {

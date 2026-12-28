@@ -2335,7 +2335,7 @@ pub(crate) struct RootsCache<T = Roots> {
 
 impl<'a, T> RootsCache<T> {
     pub(crate) fn new(alloc: std::alloc::Global) -> Self {
-        Self { rows: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
+        Self { rows: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
     pub(crate) fn contains(&self, row: u32) -> bool {

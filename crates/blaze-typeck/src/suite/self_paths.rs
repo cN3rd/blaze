@@ -375,7 +375,7 @@ impl StructBody {
 
 /// [`check_body`] over a view the caller completed.
 fn check_view(fx: &Fx, v: &crate::body::BodyView<'_>) -> crate::columns::Checked<'static> {
-    let mut cx = crate::infer::InferCtx::new_in();
+    let mut cx = crate::infer::InferCtx::new();
     let hints = crate::world::Needs::new_in();
     match crate::check_with(v, fx, &mut cx, &hints, Plant::None) {
         Ok(crate::Outcome::Done(c)) => c,

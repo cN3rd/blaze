@@ -2387,7 +2387,7 @@ impl<'r> CheckedRecord<'r> {
             why: Vec::new(),
             reads: ReadList { rows: crate::columns::ReadRows::new() },
             needs: Needs { questions: needs_questions, missing: needs_missing, first: first.first().copied() },
-            suggests: Suggests::new_in(),
+            suggests: Suggests::new(),
             hidden,
             promoted,
             stalled: Vec::new(),

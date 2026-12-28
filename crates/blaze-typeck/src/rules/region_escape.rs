@@ -190,9 +190,9 @@ pub(crate) struct RegionEnv {
 
 impl RegionEnv {
     /// Creates an empty [`RegionEnv`] in `alloc`.
-    pub(crate) fn new_in() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
-            analysis: RegionAnalysis::new_in(),
+            analysis: RegionAnalysis::new(),
             active_stack: Vec::new(),
             bindings: Vec::new(),
         }
@@ -402,7 +402,7 @@ mod tests {
 
     #[test]
     fn nested_regions_emit_stack_promotion_for_small_inner_and_bump_frame_for_large_outer() {
-        let mut env = RegionEnv::new_in();
+        let mut env = RegionEnv::new();
 
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn inner_region_returning_outer_region_value_is_allowed() {
-        let mut env = RegionEnv::new_in();
+        let mut env = RegionEnv::new();
 
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);
@@ -530,7 +530,7 @@ mod tests {
 
     #[test]
     fn returning_inner_region_slice_is_rejected() {
-        let mut env = RegionEnv::new_in();
+        let mut env = RegionEnv::new();
 
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);
@@ -570,7 +570,7 @@ mod tests {
 
     #[test]
     fn storing_inner_region_vec_into_outer_mut_slot_is_rejected() {
-        let mut env = RegionEnv::new_in();
+        let mut env = RegionEnv::new();
 
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);

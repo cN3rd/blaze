@@ -232,7 +232,7 @@ pub struct FirstCalls {
 }
 
 impl<'a> FirstCalls {
-    pub fn new_in() -> FirstCalls {
+    pub fn new() -> FirstCalls {
         FirstCalls { startup: Startup::new(), seen: std::collections::BTreeMap::new(), closed: false }
     }
 

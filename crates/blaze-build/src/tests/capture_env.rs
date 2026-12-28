@@ -37,7 +37,7 @@ fn empty_record(a: alloc::alloc::Global) -> Checked<'static> {
         why: std::vec::Vec::new(),
         reads: blaze_typeck::ReadList { rows: Default::default() },
         needs: blaze_typeck::Needs::new_in(),
-        suggests: blaze_typeck::suggest::Suggests::new_in(),
+        suggests: blaze_typeck::suggest::Suggests::new(),
         hidden: std::vec::Vec::new(),
         promoted: std::vec::Vec::new(),
         stalled: std::vec::Vec::new(),

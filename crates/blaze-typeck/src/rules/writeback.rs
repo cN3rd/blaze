@@ -1488,7 +1488,7 @@ mod tests {
         let inner = body.call(path, &[]);
         let outer = body.call(path, &[inner]);
         let world = Fx::new();
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let reads = Reads::new_in(&world);
         let mut m = success(Machine::new_in(body.view(ItemKey(42), outer), reads, &mut cx, Plant::None));
         let empty = m.common.empty;
@@ -1525,7 +1525,7 @@ mod tests {
         let root = body.tuple(&[boolean]);
         let world = Fx::new();
         let owner = ItemKey(42);
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let reads = Reads::new_in(&world);
         let mut machine = success(Machine::new_in(body.view(owner, root), reads, &mut cx, Plant::None));
         let child = machine.common.bool_;
@@ -1595,7 +1595,7 @@ mod tests {
         }
         let root = b.block(&stmts, None);
 
-        let mut cx = InferCtx::new_in();
+        let mut cx = InferCtx::new();
         let needs = crate::world::Needs::new_in();
         let c = match success(crate::check_with(&b.view(main, root), &fx, &mut cx, &needs, Plant::None)) {
             crate::Outcome::Done(c) => c,

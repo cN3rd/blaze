@@ -453,7 +453,7 @@ pub struct ReaderEdits {
 }
 
 impl ReaderEdits {
-    pub fn new_in() -> ReaderEdits {
+    pub fn new() -> ReaderEdits {
         Self::from_sorted_flat(CapVec::new())
     }
 
@@ -615,7 +615,7 @@ impl ReaderEdits {
                 // A fully cancelled delta can outlive the request in a folded
                 // answer. Drop its dictionaries and page directory as well.
                 if self.kept == 0 {
-                    *self.edits = ReaderEdits::new_in();
+                    *self.edits = ReaderEdits::new();
                     return;
                 }
                 match &mut self.edits.repr {
@@ -1229,7 +1229,7 @@ impl Paired {
     fn finish(self) -> Result<ReaderEdits, ReaderIndexOverflow> {
         let parts = self.finish_parts()?;
         if parts.edges.len() == 0 {
-            return Ok(ReaderEdits::new_in());
+            return Ok(ReaderEdits::new());
         }
         Ok(ReaderEdits { repr: EditsRepr::Compact(parts) })
     }
@@ -2168,8 +2168,8 @@ mod compact_reader_edits_tests {
         );
 
         // Feed both into `Readers` CSR and verify byte-for-byte identical CSR structure.
-        let mut csr_compact = crate::engine::Readers::new_in();
-        let mut csr_flat = crate::engine::Readers::new_in();
+        let mut csr_compact = crate::engine::Readers::new();
+        let mut csr_flat = crate::engine::Readers::new();
         csr_compact.apply_edits(&compact);
         csr_flat.apply_edits(&flat);
         assert_eq!(csr_compact, csr_flat, "CSR built from Paired::try_finish must match reference");

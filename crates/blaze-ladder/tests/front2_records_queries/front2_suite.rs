@@ -308,8 +308,8 @@ fn lib_and_test_units_share_what_reads_no_test() {
     let tc = toolchain();
     let lib = with_unit(&tc, LIB, false, check_items);
     let g = std::alloc::Global;
-    let mut records: SharedRecords<Verdict> = SharedRecords::new_in(g);
-    let mut planted: SharedRecords<Verdict> = SharedRecords::new_in(g);
+    let mut records: SharedRecords<Verdict> = SharedRecords::new();
+    let mut planted: SharedRecords<Verdict> = SharedRecords::new();
     let add_lib = lib.iter().find(|b| b.name == "add").must("add").checker;
     for b in lib {
         planted.file(b.key, b.planted, b.verdict.clone());

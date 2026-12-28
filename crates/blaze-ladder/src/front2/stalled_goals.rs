@@ -107,7 +107,7 @@ enum Storage {
 
 impl<'a> AsyncInteriors<'a> {
     /// For a body whose type check gave `done`.
-    pub(crate) fn new_in(done: &tc::Checked<'_>, _alloc: std::alloc::Global) -> AsyncInteriors<'a> {
+    pub(crate) fn new(done: &tc::Checked<'_>) -> AsyncInteriors<'a> {
         AsyncInteriors {
             wanted: !done.stalled.is_empty(),
             out: None,
@@ -692,7 +692,7 @@ fn main() {}
         let mut stalled = 0;
         let mut verdict = world.check_then(local, Stalls::Decide, alloc, |r, lowered, done| {
             stalled = done.stalled.len();
-            let mut interiors = AsyncInteriors::new_in(done, alloc);
+            let mut interiors = AsyncInteriors::new(done);
             // The record's table forked as `keep` forks it, and no block's interior kept: each
             // block's witness refused by name, as `witness_all` files a refusal.
             interiors.out = Some(crate::must_ok(done.types.fork_in(), "the record's table"));

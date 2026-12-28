@@ -471,7 +471,7 @@ pub(crate) fn request<L: Fold + Sync>(
         scope,
         plant,
     )?;
-    let mut buffers: StdVec<Buffer> = (0..4).map(|_| Buffer::new_in()).collect();
+    let mut buffers: StdVec<Buffer> = (0..4).map(|_| Buffer::new()).collect();
     drive_growing(
         &mut engine,
         &mut pool.clone(),
@@ -636,7 +636,7 @@ impl History {
             world,
             plant,
             crate_of,
-            answer: Some(Answer::new_in()),
+            answer: Some(Answer::new()),
             last_plans: BTreeMap::new(),
             serial: 0,
             store: BTreeMap::new(),
@@ -708,7 +708,7 @@ impl History {
         let ours = request(world, answer, &changed, scope.clone(), plant, pool)
             .map_err(|error| Broke::Oracle(format!("request {serial} failed: {error}")))?;
         let fresh =
-            request(world, Answer::new_in(), &plans, scope.clone(), Plant::None, Pools::One)
+            request(world, Answer::new(), &plans, scope.clone(), Plant::None, Pools::One)
                 .map_err(|error| Broke::Harness(format!("a fresh build failed: {error}")))?;
         self.last_plans = plans;
         let here = seen(&ours.answer);
@@ -1059,7 +1059,7 @@ fn direct(
         Everything,
         plant,
     )?;
-    let mut buffers: StdVec<Buffer> = (0..2).map(|_| Buffer::new_in()).collect();
+    let mut buffers: StdVec<Buffer> = (0..2).map(|_| Buffer::new()).collect();
     drive(&mut engine, &mut pool.clone(), &mut buffers, &|_, view, task, buffer| {
         work(view, task, buffer)
     })?;
@@ -1080,7 +1080,7 @@ fn unedited_out_of_scope_row_requires_current_key_and_reads() {
     let files = [(outline(0), plan.as_slice()), (reader.file, core::slice::from_ref(&reader))];
     for (removed, changed_tool) in [(false, false), (true, false), (false, true)] {
         let last =
-            direct(Answer::new_in(), &files, Plant::None, Pools::One, &|view, task, buffer| {
+            direct(Answer::new(), &files, Plant::None, Pools::One, &|view, task, buffer| {
                 switch_work(false, 0, view, task, buffer)
             })
             .require("initial answer");
@@ -1098,7 +1098,7 @@ fn unedited_out_of_scope_row_requires_current_key_and_reads() {
 fn refused_view_cannot_hit_a_matching_row() {
     let plan = switch_plan(false, 0);
     let files = [(outline(0), plan.as_slice())];
-    let last = direct(Answer::new_in(), &files, Plant::None, Pools::One, &|view, task, buffer| {
+    let last = direct(Answer::new(), &files, Plant::None, Pools::One, &|view, task, buffer| {
         switch_work(false, 0, view, task, buffer)
     })
     .require("initial answer");
@@ -1118,7 +1118,7 @@ fn read_order(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let extra = sat_u32(tape.index(4, "reads after the second"));
     let pool = [Pools::One, Pools::Many(2), Pools::Reversed][tape.index(3, "the pool")];
     let switch = CellId { of: outline(0), cell: cell(SWITCH, 0) };
-    let mut answer = Answer::new_in();
+    let mut answer = Answer::new();
     for (at, a) in [true, false].into_iter().enumerate() {
         let plan = switch_plan(a, extra);
         let files = [(outline(0), plan.as_slice())];
@@ -1228,13 +1228,13 @@ fn growing_a_passed_phase_is_refused() {
     let attempt = |grown: &[Planned], twice: bool| {
         let mut engine = Engine::new_in(
             tools,
-            Answer::new_in(),
+            Answer::new(),
             &Edit { files: &files },
             Everything,
             Plant::None,
         )
         .require("planned");
-        let mut buffers: StdVec<Buffer> = (0..1).map(|_| Buffer::new_in()).collect();
+        let mut buffers: StdVec<Buffer> = (0..1).map(|_| Buffer::new()).collect();
         drive_growing(
             &mut engine,
             &mut Pools::One,
@@ -1266,9 +1266,9 @@ fn discovered_and_grown_tasks_cannot_steal_an_edited_member() {
     let files = [(outline(0), plan.as_slice())];
     let tools = crate::Tools([TOOL; key::KINDS]);
     let mut engine =
-        Engine::new_in(tools, Answer::new_in(), &Edit { files: &files }, Everything, Plant::None)
+        Engine::new_in(tools, Answer::new(), &Edit { files: &files }, Everything, Plant::None)
             .require("plan");
-    let mut buffers = [Buffer::new_in()];
+    let mut buffers = [Buffer::new()];
     drive_growing(&mut engine, &mut Pools::One, &mut buffers,
         &|_, view, task, buffer| switch_work(true, 0, view, task, buffer), &mut |engine| {
             if engine.merged().contains(&head(1)) {
@@ -1384,7 +1384,7 @@ fn chain_work(sig: u32, n: u32, view: View<'_>, task: &Task, buffer: &mut Buffer
 fn same_stage(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let n = 2 + sat_u32(tape.index(3, "heads in the chain"));
     let pool = [Pools::One, Pools::Many(2), Pools::Reversed][tape.index(3, "the pool")];
-    let mut answer = Answer::new_in();
+    let mut answer = Answer::new();
     for (at, sig) in [0u32, 1, 1].into_iter().enumerate() {
         let plan = chain_plan(sig, n);
         let changed = [(outline(0), plan.as_slice())];

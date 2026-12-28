@@ -2820,7 +2820,7 @@ mod field_tests {
     fn compact_restore_does_not_rebind_a_retired_cell() {
         let owner = Name::new(Kind::Units, ContentId([1; ID]));
         let id = CellId { of: owner, cell: Cell([2; CELL]) };
-        let mut tasks = TaskTable::new_in();
+        let mut tasks = TaskTable::new();
         let old = tasks.intern_cell(id).require("cell");
         let index = content_page_of(owner, 1);
         let entry = bep7::EntrySource::CellVal { id, digest: ContentId([3; ID]), moved: Gen(1) };
@@ -2842,7 +2842,7 @@ mod field_tests {
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
         let page =
             VerifiedPage::open_whole_compact(sealed, index, 1, &tasks).require("historical page");
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         let mut pairs = alloc::vec::Vec::with_capacity(0);
         page.restore_compact(&tasks, &mut kept, &mut pairs).require("restore");
         assert_eq!(page.cell_prefix(&id, Some(&tasks)), None);
@@ -2862,7 +2862,7 @@ mod field_tests {
         let page = VerifiedPage::open(sealed, 0, 1).require("valid");
         assert!(matches!(page.validate_for_merge(0, 1, None, Gen(1)), Err(PagesError::Total { field: "future generation", .. })));
         page.validate_for_merge(0, 1, None, Gen(2)).require("current");
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         let mut pairs = alloc::vec::Vec::with_capacity(0);
         page.restore(&mut kept, &mut pairs).require("restore");
 
@@ -2915,7 +2915,7 @@ mod field_tests {
             assert_eq!(out.as_slice(), &[names[0], names[0], names[1]]);
         }
 
-        let mut kept = Kept::new_in();
+        let mut kept = Kept::new();
         let mut pairs = alloc::vec::Vec::with_capacity(2);
         page.restore(&mut kept, &mut pairs).require("restore reader page");
         assert_eq!(pairs.as_slice(), &[(id, names[0]), (id, names[1])]);
@@ -2933,7 +2933,7 @@ mod field_tests {
     fn compact_file_members_distinguish_invalid_absent_and_retired_slots() {
         let file = Name::new(Kind::FileItems, ContentId([1; ID]));
         let member = Name::new(Kind::BodyCheck, ContentId([2; ID]));
-        let mut tasks = TaskTable::new_in();
+        let mut tasks = TaskTable::new();
         let _file = tasks.intern(file).require("file");
         let _member = tasks.intern(member).require("member");
         let mut flat = SVec::new();
@@ -2995,7 +2995,7 @@ mod field_tests {
     fn malformed_phase_lookup(compact: bool) {
         let wanted = Name::new(Kind::Units, ContentId([0; ID]));
         let absent = Name::new(Kind::Units, ContentId([1; ID]));
-        let mut table = TaskTable::new_in();
+        let mut table = TaskTable::new();
         let task = table.intern(wanted).require("task");
         let tasks = compact.then_some(&table);
         let names = usize::from(!compact);
@@ -3129,7 +3129,7 @@ mod field_tests {
         assert!(matches!(page.try_row(wanted, None), Err(PagesError::Short { .. })));
 
         // 2b. Compact global-delta row declaring 1 read with 0 varint bytes must fail closed too.
-        let mut table = TaskTable::new_in();
+        let mut table = TaskTable::new();
         let task = table.intern(wanted).require("task");
         let compact_body = bep7::body_start_v7(1, 0, 0, 1).require("single compact entry");
         let compact_size = ROW_FIXED_V7 + IDX;

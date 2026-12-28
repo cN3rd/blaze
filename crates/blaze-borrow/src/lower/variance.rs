@@ -305,7 +305,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         e: ExprId,
         mut expand: impl FnMut(&mut SmallStack<Step, 16>, PTy, Variance) -> Result<(), Refusal>,
     ) -> Result<(), Refusal> {
-        let mut todo = SmallStack::new_in();
+        let mut todo = SmallStack::new();
         match t.wrap {
             Some(m) => {
                 todo.push(Step::Ty(t.ty, under_ref(m)));

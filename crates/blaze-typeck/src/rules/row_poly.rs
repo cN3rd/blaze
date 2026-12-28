@@ -778,7 +778,7 @@ fn row_expansion_cannot_erase_object_lifetimes() {
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let tys = &mut cx.terms.cx.tys;
     let param = tys.re_early_param(0);
     let a = Ty(tys.dynamic(blaze_ty::List::EMPTY, param).node().bits());
@@ -800,7 +800,7 @@ fn primitive_mismatch_preserves_row_error_and_nested_rows_bind_children() {
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in();
+    let mut cx = crate::InferCtx::new();
     let reads = Reads::new_in(&world);
     let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None));
     let cause = Cause::Expr(root);

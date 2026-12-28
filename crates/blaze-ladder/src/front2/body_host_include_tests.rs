@@ -255,12 +255,12 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         let item = checker_of(root.key);
         let expected = crate::must_ok(linked_code_id(
             &solved, Some(&sources), &keys, item, root.key, root.text, &[],
-            &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
+            &mut hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), alloc,
         ), "solved closure");
         assert_eq!(files.reads.replace(0), 2);
         let actual = linked_code_id(
             records, Some(&sources), &keys, item, root.key, crate::must_some(records.text_of(root.key), "root text").text,
-            &[], &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
+            &[], &mut hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), alloc,
         );
         assert!(records.errors().is_empty(), "{:?}", records.errors());
         assert_eq!(actual, Ok(expected));

@@ -945,7 +945,7 @@ mod tests {
         ));
         assert_eq!(waited, Waited::Deadline);
 
-        let word = Arc::new_in(AtomicU32::new(0), Global);
+        let word = Arc::new(AtomicU32::new(0));
         let waker = {
             let word = Arc::clone(&word);
             std::thread::spawn(move || {

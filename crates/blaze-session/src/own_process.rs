@@ -1219,7 +1219,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                     boot_build.first_omission = checkpoint.and_then(|meta| meta.first_omission);
                     let mut probes = CapVec::new();
                     let mut previous = GuardedVec::new();
-                    let mut base_keys = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                    let mut base_keys = ByHash::with_hasher(foldhash::fast::FixedState::default());
                     let direct = checkpoint.filter(|meta| {
                         existing.as_ref().map_or(false, |(keys, _)| {
                             decide_today_warm_launch(Some(*meta), img_key, keys.record, current_identity)
@@ -1247,7 +1247,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         &mut probes,
                         current_identity,
                     )? {
-                        let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                        let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher(foldhash::fast::FixedState::default());
                         let mut val_scratch = CapVec::new();
                         let scan_complete = resolve_image_opt_override(
                             &mut lazy, probes.iter().map(|p| p.symbol_digest),
@@ -1269,7 +1269,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             // The image key fixes the baseline, machine and producer.
                             // A different slot's promotion must not restart lowering
                             // on every previously completed non-tierable slot.
-                            let mut settled = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                            let mut settled = ByHash::with_hasher(foldhash::fast::FixedState::default());
                             if let Some((_, view)) = existing.as_ref() {
                                 for i in 0..view.slot_count() {
                                     let slot = view.slot(i);
@@ -1481,13 +1481,13 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                 native_library,
                             ));
                             let mut base_keys =
-                                ByHash::with_capacity_and_hasher_in(combined_owned.len() + unchanged_ws.len(), foldhash::fast::FixedState::default(), alloc);
+                                ByHash::with_capacity_and_hasher(combined_owned.len() + unchanged_ws.len(), foldhash::fast::FixedState::default());
                             for code in combined_owned.iter().map(|og| og.code)
                                 .chain(unchanged_ws.iter().map(|(og, _)| og.code))
                             {
                                 base_keys.insert(code.symbol.0, code);
                             }
-                            let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                            let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher(foldhash::fast::FixedState::default());
                             let mut val_scratch = CapVec::new();
                             // Only the verified overlay can supply code. Project the index
                             // onto that frontier to schedule changed overrides.
@@ -2006,7 +2006,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     }
     // Close the list over the selected opt dependencies before deriving its
     // image key. The unchanged path allocates no probe or image buffers.
-    let mut opt_overrides = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut opt_overrides = ByHash::with_hasher(foldhash::fast::FixedState::default());
     let mut scan_complete = true;
     let skip_images = reuse_list || line.form == EntryForm::Comptime;
     if !skip_images && ran.is_ok() && boot_geom.is_some() {
@@ -2059,7 +2059,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             break 'images Ok(completed);
         }
         let (img_front, img_store) = lazy.image_sources();
-        let mut all_no_tierup: ByHash<[u8; 32], (), foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut all_no_tierup: ByHash<[u8; 32], (), foldhash::fast::FixedState> = ByHash::with_hasher(foldhash::fast::FixedState::default());
         tier_table.for_each_no_tierup(|sym| {
             all_no_tierup.insert(sym, ());
         });
@@ -2179,11 +2179,11 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         native_library,
                     ));
                     let mut closed_symbols: ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState> =
-                        ByHash::with_capacity_and_hasher_in(closed_groups.len(), foldhash::fast::FixedState::default(), alloc);
+                        ByHash::with_capacity_and_hasher(closed_groups.len(), foldhash::fast::FixedState::default());
                     for group in closed_groups.iter() {
                         closed_symbols.insert(group.code().symbol.0, group.code().key.0.0);
                     }
-                    let mut closed_overrides: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                    let mut closed_overrides: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher(foldhash::fast::FixedState::default());
                     for group in closed_groups.iter() {
                         let sym = group.code().symbol.0;
                         let Some(ov) = opt_overrides.get(&sym) else { continue };
@@ -2638,13 +2638,13 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'l, F, D> {
             isa,
             machine,
             producer,
-            blzlir_keys: RefCell::new(ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            blzlir_keys: RefCell::new(ByHash::with_hasher(foldhash::fast::FixedState::default())),
             captured_blzlir_keys: RefCell::new(CapVec::new()),
             deferred_error: RefCell::default(),
             has_personality: Cell::new(false),
-            loaded_opt_records: RefCell::new(ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            loaded_opt_records: RefCell::new(ByHash::with_hasher(foldhash::fast::FixedState::default())),
             loaded_opt_keys: RefCell::new(CapVec::new()),
-            loaded_opt_symbols: RefCell::new(ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            loaded_opt_symbols: RefCell::new(ByHash::with_hasher(foldhash::fast::FixedState::default())),
             opt_rejected_dependency: Cell::new(0),
             opt_rejected_target: Cell::new(0),
             opt_malformed: Cell::new(0),
@@ -3355,7 +3355,7 @@ fn image_matches_opt<'a>(
         // Re-evaluate cold edges against the same baseline as the builder.
         // An old stub neither proves a declaration nor limits new targets.
         let bound = view.bound_symbols(alloc);
-        let mut available = ByHash::with_capacity_and_hasher_in(view.static_count(), foldhash::fast::FixedState::default(), alloc);
+        let mut available = ByHash::with_capacity_and_hasher(view.static_count(), foldhash::fast::FixedState::default());
         for index in 0..view.static_count() {
             let datum = view.static_entry(index).map_err(OwnError::BootImage)?;
             available.insert(datum.symbol, ());
@@ -3695,9 +3695,8 @@ where
             return Ok(std::sync::Arc::clone(wake));
         }
         let shared = std::alloc::Global;
-        let wake = std::sync::Arc::new_in(
-            WakePipe::new().map_err(|err| tiered_jit_error([0; 32], TieredJitError::WakePipe(err), shared))?,
-            shared,
+        let wake = std::sync::Arc::new(
+            WakePipe::new().map_err(|err| tiered_jit_error([0; 32], TieredJitError::WakePipe(err), shared))?
         );
         self.wake = Some(std::sync::Arc::clone(&wake));
         Ok(wake)
@@ -4295,8 +4294,8 @@ where
     } = run;
     let shared = std::alloc::Global;
     let isa = builder.isa;
-    let dep_air_pool = DepBodyIrPool::new_in(shared);
-    let blzlir_cache = BlzlirBodyCache::new_in(shared);
+    let dep_air_pool = DepBodyIrPool::new();
+    let blzlir_cache = BlzlirBodyCache::new();
     let backing_slot: core::cell::OnceCell<PoolBacking<'h, '_>> = core::cell::OnceCell::new();
 
     let mut inbox = Vec::new();
@@ -7230,7 +7229,7 @@ mod tests {
             use blaze_ladder::front2::program::lazy::SharedLazyFront;
             use blaze_ladder::front_words::{At, FnKind};
             use blaze_lir::func::FnAttrs;
-            let front = std::sync::Arc::new_in(SharedLazyFront::new_in(shared), shared);
+            let front = std::sync::Arc::new(SharedLazyFront::new_in(shared));
             for (id, path, attrs) in [
                 (C_COLD, "rare", FnAttrs::COLD),
                 (C_COLD + 1, "core::panicking::panic_fmt", 0),
@@ -7247,7 +7246,7 @@ mod tests {
                 refuse_main: seed == 8,
                 shared,
                 in_flight: CapVec::new(),
-                compile_counts: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+                compile_counts: ByHash::with_hasher(foldhash::fast::FixedState::default()),
                 peak_in_flight: 0,
             };
 
@@ -7773,7 +7772,7 @@ mod tests {
         std::thread::scope(|scope| {
             let pool_clock = PoolClock::new();
             let wake = match WakePipe::new() {
-                Ok(w) => std::sync::Arc::new_in(w, shared),
+                Ok(w) => std::sync::Arc::new(w),
                 Err(err) => panic!("wake: {err:?}"),
             };
             let pool = match CodePool::start_cached_lir_tier(
@@ -7909,7 +7908,7 @@ mod tests {
             let extent = (keys, blaze_core::Mapping::copy(image));
             let (_, view) = mapped_image(Some(&extent), sym, geom, false, Some(meta.image)).must("map").must("hit");
             assert_eq!(view.header.opt_digest, opt_digest_of(&mut [(sym, record_id)]));
-            let mut candidates = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+            let mut candidates = ByHash::with_hasher(foldhash::fast::FixedState::default());
             assert!(!image_matches_opt(&view, &candidates, alloc, |_| unreachable!()).must("missing promotion"));
             for symbol in [sym, [0xee; 32]] {
                 candidates.insert(symbol, OptOverride::new(
@@ -7961,7 +7960,7 @@ mod tests {
                 let mut replacement = Vec::new();
                 blaze_tier::record::encode(&blaze_tier::record::seal(body).must("replacement"), &mut replacement);
                 let proof = read_record(&replacement).must("replacement").verified_bytes();
-                let mut changed = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+                let mut changed = ByHash::with_hasher(foldhash::fast::FixedState::default());
                 changed.insert(sym, OptOverride::new(row, &[], proof, &[]));
                 assert!(!image_matches_opt(&view, &changed, alloc, |_| unreachable!()).must("same count, new record"));
                 let mut fresh = SymbolTierTable::new();
@@ -8096,7 +8095,7 @@ mod tests {
         let config = JitConfig { max_speculative_queued: 1, ..JitConfig::new(4, 0, DEMAND_BOUND) };
         let mut sched = JitScheduler::new(config).must("scheduler");
         let mut effects = GuardedVec::new();
-        let mut pending = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut pending = ByHash::with_hasher(foldhash::fast::FixedState::default());
         for id in [6, 4, 3, 1, 5] {
             if id == 4 {
                 assert!(replay.next(&mut lazy, &needs, 1, shared, &mut cached).is_none());

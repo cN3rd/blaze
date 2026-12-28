@@ -44,7 +44,7 @@ fn find(
         if nested.end != NestedEnd::Whole {
             return Err(PositionGap::NoItem);
         }
-        let mut ranks = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut ranks = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
         for entry in nested.items.iter() {
             let Some(tag) = local_tag(entry.kind) else { continue };
             let at = base.checked_add(entry.range.start).ok_or(PositionGap::PastText)?;
@@ -160,7 +160,7 @@ fn collect_all<'n>(
         if nested.end != NestedEnd::Whole {
             return Err(PositionGap::NoItem);
         }
-        let mut ranks = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut ranks = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
         for entry in nested.items.iter() {
             let Some(tag) = local_tag(entry.kind) else { continue };
             let at = base.checked_add(entry.range.start).ok_or(PositionGap::PastText)?;
@@ -194,7 +194,7 @@ impl<'n> crate::front2::source::Records<'n> {
         let names = self;
         let key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
         let edition = names.edition_of(krate).ok_or(PositionGap::NoItem)?;
-        let mut out = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), map_alloc);
+        let mut out = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
         // Written locals have no FileItems rows. Reuse one parser's columns
         // across all declaration fragments.
         let mut scratch = OutlineScratch::new();

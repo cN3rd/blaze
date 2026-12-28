@@ -46,8 +46,9 @@ pub(super) struct InternalBindings {
 }
 
 impl InternalBindings {
-    pub(super) fn new_in(alloc: std::alloc::Global) -> Self {
-        Self { definitions: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), callers: CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), reads: CapVec::new(), inline_for_rows: InlineForRows::new_in(alloc), inline_for_spellings: InlineForSpellings::new(), refused: None }
+    pub(super) fn new() -> Self {
+        let alloc = std::alloc::Global;
+        Self { definitions: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), callers: CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), reads: CapVec::new(), inline_for_rows: InlineForRows::new(), inline_for_spellings: InlineForSpellings::new(), refused: None }
     }
 
     fn read<'n, S: NamesSource<'n>>(&mut self, owner: ItemKey, names: S) -> Result<(), Front2Refusal> {
@@ -89,9 +90,9 @@ struct InlineForRows {
 }
 
 impl InlineForRows {
-    fn new_in(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self {
-            by_item: Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            by_item: Map::with_hasher(foldhash::fast::FixedState::default()),
             #[cfg(test)]
             comparisons: core::cell::Cell::new(0),
         }
@@ -173,7 +174,7 @@ fn inline_for_specialized_row_index_compares_only_hash_candidates() {
 
     let alloc = std::alloc::Global;
     let item = ItemKey(1);
-    let mut rows = InlineForRows::new_in(alloc);
+    let mut rows = InlineForRows::new();
     for row in 0..1024 {
         let bits = ((row) as u128);
         let nodes = [PNode::Uint(UintTy::Usize), PNode::ConstValue { ty: PTy(0), bits }];
@@ -209,7 +210,7 @@ pub(super) struct ExportBindings {
 }
 
 impl ExportBindings {
-    pub(super) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(super) fn new() -> Self {
         Self {
             linked: None,
             resolved: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),

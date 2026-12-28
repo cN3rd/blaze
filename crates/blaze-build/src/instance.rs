@@ -88,7 +88,7 @@ pub fn type_id_hash(t: PTy, ground: PTys<'_>, scratch: alloc::alloc::Global) -> 
 fn write_trees(h: &mut Hasher, top: &[PTy], ground: PTys<'_>, scratch: alloc::alloc::Global) -> Result<(), BuildError> {
     let count = u64::try_from(top.len()).map_err(|_| BuildError::Malformed { what: "too many ground types" })?;
     h.update(&count.to_le_bytes());
-    let mut digests = Digests::new_in(scratch);
+    let mut digests = Digests::new();
     for &t in top {
         let d = digests.of(t, ground)?;
         h.update(&d);
@@ -124,7 +124,8 @@ struct Digests {
 
 
 impl Digests {
-    fn new_in(scratch: alloc::alloc::Global) -> Digests {
+    fn new() -> Digests {
+        let scratch = alloc::alloc::Global;
         Digests {
             memo: PtyMap::new_in(scratch),
             open: CapVec::new(),
@@ -1188,7 +1189,8 @@ pub(crate) struct SparseReach {
 
 
 impl SparseReach {
-    pub(crate) fn new_in(scratch: alloc::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+        let scratch = alloc::alloc::Global;
         Self { stack: CapVec::new(), children: CapVec::new(), slots: IndexSlots::new_in(scratch) }
     }
 
@@ -1295,7 +1297,7 @@ fn map_tree(
         // strictly smaller index than its parent, so mapping `reached` in order visits every child
         // before its parent in `O(|subtree(ty)| log |subtree(ty)|)` time and `O(|subtree(ty)|)` space.
         let mut reached = CapVec::new();
-        let mut walk = SparseReach::new_in(scratch);
+        let mut walk = SparseReach::new();
         let skip_future_children = matches!(settle, Settle::Written(_) | Settle::Instance { own: Some(_), .. });
         walk.collect(
             from,
@@ -1643,14 +1645,14 @@ mod digest_tests {
         let alloc = alloc::alloc::Global;
         let mut a = PortableTys::new_in();
         let t = doubling(&mut a, 40, 0);
-        let mut digests = Digests::new_in(alloc);
+        let mut digests = Digests::new();
         let Ok(d) = digests.of(t, a.view()) else { panic!("a digest") };
         assert_eq!(digests.hashed, 41, "one hash a distinct type");
         assert_eq!(digests.memo.len(), 41);
         let mut b = PortableTys::new_in();
         let u = doubling(&mut b, 40, 5);
         assert_ne!(t, u, "the two tables give the type other ids");
-        let mut again = Digests::new_in(alloc);
+        let mut again = Digests::new();
         let Ok(other) = again.of(u, b.view()) else { panic!("a digest") };
         assert_eq!(other, d, "content only (rule 25)");
         let code = ContentId([3; 32]);
@@ -1669,7 +1671,7 @@ mod digest_tests {
         // Control: the tree walk it replaced.
         let small = doubling(&mut a, 10, 0);
         assert_eq!(tree_walk_visits(a.view(), small, alloc), (1 << 11) - 1, "control: the tree is exponential");
-        let mut small_digests = Digests::new_in(alloc);
+        let mut small_digests = Digests::new();
         if let Err(err) = small_digests.of(small, a.view()) {
             panic!("a digest: {err:?}");
         }

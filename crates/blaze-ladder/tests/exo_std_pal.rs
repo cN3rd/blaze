@@ -368,7 +368,7 @@ fn exo_std_host_bridge_typechecks_and_runs() {
     );
     let built = build_with(&mut program, blaze_build::OverflowChecks::On, std::alloc::Global)
         .unwrap_or_else(|e| panic!("build_with: {e}"));
-    let argv = must_ok(Argv::new_in("exo_app", &[], std::alloc::Global), "argv");
+    let argv = must_ok(Argv::new("exo_app", &[]), "argv");
     let ran = ran_built_given(built, Given { host: None, args: Some(argv.c()) }, std::alloc::Global)
         .unwrap_or_else(|e| panic!("ran_built_given: {e}"));
     drop(argv);

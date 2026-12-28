@@ -37,7 +37,7 @@ fn fixture_ok<T, E: core::fmt::Debug>(result: Result<T, E>, message: &str) -> T 
 fn check_fixture<'a>(
     view: &BodyView<'_>, world: &impl World, alloc: alloc::alloc::Global,
 ) -> Result<blaze_typeck::Checked<'a>, String> {
-    let mut ty = InferCtx::new_in();
+    let mut ty = InferCtx::new();
     match blaze_typeck::check(view, world, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(checked)) => Ok(checked),
         Ok(Outcome::Need(needs)) => Err(format!("the check of {:?} needed {:?}", view.owner, needs.questions)),
@@ -2321,7 +2321,7 @@ fn question_mark_adjusts_only_the_error_payload() -> Result<(), BuildError> {
         let ctor = body.path(&["Result", "Ok"]);
         let root = body.call(ctor, &[question]);
         let view = body.view(owner, root);
-        let mut infer = InferCtx::new_in();
+        let mut infer = InferCtx::new();
         let Outcome::Done(checked) = fixture_ok(
             blaze_typeck::check(&view, &fx, &mut infer, &Needs::new_in()),
             "check union propagation",

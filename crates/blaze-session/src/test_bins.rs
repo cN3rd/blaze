@@ -1531,10 +1531,9 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             let cache_id = crate::test_cache::bin_cache_id(bin.package, bin.bin_name, bin.key, &bin.builder);
             let bin_front = share_front.then(|| {
                 bin_fronts.get(idx).map(SuiteFront::handle).unwrap_or_else(|| {
-                    std::sync::Arc::new_in(
+                    std::sync::Arc::new(
                         blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(shared_alloc)
-                            .with_backing_heads(backing_heads.cloned()),
-                        shared_alloc,
+                            .with_backing_heads(backing_heads.cloned())
                     )
                 })
             });
@@ -2934,7 +2933,7 @@ mod dst_tests {
             let mut verified = { Vec::with_capacity(bin_count) };
             let mut warm_counts = { Vec::with_capacity(bin_count) };
             for _ in 0..bin_count {
-                verified.push(Set::with_hasher_in(FixedState::default(), tables));
+                verified.push(Set::with_hasher(FixedState::default()));
                 warm_counts.push(0);
             }
             Self {
@@ -3137,7 +3136,7 @@ mod dst_tests {
         let mut oracle_bztv: Vec<Set<([u8; 32], [u8; 32]), FixedState>> =
             { Vec::with_capacity(BIN_COUNT) };
         for _ in 0..BIN_COUNT {
-            oracle_bztv.push(Set::with_hasher_in(FixedState::default(), alloc));
+            oracle_bztv.push(Set::with_hasher(FixedState::default()));
         }
         let cert_today = Certificate::for_tests([0x42; 32]);
         let cert_stale = Certificate::for_tests([0x99; 32]);
@@ -3594,9 +3593,9 @@ mod dst_tests {
                     let stale = *cert_stale.bytes();
                     encode_verified(today, today, pairs.as_slice(), &[], &mut bytes);
                     let mut reloaded_closed: Set<([u8; 32], [u8; 32]), FixedState> =
-                        Set::with_hasher_in(FixedState::default(), alloc);
+                        Set::with_hasher(FixedState::default());
                     let mut reloaded_ws: Set<([u8; 32], [u8; 32]), FixedState> =
-                        Set::with_hasher_in(FixedState::default(), alloc);
+                        Set::with_hasher(FixedState::default());
                     match decode_verified_status(bytes.as_slice(), today, today, &mut reloaded_closed, &mut reloaded_ws) {
                         VerifiedDecode::Loaded(n, 0) if n == oset.len() => {
                             for pair in oset.iter() {
@@ -3610,9 +3609,9 @@ mod dst_tests {
                         }
                     }
                     let mut stale_closed: Set<([u8; 32], [u8; 32]), FixedState> =
-                        Set::with_hasher_in(FixedState::default(), alloc);
+                        Set::with_hasher(FixedState::default());
                     let mut stale_ws: Set<([u8; 32], [u8; 32]), FixedState> =
-                        Set::with_hasher_in(FixedState::default(), alloc);
+                        Set::with_hasher(FixedState::default());
                     if decode_verified_status(bytes.as_slice(), stale, stale, &mut stale_closed, &mut stale_ws)
                         != VerifiedDecode::StaleCertificate
                     {
@@ -3624,9 +3623,9 @@ mod dst_tests {
                     let truncated = bytes.len().saturating_sub(1);
                     bytes.truncate(truncated);
                     let mut corrupt_closed: Set<([u8; 32], [u8; 32]), FixedState> =
-                        Set::with_hasher_in(FixedState::default(), alloc);
+                        Set::with_hasher(FixedState::default());
                     let mut corrupt_ws: Set<([u8; 32], [u8; 32]), FixedState> =
-                        Set::with_hasher_in(FixedState::default(), alloc);
+                        Set::with_hasher(FixedState::default());
                     if decode_verified_status(bytes.as_slice(), today, today, &mut corrupt_closed, &mut corrupt_ws)
                         != VerifiedDecode::Corrupt
                     {

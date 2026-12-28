@@ -620,7 +620,7 @@ fn run(w: &World, progs: &[Prog<'_>], script: Script) -> Ran {
 /// (coroutines_emit/state_names.rs); a build refused is the error.
 fn run_laid(w: &World, progs: &[Prog<'_>], script: Script, laid: Option<&state_names::Laid>) -> Result<Ran, BuildError> {
     let check = |view: &BodyView<'_>| {
-        let mut ty = InferCtx::new_in(alloc::alloc::Global);
+        let mut ty = InferCtx::new();
         let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new_in(alloc::alloc::Global), alloc::alloc::Global) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("the check needed {:?}", n.questions),

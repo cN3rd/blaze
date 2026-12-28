@@ -227,7 +227,7 @@ impl<V: Copy> Dirs<V> {
         let strings = Strings::new()?;
         Ok(Dirs {
             // alloc: setup, once per room, reused by every watch after.
-            heads: Map::with_capacity_and_hasher_in(heads, FixedState::default(), Global),
+            heads: Map::with_capacity_and_hasher(heads, FixedState::default()),
             entries,
             free: NONE,
             len: 0,

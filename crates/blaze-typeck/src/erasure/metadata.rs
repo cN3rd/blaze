@@ -190,7 +190,7 @@ pub(super) fn compact<'a>(
         why: Vec::new(),
         reads: ReadList { rows: crate::columns::ReadRows::new() },
         needs: Needs::new_in(),
-        suggests: crate::rules::suggest::Suggests::new_in(),
+        suggests: crate::rules::suggest::Suggests::new(),
         hidden: Vec::new(),
         promoted: Vec::new(),
         stalled: Vec::new(),
@@ -423,7 +423,7 @@ fn erased_closure_does_not_occupy_a_runtime_ordinal_or_capture_slot() {
     let keep = b.semi(live);
     let root = b.block(&[ghost_let, keep], None);
     let body = BodyView { ghost_lets: &[ghost_let], ..b.view(owner, root) };
-    let mut cx = InferCtx::new_in();
+    let mut cx = InferCtx::new();
     let checked = match crate::tests::success(check(&body, &fx, &mut cx, &Needs::new_in())) {
         Outcome::Done(c) => c,
         Outcome::Need(n) => panic!("unexpected needs {n:?}"),

@@ -241,7 +241,7 @@ fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>, alloc: std
     let count_at = out.len();
     out.extend_from_slice(&0u32.to_le_bytes());
     let base = out.len();
-    let mut forest = Forest::new_in(alloc);
+    let mut forest = Forest::new();
     let mut refs = CapVec::with_capacity(top.len());
     for &t in top {
         refs.push(forest.node_of(t, ground, out, base, alloc)?);
@@ -343,7 +343,7 @@ fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<
 }
 
 impl<'s> Forest {
-    fn new_in(_scratch: std::alloc::Global) -> Forest {
+    fn new() -> Forest {
         Forest {
             spans: CapVec::new(),
             by_bytes: CapVec::new(),
