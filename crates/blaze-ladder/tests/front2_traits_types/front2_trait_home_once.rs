@@ -50,7 +50,7 @@ fn with_front(text: &str, check: impl FnOnce(Front2<'_>)) {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     check(front);
 }
 
@@ -77,7 +77,7 @@ fn check_add_orders(mut front: Front2<'_>) {
 
     let mut digests = Vec::new();
     for head_first in [false, true] {
-        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
+        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new_in());
         if head_first {
             store.ensure(names, &mut front.keys, Want::Head(add)).unwrap_or_else(|e| panic!("`Add`'s head: {e:?}"));
         }
@@ -112,8 +112,7 @@ fn main() {}
     with_front(text, |mut front| {
         let propagate = key(&front, Namespace::Values, &["propagate"]);
         let io = key(&front, Namespace::Types, &["std", "Io"]);
-        let alloc = std::alloc::Global;
-        let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         let prepared = &Prepares::new();
         let body = lower_fn(front.names, prepared, &mut front.keys, &mut store, propagate).must("lower propagate");
         assert!(!store.made(Want::Adt(io)), "the question must start with Io's ADT row absent");
@@ -121,7 +120,7 @@ fn main() {}
         let spell = Spelling::of(&view).must("spell propagate");
         let scope = body.scope(&spell);
         let mut buckets = None;
-        let mut consts = Consts::new_in(std::alloc::Global);
+        let mut consts = Consts::new_in();
         let mut records = Records {
             names: front.names, keys: &mut front.keys, index: &front.index, store: &mut store,
             buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)),
@@ -154,10 +153,10 @@ fn main() {}
             names: front.names, sized, pointers: Pointers::NOT_LOOKED_UP, frame: front.frame,
             scratch: alloc, alloc, consts: Some(&mut evaluator), known: None, owners: None,
         });
-        let store = Store::new(sized, front.frame, alloc);
+        let store = Store::new(sized, front.frame);
         for want in [Want::Adt(s), Want::Fn(f)] {
             let (frozen, _) = heads.cell(want).unwrap_or_else(|e| panic!("freezing {want:?}: {e}"));
-            file_frozen(front.names, want, frozen, &store, &front.keys, alloc).must("import the completed head");
+            file_frozen(front.names, want, frozen, &store, &front.keys).must("import the completed head");
         }
         let field = store.adts.get(&checker_of(s)).must("S").fields[0].ty;
         let output = store.fns.get(&checker_of(f)).must("f").output;

@@ -893,7 +893,7 @@ fn life_ref<T>(l: &Option<Result<T, LifeRefusal>>) -> Option<Result<&T, LifeRefu
 }
 
 /// Every head the store has made, by where it is filed, sorted (no map order leaves here).
-pub fn heads_in<'a>(store: &Store<'_>, _alloc: std::alloc::Global) -> Vec<HeadAt> {
+pub fn heads_in<'a>(store: &Store<'_>) -> Vec<HeadAt> {
     let mut out = Vec::new();
     for &k in store.fns.keys() {
         out.push(HeadAt::Fn(k));
@@ -1046,8 +1046,8 @@ fn self_same(a: SelfTy, b: SelfTy, l: &impl Fn(List, List) -> bool) -> bool {
 
 /// A head with no opaque references as a record. To encode the terms of a stored head
 /// together with their defining cells, use [`encode_with_origins`].
-pub fn encode<'b>(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global) -> Result<RecordBytes, HeadRecordError> {
-    encode_with_origins(head, tys, alloc, &missing_origin)
+pub fn encode<'b>(head: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<RecordBytes, HeadRecordError> {
+    encode_with_origins(head, tys, &missing_origin)
 }
 
 fn missing_origin(key: ItemKey) -> Result<OpaqueOrigin, E> {
@@ -1056,10 +1056,10 @@ fn missing_origin(key: ItemKey) -> Result<OpaqueOrigin, E> {
 
 /// Encode a stored head, resolving only opaque terms reached by its type walk.
 pub fn encode_with_origins<'b>(
-    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global,
+    head: HeadRef<'_, '_>, tys: PTys<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
 ) -> Result<RecordBytes, HeadRecordError> {
-    encode_with(head, tys, alloc, Text::Kept, Parts::WithRegions, origin)
+    encode_with(head, tys, Text::Kept, Parts::WithRegions, origin)
 }
 
 /// What a head's READERS compare (the drive's `Signature` out, head_digest.rs `want_digest`):
@@ -1075,16 +1075,16 @@ pub fn encode_with_origins<'b>(
 /// The ERASED digest (form 22): the regions section is left out too, so a lifetime-only edit of
 /// a signature (`-> &'a u8` to `-> &'b u8`) moves no reader that checks types; the borrow
 /// verdict reads [`regions_digest`] beside it.
-pub fn reader_digest(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global) -> Result<ContentId, HeadRecordError> {
-    reader_digest_with_origins(head, tys, alloc, &missing_origin)
+pub fn reader_digest(head: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<ContentId, HeadRecordError> {
+    reader_digest_with_origins(head, tys, &missing_origin)
 }
 
 /// The semantic digest over the same types and defining cells as the record writer.
 pub(crate) fn reader_digest_with_origins(
-    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global,
+    head: HeadRef<'_, '_>, tys: PTys<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
 ) -> Result<ContentId, HeadRecordError> {
-    let bytes = encode_with(head, tys, alloc, Text::Zeroed, Parts::Erased, origin)?;
+    let bytes = encode_with(head, tys, Text::Zeroed, Parts::Erased, origin)?;
     Ok(digest(&bytes))
 }
 
@@ -1093,16 +1093,16 @@ pub(crate) fn reader_digest_with_origins(
 /// any edit that moves the erased digest moves it too (it holds every byte that one does), so
 /// a reader keyed by it alone never misses a type change. Read by the borrow verdict; type
 /// checks read the erased digest. Never decoded.
-pub fn regions_digest(head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global) -> Result<ContentId, HeadRecordError> {
-    regions_digest_with_origins(head, tys, alloc, &missing_origin)
+pub fn regions_digest(head: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<ContentId, HeadRecordError> {
+    regions_digest_with_origins(head, tys, &missing_origin)
 }
 
 /// [`regions_digest`] over the same types and defining cells as the record writer.
 pub(crate) fn regions_digest_with_origins(
-    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global,
+    head: HeadRef<'_, '_>, tys: PTys<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
 ) -> Result<ContentId, HeadRecordError> {
-    let bytes = encode_with(head, tys, alloc, Text::Zeroed, Parts::WithRegions, origin)?;
+    let bytes = encode_with(head, tys, Text::Zeroed, Parts::WithRegions, origin)?;
     Ok(ContentId::of(REGIONS_DOMAIN, &bytes))
 }
 
@@ -1158,7 +1158,9 @@ pub struct EncodeScratch {
 }
 
 impl<'b> EncodeScratch {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> EncodeScratch {
+    pub(crate) fn new_in() -> EncodeScratch {
+    let alloc = std::alloc::Global;
+
         EncodeScratch {
             terms: RecordBytes::new_in(alloc),
             body: RecordBytes::new_in(alloc),
@@ -1319,14 +1321,16 @@ struct EncodedMeta {
 }
 
 fn encode_with<'b>(
-    head: HeadRef<'_, '_>, tys: PTys<'_>, alloc: std::alloc::Global, slot: Text, parts: Parts, origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, E>,
+    head: HeadRef<'_, '_>, tys: PTys<'_>, slot: Text, parts: Parts, origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, E>,
 ) -> Result<RecordBytes, HeadRecordError> {
+    let alloc = std::alloc::Global;
+
     // A section that does not lie over its head is the producer's bug, refused before any
     // byte is written (the reader checks the same at open).
     if let Some(r) = head.regions() {
         regions_fit_head(head, r.regions(), tys)?;
     }
-    let mut scratch = EncodeScratch::new_in(alloc);
+    let mut scratch = EncodeScratch::new_in();
     let meta = encode_into_scratch(head, tys, slot, parts, origin, &mut scratch)?;
     let mut out = RecordBytes::with_capacity_in(13 + scratch.terms.len() + scratch.body.len(), alloc);
     out.extend_from_slice(&MAGIC);
@@ -1508,7 +1512,7 @@ fn encode_into_scratch<'b>(
             K_FN
         }
         HeadRef::Adt { key, row, defaults, const_params, field_defaults, preds, life, fieldless, regions: _ } => {
-            row.validate_variant_keys(checker_of(key), alloc).map_err(|what| E::Shape { what })?;
+            row.validate_variant_keys(checker_of(key)).map_err(|what| E::Shape { what })?;
             o.lib(key);
             o.byte(match row.kind {
                 tc::AdtKind::Struct => 0,
@@ -3092,8 +3096,8 @@ impl<'n> DecodedHead<'n> {
         (*self.head).as_ref()
     }
 
-    pub fn encode<'b>(&self, tys: PTys<'_>, alloc: std::alloc::Global) -> Result<RecordBytes, HeadRecordError> {
-        encode_with_origins(self.as_ref(), tys, alloc, &|key| {
+    pub fn encode<'b>(&self, tys: PTys<'_>) -> Result<RecordBytes, HeadRecordError> {
+        encode_with_origins(self.as_ref(), tys, &|key| {
             let at = self.origins.binary_search_by_key(&key, |&(k, _)| k).map_err(|_| E::MissingOpaqueOrigin { key })?;
             self.origins.get(at).map(|entry| entry.1).ok_or(E::MissingOpaqueOrigin { key })
         })
@@ -3147,7 +3151,7 @@ impl<'s, const N: usize> SmallPTys<N> {
         }
     }
 
-    fn reserve(&mut self, additional: usize, _alloc: std::alloc::Global) {
+    fn reserve(&mut self, additional: usize) {
         match self {
             Self::Inline { len, buf } => {
                 let needed = len.saturating_add(additional);
@@ -3165,7 +3169,7 @@ impl<'s, const N: usize> SmallPTys<N> {
         }
     }
 
-    fn push(&mut self, value: PTy, _alloc: std::alloc::Global) {
+    fn push(&mut self, value: PTy) {
         match self {
             Self::Inline { len, buf } => {
                 if let Some(slot) = buf.get_mut(*len) {
@@ -3200,10 +3204,11 @@ fn decode_retaining_body<'n, 's>(
     text: ReadText<'n>,
     tys: &PortableTys<'_>,
     alloc: Mem,
-    scratch_alloc: std::alloc::Global,
     keep_text: Option<&mut dyn FnMut(&str) -> &'n str>,
     verify_text: Option<&mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool>,
 ) -> Result<DecodedHead<'n>, HeadRecordError> {
+    let scratch_alloc = std::alloc::Global;
+
     let mut r = In {
         bytes,
         at: 0,
@@ -3238,10 +3243,10 @@ fn decode_retaining_with<'n>(
         .map(|b| usize::try_from(u32::from_le_bytes(b)).unwrap_or(usize::MAX))
         .map_or(true, |terms| terms <= INLINE_DECODE_TERMS);
     if small_terms {
-        decode_retaining_body(bytes, text, tys, alloc, alloc, keep_text, verify_text)
+        decode_retaining_body(bytes, text, tys, alloc, keep_text, verify_text)
     } else {
         (|| {
-            decode_retaining_body(bytes, text, tys, alloc, std::alloc::Global, keep_text, verify_text)
+            decode_retaining_body(bytes, text, tys, alloc, keep_text, verify_text)
         })()
     }
 }
@@ -3373,7 +3378,7 @@ impl<'r> In<'r, '_, '_> {
             params.push(param);
         }))?;
         self.at = nodes_at;
-        self.locals.reserve(terms, self.scratch_alloc);
+        self.locals.reserve(terms);
         for _ in 0..terms {
             self.node()?;
         }
@@ -3663,7 +3668,7 @@ impl<'r> In<'r, '_, '_> {
         self.scratch.clear();
         for _ in 0..n {
             let t = self.ty(what)?;
-            self.scratch.push(t, self.scratch_alloc);
+            self.scratch.push(t);
         }
         Some(())
     }
@@ -3674,7 +3679,7 @@ impl<'r> In<'r, '_, '_> {
     }
     fn intern(&mut self, n: PNode) -> Option<()> {
         let t = self.accept(self.tys.intern_shared(n).map_err(E::table))?;
-        self.locals.push(t, self.scratch_alloc);
+        self.locals.push(t);
         Some(())
     }
 
@@ -3702,7 +3707,7 @@ impl<'r> In<'r, '_, '_> {
         // Through the table's own constructor, which keeps the one canonical form.
         self.tys_into_scratch("a trait object's predicates")?;
         let t = self.accept(self.tys.dynamic_shared(self.scratch.as_slice()).map_err(E::table))?;
-        self.locals.push(t, self.scratch_alloc);
+        self.locals.push(t);
         Some(())
     }
 
@@ -3714,7 +3719,7 @@ impl<'r> In<'r, '_, '_> {
         self.record_field_names(s, n)?;
         let l = self.list("a record's fields")?;
         let t = self.accept(self.tys.intern_record_with_defaults_shared(s, l, dtag).map_err(E::table))?;
-        self.locals.push(t, self.scratch_alloc);
+        self.locals.push(t);
         Some(())
     }
 
@@ -4494,10 +4499,10 @@ impl<'r> In<'r, '_, '_> {
             Some(AdtLife { lifetimes, variances, bounds, fields, field_ends })
         })?;
         let fieldless = self.opt("a fieldless enum's variant count", |r| r.u32("a fieldless enum's variant count"))?;
-        let field_regions = super::borrows::FieldRegions::new(field_region_at, field_region_list, self.alloc);
-        let field_index = AdtRow::index_fields(&fields, self.alloc);
+        let field_regions = super::borrows::FieldRegions::new(field_region_at, field_region_list);
+        let field_index = AdtRow::index_fields(&fields);
         let row = AdtRow { kind, generics, declared_variance, variants, variant_non_exhaustive, fields, field_index, field_vis, repr, valid, discrs, args, capability, handle, sans_io, coarse_key, pod, zeroable, immovable, reflect, soa, non_exhaustive, linear, marks, always_sized, lifetimes, field_regions };
-        self.accept(row.validate_variant_keys(checker_of(key), self.scratch_alloc).map_err(|what| E::Shape { what }))?;
+        self.accept(row.validate_variant_keys(checker_of(key)).map_err(|what| E::Shape { what }))?;
         if row.field_vis.len() != row.fields.len() {
             return self.fail(E::Shape { what: "an ADT's field visibilities are not one per field" });
         }
@@ -4696,10 +4701,10 @@ impl<'r> In<'r, '_, '_> {
         let trait_ = self.opt("an impl's trait", |r| r.key("an impl's trait"))?;
         let n = self.count("an impl's trait arguments")?;
         self.scratch.clear();
-        self.scratch.push(self_ty, self.scratch_alloc);
+        self.scratch.push(self_ty);
         for _ in 0..n {
             let t = self.ty("an impl's trait argument")?;
-            self.scratch.push(t, self.scratch_alloc);
+            self.scratch.push(t);
         }
         let trait_args = match trait_ {
             None if n == 0 => tc::ArgsAfterSelf::NONE,
@@ -5618,7 +5623,9 @@ impl RegionTable {
     }
 
     /// The reader over this table; `alloc` holds the clause views it hands out.
-    pub fn reader<'a>(&self, alloc: std::alloc::Global) -> RegionReader<'_> {
+    pub fn reader<'a>(&self) -> RegionReader<'_> {
+    let alloc = std::alloc::Global;
+
         RegionReader { table: self, views: Rows::new(), alloc }
     }
 }
@@ -6416,7 +6423,7 @@ impl<'m> HeadView<'m> {
 /// item is checked separately when that source is supplied to the store.
 fn check_embedded_head(bytes: &[u8], key: ItemKey, kind: HeadViewKind, facts: Option<FnRowFacts>) -> Result<(), E> {
     let alloc = std::alloc::Global;
-    let tys = super::rows::stable_tys(alloc).map_err(E::table)?;
+    let tys = super::rows::stable_tys().map_err(E::table)?;
     let decoded = decode_retaining_with(bytes, ReadText::Embedded, &tys, alloc, None, None)?;
     if bytes.get(8).copied() != Some(bzhd_kind_of_view(kind)) {
         return Err(E::Shape { what: "BZHV kind disagrees with BZHD" });
@@ -6433,7 +6440,9 @@ fn check_embedded_head(bytes: &[u8], key: ItemKey, kind: HeadViewKind, facts: Op
 
 #[cfg(test)]
 /// Encodes one extended zero-copy `BZHV` head record into `alloc`.
-pub(crate) fn encode_extended_head<'a>(input: &ExtendedHeadInput<'_>, alloc: std::alloc::Global) -> Result<RecordBytes, HeadRecordError> {
+pub(crate) fn encode_extended_head<'a>(input: &ExtendedHeadInput<'_>) -> Result<RecordBytes, HeadRecordError> {
+    let alloc = std::alloc::Global;
+
     check_embedded_head(input.raw_bzhd, input.key, input.kind, input.fn_facts)?;
     let mut out = RecordBytes::new_in(alloc);
     let mut flags: u8 = 0;
@@ -6591,7 +6600,7 @@ fn decode_object_trait_view<'m>(bytes: &'m [u8]) -> Result<(ObjectTraitView<'m>,
 #[cfg(test)]
 fn encode_adt_head_input(out: &mut RecordBytes, owner: ItemKey, adt: &AdtHeadInput<'_>) -> Result<(), HeadRecordError> {
     crate::front_words::check_repr(adt.repr).map_err(|what| E::Shape { what })?;
-    AdtRow::validate_variants(owner, adt.kind, adt.variants, adt.variant_non_exhaustive, adt.fields.len(), *out.allocator())
+    AdtRow::validate_variants(owner, adt.kind, adt.variants, adt.variant_non_exhaustive, adt.fields.len())
         .map_err(|what| E::Shape { what })?;
     out.push(match adt.kind {
         tc::AdtKind::Struct => 0,
@@ -7120,7 +7129,7 @@ use super::{
     }
 
     fn tys() -> Tys {
-        let tys = crate::must_ok(super::super::rows::stable_tys(a()), "a stable table");
+        let tys = crate::must_ok(super::super::rows::stable_tys(), "a stable table");
         let u = crate::must_ok(tys.intern_shared(PNode::Uint(UintTy::U8)), "intern shared type");
         let r = crate::must_ok(tys.intern_shared(PNode::Ref(Mutbl::Not, u)), "intern shared type");
         let s = crate::must_ok(tys.intern_shared(PNode::Adt(S, List::EMPTY)), "intern shared type");
@@ -7166,7 +7175,7 @@ use super::{
 
     fn record(t: &Tys, sig: &CtorSig, regions: Option<&FiledRegions>) -> std::vec::Vec<u8> {
         let head = HeadRef::Ctor { key: CTOR, sig, regions };
-        encode(head, t.tys.view(), a()).unwrap_or_else(|e| panic!("encode: {e}")).to_vec()
+        encode(head, t.tys.view()).unwrap_or_else(|e| panic!("encode: {e}")).to_vec()
     }
 
     /// Rule 26: the record decoded into a FRESH table and written again is the same bytes; read
@@ -7181,7 +7190,7 @@ use super::{
 
         let fresh = tys_empty();
         let opened = decode(&bytes, None, &fresh, a()).unwrap_or_else(|e| panic!("open fresh: {e}"));
-        let again = encode(opened.as_ref(), fresh.view(), a()).unwrap_or_else(|e| panic!("re-encode: {e}"));
+        let again = encode(opened.as_ref(), fresh.view()).unwrap_or_else(|e| panic!("re-encode: {e}"));
         assert_eq!(&again[..], &bytes[..], "restore differs from fresh in bytes (rule 26)");
 
         let own = decode(&bytes, None, &t.tys, a()).unwrap_or_else(|e| panic!("open: {e}"));
@@ -7196,7 +7205,7 @@ use super::{
     }
 
     fn tys_empty() -> PortableTys<'static> {
-        crate::must_ok(super::super::rows::stable_tys(a()), "a stable table")
+        crate::must_ok(super::super::rows::stable_tys(), "a stable table")
     }
 
     #[test]
@@ -7233,7 +7242,7 @@ use super::{
 
         let table = RegionTable::new_in(a());
         crate::must_ok(table.file(CTOR, back), "file constructor regions");
-        let read = table.reader(a());
+        let read = table.reader();
         let (p0, p1) = (RRegion::Param(0), RRegion::Param(1));
         let s = crate::must_ok(read.sig(CTOR), "the signature");
         assert_eq!(s.params.count(), 2);
@@ -7321,8 +7330,8 @@ use super::{
         let y = every_part(&t, RRegion::Param(1));
         let hx = HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&x) };
         let hy = HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&y) };
-        let erased = |h| reader_digest(h, t.tys.view(), a()).unwrap_or_else(|e| panic!("erased: {e}"));
-        let regions = |h| regions_digest(h, t.tys.view(), a()).unwrap_or_else(|e| panic!("regions: {e}"));
+        let erased = |h| reader_digest(h, t.tys.view()).unwrap_or_else(|e| panic!("erased: {e}"));
+        let regions = |h| regions_digest(h, t.tys.view()).unwrap_or_else(|e| panic!("regions: {e}"));
         assert_eq!(erased(hx), erased(hy), "a lifetime-only edit moved the erased digest");
         assert_ne!(regions(hx), regions(hy), "a lifetime-only edit did not move the regions digest");
         assert_eq!(regions(hx), regions(hx), "one head, two digests");
@@ -7358,13 +7367,13 @@ use super::{
         let table = RegionTable::new_in(a());
         crate::must_ok(table.file_form(CTOR, VERSION - 1), "file form");
         crate::must_ok(table.file_refused(ItemKey(0xbad)), "file refused");
-        let read = table.reader(a());
+        let read = table.reader();
         assert_eq!(read.sig(CTOR).map(|_| ()), Err(RegionsUnread { item: CTOR, why: UnreadWhy::RecordForm { found: VERSION - 1 } }));
         assert_eq!(read.clauses(ItemKey(0xbad)).map(|_| ()), Err(RegionsUnread { item: ItemKey(0xbad), why: UnreadWhy::HeadRefused }));
         assert_eq!(read.lifetime_params(ItemKey(0x404)).map(|_| ()), Err(RegionsUnread { item: ItemKey(0x404), why: UnreadWhy::NoHead }));
         // CONTROL: rebuilt and filed, the same item reads.
         crate::must_ok(table.file(CTOR, filed), "file constructor regions");
-        assert!(table.reader(a()).sig(CTOR).is_ok(), "CONTROL: a rebuilt head's regions do not read");
+        assert!(table.reader().sig(CTOR).is_ok(), "CONTROL: a rebuilt head's regions do not read");
     }
 
     /// A signature column over another type than the head's inputs and output is refused at
@@ -7377,7 +7386,7 @@ use super::{
         r.sig = Some(lay(&t, t.s, &[RRegion::Param(0)]));
         let filed = FiledRegions::new(r, &Toy, t.tys.view(), a()).unwrap_or_else(|e| panic!("filed: {e}"));
         let head = HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&filed) };
-        assert!(matches!(encode(head, t.tys.view(), a()), Err(HeadRecordError::Shape { .. })), "a signature column over `S` was written");
+        assert!(matches!(encode(head, t.tys.view()), Err(HeadRecordError::Shape { .. })), "a signature column over `S` was written");
     }
 
     /// An impl's associated type columns out of name order (or one name twice) are refused
@@ -7449,10 +7458,10 @@ use super::{
             kind: tc::AdtKind::Enum, generics: 0, marks: CoherenceMarks::default(),
             always_sized: true, lifetimes: 0,
             field_regions: super::super::borrows::FieldRegions::new(
-                CapVec::new(), CapVec::new(), a(),
+                CapVec::new(), CapVec::new()
             ),
             variants, variant_non_exhaustive, fields: Vec::new(),
-            field_index: AdtRow::index_fields(&[], a()), field_vis: Vec::new(),
+            field_index: AdtRow::index_fields(&[]), field_vis: Vec::new(),
             repr: ReprAttrs::RUST, valid: blaze_build::layout::ValidRange::default(), discrs,
             args: false, capability: false, handle: false, sans_io: false, coarse_key: false,
             pod: false, zeroable: false, immovable: false, reflect: false, soa: false,
@@ -7462,7 +7471,7 @@ use super::{
         let write = |row: &AdtRow| encode(HeadRef::Adt {
             key, row, defaults: &[], const_params: &[], field_defaults: &[],
             preds: None, life: None, fieldless: Some(2), regions: None,
-        }, tys.view(), a());
+        }, tys.view());
         let mut bytes = crate::must_ok(write(&row), "write");
         assert!(decode(&bytes, None, &tys_empty(), a()).is_ok());
         {
@@ -7612,10 +7621,10 @@ use super::{
                 slots: None,
                 bound,
             };
-            let bytes = crate::must_ok(encode(head, t.tys.view(), a()), "encode pointer alias");
+            let bytes = crate::must_ok(encode(head, t.tys.view()), "encode pointer alias");
             let back = crate::must_ok(decode(&bytes, None, &t.tys, a()), "decode pointer alias");
             assert_eq!(same(head, back.as_ref(), t.tys.view()), None);
-            crate::must_ok(reader_digest(head, t.tys.view(), a()), "digest pointer alias")
+            crate::must_ok(reader_digest(head, t.tys.view()), "digest pointer alias")
         });
         assert_ne!(unbound, pure);
         assert_ne!(unbound, diverging);
@@ -7630,7 +7639,7 @@ use super::{
             slots: None,
             bound: Some(EffectSet::PURE),
         };
-        let bytes = crate::must_ok(encode(head, t.tys.view(), a()), "encode default pointer bound");
+        let bytes = crate::must_ok(encode(head, t.tys.view()), "encode default pointer bound");
         let back = crate::must_ok(decode(&bytes, None, &t.tys, a()), "decode default pointer bound");
         assert_eq!(same(head, back.as_ref(), t.tys.view()), None);
     }
@@ -7729,7 +7738,7 @@ use super::{
             self_assoc: Vec::new(),
         };
         let href = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
-        let bzhd = encode(href, t.tys.view(), a()).unwrap_or_else(|e| panic!("encode fn head: {e}"));
+        let bzhd = encode(href, t.tys.view()).unwrap_or_else(|e| panic!("encode fn head: {e}"));
         let mut facts = FnRowFacts::from_fn_head(&head, false, false);
         let input = ExtendedHeadInput {
             key: fn_key,
@@ -7742,7 +7751,7 @@ use super::{
             adt: None,
             raw_bzhd: bzhd.as_slice(),
         };
-        let ext = crate::must_ok(encode_extended_head(&input, a()), "encode BZHV");
+        let ext = crate::must_ok(encode_extended_head(&input), "encode BZHV");
         let view = HeadView::open_extended(ext.as_slice()).unwrap_or_else(|e| panic!("open BZHV: {e}"));
         let decoded = decode(view.raw_bzhd(), Some(text), &tys_empty(), a()).unwrap_or_else(|e| panic!("decode raw_bzhd: {e}"));
         let Head::Fn { head: back, .. } = &decoded else {
@@ -7785,13 +7794,13 @@ use super::{
                 (at + 33, 4), // unknown capture
                 (at + 35, fs), // capability in the pure callable
             ] {
-                let mut envelope = crate::must_ok(encode_extended_head(&valid, a()), "encode valid envelope");
+                let mut envelope = crate::must_ok(encode_extended_head(&valid), "encode valid envelope");
                 let start = envelope.len() - bzhd.len();
                 *crate::must_some(envelope.get_mut(start + offset), "embedded field") = bad;
                 let raw_bzhd = crate::must_some(envelope.get(start..), "corrupt payload");
                 let corrupt = ExtendedHeadInput { raw_bzhd, ..valid };
                 assert!(decode(raw_bzhd, Some(text), &t.tys, a()).is_err());
-                assert!(encode_extended_head(&corrupt, a()).is_err());
+                assert!(encode_extended_head(&corrupt).is_err());
                 assert!(HeadView::open(&envelope).is_err());
             }
         }
@@ -7799,10 +7808,10 @@ use super::{
         // Keeping the using parameter alone would erase the legacy network requirement.
         facts.using_caps = ConstUsingCaps::FS.bits();
         let forged = ExtendedHeadInput { fn_facts: Some(facts), ..input };
-        assert!(matches!(encode_extended_head(&forged, a()), Err(E::Shape { .. })));
+        assert!(matches!(encode_extended_head(&forged), Err(E::Shape { .. })));
 
         let bare = ExtendedHeadInput { fn_facts: None, ..input };
-        let mut bytes = crate::must_ok(encode_extended_head(&bare, a()), "encode BZHV without summary");
+        let mut bytes = crate::must_ok(encode_extended_head(&bare), "encode BZHV without summary");
         let start = bytes.len() - bzhd.len();
         let version = crate::must_some(bytes.get_mut(start + 4..start + 8), "embedded version");
         version.copy_from_slice(&(super::VERSION - 1).to_le_bytes());
@@ -7825,15 +7834,15 @@ use super::{
             HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&r0) },
             HeadRef::Ctor { key: CTOR, sig: &sig, regions: Some(&r1) },
         ];
-        let mut scratch = EncodeScratch::new_in(a());
+        let mut scratch = EncodeScratch::new_in();
         let mut payload: RecordBytes = RecordBytes::new_in(a());
         for head in cases {
             let start = payload.len();
             let (erased, regions) = encode_with_digests_into(head, t.tys.view(), &missing_origin, &mut scratch, &mut payload)
                 .unwrap_or_else(|e| panic!("encode_with_digests_into: {e}"));
-            let want_bytes = encode(head, t.tys.view(), a()).unwrap_or_else(|e| panic!("encode: {e}"));
-            let want_erased = reader_digest(head, t.tys.view(), a()).unwrap_or_else(|e| panic!("reader_digest: {e}"));
-            let want_regions = regions_digest(head, t.tys.view(), a()).unwrap_or_else(|e| panic!("regions_digest: {e}"));
+            let want_bytes = encode(head, t.tys.view()).unwrap_or_else(|e| panic!("encode: {e}"));
+            let want_erased = reader_digest(head, t.tys.view()).unwrap_or_else(|e| panic!("reader_digest: {e}"));
+            let want_regions = regions_digest(head, t.tys.view()).unwrap_or_else(|e| panic!("regions_digest: {e}"));
             assert_eq!(&payload[start..], &want_bytes[..], "payload bytes differ");
             assert_eq!(erased, want_erased, "erased reader digest differs");
             assert_eq!(regions, want_regions, "regions digest differs");
@@ -7894,15 +7903,15 @@ use super::{
         let a_ref = ref_of(key, &h0, &sl0);
         let b_self = ref_of(key, &h1, &sl0);
         let b_super = ref_of(key, &h0, &sl1);
-        let erased = |h| reader_digest(h, t.tys.view(), a()).unwrap_or_else(|e| panic!("erased: {e}"));
-        let regions = |h| regions_digest(h, t.tys.view(), a()).unwrap_or_else(|e| panic!("regions: {e}"));
+        let erased = |h| reader_digest(h, t.tys.view()).unwrap_or_else(|e| panic!("erased: {e}"));
+        let regions = |h| regions_digest(h, t.tys.view()).unwrap_or_else(|e| panic!("regions: {e}"));
 
         assert_eq!(erased(a_ref), erased(b_self), "`Self: 'a` -> `Self: 'b` must not move erased digest");
         assert_ne!(regions(a_ref), regions(b_self), "`Self: 'a` -> `Self: 'b` must move regions digest");
         assert_eq!(erased(a_ref), erased(b_super), "supertrait lifetime edit must not move erased digest");
         assert_ne!(regions(a_ref), regions(b_super), "supertrait lifetime edit must move regions digest");
 
-        let mut scratch = EncodeScratch::new_in(a());
+        let mut scratch = EncodeScratch::new_in();
         let mut payload: RecordBytes = RecordBytes::new_in(a());
         for hr in [a_ref, b_self, b_super] {
             let start = payload.len();
@@ -7973,7 +7982,7 @@ use super::{
             self_assoc: Vec::new(),
         };
         let href = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
-        let bytes = encode(href, t.tys.view(), a()).unwrap_or_else(|e| panic!("encode multi-region fn head: {e}"));
+        let bytes = encode(href, t.tys.view()).unwrap_or_else(|e| panic!("encode multi-region fn head: {e}"));
         let decoded = decode(&bytes, Some(text), &t.tys, a()).unwrap_or_else(|e| panic!("decode multi-region fn head: {e}"));
         assert_eq!(same(href, decoded.as_ref(), t.tys.view()), None);
         let Head::Fn { head: back, .. } = &decoded else {
@@ -7985,20 +7994,20 @@ use super::{
 
         head.text_inline = false;
         let external = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
-        let payload = crate::must_ok(encode(external, t.tys.view(), a()), "encode externally sourced head");
+        let payload = crate::must_ok(encode(external, t.tys.view()), "encode externally sourced head");
         crate::must_ok(super::check_embedded_head(&payload, fn_key, HeadViewKind::Fn, None), "validate external head");
         assert!(matches!(decode(&payload, None, &t.tys, a()), Err(E::NoText)));
         assert!(matches!(decode(&payload, Some(""), &t.tys, a()), Err(E::Text { .. })));
         let digest = |head: &FnHead<'_>| {
             let item = HeadRef::Fn { key: fn_key, head, preds: None, static_: None, regions: None, misses: &[] };
-            crate::must_ok(reader_digest(item, t.tys.view(), a()), "parameter name digest")
+            crate::must_ok(reader_digest(item, t.tys.view()), "parameter name digest")
         };
         let original = digest(&head);
         head.unsafe_hazards = Some(super::UnsafeHazards::Unscoped);
         assert_ne!(digest(&head), original);
         head.header = RUST;
         let safe = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
-        assert!(matches!(encode(safe, t.tys.view(), a()), Err(E::Shape { what: "unsafe hazards on a safe fn" })));
+        assert!(matches!(encode(safe, t.tys.view()), Err(E::Shape { what: "unsafe hazards on a safe fn" })));
         head.header = FnPtrHeader { safety: Safety::Unsafe, ..RUST };
         head.unsafe_hazards = None;
         let scalar = crate::must_ok(t.tys.intern_shared(PNode::Uint(UintTy::U32)), "scalar default type");
@@ -8015,7 +8024,7 @@ use super::{
         for invalid in [blaze_effects::EffectSet::DEVICE.union(blaze_effects::EffectSet::BLOCK), blaze_effects::EffectSet::FS] {
             head.param_callables = <[_]>::to_vec(&[Some((super::CallableCapture::Ref, super::EffectRowSet::concrete(invalid)))]);
             let malformed = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
-            assert!(matches!(encode(malformed, t.tys.view(), a()), Err(E::Shape { what: "callable effect row" })));
+            assert!(matches!(encode(malformed, t.tys.view()), Err(E::Shape { what: "callable effect row" })));
         }
         head.param_callables = Vec::new();
         head.positional_opt_out = <[_]>::to_vec(&[true]);

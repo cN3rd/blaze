@@ -147,11 +147,11 @@ pub(super) fn value_has_node(want: Option<&PNode>) -> bool {
 /// Whether `t` may be a const parameter's type by its shape (the module's rule), by a work
 /// list (no recursion): `Ok(())`, or the first node that refuses it. `alloc` holds the work
 /// list for the call.
-pub(super) fn admits(tys: &PortableTys<'_>, t: PTy, alloc: std::alloc::Global) -> Result<(), NotConstParamTy> {
-    admits_in(tys, t, alloc)
+pub(super) fn admits(tys: &PortableTys<'_>, t: PTy) -> Result<(), NotConstParamTy> {
+    admits_in(tys, t)
 }
 
-fn admits_in(tys: &PortableTys<'_>, t: PTy, _alloc: std::alloc::Global) -> Result<(), NotConstParamTy> {
+fn admits_in(tys: &PortableTys<'_>, t: PTy) -> Result<(), NotConstParamTy> {
     let view = tys.view();
     // Each entry: a type, and whether it stands right behind a `&` (where `str` and `[T]`
     // are admitted).

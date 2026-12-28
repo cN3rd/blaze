@@ -49,7 +49,6 @@ fn concrete() -> <Legacy>::Counter { 0 }
 
 #[test]
 fn qualified_path_with_no_trait_is_type_relative() {
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -61,8 +60,8 @@ fn qualified_path_with_no_trait_is_type_relative() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let root = names.root(0);
     let item = |ns: Namespace, name: &'static str| {
         names::path(&names, root, ns, Written { kind: PathKind::Plain, segments: &[name] })

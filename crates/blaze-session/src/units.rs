@@ -121,11 +121,11 @@ pub(crate) struct ActivePackagesGuard {
 }
 
 impl ActivePackagesGuard {
-    pub(crate) fn enter(packages: &[&str], shared: std::alloc::Global) -> Self {
-        Self::enter_with_tests(packages, true, shared)
+    pub(crate) fn enter(packages: &[&str]) -> Self {
+        Self::enter_with_tests(packages, true)
     }
 
-    pub(crate) fn enter_with_tests(packages: &[&str], include_tests: bool, shared: std::alloc::Global) -> Self {
+    pub(crate) fn enter_with_tests(packages: &[&str], include_tests: bool) -> Self {
         let next = if packages.is_empty() {
             None
         } else {
@@ -1759,7 +1759,7 @@ mod tests {
         ]);
         let run_lay = |selected: &[&str]| {
             let mut rows = Rows::new();
-            let _guard = ActivePackagesGuard::enter_with_tests(selected, true, std::alloc::Global);
+            let _guard = ActivePackagesGuard::enter_with_tests(selected, true);
             let locks = crate::fetch::FetchStorage::default();
             let laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), &locks).expect("lay");
             (
@@ -2278,7 +2278,7 @@ mod tests {
         ]);
         let run_case = |selected: &[&str], tests: bool| {
             let mut rows = Rows::new();
-            let _guard = ActivePackagesGuard::enter_with_tests(selected, tests, std::alloc::Global);
+            let _guard = ActivePackagesGuard::enter_with_tests(selected, tests);
             let locks = crate::fetch::FetchStorage::default();
             let mut laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
                 blaze_toolchain::ToolchainId([0; 32]), &locks).expect("lay");
@@ -2348,7 +2348,7 @@ mod tests {
             let root = checkout(&files);
             let scoped = |selected: &str| {
                 let mut rows = Rows::new();
-                let _guard = ActivePackagesGuard::enter(&[selected], std::alloc::Global);
+                let _guard = ActivePackagesGuard::enter(&[selected]);
                 let locks = crate::fetch::FetchStorage::default();
                 let mut laid = lay(root.path(), &FromMeta { swept_at_ns: 0 }, &mut rows,
                     blaze_toolchain::ToolchainId([0; 32]), &locks).expect("scoped layout");

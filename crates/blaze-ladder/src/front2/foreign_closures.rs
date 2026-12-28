@@ -98,7 +98,6 @@ impl ClosureRows {
             Ok(_) => return,
             Err(at) => at,
         };
-        let scratch = std::alloc::Global;
         let Ok(count) = u32::try_from(checked.closures.len()) else {
             // An unrepresentable owner must not publish a truncated row range.
             return;
@@ -112,10 +111,10 @@ impl ClosureRows {
             // read; the layout's environment is the whole-binding rows, which a place capture
             // is not (rule 30: one answer in the owner and out of it).
             let index = usize::try_from(ordinal).ok();
-            let got = match blaze_build::layout::closure_facts(body, checked, ordinal, generics, into, scratch) {
+            let got = match blaze_build::layout::closure_facts(body, checked, ordinal, generics, into) {
                 Ok((_, sig, _)) => match (index.and_then(|i| kinds.get(i)), index.and_then(|i| checked.closures.column::<3>().get(i))) {
                     (Some(&kind), Some(&None)) => Ok((kind, sig, None)),
-                    (Some(&kind), Some(&Some(upvars))) => match places_env(body, checked, ordinal, upvars, into, scratch) {
+                    (Some(&kind), Some(&Some(upvars))) => match places_env(body, checked, ordinal, upvars, into) {
                         Ok(env) => Ok((kind, sig, Some(env))),
                         Err(e) => Err(RowRefusal::Copy(build_error_text(&e))),
                     },
@@ -176,7 +175,6 @@ fn places_env(
     ordinal: u32,
     upvars: PTy,
     into: &mut PortableTys<'_>,
-    scratch: std::alloc::Global,
 ) -> Result<PTy, blaze_build::BuildError> {
     let malformed = blaze_build::BuildError::Malformed {
         what: "a closure's checked type does not identify its owner, ordinal and generic arguments",
@@ -204,7 +202,7 @@ fn places_env(
         };
         params.push(p);
     }
-    blaze_build::copy_written(from, upvars, &params, body, into, scratch)
+    blaze_build::copy_written(from, upvars, &params, body, into)
 }
 
 /// The refusal's static text: `copy_written` refuses with `Malformed` or `UnsupportedSig`, each

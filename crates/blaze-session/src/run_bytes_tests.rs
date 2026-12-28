@@ -148,7 +148,6 @@ fn file_of(dir: &Path, id: &[u8; 32]) -> Option<std::vec::Vec<u8>> {
 #[test]
 fn inline_sends_each_named_record_once_and_files_none() {
     let temp = tempfile::Builder::new().prefix("run-bytes-").tempdir_in(".").expect("tempdir");
-    let alloc = std::alloc::Global;
     let records = Path::new(RECORDS);
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB };
@@ -158,9 +157,9 @@ fn inline_sends_each_named_record_once_and_files_none() {
     let home = temp.path().join("h").join(records);
     let mut sent = std::vec::Vec::new();
     {
-        let mut store = MemoryStore::new_in(alloc);
-        let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Inline, RecordsDir { dir: &home }, alloc), &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let mut store = MemoryStore::new_in();
+        let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Inline, RecordsDir { dir: &home }), &mut store, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut sent).expect("the head");
         needs.serve(&mut lazy, &hub_inbox(), &mut sent).expect("served inline");
@@ -179,9 +178,9 @@ fn inline_sends_each_named_record_once_and_files_none() {
     std::fs::create_dir_all(&dir).expect("the control's records folder");
     let mut filed = std::vec::Vec::new();
     {
-        let mut store = MemoryStore::new_in(alloc);
-        let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Files, RecordsDir { dir: &dir }, alloc), &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let mut store = MemoryStore::new_in();
+        let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Files, RecordsDir { dir: &dir }), &mut store, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut filed).expect("the head");
         needs.serve(&mut lazy, &hub_inbox(), &mut filed).expect("served from files");
@@ -200,10 +199,10 @@ fn inline_sends_each_named_record_once_and_files_none() {
 }
 
 /// One inline run over `store`, no list: its messages, the list it writes and its head.
-fn first_inline(front: ToyFront<'_>, store: &mut MemoryStore, inbox: &[u8], alloc: std::alloc::Global) -> (std::vec::Vec<u8>, std::vec::Vec<Line>, StartHead) {
+fn first_inline(front: ToyFront<'_>, store: &mut MemoryStore, inbox: &[u8]) -> (std::vec::Vec<u8>, std::vec::Vec<Line>, StartHead) {
     let mut out = std::vec::Vec::new();
-    let mut lazy = Lazy::new(front, RunBytes::new(alloc), store, builder(), alloc);
-    let mut needs = Needs::new(alloc);
+    let mut lazy = Lazy::new(front, RunBytes::new(), store, builder());
+    let mut needs = Needs::new();
     let mut kept = { std::vec::Vec::new() };
     let head = ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut out).expect("the head");
     needs.serve(&mut lazy, inbox, &mut out).expect("run 1 served");
@@ -227,11 +226,10 @@ fn codes(lines: &[Line]) -> std::vec::Vec<Symbol> {
 #[test]
 fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     let temp = tempfile::Builder::new().prefix("run-bytes-").tempdir_in(".").expect("tempdir");
-    let alloc = std::alloc::Global;
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB };
-    let mut store = MemoryStore::new_in(alloc);
-    let (first, lines, head) = first_inline(toy(), &mut store, &hub_inbox(), alloc);
+    let mut store = MemoryStore::new_in();
+    let (first, lines, head) = first_inline(toy(), &mut store, &hub_inbox());
     assert_eq!(codes(&lines), [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "run 1's list lost a first answer");
     let one = inline(&first).unwrap_or_else(|why| panic!("run 1: {why}"));
     let mut list = { std::vec::Vec::new() };
@@ -242,9 +240,9 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     calls.set(0);
     let mut second = std::vec::Vec::new();
     let tally = {
-        let start_list::Held::Today(today) = start_list::read(list.as_slice(), alloc).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(toy(), RunBytes::new(alloc), &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let start_list::Held::Today(today) = start_list::read(list.as_slice()).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
+        let mut lazy = Lazy::new(toy(), RunBytes::new(), &mut store, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
         let kept_lines: std::vec::Vec<Line> = kept.iter().flat_map(|group| group.view().lines()).collect();
@@ -270,11 +268,11 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     // The control: run 1 through the files, so no pointer is written.
     let dir = temp.path().join("c").join(RECORDS);
     std::fs::create_dir_all(&dir).expect("the control's records folder");
-    let mut bare = MemoryStore::new_in(alloc);
+    let mut bare = MemoryStore::new_in();
     let mut filed = std::vec::Vec::new();
     let control_lines: std::vec::Vec<Line> = {
-        let mut lazy = Lazy::new(toy(), RecordsDir { dir: &dir }, &mut bare, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let mut lazy = Lazy::new(toy(), RecordsDir { dir: &dir }, &mut bare, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut filed).expect("the head");
         needs.serve(&mut lazy, &hub_inbox(), &mut filed).expect("served from files");
@@ -283,9 +281,9 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     assert_eq!(control_lines, lines, "the files control wrote another list");
     let mut third = std::vec::Vec::new();
     {
-        let start_list::Held::Today(today) = start_list::read(list.as_slice(), alloc).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(toy(), RunBytes::new(alloc), &mut bare, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let start_list::Held::Today(today) = start_list::read(list.as_slice()).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
+        let mut lazy = Lazy::new(toy(), RunBytes::new(), &mut bare, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut third).expect("placed");
         let kept_codes: std::vec::Vec<Symbol> = kept.iter().map(|group| group.code().symbol).collect();
@@ -304,12 +302,11 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
 /// Prints "run bytes replay: a vtable's datum found through its carrier, nothing built".
 #[test]
 fn an_inline_replay_finds_a_vtables_datum_through_its_carrier() {
-    let alloc = std::alloc::Global;
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
     let inbox = need(Needed::Symbol(symbol_of(DYN)));
-    let mut store = MemoryStore::new_in(alloc);
-    let (first, lines, head) = first_inline(toy(), &mut store, &inbox, alloc);
+    let mut store = MemoryStore::new_in();
+    let (first, lines, head) = first_inline(toy(), &mut store, &inbox);
     let datum = W.to_le_bytes();
     let id = *blake3::hash(&datum).as_bytes();
     let one = inline(&first).unwrap_or_else(|why| panic!("run 1: {why}; {:?}", frames(&first)));
@@ -321,9 +318,9 @@ fn an_inline_replay_finds_a_vtables_datum_through_its_carrier() {
     calls.set(0);
     let mut second = std::vec::Vec::new();
     {
-        let start_list::Held::Today(today) = start_list::read(list.as_slice(), alloc).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(toy(), RunBytes::new(alloc), &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let start_list::Held::Today(today) = start_list::read(list.as_slice()).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
+        let mut lazy = Lazy::new(toy(), RunBytes::new(), &mut store, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
         let kept_lines: std::vec::Vec<Line> = kept.iter().flat_map(|group| group.view().lines()).collect();
@@ -357,10 +354,9 @@ fn datum_pointer_keys_isolate_entry_forms() {
 
     // Even if the store holds a malformed/other-form entry under the previous ENTRY_FORM's
     // pointer key for the same datum bytes, `ahead` misses cleanly rather than reading it.
-    let alloc = std::alloc::Global;
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let datum = W.to_le_bytes();
     let id = *blake3::hash(&datum).as_bytes();
     let other_form_target = CodeKey(blaze_ids::ContentId::of("other-form entry", b"bogus"));
@@ -371,7 +367,7 @@ fn datum_pointer_keys_isolate_entry_forms() {
         let legacy_ptr = CodeKey(blaze_ids::ContentId::of(domain, &id));
         store.point(CodeClass::Program, legacy_ptr, other_form_target).expect("point legacy");
     }
-    let mut bytes_folder = RunBytes::new(alloc);
+    let mut bytes_folder = RunBytes::new();
     let front = toy();
     let found = bytes_folder.ahead(symbol_of(DYN), &RecordId(id), None, &front, &store).expect("other-form pointer must not fail ahead");
     assert!(!found, "other-form pointer must not be treated as a hit");

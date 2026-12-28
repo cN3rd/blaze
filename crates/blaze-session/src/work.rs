@@ -841,8 +841,8 @@ pub(crate) fn unwinding<T>(work: impl FnOnce() -> T) -> Result<T, Panicked> {
 /// crash reporting under `FailurePolicy::KeepGoing` (Rule 20).
 pub(crate) fn unwinding_msg<T>(
     work: impl FnOnce() -> T,
-    alloc: std::alloc::Global,
 ) -> Result<T, String> {
+
     unwind_refusals();
     std::panic::catch_unwind(core::panic::AssertUnwindSafe(work)).map_err(|payload| {
         if let Some(layout) = payload.downcast_ref::<core::alloc::Layout>() {
@@ -1004,7 +1004,7 @@ pub(crate) fn outline_file(
             };
             let edition = FileEdition::from_byte(job.edition)
                 .ok_or(Unread::Text("a part's edition byte is no edition"))?;
-            let outline = crate::multi_target::outline(text, edition, std::alloc::Global);
+            let outline = crate::multi_target::outline(text, edition);
             let mut parts = Vec::new();
             let mut paths = Vec::new();
             let mut path_bytes = Vec::new();

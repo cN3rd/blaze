@@ -107,8 +107,8 @@ fn names() -> &'static Names<'static> {
 fn allocator_of(roots: &[usize]) -> Result<Option<usize>, String> {
     let names = names();
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let linked = Linked::of(names, roots, std::alloc::Global).unwrap_or_else(|e| panic!("the roots {roots:?}: {e}"));
-    match Front2::for_program_in(names, &frame, &[], &linked, std::alloc::Global) {
+    let linked = Linked::of(names, roots).unwrap_or_else(|e| panic!("the roots {roots:?}: {e}"));
+    match Front2::for_program_in(names, &frame, &[], &linked) {
         Ok(front) => Ok(front.index.lang("global_allocator").map(|key| names.crate_of(key).unwrap_or_else(|| panic!("the row {key:?} is of no crate")))),
         Err(e) => Err(format!("{e}")),
     }
@@ -127,12 +127,11 @@ fn each_binary_has_its_own_allocator() {
 #[test]
 fn the_closure_is_the_link_graph() {
     let names = names();
-    let alloc = std::alloc::Global;
-    let crates = |roots: &[usize]| Linked::of(names, roots, alloc).unwrap_or_else(|e| panic!("{e}")).crates().collect::<Vec<usize>>();
+    let crates = |roots: &[usize]| Linked::of(names, roots).unwrap_or_else(|e| panic!("{e}")).crates().collect::<Vec<usize>>();
     assert_eq!(crates(&[0]), [0, 2]);
     assert_eq!(crates(&[3]), [3, 4]);
     assert_eq!(crates(&[2]), [2]);
-    assert!(Linked::of(names, &[5], alloc).is_err(), "a root past the crates is refused by name");
+    assert!(Linked::of(names, &[5]).is_err(), "a root past the crates is refused by name");
 }
 
 /// One program whose dependency also declares a global allocator: the named duplicate,
@@ -141,8 +140,8 @@ fn the_closure_is_the_link_graph() {
 fn a_dependency_s_allocator_beside_the_binary_s_is_declared_twice() {
     let names = names();
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let linked = Linked::of(names, &[3], std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
-    match Front2::for_program_in(names, &frame, &[], &linked, std::alloc::Global) {
+    let linked = Linked::of(names, &[3]).unwrap_or_else(|e| panic!("{e}"));
+    match Front2::for_program_in(names, &frame, &[], &linked) {
         Ok(_) => panic!("bin_c's program has two `#[global_allocator]` and started"),
         Err(FrontError::Lang(twice)) => {
             assert_eq!(twice.name, "global_allocator");
@@ -196,11 +195,10 @@ fn the_macro_side_is_not_joined_into_the_target_program() {
     let names: &'static Names<'static> = Box::leak(Box::new(
         resolve_crates(&crates, Sysroot::default(), &Sides, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}")),
     ));
-    let alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let app = Linked::of(names, &[0], alloc).unwrap_or_else(|e| panic!("{e}"));
+    let app = Linked::of(names, &[0]).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(app.crates().collect::<Vec<usize>>(), [0, 1], "app links the target core, never the proc macro or its core");
-    match Front2::for_program_in(names, &frame, &[], &app, std::alloc::Global) {
+    match Front2::for_program_in(names, &frame, &[], &app) {
         Ok(front) => {
             assert_eq!(front.index.lang("sized").and_then(|k| names.crate_of(k)), Some(1), "app's `sized` is the target core's");
             // The impls likewise: the target core's `impl Word` is filed, the macro side's is not.
@@ -210,8 +208,8 @@ fn the_macro_side_is_not_joined_into_the_target_program() {
         Err(e) => panic!("app's program did not start: {e}"),
     }
     // CONTROL: both sides' cores in one table (what joining every crate did).
-    let both = Linked::of(names, &[1, 3], alloc).unwrap_or_else(|e| panic!("{e}"));
-    match Front2::for_program_in(names, &frame, &[], &both, std::alloc::Global) {
+    let both = Linked::of(names, &[1, 3]).unwrap_or_else(|e| panic!("{e}"));
+    match Front2::for_program_in(names, &frame, &[], &both) {
         Ok(_) => panic!("both cores in one table started"),
         Err(e) => assert!(format!("{e}").contains("the lang item `sized` is declared twice"), "{e}"),
     }

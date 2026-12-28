@@ -84,7 +84,6 @@ fn allocation(error: TryReserveError) -> ShardError {
 
 fn shard_scratch<'a, T>(
     capacity: usize,
-    alloc: alloc::alloc::Global,
 ) -> Result<CapVec<T>, ShardError> {
     let values = { crate::reserve::exact(capacity) }.map_err(allocation)?;
     Ok(values)
@@ -337,7 +336,7 @@ impl<'a> ItemShardView<'a> {
         alloc: A,
     ) -> Result<ItemShardBuf<A>, ShardError> {
         let count = usize::try_from(self.header.item_count).map_err(|_| ShardError::Overflow)?;
-        let mut items = shard_scratch(count, alloc::alloc::Global)?;
+        let mut items = shard_scratch(count)?;
         let mut found = false;
         for i in 0..self.header.item_count {
             let mut item = self.item(i).ok_or(ShardError::PayloadBounds)?;
@@ -398,7 +397,7 @@ fn encode_shard<A: Allocator + Copy>(
     let total_bytes = u32::try_from(total).map_err(|_| ShardError::Overflow)?;
     let capacity = FRAME_LEN.checked_add(total).ok_or(ShardError::Overflow)?;
     // The wire length can exceed Vec's maximum allocation on 32-bit hosts.
-    let mut bytes = shard_scratch(capacity, alloc::alloc::Global)?;
+    let mut bytes = shard_scratch(capacity)?;
     let payload_off = u32::try_from(payload_off).map_err(|_| ShardError::Overflow)?;
     { 
         bytes.resize(FRAME_LEN, 0);
@@ -474,8 +473,7 @@ impl<'a, A: Allocator + Copy> ShardSetBuilder<'a, A> {
         let alloc = self.alloc;
         let count = shard_count_for_items(self.items.len());
         let capacity = usize::try_from(count).map_err(|_| ShardError::Overflow)?;
-        let tmp = alloc::alloc::Global;
-        let mut groups = shard_scratch(capacity, tmp)?;
+        let mut groups = shard_scratch(capacity)?;
         { 
             for _ in 0..count {
                 groups.push(CapVec::new());
@@ -548,7 +546,7 @@ impl<A: Allocator + Copy> ShardSet<A> {
         }
         // A directory of decoded rows can exceed host capacity even when the
         // input slice of frame references fits.
-        let mut views = shard_scratch(shards.len(), alloc::alloc::Global)?;
+        let mut views = shard_scratch(shards.len())?;
         { 
             for &bytes in shards {
                 views.push(ItemShardView::from_bytes(bytes)?);
@@ -600,7 +598,6 @@ impl<A: Allocator + Copy> ShardSet<A> {
     ) -> Result<(), ShardError> {
         let alloc = self.manifest.alloc;
         let count = self.manifest.shard_count;
-        let tmp = alloc::alloc::Global;
         let supplied = {  crate::reserve::copied(upserts) }.map_err(allocation)?;
         let mut supplied = supplied;
         sort_unique_items(&mut supplied)?;
@@ -617,7 +614,7 @@ impl<A: Allocator + Copy> ShardSet<A> {
                 return Err(ShardError::InvalidDelta);
             }
         }
-        let mut edits = shard_scratch(edit_count, tmp)?;
+        let mut edits = shard_scratch(edit_count)?;
         let upsert = |key| {
             let slot = supplied
                 .binary_search_by_key(&key, |item| item.key)
@@ -641,7 +638,7 @@ impl<A: Allocator + Copy> ShardSet<A> {
             return Err(ShardError::InvalidDelta);
         }
 
-        let mut staged = shard_scratch(plan.dirty_shards.len(), tmp)?;
+        let mut staged = shard_scratch(plan.dirty_shards.len())?;
         for group in super::key_runs(&edits, |edit| edit.0) {
             let id = group.first().ok_or(ShardError::InvalidDelta)?.0;
             if plan.dirty_shards.get(staged.len()) != Some(&id) {
@@ -657,7 +654,7 @@ impl<A: Allocator + Copy> ShardSet<A> {
                 .map_err(|_| ShardError::Overflow)?
                 .checked_add(added)
                 .ok_or(ShardError::Overflow)?;
-            let mut items = shard_scratch(size, tmp)?;
+            let mut items = shard_scratch(size)?;
             let mut rows = (0..view.header.item_count)
                 .map(|i| view.item(i).ok_or(ShardError::PayloadBounds));
             let mut old = rows.next().transpose()?;
@@ -992,7 +989,6 @@ impl ToolchainShard {
         if *scope != expected.0 {
             return Err(ShardError::DigestMismatch { expected, actual: ContentId(*scope) });
         }
-        let heap = alloc::alloc::Global;
         let mut rows = CapVec::<ToolchainRow>::new();
         while !tail.is_empty() {
             let (header, rest) =
@@ -1589,7 +1585,6 @@ impl<A: Allocator + Copy> CrateShardSplit<A> {
         public_imports: &[ShardImportEntry],
         alloc: A,
     ) -> Result<Self, ShardError> {
-        let tmp = alloc::alloc::Global;
         let mut public = CapVec::new();
         let mut private = CapVec::new();
         for entry in items {

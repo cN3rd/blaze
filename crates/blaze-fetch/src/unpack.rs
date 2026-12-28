@@ -188,9 +188,8 @@ pub fn crate_record<'a>(
     sha256: [u8; 32],
     archive: &[u8],
     limits: &Limits,
-    alloc: Global,
 ) -> Result<(Vec<u8>, Made), UnpackError> {
-    crate_record_in(name, version, sha256, archive, limits, Vec::new(), alloc)
+    crate_record_in(name, version, sha256, archive, limits, Vec::new())
 }
 
 /// [`crate_record`], written into `out`: a reservation's bytes ([`pack::Fixed`]) or the heap.
@@ -201,14 +200,13 @@ pub fn crate_record_in<'a, S: Sink>(
     archive: &[u8],
     limits: &Limits,
     out: S,
-    alloc: Global,
 ) -> Result<(S, Made), UnpackError> {
     // The public unpack error carries a static reason. Fetch callers needing the
     // observed digest call verify directly before entering verified_record_in.
     let Ok(verified) = VerifiedCrate::verify(archive, sha256) else {
         return Err(UnpackError::Pack(PackRefused::Form { why: "crate archive SHA-256 mismatch" }));
     };
-    verified_record_in(name, version, verified, limits, out, alloc)
+    verified_record_in(name, version, verified, limits, out)
 }
 
 /// The pin and the immutable bytes checked against it travel together until decoding.
@@ -240,7 +238,6 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
     verified: VerifiedCrate<'_>,
     limits: &Limits,
     out: S,
-    alloc: Global,
 ) -> Result<(S, Made), UnpackError> {
     let VerifiedCrate { archive, sha256 } = verified;
     let limits = &limits.bounded();
@@ -275,7 +272,7 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
     top.push_str(name);
     top.push('-');
     top.push_str(version);
-    let mut into = TarInto::new(tar_limits, builder, Some(top.as_str()), alloc);
+    let mut into = TarInto::new(tar_limits, builder, Some(top.as_str()));
     gzip_member(archive, inflate, |piece| into.take(piece), |why| why)?;
     into.finish()
 }
@@ -397,14 +394,15 @@ impl<'t, S: Sink> TarInto<'t, S> {
         limits: TarLimits,
         builder: Builder<S>,
         top: Option<&'t str>,
-        alloc: Global,
     ) -> Self {
+    let alloc = Global;
+
         Self { limits, bytes: alloc::vec::Vec::new(), builder, alloc, top }
     }
 
     pub(crate) fn finish(self) -> Result<(S, Made), UnpackError> {
         let mut builder = self.builder;
-        walk_tar(&self.bytes, self.limits, self.top, false, self.alloc, |event| match event {
+        walk_tar(&self.bytes, self.limits, self.top, false, |event| match event {
             TarGzEvent::Dir { .. } | TarGzEvent::FileEnd => Ok(()),
             TarGzEvent::FileStart { path, mode, size } => {
                 let mode = if mode & 0o111 != 0 { Mode::Exec } else { Mode::File };
@@ -477,9 +475,10 @@ fn walk_tar<E>(
     limits: TarLimits,
     folder: Option<&str>,
     strip_first: bool,
-    alloc: Global,
     mut emit: impl FnMut(TarGzEvent<'_>) -> Result<(), E>,
 ) -> Result<Made, TarGzError<E>> {
+    let alloc = Global;
+
     let unpack = TarGzError::Unpack;
     let malformed = |why: &'static str| unpack(UnpackError::Tar(alloc::string::String::from(why)));
     if input.len() < 1024 || input.len() % 512 != 0 || !input.ends_with(&[0u8; 1024]) {
@@ -708,12 +707,13 @@ fn check_target(path: &str, bytes: &[u8]) -> Result<(), UnpackError> {
 pub fn stream_tar_gz_strip_first<'a, E, F>(
     archive: &[u8],
     limits: &Limits,
-    alloc: Global,
     on_event: &mut F,
 ) -> Result<Made, TarGzError<E>>
 where
     F: FnMut(TarGzEvent<'_>) -> Result<(), E>,
 {
+    let alloc = Global;
+
     let limits = &limits.bounded();
     let inflate = Inflate {
         most_out: limits.most_inflated,
@@ -735,7 +735,6 @@ where
         tar_limits(limits.pack, limits.pack.most_bytes, limits.pack.most_bytes),
         None,
         true,
-        alloc,
         on_event,
     )
 }
@@ -748,7 +747,6 @@ pub fn git_record_in<'a, S: Sink>(
     tar: &[u8],
     limits: &Limits,
     out: S,
-    alloc: Global,
 ) -> Result<(S, Made), UnpackError> {
     let limits = &limits.bounded();
     let most = limits.pack.most_bytes;
@@ -759,7 +757,7 @@ pub fn git_record_in<'a, S: Sink>(
     let room = u64::try_from(tar.len()).unwrap_or(u64::MAX).min(most);
     let builder = Builder::with_sink(pack::Kind::Git, source, limits.pack, room, out)
         .map_err(UnpackError::Pack)?;
-    let mut into = TarInto::new(tar_limits(limits.pack, most, most), builder, None, alloc);
+    let mut into = TarInto::new(tar_limits(limits.pack, most, most), builder, None);
     into.take(tar)?;
     into.finish()
 }

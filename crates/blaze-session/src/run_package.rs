@@ -2582,7 +2582,7 @@ mod tests {
     #[test]
     fn remote_pick_reads_virtual_manifest_and_bin_without_disk_index() {
         checkout(&[], |root| {
-            let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual(std::alloc::Global));
+            let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual());
             let manifest = package("ripgrep") + "\n[[bin]]\nname = \"rg\"\npath = \"crates/core/main.rs\"\n";
             tree.apply_workspace_edit(MANIFEST, manifest.as_bytes(), None).expect("manifest");
             tree.apply_workspace_edit("crates/core/main.rs", b"fn main() {}", None).expect("binary");

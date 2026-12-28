@@ -94,7 +94,9 @@ impl fmt::Display for FactDefinition {
 }
 
 impl FactDefinition {
-    pub fn of<'n>(names: &'n super::source::Records<'n>, key: ItemKey, owner: Option<(ItemKey, u32)>, alloc: std::alloc::Global) -> Self {
+    pub fn of<'n>(names: &'n super::source::Records<'n>, key: ItemKey, owner: Option<(ItemKey, u32)>) -> Self {
+    let alloc = std::alloc::Global;
+
         let mut prefix = [0; 32];
         for (dst, src) in prefix.iter_mut().zip(key.0.to_be_bytes().iter()) {
             *dst = *src;
@@ -318,7 +320,7 @@ impl<'n> DefinitionSearch<'n> {
             let module = self.names.home_of(decl.container).ok_or_else(|| missing("the defining module"))?;
             let marks = super::item_site::member_marks(self.names, decl.container, decl.member.and_then(|m| m.written_by), text)
                 .map_err(|_| missing("the defining signature's token marks"))?;
-            expanded = super::type_expand::expand_type_text(self.names, module, decl.lib, written, marks, range, self.alloc)
+            expanded = super::type_expand::expand_type_text(self.names, module, decl.lib, written, marks, range)
                 .map_err(|_| missing("the expanded return type"))?;
             ids.clear();
             if super::types::return_impls(&expanded.view(), expanded.root, &mut ids).map_err(|_| missing("the expanded opaque types"))? {
@@ -388,8 +390,8 @@ impl<'n> DefinitionSearch<'n> {
             }
             blaze_scope::resolve::At::Expansion(call) => {
                 let placed = match decl.member {
-                    Some(m) => super::expansion_origin::file_member_range(self.names, decl.container, m.text, blaze_typeck::Range { start: range.start, end: range.end }, self.alloc),
-                    None => super::expansion_origin::file_range(self.names, Some(decl.container), blaze_typeck::Range { start: range.start, end: range.end }, self.alloc),
+                    Some(m) => super::expansion_origin::file_member_range(self.names, decl.container, m.text, blaze_typeck::Range { start: range.start, end: range.end }),
+                    None => super::expansion_origin::file_range(self.names, Some(decl.container), blaze_typeck::Range { start: range.start, end: range.end }),
                 };
                 match placed {
                     super::expansion_origin::Filed::Unmapped(why) => {
@@ -542,7 +544,7 @@ const MOST_CALLS: usize = 16;
 /// `None`: the source holds neither the item's module path nor its place.
 fn written<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Option<Box<str>> {
     use blaze_scope::resolve::At;
-    let module = names.home_of(lib).and_then(|m| shown_segments(names, m, std::alloc::Global)).map(|p| p.join("::"));
+    let module = names.home_of(lib).and_then(|m| shown_segments(names, m)).map(|p| p.join("::"));
     let mut k = lib;
     let mut by_macro = false;
     let mut at: Option<String> = None;
@@ -601,7 +603,7 @@ fn lib_path<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Option<String> {
     };
     let mut out = String::new();
     match names.home_of(owner) {
-        Some(m) => match shown_segments(names, m, std::alloc::Global) {
+        Some(m) => match shown_segments(names, m) {
             Some(p) => {
                 for segment in p.iter() {
                     out.push_str(segment);
@@ -623,7 +625,7 @@ fn lib_path<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Option<String> {
                 if last.is_some() || !matches!(names.written_module(owner, 0), Ok(m) if m == owner) {
                     return None;
                 }
-                return Some(shown_segments(names, owner, std::alloc::Global)?.join("::"));
+                return Some(shown_segments(names, owner)?.join("::"));
             }
         },
     }
@@ -640,7 +642,6 @@ fn lib_path<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Option<String> {
 pub(crate) fn shown_segments<'a, 'n, S: NamesSource<'n>>(
     names: S,
     module: LibKey,
-    _alloc: std::alloc::Global,
 ) -> Option<std::vec::Vec<&'n str>> {
     let Ok(mut named) = names.written_module(module, 0) else { return None };
     let mut path = names.module_path(named)?;
@@ -1112,7 +1113,7 @@ mod tests {
             fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
             fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
             fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-            fn linked<'a>(self, _roots: &[usize], _alloc: std::alloc::Global) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
+            fn linked<'a>(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
             fn sysroot_std(self) -> Option<Option<usize>> { None }
             fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
             fn walk(self, module: LibKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
@@ -1129,10 +1130,10 @@ mod tests {
                 chain[start..].iter().copied().filter(|m| *m != self.block_mod).nth(usize::from(n))
                     .ok_or(PathError { module, at: 0, why: Why::SuperPastRoot })
             }
-            fn traits_in_scope<'b>(self, module: LibKey, _alloc: std::alloc::Global) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError> {
+            fn traits_in_scope<'b>(self, module: LibKey) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError> {
                 Err::<&'static [LibKey], _>(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
             }
-            fn traits_exported_for<'b>(self, target: LibKey, caller: LibKey, _alloc: std::alloc::Global) -> Result<Vec<LibKey>, blaze_scope::names::PathError> {
+            fn traits_exported_for<'b>(self, target: LibKey, caller: LibKey) -> Result<Vec<LibKey>, blaze_scope::names::PathError> {
                 Err(blaze_scope::names::PathError { module: caller, at: 0, why: blaze_scope::names::Why::NotRead { module: target, layer: blaze_scope::names::Unheld::Step } })
             }
             fn variants(self, _owner: LibKey) -> Option<super::super::source::VariantRows<'n>> { None }
@@ -1199,7 +1200,7 @@ mod tests {
                 None
             }
             fn each_item(self, _krate: usize, _each: &mut dyn FnMut(LibKey, LibKey)) -> bool { false }
-            fn each_export_candidate(self, _krate: usize, _alloc: std::alloc::Global, _each: &mut dyn FnMut(LibKey, Option<&'n str>, bool, bool)) -> bool { false }
+            fn each_export_candidate(self, _krate: usize, _each: &mut dyn FnMut(LibKey, Option<&'n str>, bool, bool)) -> bool { false }
             fn block_binding(self, _module: LibKey, _ns: blaze_surface::Namespace, _name: &str) -> Option<Option<blaze_surface::Binding>> { None }
             fn binds(self, _module: LibKey, _ns: blaze_surface::Namespace, _name: &'n str) -> bool { false }
             fn key_beginning(self, _first: [u8; 16]) -> Option<LibKey> { None }

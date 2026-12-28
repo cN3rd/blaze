@@ -52,7 +52,7 @@ fn asked<R>(io: &TestWorld, f: impl FnOnce(&mut EngineAnswer<'_, 'static, '_, '_
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("the store reads").expect("its pages read");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("the store reads").expect("its pages read");
         let mut answer = EngineAnswer::new(&kept.answer, &kept, store);
         f(&mut answer, &kept)
     })
@@ -109,13 +109,12 @@ fn the_walk_over_the_engines_answer_finds_the_planned_bodies() {
     });
     assert_eq!(planned.len(), 4, "D191: each member's fn is a planned body in its lib's and its lib-test's rows: {planned:?}");
     let (walked, plain) = asked_with_units(&io, |answer, units| {
-        let heap = std::alloc::Global;
         let units_only: std::vec::Vec<UnitRoot> = units.iter().map(|(unit, _)| *unit).collect();
-        let walk = workspace_of(&mut *answer, TOOL, &units_only, None, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let walk = workspace_of(&mut *answer, TOOL, &units_only, None).unwrap_or_else(|e| panic!("{e}"));
         let mut walked: std::vec::Vec<Name> = walk.bodies.iter().map(|body| body.check).collect();
         walked.sort_unstable();
         walked.dedup();
-        let old = workspace_of(&mut *answer, TOOL, &[], None, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let old = workspace_of(&mut *answer, TOOL, &[], None).unwrap_or_else(|e| panic!("{e}"));
         let mut plain: std::vec::Vec<Name> = old
             .edges
             .iter()
@@ -144,8 +143,7 @@ fn a_body_with_a_type_error_is_errors_and_a_clean_one_clean() {
     let _ = super::engine_check_tests::engine_from(&io, 2, true);
     let (good, bad) = (body_of(b"src/lib.rs", GOOD_AND_BAD, "good"), body_of(b"src/lib.rs", GOOD_AND_BAD, "bad"));
     asked(&io, |answer, kept| {
-        let alloc = std::alloc::Global;
-        let mut scratch = BodyScratch::new(alloc);
+        let mut scratch = BodyScratch::new();
         let held = answer.body(good, TOOL, None, &mut scratch).unwrap_or_else(|e| panic!("{e}")).expect("the answer holds the clean body's row");
         assert_eq!(held.checked, Checked::Clean, "a body with no finding is clean");
         assert!(!scratch.covers.is_empty(), "its facts record names the item it covers");
@@ -175,8 +173,7 @@ fn a_body_the_engine_did_not_finish_is_never_clean() {
     crate::engine_bodies::PLANT_BODY_FAULT.with(|plant| plant.set(previous));
     let (other, target) = (body_of(b"src/lib.rs", source, "other"), body_of(b"src/lib.rs", source, "target"));
     asked(&io, |answer, _| {
-        let alloc = std::alloc::Global;
-        let mut scratch = BodyScratch::new(alloc);
+        let mut scratch = BodyScratch::new();
         let held = answer.body(target, TOOL, None, &mut scratch).unwrap_or_else(|e| panic!("{e}")).expect("the answer holds the refused body's row");
         assert!(matches!(held.checked, Checked::Incomplete { .. } | Checked::Absent(_)), "a body that did not finish was {:?}", held.checked);
         let held = answer.body(other, TOOL, None, &mut scratch).unwrap_or_else(|e| panic!("{e}")).expect("the answer holds the other body's row");
@@ -248,23 +245,22 @@ fn a_features_skipped_bin_is_not_walked_over_the_stored_answer() {
         let alloc = std::alloc::Global;
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-        let directory = crate::engine_answer::open_root(store, pointer.root, alloc).expect("the store reads").expect("its root reads");
+        let directory = crate::engine_answer::open_root(store, pointer.root).expect("the store reads").expect("its root reads");
         let snapshot = store.snapshot_in(alloc).expect("a snapshot of the store");
-        let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store, alloc);
+        let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store);
         let rows = stored.answer();
         let mut answer = EngineAnswer::new(&rows, &stored, store);
         assert!(answer.skipped(extra), "the features-skipped bin's file is said skipped by the root's places");
         assert!(!answer.skipped(lib), "control: the lib's file is checked");
         assert_eq!(answer.out(unchecked), Ok(None), "the cause: the skipped bin's body has no row");
         assert!(matches!(answer.out(good), Ok(Some(_))), "control: the lib's body has a row");
-        let heap = std::alloc::Global;
-        let walk = workspace_of(&mut answer, TOOL, &[], None, std::alloc::Global).unwrap_or_else(|e| panic!("the skipped bin stopped the walk: {e}"));
+        let walk = workspace_of(&mut answer, TOOL, &[], None).unwrap_or_else(|e| panic!("the skipped bin stopped the walk: {e}"));
         assert!(walk.bodies.iter().any(|body| body.check == good), "the lib's body is walked");
         assert!(walk.bodies.iter().all(|body| body.check != unchecked), "the bin's body is not");
         assert!(walk.edges.iter().any(|edge| matches!(edge, crate::run_ids::Edge::Part { child, .. } if *child == extra)), "the bin's root stays a part of its units");
         assert!(!walk.edges.contains(&crate::run_ids::Edge::Walked(extra)), "the bin's root is not opened");
         // PLANTED: the word withheld, the bin's row-less body is the refusal seen on tempo.
-        match workspace_of(&mut Unsaid(&mut answer), TOOL, &[], None, std::alloc::Global) {
+        match workspace_of(&mut Unsaid(&mut answer), TOOL, &[], None) {
             Err(crate::run_ids::RunIdsError::NotWalked { name }) => assert_eq!(name, unchecked, "the refusal names the bin's body part"),
             Err(other) => panic!("refused otherwise: {other}"),
             Ok(_) => panic!("planted: a body part with no row was walked past"),
@@ -292,21 +288,20 @@ fn a_second_command_reads_the_stored_answers_reads_in_place_by_need() {
     let (good, bad) = (body_of(b"src/lib.rs", GOOD_AND_BAD, "good"), body_of(b"src/lib.rs", GOOD_AND_BAD, "bad"));
     super::engine_answer_rows_tests::with_store(&io, |store, opts, _| {
         let alloc = std::alloc::Global;
-        let heap = std::alloc::Global;
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-        let directory = crate::engine_answer::open_root(store, pointer.root, alloc).expect("the store reads").expect("its root reads");
+        let directory = crate::engine_answer::open_root(store, pointer.root).expect("the store reads").expect("its root reads");
         let snapshot = store.snapshot_in(alloc).expect("a snapshot of the store");
-        let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store, alloc);
+        let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store);
         let rows = stored.answer();
         let at = stored.record(Name::unit_graph()).expect("the page reads").expect("the unit graph has a record");
         let graph = store.get(at).expect("the store reads").expect("the unit graph is stored");
         let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(graph.bytes).expect("the unit graph's record reads") else { panic!("a whole unit graph record") };
         let list = crate::graph_payload::sections(view.payload).expect("its sections").crates().expect("its crate list reads").expect("the checkout has crates");
-        let units = crate::run_ids::unit_roots(&list, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let units = crate::run_ids::unit_roots(&list).unwrap_or_else(|e| panic!("{e}"));
         let tools: [Tool; blaze_drive::key::KINDS] = core::array::from_fn(|at| Tool(ContentId([u8::try_from(at).expect("fixture id fits u8"); 32])));
         let mut answer = EngineAnswer::new(&rows, &stored, store);
-        let walk = workspace_of(&mut answer, TOOL, &units, None, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let walk = workspace_of(&mut answer, TOOL, &units, None).unwrap_or_else(|e| panic!("{e}"));
         let item_of = |check: Name| walk.bodies.iter().find(|body| body.check == check).map(|body| body.item).expect("the body is walked");
         let (good_item, bad_item) = (item_of(good), item_of(bad));
         let storage = RunIdsStorage::default();
@@ -326,7 +321,7 @@ fn a_second_command_reads_the_stored_answers_reads_in_place_by_need() {
         assert!(matches!(built.runnable(bad_item), Err(NotRunnable::Checked(Checked::Errors { .. }))), "control: the failing body is refused by its verdict");
         assert_eq!(asked.bodies(), 1, "control: and its reads were not asked");
         // The table's record, read back: the same id, its proof read from the rows again.
-        let bytes = built.write(std::alloc::Global);
+        let bytes = built.write();
         let read_storage = RunIdsStorage::default();
         let back = RunIds::read(&bytes, &read_storage).unwrap_or_else(|e| panic!("{e}"));
         let again = Asked::default();
@@ -374,11 +369,11 @@ fn asked_with_units<R>(io: &TestWorld, f: impl FnOnce(&mut EngineAnswer<'_, 'sta
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("the store reads").expect("its pages read");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("the store reads").expect("its pages read");
         let graph = store.get(kept.records[&Name::unit_graph()]).expect("the store reads").expect("the unit graph is stored");
         let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(graph.bytes).expect("the unit graph's record reads") else { panic!("a whole unit graph record") };
         let list = crate::graph_payload::sections(view.payload).expect("its sections").crates().expect("its crate list reads").expect("the checkout has crates");
-        let roots = crate::run_ids::unit_roots(&list, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let roots = crate::run_ids::unit_roots(&list).unwrap_or_else(|e| panic!("{e}"));
         let tests = (0..blaze_world::crate_list::CrateGraph::len(&list)).filter(|&at| list.member(at)).map(|at| list.test(at));
         let units: std::vec::Vec<(UnitRoot, bool)> = roots.iter().copied().zip(tests).collect();
         let mut answer = EngineAnswer::new(&kept.answer, &kept, store);
@@ -424,7 +419,7 @@ fn a_body_held_by_a_library_and_its_test_build_has_a_row_under_each() {
         let (lib, test) = (unit_at(units, b"src/lib.rs", false), unit_at(units, b"src/lib.rs", true));
         let at_test = at_view(g, UnitView::At(test.view));
         let alloc = std::alloc::Global;
-        let mut scratch = BodyScratch::new(alloc);
+        let mut scratch = BodyScratch::new();
         let base = answer.body(g, TOOL, None, &mut scratch).unwrap_or_else(|e| panic!("{e}")).expect("the library's row of `g`, plain");
         assert_eq!(base.checked, Checked::Clean, "the library's `g` (not test) is clean");
         assert!(!scratch.covers.is_empty() && scratch.covers.iter().all(|key| prefix(key.0) == lib.prefix), "the base row's keys are the library's: {:?}", scratch.covers);
@@ -433,15 +428,14 @@ fn a_body_held_by_a_library_and_its_test_build_has_a_row_under_each() {
         assert!(!scratch.covers.is_empty() && scratch.covers.iter().all(|key| prefix(key.0) == test.prefix), "the view row's keys are the test build's: {:?}", scratch.covers);
 
         let units_only: std::vec::Vec<UnitRoot> = units.iter().map(|(unit, _)| *unit).collect();
-        let heap = std::alloc::Global;
-        let walk = workspace_of(&mut *answer, TOOL, &units_only, None, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let walk = workspace_of(&mut *answer, TOOL, &units_only, None).unwrap_or_else(|e| panic!("{e}"));
         let rows = rows_of_body(&walk.bodies, g, units);
         assert!(rows.iter().any(|row| row.check == g && prefix(row.item.0) == lib.prefix), "the library's row: {rows:?}");
         assert!(rows.iter().any(|row| row.check == at_test && prefix(row.item.0) == test.prefix), "the test build's row at its view: {rows:?}");
         assert!(rows.iter().all(|row| (row.check == g) == (prefix(row.item.0) == lib.prefix)), "no unit's keys under another's name: {rows:?}");
 
         // PLANTED: the old rule, the units not asked.
-        let old = workspace_of(&mut *answer, TOOL, &[], None, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let old = workspace_of(&mut *answer, TOOL, &[], None).unwrap_or_else(|e| panic!("{e}"));
         let old_rows = rows_of_body(&old.bodies, g, units);
         assert!(old_rows.iter().all(|row| prefix(row.item.0) != test.prefix), "planted: the test build's keys have a row under the old rule: {old_rows:?}");
     });
@@ -468,8 +462,7 @@ fn a_file_a_lib_and_a_bin_both_mod_has_a_row_under_each() {
     asked_with_units(&io, |answer, units| {
         let (lib, bin) = (unit_at(units, b"src/lib.rs", false), unit_at(units, b"src/main.rs", false));
         let units_only: std::vec::Vec<UnitRoot> = units.iter().map(|(unit, _)| *unit).collect();
-        let heap = std::alloc::Global;
-        let walk = workspace_of(&mut *answer, TOOL, &units_only, None, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let walk = workspace_of(&mut *answer, TOOL, &units_only, None).unwrap_or_else(|e| panic!("{e}"));
         let rows = rows_of_body(&walk.bodies, word, units);
         for unit in [lib, bin] {
             assert!(rows.iter().any(|row| prefix(row.item.0) == unit.prefix), "a row of `word` under {unit:?}: {rows:?}");
@@ -478,7 +471,7 @@ fn a_file_a_lib_and_a_bin_both_mod_has_a_row_under_each() {
             let (owner, _) = units.iter().find(|(unit, _)| unit.prefix == prefix(row.item.0)).unwrap_or_else(|| panic!("a row of no member unit: {row:?}"));
             assert!(row.check == word || row.check == at_view(word, UnitView::At(owner.view)), "a row under another unit's name: {row:?}");
         }
-        let old = workspace_of(&mut *answer, TOOL, &[], None, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let old = workspace_of(&mut *answer, TOOL, &[], None).unwrap_or_else(|e| panic!("{e}"));
         let old_rows = rows_of_body(&old.bodies, word, units);
         let held = [lib, bin].iter().filter(|unit| old_rows.iter().any(|row| prefix(row.item.0) == unit.prefix)).count();
         assert_eq!(held, 1, "planted: under the old rule one of the lib and the bin has a row of `word`: {old_rows:?}");
@@ -560,8 +553,7 @@ fn a_plan_time_cfg_cut_body_is_omitted_while_an_uncut_missing_row_fails() {
         assert_eq!(answer.out(example_test), Ok(None), "cause: `#[cfg(test)]` in example has no planned row");
 
         let units_only: std::vec::Vec<UnitRoot> = units.iter().map(|(unit, _)| *unit).collect();
-        let heap = std::alloc::Global;
-        let walk = workspace_of(&mut *answer, TOOL, &units_only, None, std::alloc::Global).unwrap_or_else(|e| panic!("plan-time cfg-cut bodies stopped whole-workspace walk: {e}"));
+        let walk = workspace_of(&mut *answer, TOOL, &units_only, None).unwrap_or_else(|e| panic!("plan-time cfg-cut bodies stopped whole-workspace walk: {e}"));
         assert!(walk.bodies.iter().any(|row| row.check == alive), "walk includes `alive`");
         assert!(walk.bodies.iter().any(|row| row.check == live_test), "walk includes `live_test`");
         assert!(walk.bodies.iter().any(|row| row.check == example_main), "walk includes `examples/demo.rs::main`");
@@ -570,7 +562,7 @@ fn a_plan_time_cfg_cut_body_is_omitted_while_an_uncut_missing_row_fails() {
         }
 
         // PLANTED: hiding an uncut body's row must still fail closed with `NotWalked`.
-        match workspace_of(&mut HidingBody { inner: &mut *answer, hide: alive }, TOOL, &units_only, None, std::alloc::Global) {
+        match workspace_of(&mut HidingBody { inner: &mut *answer, hide: alive }, TOOL, &units_only, None) {
             Err(crate::run_ids::RunIdsError::NotWalked { name }) => assert_eq!(name, alive, "the refusal names the uncut body with no row"),
             Err(other) => panic!("refused otherwise: {other}"),
             Ok(_) => panic!("planted: an uncut body with no row was silently skipped"),

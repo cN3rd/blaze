@@ -678,7 +678,7 @@ mod tests {
             assert_eq!(builder.try_push(EntryKind::Head, empty_key, empty_id, b""), Ok(()));
             assert_eq!(builder.len(), 4);
 
-            let encoded = crate::must_ok({ let alloc = heap; builder.try_encode() }, "encode image");
+            let encoded = crate::must_ok({  builder.try_encode() }, "encode image");
             drop(builder);
 
             // Total image length is 8-byte aligned.
@@ -738,7 +738,7 @@ mod tests {
                 assert_eq!(perm.try_push(k, key, id, payload), Ok(()));
             }
 
-            let (b1, b2, b3) = { let alloc = heap;
+            let (b1, b2, b3) = {
                 (
                     crate::must_ok(fwd.try_encode(), "encode forward"),
                     crate::must_ok(rev.try_encode(), "encode reverse"),
@@ -758,7 +758,7 @@ mod tests {
             let k = ItemKey(0xCAFE);
             assert_eq!(builder.try_push(EntryKind::Air, k, sample_id(1), b"a"), Ok(()));
             assert_eq!(builder.try_push(EntryKind::Air, k, sample_id(2), b"b"), Ok(()));
-            let result = { let alloc = heap; builder.try_encode() };
+            let result = {  builder.try_encode() };
             assert_eq!(result.err(), Some(ToolchainImageError::DuplicateEntry { kind: EntryKind::Air, key: k }));
         };
     }
@@ -770,7 +770,7 @@ mod tests {
             let mut builder = ToolchainImageBuilder::new();
             assert_eq!(builder.try_push(EntryKind::Head, ItemKey(1), sample_id(1), b"one"), Ok(()));
             assert_eq!(builder.try_push(EntryKind::PolyCode, ItemKey(2), sample_id(2), b"two-bytes"), Ok(()));
-            let mut base = crate::must_ok({ let alloc = heap; builder.try_encode() }, "encode image");
+            let mut base = crate::must_ok({  builder.try_encode() }, "encode image");
             drop(builder);
 
             // 1. Bad magic rejected.
@@ -824,7 +824,7 @@ mod tests {
         let heap = std::alloc::Global;
         {
             let builder = ToolchainImageBuilder::new();
-            let encoded = crate::must_ok({ let alloc = heap; builder.try_encode() }, "encode empty image");
+            let encoded = crate::must_ok({  builder.try_encode() }, "encode empty image");
             drop(builder);
             let view = crate::must_ok(VerifiedToolchainImage::open(encoded.as_slice()), "open empty image");
             assert!(view.is_empty());

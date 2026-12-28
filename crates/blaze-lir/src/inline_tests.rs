@@ -584,19 +584,18 @@ fn tarjan_distinguishes_empty_graph_from_invalid_partial_traversal() {
 
     let counting = alloc::alloc::Global;
     let arena = &counting;
-    let alloc = alloc::alloc::Global;
-    assert!(checked_sccs(0, &[0], &[], alloc).is_some());
-    assert!(checked_sccs(2, &[0, 0, 1], &[2], alloc).is_none());
+    assert!(checked_sccs(0, &[0], &[]).is_some());
+    assert!(checked_sccs(2, &[0, 0, 1], &[2]).is_none());
     ();
     {
-        let empty = tarjan_sccs(0, &[0], &[], alloc);
+        let empty = tarjan_sccs(0, &[0], &[]);
         assert!(empty.nodes.is_empty());
         assert_eq!(empty.offsets.as_slice(), &[0]);
     }
     ();
     {
         // Node 0 completes before node 1 reaches an out-of-range successor.
-        let invalid = tarjan_sccs(2, &[0, 0, 1], &[2], alloc);
+        let invalid = tarjan_sccs(2, &[0, 0, 1], &[2]);
         assert!(invalid.nodes.is_empty());
         assert!(invalid.offsets.is_empty());
     }
@@ -617,7 +616,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     let adj = [1u32, 2, 3, 2];
     let alloc = alloc::alloc::Global;
     {
-        let sccs = tarjan_sccs(4, &adj_offsets, &adj, alloc);
+        let sccs = tarjan_sccs(4, &adj_offsets, &adj);
         assert_eq!(sccs.len(), 3);
         assert_eq!(sccs.component(0), &[2, 3]);
         assert_eq!(sccs.component(1), &[1]);
@@ -755,7 +754,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     // 3. JIT tier-up planner: `hot_loop` (weight 300 * 4x loop boost = 1200) ranks above `main` (500)
     // and `mid` (500 via call-site sum), while `leaf` (weight 5 < threshold 100) is excluded.
     let tier_up =
-        crate::guard_vec(must_ok(advise_jit_tier_up(&lto.bodies, &pgo, 100, alloc)), alloc);
+        crate::guard_vec(must_ok(advise_jit_tier_up(&lto.bodies, &pgo, 100)), alloc);
     assert_eq!(tier_up.len(), 3);
     assert_eq!(tier_up[0].body, id(4));
     assert!(tier_up[0].has_loops);

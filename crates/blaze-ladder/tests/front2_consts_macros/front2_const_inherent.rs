@@ -53,10 +53,10 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
-    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let (mut buckets, mut consts) = (None, Consts::new_in());
     let mut got = Vec::new();
     for &n in fns {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
@@ -365,10 +365,9 @@ fn main() {}
     let names = inputs.resolve(&crates).must("resolve_crates");
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let alloc = std::alloc::Global;
 
-    let mut producer = ProjectWorld::new(&names, &frame, &sources, alloc).must("producer");
-    let bodies = producer.bodies(alloc);
+    let mut producer = ProjectWorld::new(&names, &frame, &sources).must("producer");
+    let bodies = producer.bodies();
     let find_member = |want: &str| {
         bodies
             .iter()
@@ -378,28 +377,28 @@ fn main() {}
     let warm_body = find_member("warm_callees");
     let target_body = find_member("take_strings");
 
-    let (full, full_borrows) = producer.check_borrows(target_body, alloc);
+    let (full, full_borrows) = producer.check_borrows(target_body);
     assert!(full.is_clean() && full_borrows.is_clean(), "producer must be clean: {full:?} {full_borrows:?}");
     let bytes = full.typed.as_ref().must("typed").as_ref().must("clean bytes");
     let checked = blaze_typeck::checked_record::decode(bytes).must("decode checked");
 
-    let mut consumer = ProjectWorld::new(&names, &frame, &sources, alloc).must("consumer");
-    let (w_types, w_borrows) = consumer.check_borrows(warm_body, alloc);
+    let mut consumer = ProjectWorld::new(&names, &frame, &sources).must("consumer");
+    let (w_types, w_borrows) = consumer.check_borrows(warm_body);
     assert!(w_types.is_clean() && w_borrows.is_clean(), "warm_callees must be clean: {w_types:?} {w_borrows:?}");
 
-    let reused = consumer.check_borrows_from_checked(target_body, &checked, alloc);
+    let reused = consumer.check_borrows_from_checked(target_body, &checked);
     assert!(
         reused.is_none(),
         "unmaterialized PoisonError::into_inner FnDef must return None so completeness falls back to check_borrows"
     );
-    let (types, borrows) = consumer.check_borrows(target_body, alloc);
+    let (types, borrows) = consumer.check_borrows(target_body);
     assert!(
         types.is_clean() && borrows.is_clean(),
         "reused take_strings must check cleanly without BorrowRefused::Lower: types={types:?} borrows={borrows:?}"
     );
     // Once materialized by the full check, a second reuse succeeds directly on the fast path.
     let (types2, borrows2) = consumer
-        .check_borrows_from_checked(target_body, &checked, alloc)
+        .check_borrows_from_checked(target_body, &checked)
         .must("reuse succeeds once PoisonError::into_inner is materialized");
     assert!(types2.is_clean() && borrows2.is_clean(), "warm reuse must be clean: {types2:?} {borrows2:?}");
 }

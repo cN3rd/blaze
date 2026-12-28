@@ -483,13 +483,13 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
     // Function allocations have size zero, so pointer arithmetic would reject the
     // offset before the load. Supply the bad relocation addend at the record seam.
     let Answer::Done(mut shifted) =
-        value_of(&w, &mut layouts, &mut codes, function, List::EMPTY, &mut ground, Limits::DEFAULT, alloc)
+        value_of(&w, &mut layouts, &mut codes, function, List::EMPTY, &mut ground, Limits::DEFAULT)
             .map_err(|e| e.refusal)? else { panic!("unexpected dependency") };
     assert!(matches!(shifted.data.allocs[0].relocs[0].target, DataTarget::Fn(_)));
     shifted.data.allocs[0].bytes[0] = 1;
     let facts = Facts { world: w, shifted, raw, nonzero, nonnull, bounded };
     let mut record = |item| {
-        match value_of(&facts, &mut layouts, &mut codes, item, List::EMPTY, &mut ground, Limits::DEFAULT, alloc) {
+        match value_of(&facts, &mut layouts, &mut codes, item, List::EMPTY, &mut ground, Limits::DEFAULT) {
             Ok(Answer::Done(record)) => Ok(record),
             Ok(Answer::Need(need)) => panic!("unexpected need {need:?}"),
             Err(e) => Err(e.refusal),

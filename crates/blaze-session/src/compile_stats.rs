@@ -138,7 +138,7 @@ pub(crate) struct FnCompileStat {
 }
 
 impl FnCompileStat {
-    pub(crate) fn from_key(key: &FnCompileKey<'_>, alloc: std::alloc::Global) -> Self {
+    pub(crate) fn from_key(key: &FnCompileKey<'_>) -> Self {
         let mut name = String::with_capacity(key.name.len());
         name.push_str(key.name);
         Self {
@@ -209,7 +209,9 @@ pub(crate) struct CompileTopStats {
 }
 
 impl CompileTopStats {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new_in() -> Self {
+    let alloc = std::alloc::Global;
+
         Self {
             slowest: Vec::with_capacity(TOP_FN_LIMIT),
             largest: Vec::with_capacity(TOP_FN_LIMIT),
@@ -240,7 +242,7 @@ impl CompileTopStats {
         if !enter_slow && !enter_large {
             return;
         }
-        let stat = FnCompileStat::from_key(key, self.alloc);
+        let stat = FnCompileStat::from_key(key);
         match (enter_slow, enter_large) {
             (true, true) => {
                 let dup = stat.clone();
@@ -462,8 +464,7 @@ mod tests {
 
     #[test]
     fn top_slow_and_large_bounds_eviction_and_tie_breaking() {
-        let shared = std::alloc::Global;
-        let mut top = CompileTopStats::new_in(shared);
+        let mut top = CompileTopStats::new_in();
 
         // Insert 25 functions with distinct compile times and LIR sizes.
         for i in 0..25u64 {
@@ -495,7 +496,7 @@ mod tests {
 
         // Tie-breaking (Rule 25): 12 functions with identical total_ns and insts, inserted in
         // reverse alphabetical order; top-10 must keep the lexicographically first 10 names.
-        let mut tied = CompileTopStats::new_in(shared);
+        let mut tied = CompileTopStats::new_in();
         for c in (b'a'..=b'l').rev() {
             let name = std::format!("tied::fn_{}", char::from(c));
             tied.record_key(&FnCompileKey {
@@ -519,7 +520,7 @@ mod tests {
         }
 
         // Secondary size tie-breaker: equal `insts`, higher `frame_estimate` ranks first.
-        let mut frame_tie = CompileTopStats::new_in(shared);
+        let mut frame_tie = CompileTopStats::new_in();
         frame_tie.record_key(&FnCompileKey {
             name: "a::small_frame",
             lower_ns: 10,
@@ -548,13 +549,12 @@ mod tests {
 
     #[test]
     fn breakdown_breaks_cutoff_ties_in_both_rankings() {
-        let shared = std::alloc::Global;
         let mut key = FnCompileKey {
             name: "tied", lower_ns: 10, lower_breakdown: zero_lower_breakdown(),
             build_ns: 10, emit_ns: 10, insts: 1, blocks: 1, frame_estimate: 0, entry_bytes: 1,
         };
-        let mut forward = CompileTopStats::new_in(shared);
-        let mut reverse = CompileTopStats::new_in(shared);
+        let mut forward = CompileTopStats::new_in();
+        let mut reverse = CompileTopStats::new_in();
         for _ in 0..TOP_FN_LIMIT {
             forward.record_key(&key);
         }
@@ -575,15 +575,14 @@ mod tests {
 
     #[test]
     fn top_slow_parallel_worker_merge_matches_sequential_for_all_schedules() {
-        let shared = std::alloc::Global;
         blaze_sim::check(blaze_sim::Config::cases(80), |tape| {
             let worker_count = tape.int_in(1..=8usize, "workers");
             let fn_count = tape.int_in(0..=64usize, "fns");
 
-            let mut seq = CompileTopStats::new_in(shared);
+            let mut seq = CompileTopStats::new_in();
             let mut workers: Vec<CompileTopStats> = Vec::with_capacity(worker_count);
             for _ in 0..worker_count {
-                workers.push(CompileTopStats::new_in(shared));
+                workers.push(CompileTopStats::new_in());
             }
 
             for i in 0..fn_count {
@@ -627,7 +626,7 @@ mod tests {
                 assert!(w.largest.len() <= TOP_FN_LIMIT);
                 opt_workers.push(Some(w));
             }
-            let mut merged = CompileTopStats::new_in(shared);
+            let mut merged = CompileTopStats::new_in();
             for w in order {
                 if let Some(part) = opt_workers[w].take() {
                     merged.merge(part);
@@ -663,9 +662,8 @@ mod tests {
 
     #[test]
     fn top_fn_tables_render_dominant_lower_subphase() -> core::fmt::Result {
-        let shared = std::alloc::Global;
 
-        let mut top = CompileTopStats::new_in(shared);
+        let mut top = CompileTopStats::new_in();
         let mut empty_tables = String::new();
         format_top_fn_tables(&mut empty_tables, &top)?;
         assert!(empty_tables.as_str().is_empty());

@@ -43,7 +43,7 @@ use super::head::{CellFailure, FreezeError, FreezeFailure, FrozenHead, HeadSourc
 pub trait HeadSeed<'n> {
     /// Need `need`'s cell filed into `store` from its frozen record ([`Seeded::Filed`]);
     /// `scratch` holds the import's work.
-    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: std::alloc::Global) -> Result<Seeded, SeedError>;
+    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want) -> Result<Seeded, SeedError>;
 }
 
 #[derive(Clone)]
@@ -203,7 +203,7 @@ pub enum TableError {
 
 impl<'a> FrozenTable {
     /// Every cell `freezing` froze, copied into `alloc`.
-    pub fn of<'n, N: NamesSource<'n>>(freezing: &Freezing<'n, '_, N>, alloc: std::alloc::Global) -> Result<FrozenTable, TableError> {
+    pub fn of<'n, N: NamesSource<'n>>(freezing: &Freezing<'n, '_, N>) -> Result<FrozenTable, TableError> {
         let mut heads = freezing.heads.borrow_mut();
         let mut wants = Vec::new();
         wants.extend(heads.cells());
@@ -215,7 +215,7 @@ impl<'a> FrozenTable {
         };
         for w in wants.iter().copied() {
             let frozen = heads.frozen(w).map_err(TableError::Freeze)?;
-            cells.push(frozen.copy_in(alloc));
+            cells.push(frozen.copy_in());
         }
         cells.sort_unstable_by_key(|head| want_bytes(head.view().want()));
         Ok(FrozenTable { cells })
@@ -224,14 +224,14 @@ impl<'a> FrozenTable {
     /// The table of frozen heads `each` hands (each the `BZFZ` form, its cell read from its own
     /// header), copied into `alloc`: the request's table from its head tasks' records. A cell
     /// handed twice with equal bytes is kept once; with other bytes it is refused (rule 21).
-    pub fn from_frozen<'b>(each: impl Iterator<Item = &'b [u8]>, alloc: std::alloc::Global) -> Result<FrozenTable, TableError> {
+    pub fn from_frozen<'b>(each: impl Iterator<Item = &'b [u8]>) -> Result<FrozenTable, TableError> {
         let mut cells = Vec::new();
         for bytes in each {
             if cells.len() == MOST_CELLS {
                 return Err(TableError::Full { cells: MOST_CELLS + 1 });
             }
             let frozen = FrozenHead::read(bytes).map_err(TableError::Read)?;
-            cells.push(frozen.copy_in(alloc));
+            cells.push(frozen.copy_in());
         }
         cells.sort_unstable_by_key(|head| want_bytes(head.view().want()));
         for (left, right) in cells.iter().zip(cells.iter().skip(1)) {
@@ -266,13 +266,13 @@ impl<'a> FrozenTable {
 }
 
 impl<'n, N: NamesSource<'n>> HeadSeed<'n> for TableView<'_, N> {
-    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: std::alloc::Global) -> Result<Seeded, SeedError> {
+    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want) -> Result<Seeded, SeedError> {
         if of_the_body(store, need) {
             return Ok(Seeded::Lower);
         }
         let cell = cell_of(self.names, need).map_err(SeedError::Freeze)?;
         let frozen = self.table.frozen(cell).ok_or(SeedError::NotFrozen { need, cell })?;
-        file_frozen(self.names, cell, frozen, store, keys, scratch).map_err(SeedError::Freeze)?;
+        file_frozen(self.names, cell, frozen, store, keys).map_err(SeedError::Freeze)?;
         Ok(Seeded::Filed)
     }
 }
@@ -290,12 +290,12 @@ impl<'n, 'a, N: NamesSource<'n>> Freezing<'n, 'a, N> {
 }
 
 impl<'n, N: NamesSource<'n>> HeadSeed<'n> for Freezing<'n, '_, N> {
-    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: std::alloc::Global) -> Result<Seeded, SeedError> {
+    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want) -> Result<Seeded, SeedError> {
         if of_the_body(store, need) {
             return Ok(Seeded::Lower);
         }
         let mut heads = self.heads.borrow_mut();
-        seed(self.names, None, need, &mut *heads, store, keys, scratch).map_err(SeedError::Freeze)
+        seed(self.names, None, need, &mut *heads, store, keys).map_err(SeedError::Freeze)
     }
 }
 
@@ -340,7 +340,7 @@ impl<'k, 'n, 'a, N: NamesSource<'n>, H: RequestHeads> RequestSeed<'k, 'n, 'a, N,
 }
 
 impl<'n, N: NamesSource<'n>, H: RequestHeads> HeadSeed<'n> for RequestSeed<'_, 'n, '_, N, H> {
-    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want, scratch: std::alloc::Global) -> Result<Seeded, SeedError> {
+    fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want) -> Result<Seeded, SeedError> {
         // An item declared in the asking body: the body's own store lowers it (module docs),
         // before the need is made a cell or asked of the request (which holds none of it).
         if self.body_locals == BodyLocals::Lowered && of_the_body(store, need) {
@@ -352,7 +352,7 @@ impl<'n, N: NamesSource<'n>, H: RequestHeads> HeadSeed<'n> for RequestSeed<'_, '
             Known::Bytes(bytes) => {
                 self.known.set(self.known.get().saturating_add(1));
                 let frozen = FrozenHead::read(bytes).map_err(|error| SeedError::Freeze(FreezeError::failed(FreezeFailure::Read { want: cell, error })))?;
-                file_frozen(self.names, cell, frozen, store, keys, scratch).map_err(SeedError::Freeze)?;
+                file_frozen(self.names, cell, frozen, store, keys).map_err(SeedError::Freeze)?;
                 return Ok(Seeded::Filed);
             }
             // Not this stretch's to freeze (a member crate's head its task did not freeze for
@@ -366,7 +366,7 @@ impl<'n, N: NamesSource<'n>, H: RequestHeads> HeadSeed<'n> for RequestSeed<'_, '
         let mut freezer = self.freezer.borrow_mut();
         let from = freezer.kept_len();
         let failed_from = freezer.failed_len();
-        let seeded = seed(self.names, None, need, &mut *freezer, store, keys, scratch);
+        let seeded = seed(self.names, None, need, &mut *freezer, store, keys);
         for (w, bytes) in freezer.frozen_from(from) {
             let krate = NamesSource::crate_of(self.names, w.key()).and_then(|k| NamesSource::crate_key(self.names, k));
             self.heads.publish(w, krate, bytes)?;

@@ -299,14 +299,14 @@ fn library_of(tc: &'static Toolchain, edition: &str) -> Result<&'static Library<
 
 /// One program built and run over `library` (IN A CHILD: see the module doc): `run::run`'s
 /// stages, the names resolved for the program's crate alone.
-fn run_over(library: &'static Library<'static>, views: &[SourceFile<'_>], new: NewFront<'_>, alloc: std::alloc::Global) -> Result<u8, RunError> {
+fn run_over(library: &'static Library<'static>, views: &[SourceFile<'_>], new: NewFront<'_>) -> Result<u8, RunError> {
     let texts = kept(ProgramTexts::new(views, x::ROOT, new, library.toolchain(), blaze_build::Panic::Unwind)?);
     let user: &'static UserCrate<'static> = kept(texts.user());
     let inputs: &'static Inputs<'static> = kept(library.inputs_for(user));
     let crates = inputs.crates();
     let names = library.names(inputs, &crates).map_err(|e| RunError::Names { shown: format!("{e}").into_boxed_str() })?;
-    let built = build_over(&names, views, texts, alloc)?;
-    run_built(built, None, alloc)
+    let built = build_over(&names, views, texts)?;
+    run_built(built, None)
 }
 
 #[cfg(target_os = "macos")]
@@ -334,7 +334,7 @@ fn threaded() -> Result<bool, Stop> {
     Ok(threads.trim() != "1")
 }
 
-fn run(heap: std::alloc::Global) -> Result<i32, Stop> {
+fn run() -> Result<i32, Stop> {
     let mut args = std::env::args().skip(1);
     let (Some(ladder), Some(out)) = (args.next(), args.next()) else { return Err(Stop::Usage) };
     let prefix = args.next().filter(|p| p != "-").unwrap_or_default();
@@ -393,9 +393,9 @@ fn run(heap: std::alloc::Global) -> Result<i32, Stop> {
         let verdict = x::run_one(&dir, Some(shelf.as_str()), |views, new| {
             let new = if std_census { NewFront { shelf: Some(shelf.as_str()), ..new } } else { new };
             match libraries.iter().find(|(e, _)| e == new.edition) {
-                Some((_, library)) if new.shelf.is_some() => run_over(*library, views, new, heap),
+                Some((_, library)) if new.shelf.is_some() => run_over(*library, views, new),
                 // A `no_core` twin: no toolchain crate, nothing shared.
-                Some(_) | None => blaze_ladder::run::run(views, x::ROOT, None, new, heap),
+                Some(_) | None => blaze_ladder::run::run(views, x::ROOT, None, new),
             }
         });
         x::verdict_line(&dir, verdict)
@@ -405,7 +405,7 @@ fn run(heap: std::alloc::Global) -> Result<i32, Stop> {
 }
 
 fn main() {
-    match run(std::alloc::Global) {
+    match run() {
         Ok(status) => std::process::exit(status),
         Err(stop) => {
             let _ = writeln!(std::io::stderr(), "front2_rungs: {stop}");
@@ -456,7 +456,6 @@ mod tests {
             }
         };
 
-        let alloc = std::alloc::Global;
         let mut lines = Vec::<String>::new();
         let started = Instant::now();
         let counts = table(&names, Duration::from_secs(1), &mut rung, &mut |line| {

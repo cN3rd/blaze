@@ -95,7 +95,7 @@ fn def_at() -> DefAt {
     }
 }
 
-fn guarded<T>( value: T, _alloc: std::alloc::Global) -> T
+fn guarded<T>( value: T) -> T
 {
     value
 }
@@ -109,14 +109,16 @@ impl core::fmt::Write for Writer<'_> {
     }
 }
 
-fn render(args: core::fmt::Arguments<'_>, alloc: std::alloc::Global) -> String {
+fn render(args: core::fmt::Arguments<'_>) -> String {
+    let alloc = std::alloc::Global;
+
     let mut text = String::new();
     core::fmt::write(&mut Writer(&mut text, alloc), args).expect("census formatting failed");
     text
 }
 
 /// Each text's tokens (a text that does not lex has none): what the definitions borrow.
-fn streams(texts: &[String], alloc: std::alloc::Global) -> Vec<TokenStream> {
+fn streams(texts: &[String]) -> Vec<TokenStream> {
     let mut streams = Vec::new();
     for text in texts {
         if let Ok(stream) = lex(text, Edition::E2024) {
@@ -127,7 +129,7 @@ fn streams(texts: &[String], alloc: std::alloc::Global) -> Vec<TokenStream> {
 }
 
 /// Every `macro_rules!` and `macro` definition of `streams`, by the name it is called by.
-fn definitions<'s>(streams: &'s [TokenStream], alloc: std::alloc::Global) -> Vec<(&'s str, MacroDefinition)> {
+fn definitions<'s>(streams: &'s [TokenStream]) -> Vec<(&'s str, MacroDefinition)> {
     let mut defs = Vec::new();
     for stream in streams {
         let Ok(found) = find_calls(stream) else { continue };
@@ -156,7 +158,7 @@ fn definitions<'s>(streams: &'s [TokenStream], alloc: std::alloc::Global) -> Vec
 }
 
 /// The definitions that prepare, by name: the rules `ByName` expands by.
-fn prepared<'d>(defs: &'d [(&'d str, MacroDefinition)], alloc: std::alloc::Global) -> Vec<(&'d str, Prepared<'d>)> {
+fn prepared<'d>(defs: &'d [(&'d str, MacroDefinition)]) -> Vec<(&'d str, Prepared<'d>)> {
     let mut rules = Vec::new();
     rules.extend(defs.iter().filter_map(|(name, def)| prepare(def).ok().map(|p| (*name, p))));
     rules
@@ -206,7 +208,7 @@ fn cursor_index(zir: ZirView<'_>, range: Range) -> Option<usize> {
 
 /// Keep every source alive while the census borrows its ZIR bodies. Item expansions are
 /// bounded independently of body expansion and use the same by-name resolver and cfg set.
-fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc: std::alloc::Global)
+fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>)
     -> Result<Vec<ZirFile>, blaze_zir::ParseError>
 {
     let mut files = Vec::with_capacity(1);
@@ -237,7 +239,7 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
             let path = path.of(text);
             if depths[next] >= blaze_zir::body::EXPANSION_DEPTH || files.len() + added.len() >= blaze_zir::body::EXPANSION_BUDGET as usize {
                 refused.reserve(1);
-                refused.push(render(format_args!("macro call refused: {path}: expansion bound"), alloc));
+                refused.push(render(format_args!("macro call refused: {path}: expansion bound")));
                 continue;
             }
             let item_len = u32::try_from(text.len()).expect("ZIR item spans use u32 offsets");
@@ -263,13 +265,13 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
                         Ok(file) => added.push(file),
                         Err(why) => {
                             refused.reserve(1);
-                            refused.push(render(format_args!("macro call refused: {path}: {why:?}"), alloc));
+                            refused.push(render(format_args!("macro call refused: {path}: {why:?}")));
                         }
                     }
                 }
                 why @ (Expansion::Unsupported | Expansion::Failed) => {
                     refused.reserve(1);
-                    refused.push(render(format_args!("macro call refused: {path}: {why:?}"), alloc));
+                    refused.push(render(format_args!("macro call refused: {path}: {why:?}")));
                 }
             }
         }
@@ -296,11 +298,10 @@ impl<'z> Keep<'z> {
         what: What,
         text: &str,
         view: Option<&ZirBodyView<'_>>,
-        alloc: std::alloc::Global,
     ) -> usize {
         self.recs.reserve(1);
         let text = String::from(text);
-        let unhandled = view.and_then(|v| v.unhandled().next()).map(|u| render(format_args!("{:?} ({:?})", blaze_zir::syntax_kind(u.syntax), u.why), alloc));
+        let unhandled = view.and_then(|v| v.unhandled().next()).map(|u| render(format_args!("{:?} ({:?})", blaze_zir::syntax_kind(u.syntax), u.why)));
         let at = self.recs.len();
         self.recs.push(Rec {
             id: (source, u32::try_from(index).expect("surface item indices fit u32")),
@@ -318,7 +319,7 @@ impl<'z> Keep<'z> {
         at
     }
 
-    fn collect(&mut self, source: usize, from_file: bool, zir: ZirView<'z>, expand: &mut dyn Expand, alloc: std::alloc::Global) {
+    fn collect(&mut self, source: usize, from_file: bool, zir: ZirView<'z>, expand: &mut dyn Expand) {
         let mut past = 0;
         for (surface_index, item) in zir.outline().surface_items().enumerate() {
             if surface_index < past || matches!(item.detail, ItemDetail::Field { .. } | ItemDetail::Variant { .. }
@@ -328,16 +329,16 @@ impl<'z> Keep<'z> {
             }
             let Some(index) = cursor_index(zir, item.range) else {
                 self.refused.reserve(1);
-                self.refused.push(render(format_args!("surface row has no ZIR cursor: {}", item.name), alloc));
+                self.refused.push(render(format_args!("surface row has no ZIR cursor: {}", item.name)));
                 continue;
             };
             let text = zir.item_source_text(index).expect("ZIR directory item");
             let sig = zir.lower_item_signature(index, &mut Host).ok();
             let live = sig.as_ref().is_some_and(|s| !s.view().cfg_out());
-            let at = self.record(source, from_file, surface_index, item, What::Signature, text, sig.as_ref().map(ZirBody::view).as_ref(), alloc);
+            let at = self.record(source, from_file, surface_index, item, What::Signature, text, sig.as_ref().map(ZirBody::view).as_ref());
             let mut consts = Vec::new();
             if let Some(sig) = &sig {
-                queue_consts(&sig.view(), &mut consts, alloc);
+                queue_consts(&sig.view(), &mut consts);
             }
             self.recs[at].lowered = sig;
             if !live {
@@ -346,25 +347,25 @@ impl<'z> Keep<'z> {
             }
             if item.body.is_some() && matches!(item.detail, ItemDetail::Fn { .. } | ItemDetail::Const { .. } | ItemDetail::Static { .. }) {
                 let body = zir.lower_item_body_expanding(index, &mut Host, &mut NoModule, expand).ok();
-                let at = self.record(source, from_file, surface_index, item, What::Body, text, body.as_ref().map(ZirBody::view).as_ref(), alloc);
+                let at = self.record(source, from_file, surface_index, item, What::Body, text, body.as_ref().map(ZirBody::view).as_ref());
                 if let Some(body) = &body {
-                    queue_consts(&body.view(), &mut consts, alloc);
+                    queue_consts(&body.view(), &mut consts);
                 }
                 self.recs[at].lowered = body;
             }
             while let Some((range, text)) = consts.pop() {
                 let text = text;
                 let body = lower_anon_const_expanding(&text, range, Edition::E2024, &mut Host, &mut NoModule, expand).ok();
-                self.record(source, from_file, surface_index, item, What::AnonConst(range), &text, body.as_ref().map(ZirBody::view).as_ref(), alloc);
+                self.record(source, from_file, surface_index, item, What::AnonConst(range), &text, body.as_ref().map(ZirBody::view).as_ref());
                 if let Some(body) = body {
-                    queue_consts(&body.view(), &mut consts, alloc);
+                    queue_consts(&body.view(), &mut consts);
                 }
             }
         }
     }
 }
 
-fn queue_consts(view: &ZirBodyView<'_>, consts: &mut Vec<(Range, String)>, alloc: std::alloc::Global) {
+fn queue_consts(view: &ZirBodyView<'_>, consts: &mut Vec<(Range, String)>) {
     let expanded = view.expanded_text().expect("ZIR expansion text is UTF-8");
     for range in view.consts() {
         consts.reserve(1);
@@ -382,26 +383,26 @@ type Why = (&'static str, String, &'static str);
 /// A site's outcome: `Ok` evaluated, or why not.
 type Verdict = Result<(), Why>;
 
-fn skip(s: &Skip, alloc: std::alloc::Global) -> Why {
+fn skip(s: &Skip) -> Why {
     let said = |text: &str| String::from(text);
     match s {
         Skip::Open => ("lower", said("a malformed ZIR row or text range"), "expansion lane"),
         Skip::Generic => ("world", said("a generic item (no instantiation named)"), "census world"),
-        Skip::Signature(what) => ("world", render(format_args!("signature: {what}"), alloc), "census world"),
+        Skip::Signature(what) => ("world", render(format_args!("signature: {what}")), "census world"),
         Skip::Convert(blaze_typeck::zir::Refused::Form { what, .. }) => ("convert", said(what), "names (blaze-scope)"),
-        Skip::Convert(other) => ("convert", render(format_args!("{other:?}"), alloc), "expansion lane"),
+        Skip::Convert(other) => ("convert", render(format_args!("{other:?}")), "expansion lane"),
         Skip::Duplicate => ("world", said("a name declared twice in the file"), "census world"),
-        Skip::Check(e) => ("check", render(format_args!("{e}"), alloc), "checker"),
+        Skip::Check(e) => ("check", render(format_args!("{e}")), "checker"),
         Skip::WorldMissed => ("check", said("the world could not answer the checker"), "names (blaze-scope)"),
-        Skip::Diag(code, _) => ("check", render(format_args!("{code:?}"), alloc), "names (blaze-scope)"),
+        Skip::Diag(code, _) => ("check", render(format_args!("{code:?}")), "names (blaze-scope)"),
     }
 }
 
-fn refusal_name(r: &blaze_consteval::Refusal, alloc: std::alloc::Global) -> String {
-    let s = render(format_args!("{r:?}"), alloc);
+fn refusal_name(r: &blaze_consteval::Refusal) -> String {
+    let s = render(format_args!("{r:?}"));
     let end = s.find([' ', '{', '(']).unwrap_or(s.len());
     if let blaze_consteval::Refusal::Missing { what, .. } | blaze_consteval::Refusal::Unsupported { what } | blaze_consteval::Refusal::Malformed { what } = r {
-        return render(format_args!("{}: {what}", &s[..end]), alloc);
+        return render(format_args!("{}: {what}", &s[..end]));
     }
     String::from(&s[..end])
 }
@@ -442,13 +443,13 @@ fn line_of(text: &str, at: u32) -> usize {
 }
 
 /// `file` (of tree `tree`) as printed: the tree's last part, then the path within the tree.
-fn shown_path(tree: &str, file: &str, alloc: std::alloc::Global) -> String {
+fn shown_path(tree: &str, file: &str) -> String {
     if tree == "." {
         return String::from(file);
     }
     let name = tree.rsplit('/').next().unwrap_or(tree);
     let rest = file.strip_prefix(tree).and_then(|r| r.strip_prefix('/')).unwrap_or(file);
-    render(format_args!("{name}/{rest}"), alloc)
+    render(format_args!("{name}/{rest}"))
 }
 
 /// The time from `from` to now on the monotonic clock.
@@ -457,12 +458,14 @@ fn since(from: Instant) -> Duration {
 }
 
 fn main() -> Result<(), Error> {
-    census(&mut std::io::stdout().lock(), std::alloc::Global)
+    census(&mut std::io::stdout().lock())
 }
 
-fn census(out: &mut impl Write, alloc: std::alloc::Global)
+fn census(out: &mut impl Write)
     -> Result<(), Error>
 {
+    let alloc = std::alloc::Global;
+
     let trees: Vec<_> = std::env::args().skip(1).collect();
     if trees.is_empty() {
         return Err("usage: census <crate or source dir>...".into());
@@ -478,9 +481,9 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
     }
     let show = std::env::var("CENSUS_SHOW").ok();
     let started = Instant::now();
-    let streams = streams(&texts, alloc);
-    let defs = definitions(&streams, alloc);
-    let rules = prepared(&defs, alloc);
+    let streams = streams(&texts);
+    let defs = definitions(&streams);
+    let rules = prepared(&defs);
     let mut sites: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
     type Causes = BTreeMap<(&'static str, String), Row>;
     let mut causes = Causes::new_in(alloc);
@@ -489,7 +492,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
     for (fi, text) in texts.iter().enumerate() {
         let mut by_name = ByName::new(&rules, def_at(), NoHost);
         let mut refused = Vec::new();
-        let sources = match sources(text, &mut by_name, &mut refused, alloc) {
+        let sources = match sources(text, &mut by_name, &mut refused) {
             Ok(sources) => sources,
             Err(why) => {
                 writeln!(out, "file refused before evaluation: {why:?}")?;
@@ -502,20 +505,20 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
             refused: refused,
         };
         for (source, file) in sources.iter().enumerate() {
-            keep.collect(source, source == 0, file.view(), &mut by_name, alloc);
+            keep.collect(source, source == 0, file.view(), &mut by_name);
         }
         for said in keep.refused.iter() {
             writeln!(out, "{}", said.as_str())?;
         }
         let recs = keep.recs.as_slice();
         let (tree_at, file) = &files[fi];
-        let shown = shown_path(&trees[*tree_at], file, alloc);
+        let shown = shown_path(&trees[*tree_at], file);
         let shown = shown.as_str();
         let place = |r: &Rec, snippet: &str| {
             if r.from_file {
-                render(format_args!("{shown}:{}  `{snippet}`", line_of(text, r.start)), alloc)
+                render(format_args!("{shown}:{}  `{snippet}`", line_of(text, r.start)))
             } else {
-                render(format_args!("{shown} (in an expansion)  `{snippet}`"), alloc)
+                render(format_args!("{shown} (in an expansion)  `{snippet}`"))
             }
         };
         let mut details: HashMap<(usize, u32), ItemDetail, foldhash::fast::FixedState> =
@@ -631,7 +634,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
                 continue;
             }
             if let Some(u) = &r.unhandled {
-                verdict(kind, Err(("lower", render(format_args!("unhandled form {}", u.as_str()), alloc), "expansion lane")), at.as_str(), &mut sites)?;
+                verdict(kind, Err(("lower", render(format_args!("unhandled form {}", u.as_str())), "expansion lane")), at.as_str(), &mut sites)?;
                 continue;
             }
             let key = match r.what {
@@ -639,7 +642,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
                     Some(&k) => k,
                     None if r.detail == ItemDetail::Enum => {
                         let why = match declared.get(&r.id) {
-                            Some(Err(s)) => skip(s, alloc),
+                            Some(Err(s)) => skip(s),
                             Some(Ok(_)) | None => ("world", said("an associated item's enum"), "census world"),
                         };
                         verdict(kind, Err(why), at.as_str(), &mut sites)?;
@@ -654,7 +657,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
                 What::Body | What::Signature => match declared.get(&r.id) {
                     Some(Ok(k)) => *k,
                     Some(Err(s)) => {
-                        verdict(kind, Err(skip(s, alloc)), at.as_str(), &mut sites)?;
+                        verdict(kind, Err(skip(s)), at.as_str(), &mut sites)?;
                         continue;
                     }
                     None => {
@@ -686,7 +689,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
         while let Some((kind, key, at)) = todo.pop() {
             let at = at;
             if let Some(s) = failed.get(&key) {
-                verdict(kind, Err(skip(s, alloc)), at.as_str(), &mut sites)?;
+                verdict(kind, Err(skip(s)), at.as_str(), &mut sites)?;
                 continue;
             }
             let t = Instant::now();
@@ -696,7 +699,7 @@ fn census(out: &mut impl Write, alloc: std::alloc::Global)
                 blaze_consteval::Refusal::Missing { what: "body", item } if !attached.contains(&item) || failed.contains_key(&item) => {
                     ("eval", said("reads a constant refused before evaluation"), "its dependency's cause")
                 }
-                ref r => ("eval", refusal_name(r, alloc), "consteval"),
+                ref r => ("eval", refusal_name(r), "consteval"),
             });
             let got = got;
             eval_ns += since(t).as_nanos();

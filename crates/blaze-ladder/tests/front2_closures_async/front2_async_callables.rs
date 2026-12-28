@@ -46,7 +46,6 @@ fn generic_async_calls_return_the_call_future_for_the_receiver() {
 }
 
 fn check_bodies(cases: &[&str]) {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let files = [("/callables/src/main.rs".to_string(), SOURCE.to_string())];
@@ -57,15 +56,15 @@ fn check_bodies(cases: &[&str]) {
     let names = crate::must_ok(inputs.resolve(&crates), "resolve crates");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "production body checker");
-    let bodies = world.bodies(alloc);
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "production body checker");
+    let bodies = world.bodies();
     for &name in cases {
         let (body, item) = bodies.iter().find_map(|(b, _)| {
             let BodyRef::Free(k) = *b else { return None };
             let item = names.item_text(k)?;
             (item.name == Some(name)).then_some((*b, item.text))
         }).unwrap_or_else(|| panic!("missing body {name}"));
-        let types = world.check(body, alloc);
+        let types = world.check(body);
         assert!(types.refused.is_none() && types.gaps.is_empty() && types.undecided.is_empty(), "{name}: {types:?}");
         assert!(types.reads.is_some() && types.findings.is_empty(), "{name}: {types:?}");
         if let Some(method) = match name {

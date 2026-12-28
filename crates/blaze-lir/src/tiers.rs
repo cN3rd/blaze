@@ -176,7 +176,6 @@ fn one(
     body: impl FnOnce(&mut Builder<alloc::alloc::Global, Full>, &[Value]) -> Value,
 ) -> Func<alloc::alloc::Global> {
     let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
-    let arena = alloc::alloc::Global;
     let scratch = alloc::alloc::Global;
     let mut sig_params = crate::guard_vec(alloc::vec::Vec::new(), scratch);
     sig_params.extend_from_iter(params.iter().map(|&ty| Param::of(ty)));
@@ -192,7 +191,6 @@ fn one(
 }
 
 fn ran(func: &Func<alloc::alloc::Global>, args: &[u128]) -> Outcome<alloc::alloc::Global> {
-    let arena = alloc::alloc::Global;
     let scratch = alloc::alloc::Global;
     let mut inputs = crate::guard_vec(alloc::vec::Vec::new(), scratch);
     inputs.extend_from_iter(args.iter().map(|&it| Val::Int(it)));

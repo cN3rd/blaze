@@ -522,7 +522,9 @@ pub(crate) struct TestLoop<'a, 'r> {
 
 impl<'a, 'r> TestLoop<'a, 'r> {
     /// A request over `config.suites` suites. Refuses a plan of width 0.
-    pub(crate) fn new(config: LoopConfig<'a>, alloc: std::alloc::Global) -> Result<TestLoop<'a, 'r>, LoopError> {
+    pub(crate) fn new(config: LoopConfig<'a>) -> Result<TestLoop<'a, 'r>, LoopError> {
+    let alloc = std::alloc::Global;
+
         // The plan's own check, once, before any suite: width 0 would start nothing.
         Plan::new(config.plan)?;
         Ok(TestLoop {
@@ -960,7 +962,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 let Some(ended) = ended.filter(|ended| ended.test == test) else { return Err(LoopError::NoAddress { test }) };
                 let Some(address) = ended.address else { return Err(LoopError::NoAddress { test }) };
                 let output = (self.config.output != crate::test_args::OutputMode::Quiet && ended.output.total != 0)
-                    .then(|| crate::test_cache::encode_pass_output(ended.output, alloc));
+                    .then(|| crate::test_cache::encode_pass_output(ended.output));
                 let pass = Verdict::Pass(Passed {
                     run,
                     micros: ended.ran.micros,
@@ -970,7 +972,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 let asks = { current.keep_asks(ended) };
                 let owner = current.owner(test)?;
                 current.changes.push(Change { suite: owner, test, last: Some(Last::Passed { address }), micros: ended.ran.micros, asks: Some(asks) });
-                file(owner, test, address, &ended.held, &pass, output, alloc, out, &mut self.flaky)?;
+                file(owner, test, address, &ended.held, &pass, output, out, &mut self.flaky)?;
             }
             plan::Effect::Report { test, outcome } => {
                 let path = current.path_of(test)?;
@@ -1000,7 +1002,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                         // Filed BESIDE any pass at its address; a kill before the marks were read
                         // has no address and is reported only.
                         if let Some(address) = ended.address {
-                            file(owner, test, address, &ended.held, &Verdict::Fail(failed), None, alloc, out, &mut self.flaky)?;
+                            file(owner, test, address, &ended.held, &Verdict::Fail(failed), None, out, &mut self.flaky)?;
                         }
                         self.failed += 1;
                     }
@@ -1070,7 +1072,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 { 
                     current.changes.extend(group.iter().map(|(_, change)| *change));
                 }
-                write_records(&mut current, self.alloc, out)?;
+                write_records(&mut current, out)?;
             }
             self.details.sort_unstable_by_key(|(row, _)| core::cmp::Reverse(*row));
             while let Some((_, text)) = self.details.pop() {
@@ -1080,7 +1082,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             self.phase = Phase::Suites;
             return self.try_finish(out);
         } else if !current.changes.is_empty() {
-            write_records(&mut current, self.alloc, out)?;
+            write_records(&mut current, out)?;
         }
         self.open(SuiteId(current.suite.0 + 1), out)
     }
@@ -1240,10 +1242,10 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     fn close(&self, text: &mut Vec<u8>, matched_none: bool, check_errors: u32) -> Result<(), LoopError> {
         let style = self.config.style;
         let json = style.format == Format::Json;
-        let mut last = { let alloc = self.alloc; pop_last_line(text, alloc)? };
+        let mut last = { let alloc = self.alloc; pop_last_line(text)? };
         let trailing_note = if !json && is_not_kept_note(last.as_slice()) {
             let note = last;
-            last = { let alloc = self.alloc; pop_last_line(text, alloc)? };
+            last = { let alloc = self.alloc; pop_last_line(text)? };
             Some(note)
         } else {
             None
@@ -1374,9 +1376,9 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         let not_run = refused.len();
         match style.format {
             Format::Text => {
-                let last = { let alloc = self.alloc; pop_last_line(&mut text, alloc)? };
+                let last = { let alloc = self.alloc; pop_last_line(&mut text)? };
                 let trailing_note = if is_not_kept_note(last.as_slice()) {
-                    let _ = { let alloc = self.alloc; pop_last_line(&mut text, alloc)? };
+                    let _ = { let alloc = self.alloc; pop_last_line(&mut text)? };
                     Some(last)
                 } else {
                     None
@@ -1410,7 +1412,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 }
             }
             Format::Json => {
-                let mut last = { let alloc = self.alloc; pop_last_line(&mut text, alloc)? };
+                let mut last = { let alloc = self.alloc; pop_last_line(&mut text)? };
                 let from = b"\"result\":\"ok\"";
                 if let Some(found) = last.windows(from.len()).position(|w| w == from) {
                     {  replace_marker(&mut last, found, from.len(), b"\"result\":\"incomplete\""); }
@@ -1491,7 +1493,7 @@ fn replace_marker(line: &mut std::vec::Vec<u8>, at: usize, old: usize, marker: &
 }
 
 /// Pops the final `\n`-terminated line from `text`.
-fn pop_last_line<'a>(text: &mut Vec<u8>, alloc: std::alloc::Global) -> Result<Vec<u8>, LoopError> {
+fn pop_last_line<'a>(text: &mut Vec<u8>) -> Result<Vec<u8>, LoopError> {
     let body = text.len().checked_sub(1).filter(|&end| text.get(end) == Some(&b'\n')).ok_or(LoopError::SummaryShape)?;
     let at = text.get(..body).and_then(|head| head.iter().rposition(|&b| b == b'\n')).map_or(0, |at| at + 1);
     let mut line = Vec::with_capacity(text.len() - at);
@@ -1564,7 +1566,6 @@ fn file<'a>(
     held: &AtAddress<'_>,
     verdict: &Verdict<'_>,
     output: Option<Vec<u8>>,
-    alloc: std::alloc::Global,
     out: &mut Vec<Effect>,
     flaky: &mut Vec<Finding>,
 ) -> Result<(), LoopError> {
@@ -1586,7 +1587,7 @@ fn file<'a>(
 
 /// Writes the suite's new head and postings: every old row that did not move, every row that
 /// did, and the reads they ask (a read's newest digest wins).
-fn write_records<'a>(current: &mut Current<'_, '_>, alloc: std::alloc::Global, out: &mut Vec<Effect>) -> Result<(), LoopError> {
+fn write_records<'a>(current: &mut Current<'_, '_>, out: &mut Vec<Effect>) -> Result<(), LoopError> {
     {
         let suite = current.suite;
         current.changes.sort_by_key(|change| change.test);
@@ -1728,7 +1729,6 @@ mod filtered_cache_tests {
 
     #[test]
     fn killing_keeps_the_slot_until_reaped_and_reentry_cannot_orphan_it() {
-        let alloc = std::alloc::Global;
         let one = mk_asked(1, "hang");
         let owners = [SuiteId(0)];
         let heads = [Head::EMPTY];
@@ -1737,7 +1737,7 @@ mod filtered_cache_tests {
         let mut out = { Vec::new() };
         let cfg = mk_config();
         let deadline = cfg.plan.deadline;
-        let mut machine = TestLoop::new(cfg, alloc).expect("new loop");
+        let mut machine = TestLoop::new(cfg).expect("new loop");
         machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
         machine.step(Event::Checked { errors: 1 }, Nanos(0), &mut out).expect("checked");
         let ended = TestEnded {
@@ -1772,7 +1772,6 @@ mod filtered_cache_tests {
 
     #[test]
     fn output_replay_still_invalidates_moved_ignored_and_bench_passes() {
-        let alloc = std::alloc::Global;
         let ignored = Asked { ignore: Some(""), ..mk_asked(1, "ignored") };
         let bench = Asked { bench: true, ..mk_asked(2, "bench") };
         let moved = [Ask::Fn(FnName([1; 32]))];
@@ -1790,7 +1789,7 @@ mod filtered_cache_tests {
         let mut asked = { Vec::new() };
         asked.extend_from_slice(&[ignored, bench]);
         let mut out = { Vec::new() };
-        let mut machine = TestLoop::new(cfg, alloc).expect("new loop");
+        let mut machine = TestLoop::new(cfg).expect("new loop");
         let postings = Postings::open(posts.as_slice()).expect("open postings");
         machine.begin_inventory(asked, &owners, &heads, postings, &moved, 0, Nanos(0), &mut out).expect("begin");
         assert!(!machine.finished());
@@ -1811,7 +1810,6 @@ mod filtered_cache_tests {
 
     #[test]
     fn fail_fast_unsettles_queued_and_late_misses_in_a_skipped_suite() {
-        let alloc = std::alloc::Global;
         let failing = mk_asked(1, "a::fails");
         let queued = mk_asked(2, "b::queued");
         let late = mk_asked(3, "b::late");
@@ -1836,7 +1834,7 @@ mod filtered_cache_tests {
         let mut asked = { Vec::new() };
         asked.extend_from_slice(&[failing, queued, late, hit]);
         let mut out = { Vec::new() };
-        let mut machine = TestLoop::new(cfg, alloc).expect("new loop");
+        let mut machine = TestLoop::new(cfg).expect("new loop");
         let postings = Postings::open(posts.as_slice()).expect("open postings");
         machine.begin_inventory(asked, &owners, &heads, postings, &moved, 0, Nanos(0), &mut out).expect("begin");
         machine.step(Event::Looked { test: queued.test, found: false }, Nanos(1), &mut out).expect("queue miss");
@@ -1883,7 +1881,6 @@ mod filtered_cache_tests {
     #[test]
     fn filtered_run_unsettles_excluded_tests_whose_asks_moved() {
         let res = (|| -> Result<(), &'static str> {
-            let alloc = std::alloc::Global;
             let test_a = mk_asked(0x11, "m::test_a");
             let test_b = mk_asked(0x22, "m::test_b");
             let fn_a = FnName([0xa1; 32]);
@@ -1904,7 +1901,7 @@ mod filtered_cache_tests {
                 asked.push(test_a);
                 asked.push(test_b);
                 let mut out: Vec<Effect> = { Vec::new() };
-                let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed (run 1)")?;
+                let mut machine = TestLoop::new(mk_config()).map_err(|_| "TestLoop::new failed (run 1)")?;
                 machine
                     .begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out)
                     .map_err(|_| "begin_inventory failed (run 1)")?;
@@ -1980,7 +1977,7 @@ mod filtered_cache_tests {
                 asked.push(test_a);
                 let moved = [Ask::Fn(helper)];
                 let mut out: Vec<Effect> = { Vec::new() };
-                let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed (run 2)")?;
+                let mut machine = TestLoop::new(mk_config()).map_err(|_| "TestLoop::new failed (run 2)")?;
                 machine
                     .begin_inventory(asked, &owners, &heads, postings_1, &moved, 1, Nanos(100), &mut out)
                     .map_err(|_| "begin_inventory failed (run 2)")?;
@@ -2047,7 +2044,7 @@ mod filtered_cache_tests {
                 asked.push(test_a);
                 asked.push(test_b);
                 let mut out: Vec<Effect> = { Vec::new() };
-                let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed (run 3)")?;
+                let mut machine = TestLoop::new(mk_config()).map_err(|_| "TestLoop::new failed (run 3)")?;
                 machine
                     .begin_inventory(asked, &owners, &heads, postings_2, &[], 0, Nanos(200), &mut out)
                     .map_err(|_| "begin_inventory failed (run 3)")?;
@@ -2110,7 +2107,6 @@ mod filtered_cache_tests {
     #[test]
     fn filtered_cached_run_still_writes_unsettled_head_for_excluded_test() {
         let res = (|| -> Result<(), &'static str> {
-            let alloc = std::alloc::Global;
             let test_a = mk_asked(0x31, "m::test_a");
             let test_b = mk_asked(0x32, "m::test_b");
             let fn_a = FnName([0xd1; 32]);
@@ -2136,7 +2132,7 @@ mod filtered_cache_tests {
             asked.push(test_a);
             let moved = [Ask::Fn(helper)];
             let mut out: Vec<Effect> = { Vec::new() };
-            let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed")?;
+            let mut machine = TestLoop::new(mk_config()).map_err(|_| "TestLoop::new failed")?;
             machine
                 .begin_inventory(asked, &owners, &heads, postings_1, &moved, 1, Nanos(0), &mut out)
                 .map_err(|_| "begin_inventory failed")?;
@@ -2170,7 +2166,6 @@ mod filtered_cache_tests {
 
     #[test]
     fn not_kept_entries_collapse_into_single_footer_note_by_default_and_list_individually_with_verbose() {
-        let alloc = std::alloc::Global;
         let tests = [
             mk_asked(0x41, "ripgrep::flags::t0"),
             mk_asked(0x42, "ripgrep::flags::t1"),
@@ -2187,7 +2182,7 @@ mod filtered_cache_tests {
             let owners = [SuiteId(0); 5];
             let heads = [Head::EMPTY];
             let mut out: Vec<Effect> = { Vec::new() };
-            let mut machine = TestLoop::new(cfg, alloc).expect("TestLoop::new");
+            let mut machine = TestLoop::new(cfg).expect("TestLoop::new");
             machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
             machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).expect("checked");
             let mut printed = std::string::String::new();
@@ -2241,7 +2236,6 @@ mod filtered_cache_tests {
 
     #[test]
     fn stopped_summary_emits_incomplete_never_green_ok() {
-        let alloc = std::alloc::Global;
         let t0 = mk_asked(0x51, "ripgrep::t0");
         let t1 = mk_asked(0x52, "ripgrep::t1");
         let t2 = mk_asked(0x53, "ripgrep::t2");
@@ -2260,7 +2254,7 @@ mod filtered_cache_tests {
             let owners = [SuiteId(0); 3];
             let heads = [Head::EMPTY];
             let mut out: Vec<Effect> = { Vec::new() };
-            let mut machine = TestLoop::new(cfg, alloc).expect("TestLoop::new");
+            let mut machine = TestLoop::new(cfg).expect("TestLoop::new");
             machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
             machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).expect("checked");
             // Complete t0 (kept) and t1 (not kept), leave t2 unfinished -> abort!
@@ -2317,7 +2311,7 @@ mod filtered_cache_tests {
         let owners = [SuiteId(0); 3];
         let heads = [Head::EMPTY];
         let mut out: Vec<Effect> = { Vec::new() };
-        let mut machine = TestLoop::new(cfg, alloc).expect("TestLoop::new");
+        let mut machine = TestLoop::new(cfg).expect("TestLoop::new");
         machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
         machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).expect("checked");
         machine
@@ -2363,7 +2357,6 @@ mod filtered_cache_tests {
     #[test]
     fn not_kept_detail_flows_through_test_loop_summary() {
         let run_case = |style: Style| -> Result<std::string::String, &'static str> {
-            let alloc = std::alloc::Global;
             let test_foreign = mk_asked(0x41, "rg::pcre2_test");
             let test_pure = mk_asked(0x42, "rg::pure_test");
             let cfg = LoopConfig { style, ..mk_config() };
@@ -2374,7 +2367,7 @@ mod filtered_cache_tests {
             asked.push(test_pure);
             let mut out: Vec<Effect> = { Vec::new() };
             let empty_postings = Postings::open(p_buf.as_slice()).map_err(|_| "open empty postings")?;
-            let mut machine = TestLoop::new(cfg, alloc).map_err(|_| "TestLoop::new failed")?;
+            let mut machine = TestLoop::new(cfg).map_err(|_| "TestLoop::new failed")?;
             machine
                 .begin_inventory(asked, &owners, &[], empty_postings, &[], 0, Nanos(0), &mut out)
                 .map_err(|_| "begin_inventory failed")?;
@@ -2456,7 +2449,6 @@ mod filtered_cache_tests {
 
     #[test]
     fn check_errors_fail_status_and_never_print_ok_summary() {
-        let alloc = std::alloc::Global;
         let t0 = mk_asked(0x61, "pkg::passes");
 
         let run_case = |style: Style, check_errors: u32, fail_test: bool| -> (Status, std::string::String) {
@@ -2466,7 +2458,7 @@ mod filtered_cache_tests {
             let owners = [SuiteId(0)];
             let heads = [Head::EMPTY];
             let mut out: Vec<Effect> = { Vec::new() };
-            let mut machine = TestLoop::new(cfg, alloc).expect("TestLoop::new");
+            let mut machine = TestLoop::new(cfg).expect("TestLoop::new");
             machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
             machine.step(Event::Checked { errors: check_errors }, Nanos(0), &mut out).expect("checked");
             let mut printed = std::string::String::new();

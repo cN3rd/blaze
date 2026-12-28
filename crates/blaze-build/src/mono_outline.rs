@@ -179,7 +179,7 @@ pub struct MonoOutlinePlan {
 }
 
 impl<'a> MonoOutlinePlan {
-    pub fn empty_in(alloc: alloc::alloc::Global) -> Self {
+    pub fn empty_in() -> Self {
         Self { regions: CapVec::new(), stats: MonoOutlineStats::default() }
     }
 
@@ -227,8 +227,7 @@ pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
         .parent_count
         .checked_add(sig.own_count)
         .ok_or_else(|| malformed("an outline owner's generic count past u32"))?;
-    let arena = alloc::alloc::Global;
-    let plan = plan_mono_outlines(exec, sig, &OutlineOpts::for_generic(generic_count), arena)?;
+    let plan = plan_mono_outlines(exec, sig, &OutlineOpts::for_generic(generic_count))?;
     let region = plan
         .regions()
         .get(usize::try_from(target.region_index).map_err(|_| malformed("an oversized region index"))?)
@@ -252,7 +251,6 @@ pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
             &[],
             body,
             &mut signature_types,
-            scratch,
         )?;
         { 
             params.push(live.pat);
@@ -261,7 +259,7 @@ pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
     }
     let output_types = if region.ret_from_sig { sig.types } else { checked_types };
     let output =
-        copy_written(output_types, region.ret_ty, &[], body, &mut signature_types, scratch)?;
+        copy_written(output_types, region.ret_ty, &[], body, &mut signature_types)?;
     let outline_sig = FnSig {
         fn_mode: sig.fn_mode,
         parent_count: 0,
@@ -314,7 +312,7 @@ pub(crate) fn lower_region<A: Allocator + Copy + core::alloc::AllocatorClone>(
         ..*body
     };
     let entry = crate::mono_outline_instance(target, subst.ground)?;
-    let helper = crate::exec_body(&outline, checked, scratch)?;
+    let helper = crate::exec_body(&outline, checked)?;
     let mut air = crate::body_lower::lower_checked_direct(
         &helper,
         &outline_sig,
@@ -351,8 +349,9 @@ pub fn plan_mono_outlines<'a>(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     sig: &FnSig<'_>,
     opts: &OutlineOpts<'_>,
-    alloc: alloc::alloc::Global,
 ) -> Result<MonoOutlinePlan, BuildError> {
+    let alloc = alloc::alloc::Global;
+
     let body = &exec.body();
     let checked = exec.checked();
     if opts.generic_param_count == 0
@@ -363,14 +362,13 @@ pub fn plan_mono_outlines<'a>(
         || body.exprs.is_empty()
         || !outline_available(body, checked, sig)
     {
-        return Ok(MonoOutlinePlan::empty_in(alloc));
+        return Ok(MonoOutlinePlan::empty_in());
     }
 
     let n_exprs = body.exprs.len();
     let n_pats = body.pats.len();
     let tys = checked.types.view();
     let owner = body.owner;
-    let arena = alloc;
     let mut reflection_items = { 
         <[_]>::to_vec(opts.reflection_items)
     };
@@ -383,7 +381,7 @@ pub fn plan_mono_outlines<'a>(
 
     for (i, &pat) in body.pats.iter().enumerate() {
         if checked.pat_ty.get(i).map_or(false, |&ty| is_concrete(tys, ty, owner, alloc)) {
-            let Some(flag) = pat_concrete.get_mut(i) else { return Ok(MonoOutlinePlan::empty_in(alloc)) };
+            let Some(flag) = pat_concrete.get_mut(i) else { return Ok(MonoOutlinePlan::empty_in()) };
             *flag = 1;
         }
         let Pat::Bind { ann, sub: None, .. } = pat else { continue };
@@ -391,7 +389,7 @@ pub fn plan_mono_outlines<'a>(
         if ann.by_ref.is_none() && is_concrete(tys, lty, owner, alloc) {
             let copy = crate::body_lower::place::is_copy_pty(tys, lty, None, alloc)?;
             let (Some(simple), Some(is_copy)) = (pat_simple_bind.get_mut(i), pat_copy.get_mut(i)) else {
-                return Ok(MonoOutlinePlan::empty_in(alloc));
+                return Ok(MonoOutlinePlan::empty_in());
             };
             *simple = 1;
             *is_copy = u8::from(copy);
@@ -411,7 +409,7 @@ pub fn plan_mono_outlines<'a>(
     while let Some((e, expanded)) = stack.pop() {
         let ix = e.ix();
         let (Some(&expr), Some(seen)) = (body.exprs.get(ix), visited.get_mut(ix)) else {
-            return Ok(MonoOutlinePlan::empty_in(alloc));
+            return Ok(MonoOutlinePlan::empty_in());
         };
         if expanded {
             {  postorder.push(e); }
@@ -444,11 +442,11 @@ pub fn plan_mono_outlines<'a>(
 
     for &e in postorder.iter() {
         let ix = e.ix();
-        let Some(&expr) = body.exprs.get(ix) else { return Ok(MonoOutlinePlan::empty_in(alloc)) };
+        let Some(&expr) = body.exprs.get(ix) else { return Ok(MonoOutlinePlan::empty_in()) };
 
         // Record address-taken & mutated locals across the body.
         if record_pat_effects(&mut roots, checked, e, expr, &mut pat_borrowed, &mut pat_mutated).is_none() {
-            return Ok(MonoOutlinePlan::empty_in(alloc));
+            return Ok(MonoOutlinePlan::empty_in());
         }
 
         // Compute children stats.
@@ -473,7 +471,7 @@ pub fn plan_mono_outlines<'a>(
         let (Some(count), Some(returns), Some(concrete)) =
             (expr_size.get_mut(ix), expr_has_return.get_mut(ix), expr_concrete.get_mut(ix))
         else {
-            return Ok(MonoOutlinePlan::empty_in(alloc));
+            return Ok(MonoOutlinePlan::empty_in());
         };
         *count = size;
         *returns = u8::from(has_ret);
@@ -493,7 +491,7 @@ pub fn plan_mono_outlines<'a>(
         }
     }
 
-    let mut plan = MonoOutlinePlan::empty_in(alloc);
+    let mut plan = MonoOutlinePlan::empty_in();
     let mut covered = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
 
     // 4. Candidate 1: Root block concrete suffix (`fn f<P: ...>(p: P, ...) { let x = p.as_ref(); <suffix> }`).
@@ -539,7 +537,7 @@ pub fn plan_mono_outlines<'a>(
             for split in (split..=stmt_ids.len()).take(MAX_REGION_PROBES) {
                 // Must have at least one statement or a non-empty tail, and enough concrete work.
                 let (Some(prefix), Some(suffix)) = (stmt_ids.get(..split), stmt_ids.get(split..)) else {
-                    return Ok(MonoOutlinePlan::empty_in(alloc));
+                    return Ok(MonoOutlinePlan::empty_in());
                 };
                 let mut suffix_exprs = tail.and_then(|t| expr_size.get(t.ix()).copied()).unwrap_or(0);
                 for &sid in suffix {
@@ -579,7 +577,6 @@ pub fn plan_mono_outlines<'a>(
                     &pat_borrowed,
                     &pat_mutated,
                     opts.max_live_ins,
-                    alloc,
                 ) {
                     let region_index = plan.stats.outlined_regions;
                     let Some(key) = hash_ast_region_key(
@@ -626,7 +623,7 @@ pub fn plan_mono_outlines<'a>(
         if covered.get(ix) != Some(&0) || expr_concrete.get(ix) != Some(&1) || e == body.root {
             continue;
         }
-        let Some(&expr_count) = expr_size.get(ix) else { return Ok(MonoOutlinePlan::empty_in(alloc)) };
+        let Some(&expr_count) = expr_size.get(ix) else { return Ok(MonoOutlinePlan::empty_in()) };
         if expr_count < opts.min_cold_stmts {
             continue;
         }
@@ -671,7 +668,7 @@ pub fn plan_mono_outlines<'a>(
                 break;
             }
             let (Ok(id), Some(&ty)) = (u32::try_from(p), checked.local_ty.get(p)) else {
-                return Ok(MonoOutlinePlan::empty_in(alloc));
+                return Ok(MonoOutlinePlan::empty_in());
             };
             {  live_ins.push(LiveIn { pat: PatId(id), ty, is_copy: true }); }
             if !matches!(u32::try_from(live_ins.len()), Ok(len) if len <= opts.max_live_ins) {
@@ -1219,7 +1216,6 @@ fn pat_tree_concrete<A: Allocator + Copy>(
     pat_concrete: &[u8],
     alloc: A,
 ) -> bool {
-    let arena = alloc::alloc::Global;
     let mut stack = CapVec::<PatId>::new();
     {  stack.push(root); }
     while let Some(p) = stack.pop() {
@@ -1312,7 +1308,6 @@ fn mark_pat_declared<A: Allocator + Copy>(
     declared: &mut [u8],
     alloc: A,
 ) {
-    let arena = alloc::alloc::Global;
     let mut stack = CapVec::<PatId>::new();
     {  stack.push(root); }
     while let Some(p) = stack.pop() {
@@ -1364,7 +1359,6 @@ fn mark_expr_sets<A: Allocator + Copy>(
     used: &mut [u8],
     alloc: A,
 ) {
-    let arena = alloc::alloc::Global;
     let mut stack = CapVec::<ExprId>::new();
     let mut kids = CapVec::<ExprId>::new();
     {  stack.push(root); }
@@ -1507,10 +1501,10 @@ fn collect_root_suffix_live_ins<'a>(
     pat_borrowed: &[u8],
     pat_mutated: &[u8],
     max_live_ins: u32,
-    alloc: alloc::alloc::Global,
 ) -> Option<CapVec<LiveIn>> {
+    let alloc = alloc::alloc::Global;
+
     // Track declaration order of all outer bindings (params first, then prefix `let` statements).
-    let arena = alloc;
     let mut decl_order = CapVec::<PatId>::new();
     let mut prefix_stmt_of = {  CapVec::from_iter(core::iter::repeat_n(None, body.pats.len())) };
 
@@ -1654,11 +1648,11 @@ fn hash_ast_region_key<A: Allocator + Copy>(
         for li in live_ins {
             h.u32(li.pat.0);
             h.tag(u8::from(li.is_copy));
-            let digest = type_id_hash(li.ty, tys, alloc::alloc::Global)?;
+            let digest = type_id_hash(li.ty, tys)?;
             h.u128(digest);
         }
         let ret_table: PTys<'_> = if ret_from_sig { sig.types } else { tys };
-        let digest = type_id_hash(ret_ty, ret_table, alloc::alloc::Global)?;
+        let digest = type_id_hash(ret_ty, ret_table)?;
         h.u128(digest);
         // Hash structural expression range counts & spans (item-relative, zero host paths).
         match kind {
@@ -1708,7 +1702,6 @@ mod tests {
     /// A shared DAG with 41 nodes has more paths than MAX_TYPE_NODES. Only
     /// distinct reachable nodes should consume the walk budget.
     fn check_concreteness(unrelated: u64) {
-        let heap = alloc::alloc::Global;
         let mut tys = PortableTys::new_in();
         for n in 0..unrelated {
             if let Err(err) = tys.usize_value(n) {
@@ -1756,7 +1749,6 @@ mod tests {
 
     #[test]
     fn unresolved_or_owner_dependent_fields_prevent_outlining() -> Result<(), blaze_typeck::CheckError> {
-        let heap = alloc::alloc::Global;
         let mut tys = PortableTys::new_in();
         let owner = ItemKey(1);
         let unrelated = ItemKey(2);

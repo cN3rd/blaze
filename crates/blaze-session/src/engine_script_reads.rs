@@ -260,7 +260,6 @@ pub(crate) enum ReadsPlant {
 fn observed<'s>(
     subject: &'s str,
     digest: Option<ContentId>,
-    alloc: std::alloc::Global,
 ) -> Result<(ReadKind, &'s str), NoCell> {
     if let Some(changed) = subject.strip_prefix("changed-during-run:") {
         return Err(NoCell::Conflicting { subject: Subject::from(changed) });
@@ -316,8 +315,7 @@ fn observed<'s>(
 
 #[cfg(test)]
 pub(crate) fn parse(subject: &str, digest: Option<ContentId>) -> Result<CheckoutRead, NoCell> {
-    let alloc = std::alloc::Global;
-    let (kind, path) = observed(subject, digest, alloc)?;
+    let (kind, path) = observed(subject, digest)?;
     Ok(CheckoutRead {
         kind,
         path: Subject::from(path),
@@ -373,8 +371,8 @@ pub(crate) fn collect_reads<'s>(
 ) -> Result<(), NoCell> {
     let alloc = *cells.allocator();
     for (at, (subject, digest)) in reads.enumerate() {
-        check_count(at, subject, alloc)?;
-        let (kind, path) = observed(subject, digest, alloc)?;
+        check_count(at, subject)?;
+        let (kind, path) = observed(subject, digest)?;
         if kind == ReadKind::Git
             && path.split_once('\n').map_or(true, |(_, command)| reads_status(command))
         {
@@ -407,7 +405,7 @@ pub(crate) fn reads_status(command: &str) -> bool {
             && command.split(' ').any(|word| word == "--dirty" || word == "--dirty=-dirty"))
 }
 
-fn check_count(at: usize, subject: &str, alloc: std::alloc::Global) -> Result<(), NoCell> {
+fn check_count(at: usize, subject: &str) -> Result<(), NoCell> {
     if at == READS_CAP {
         return Err(NoCell::TooMany {
             reads: at + 1,
@@ -422,11 +420,10 @@ fn check_count(at: usize, subject: &str, alloc: std::alloc::Global) -> Result<()
 /// still refuses the run: only validated tree reads are covered by the pin.
 pub(crate) fn pinned_reads<'s>(
     reads: impl Iterator<Item = (&'s str, Option<ContentId>)>,
-    alloc: std::alloc::Global,
 ) -> Result<(), NoCell> {
     for (at, (subject, digest)) in reads.enumerate() {
-        check_count(at, subject, alloc)?;
-        observed(subject, digest, alloc)?;
+        check_count(at, subject)?;
+        observed(subject, digest)?;
     }
     Ok(())
 }
@@ -456,7 +453,6 @@ pub(crate) const PHASE: Phase = Phase::new(Stage::Scripts, 0);
 /// retires its task, and the cell moves to absent for its readers), with today's answer.
 pub(crate) fn plan<'h>(
     rows: &Rows,
-    alloc: std::alloc::Global,
 ) -> SVec<(Planned, ContentId, ReadKind)> {
     let mut planned = SVec::new();
     for leaf in rows.rows.iter() {
@@ -475,7 +471,7 @@ pub(crate) fn plan<'h>(
 }
 
 /// A planned `Given` task's result: it defines its cell whole as today's answer, reading nothing.
-pub(crate) fn given_done<'a>(task: &Task, answer: ContentId, alloc: std::alloc::Global) -> Done {
+pub(crate) fn given_done<'a>(task: &Task, answer: ContentId) -> Done {
     let mut defines = SVec::new();
     defines.push((WHOLE, answer));
     Done {
@@ -497,7 +493,6 @@ pub(crate) fn made<'a>(
     answer: ContentId,
     by: Name,
     tool: Tool,
-    alloc: std::alloc::Global,
 ) -> Made {
     let name = cell_name(kind, path);
     let source = source(kind, path, answer);

@@ -325,7 +325,7 @@ impl ReadOwners for OwnedRecorder {
 }
 
 impl OwnedRecorder {
-    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>, _alloc: std::alloc::Global) {
+    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>) {
         self.offered.set(self.offered.get().saturating_add(1));
         if self.broken.get().is_some() {
             return;
@@ -402,7 +402,7 @@ impl ReadSink for OwnedRecorder {
             ) => None,
         };
         { let alloc = self.alloc;
-            self.record_read::<MOST_READS>(read, bloom, alloc);
+            self.record_read::<MOST_READS>(read, bloom);
         }
     }
 
@@ -410,7 +410,7 @@ impl ReadSink for OwnedRecorder {
         let key = self.binding_keys.borrow_mut().key(module, ns, name).key;
         let bits = blaze_scope::names_cells::name_bloom_bits(ns, name);
         { let alloc = self.alloc;
-            self.record_read::<MOST_READS>(TableRead::Names(NameCell::Binding { module, name: key }), Some((module, bits)), alloc);
+            self.record_read::<MOST_READS>(TableRead::Names(NameCell::Binding { module, name: key }), Some((module, bits)));
         }
     }
 }
@@ -518,12 +518,12 @@ mod mod_bloom_tests {
                 rec.leave();
             }
             {
-                rec.record_read::<1>(read, Some((module, u128::MAX)), alloc);
+                rec.record_read::<1>(read, Some((module, u128::MAX)));
             }
             let mut bloom = None;
             crate::must_ok(rec.mod_blooms_of(owner, &mut |m, bits| bloom = Some((m, bits))), "repeat fits");
             assert_eq!(bloom, Some((module, u128::MAX)));
-            rec.record_read::<1>(TableRead::Text { key: module }, None, alloc);
+            rec.record_read::<1>(TableRead::Text { key: module }, None);
             rec.restart(owner);
             assert!(matches!(rec.reads_of(owner, &mut |_| {}), Err(OwnedError::Reads(_))));
             rec.leave();

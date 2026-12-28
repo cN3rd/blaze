@@ -350,12 +350,12 @@ struct Fixture {
 }
 
 /// `text` solved once, its one crate's two records written from the solve into `frame`.
-fn fixture(frame: &'static blaze_ladder::front2::locals::LocalSources, a: std::alloc::Global, text: &str) -> Fixture {
+fn fixture(frame: &'static blaze_ladder::front2::locals::LocalSources, text: &str) -> Fixture {
     // `UserCrate` takes its files as std strings.
     let files = [(String::from(ROOT), String::from(text))];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
     let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let [krate] = crates.as_slice() else { panic!("{} crates (a no_core program is one)", crates.len()) };
@@ -372,9 +372,9 @@ fn fixture(frame: &'static blaze_ladder::front2::locals::LocalSources, a: std::a
 }
 
 /// A FRESH reader of `f`'s records, as one `blaze run` process makes it, in `frame`.
-fn reader(frame: &'static blaze_ladder::front2::locals::LocalSources, a: std::alloc::Global, f: &Fixture) -> NamesRecords<'static> {
-    let log: &'static Log<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(f.crate_names, a)));
-    let records: &'static Records<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(f.keys, f.kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+fn reader(frame: &'static blaze_ladder::front2::locals::LocalSources, f: &Fixture) -> NamesRecords<'static> {
+    let log: &'static Log<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(f.crate_names)));
+    let records: &'static Records<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(f.keys, f.kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -421,17 +421,16 @@ fn written_types_through_block_imports_check_over_records() {
     // walk takes `Alloc<'static>` (run/make_one.rs `walk_records`), so the frame is kept for
     // the process.
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let b = builder();
     let mut failed = 0usize;
     for row in ROWS {
         let text = std::fmt::format(format_args!("{HEAD}{}{MAIN}", row.items));
-        let f = fixture(frame, a, text.as_str());
-        let main = fn_named(reader(frame, a, &f).records, "main");
-        let names = reader(frame, a, &f);
-        let mut store = MemoryStore::new_in(a);
-        let mut maker = Maker::new(names, Some(main), &b, a);
-        let walked = walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker, a);
+        let f = fixture(frame, text.as_str());
+        let main = fn_named(reader(frame, &f).records, "main");
+        let names = reader(frame, &f);
+        let mut store = MemoryStore::new_in();
+        let mut maker = Maker::new(names, Some(main), &b);
+        let walked = walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker);
         let errors = names.records.errors();
         match walked {
             Ok((_, counts)) if errors.is_empty() => println!("block use types {}: clean ({counts})", row.name),
@@ -458,7 +457,6 @@ fn written_types_through_block_imports_check_over_records() {
 #[test]
 fn associated_const_array_length() {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let text = [HEAD, "
 enum Row { First, Second }
 impl Row {
@@ -476,13 +474,13 @@ fn f() -> i32 {
     0
 }
 ", MAIN].concat();
-    let fixture = fixture(frame, a, &text);
-    let names = reader(frame, a, &fixture);
+    let fixture = fixture(frame, &text);
+    let names = reader(frame, &fixture);
     let main = fn_named(names.records, "main");
     let builder = builder();
-    let mut store = MemoryStore::new_in(a);
-    let mut maker = Maker::new(names, Some(main), &builder, a);
-    walk_records(main, &EveryItem, &mut store, &builder, &producer(), &mut maker, a)
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(names, Some(main), &builder);
+    walk_records(main, &EveryItem, &mut store, &builder, &producer(), &mut maker)
         .unwrap_or_else(|e| panic!("the record walk failed: {e}"));
     let errors = names.records.errors();
     assert!(errors.is_empty(), "the record walk logged errors: {errors:?}");
@@ -495,15 +493,14 @@ fn f() -> i32 {
 #[test]
 fn a_local_fn_signature_naming_an_unimported_type_is_refused() {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let b = builder();
     let text = std::fmt::format(format_args!("{HEAD}{}{MAIN}", NOT_IMPORTED));
-    let f = fixture(frame, a, text.as_str());
-    let main = fn_named(reader(frame, a, &f).records, "main");
-    let names = reader(frame, a, &f);
-    let mut store = MemoryStore::new_in(a);
-    let mut maker = Maker::new(names, Some(main), &b, a);
-    let walked = walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker, a);
+    let f = fixture(frame, text.as_str());
+    let main = fn_named(reader(frame, &f).records, "main");
+    let names = reader(frame, &f);
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(names, Some(main), &b);
+    let walked = walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker);
     let mut said = match walked {
         Ok((_, counts)) => format!("walked ({counts})"),
         Err(e) => format!("{e}"),

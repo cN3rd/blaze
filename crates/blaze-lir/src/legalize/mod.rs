@@ -164,9 +164,8 @@ impl core::error::Error for LegalizeError {
 pub fn legalize<'a>(
     func: &mut Func<alloc::alloc::Global>,
     routines: &dyn QuadRoutines,
-    alloc: alloc::alloc::Global,
 ) -> Result<Legalized, LegalizeError> {
-    rewrite_for(func, Bindings::Local(routines), alloc, None)
+    rewrite_for(func, Bindings::Local(routines), None)
 }
 
 /// Preserve the selector's native vectors, or scalarize all vectors for a scalar tier.
@@ -174,10 +173,9 @@ pub fn legalize<'a>(
 pub fn legalize_for<'a>(
     func: &mut Func<alloc::alloc::Global>,
     place: &dyn Fn(SoftFloat) -> Option<u32>,
-    alloc: alloc::alloc::Global,
     target: Option<&dyn VectorTarget>,
 ) -> Result<Legalized, LegalizeError> {
-    rewrite_for(func, Bindings::External(place), alloc, target)
+    rewrite_for(func, Bindings::External(place), target)
 }
 
 enum Bindings<'r> {
@@ -188,16 +186,17 @@ enum Bindings<'r> {
 fn rewrite_for<'a>(
     func: &mut Func<alloc::alloc::Global>,
     routines: Bindings<'_>,
-    alloc: alloc::alloc::Global,
     target: Option<&dyn VectorTarget>,
 ) -> Result<Legalized, LegalizeError> {
+    let alloc = alloc::alloc::Global;
+
     let made = {
         let view = func.view();
         crate::verify::verify_in(view, alloc).map_err(LegalizeError::Verify)?;
         if !needs(&view)? {
             return Ok(Legalized::default());
         }
-        let mut out = Out::new(view, routines, alloc)?;
+        let mut out = Out::new(view, routines)?;
         if let Some(target) = target {
             out.plan(target)?;
         }
@@ -303,8 +302,9 @@ impl<'v, 'r, 'a> Out<'v, 'r> {
     fn new(
         view: View<'v>,
         routines: Bindings<'r>,
-        alloc: alloc::alloc::Global,
     ) -> Result<Out<'v, 'r>, LegalizeError> {
+    let alloc = alloc::alloc::Global;
+
         let mut func = view.to_func_in(alloc);
         func.ops.clear();
         func.flags.clear();

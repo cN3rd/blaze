@@ -352,8 +352,9 @@ pub fn plan_osr_entries<'a>(
     ord_pos: &[u32],
     inst_block: &[u32],
     max_live: usize,
-    alloc: alloc::alloc::Global,
 ) -> Result<OsrPlan, LoopEntryError> {
+    let alloc = alloc::alloc::Global;
+
     let mut plan = OsrPlan {
         headers: alloc::vec::Vec::new(),
         live: alloc::vec::Vec::new(),
@@ -368,12 +369,12 @@ pub fn plan_osr_entries<'a>(
     {
         return Ok(plan);
     }
-    let cfg = osr_cfg(view, reachable_order, ord_pos, &mut plan.work, alloc)?;
+    let cfg = osr_cfg(view, reachable_order, ord_pos, &mut plan.work)?;
     let remaining = cfg.candidates.len();
     if remaining == 0 {
         return Ok(plan);
     }
-    let uses = osr_uses(view, inst_block, &cfg.region, &mut plan.work, alloc)?;
+    let uses = osr_uses(view, inst_block, &cfg.region, &mut plan.work)?;
     let effective_max_live = max_live.min(usize::from(u16::MAX));
     let mut keys = HeaderKeys {
         counts: guard_filled(remaining, Some(0), alloc),
@@ -381,7 +382,7 @@ pub fn plan_osr_entries<'a>(
         remaining,
         max_live: effective_max_live,
     };
-    walk_osr_keys(view, inst_block, &cfg, &uses, &mut keys, &mut plan.work, alloc)?;
+    walk_osr_keys(view, inst_block, &cfg, &uses, &mut keys, &mut plan.work)?;
     keys.scatter(&cfg.candidates, &mut plan)?;
     Ok(plan)
 }
@@ -413,8 +414,9 @@ fn osr_cfg<'a>(
     order: &[usize],
     ord_pos: &[u32],
     work: &mut OsrPlanWork,
-    alloc: alloc::alloc::Global,
 ) -> Result<OsrCfg, LoopEntryError> {
+    let alloc = alloc::alloc::Global;
+
     let n = view.blocks();
     let cfg = crate::cfg::CfgAnalysis::build(view, alloc);
     if !cfg.dom_settled {
@@ -548,7 +550,9 @@ struct Buckets {
 }
 
 impl<'a> Buckets {
-    fn new(n: usize, alloc: alloc::alloc::Global) -> Self {
+    fn new(n: usize) -> Self {
+    let alloc = alloc::alloc::Global;
+
         Self {
             offsets: guard_filled(n, 0, alloc),
             pairs: scratch_vec(0, alloc),
@@ -602,11 +606,12 @@ fn osr_uses<'a>(
     inst_block: &[u32],
     region: &[bool],
     work: &mut OsrPlanWork,
-    alloc: alloc::alloc::Global,
 ) -> Result<OsrUses, LoopEntryError> {
+    let alloc = alloc::alloc::Global;
+
     let n = number(view.len())?;
-    let mut values = Buckets::new(view.len(), alloc);
-    let mut slots = Buckets::new(view.slots.len(), alloc);
+    let mut values = Buckets::new(view.len());
+    let mut slots = Buckets::new(view.slots.len());
     let mut overflow = scratch_vec(0, alloc);
     let mut last_value = guard_filled(view.len(), NONE, alloc);
     let mut last_slot = guard_filled(view.slots.len(), NONE, alloc);
@@ -690,8 +695,9 @@ fn walk_osr_keys(
     uses: &OsrUses,
     keys: &mut HeaderKeys,
     work: &mut OsrPlanWork,
-    alloc: alloc::alloc::Global,
 ) -> Result<(), LoopEntryError> {
+    let alloc = alloc::alloc::Global;
+
     #[derive(Clone, Copy)]
     enum Source {
         InvalidSlot,
@@ -876,12 +882,12 @@ pub fn entry_variant_planted<A: Allocator + Copy>(
     if values.checked_add(view.slots.len()).map_or(true, |it| it >= limit) {
         return Err(LoopEntryError::TooLarge);
     }
-    let mut def_block = block_of(&view, grant)?;
-    let region = reach(&view, header.0, grant)?;
+    let mut def_block = block_of(&view)?;
+    let region = reach(&view, header.0)?;
     if read(&region, 0)? {
         return Err(LoopEntryError::EntryReached { header: header.0 });
     }
-    let rows = rows(&view, live, grant)?;
+    let rows = rows(&view, live)?;
     let word = Ty::int(view.head.ptr_bits).ok_or(LoopEntryError::TooLarge)?;
     let header_params = view.params(header);
     // Per value: listed, and whether its definition is copied (then it is demoted, unless it
@@ -1110,8 +1116,9 @@ enum Row {
 fn rows<'a>(
     view: &View<'_>,
     live: &[LiveKey],
-    grant: alloc::alloc::Global,
 ) -> Result<GuardedVec<Row>, LoopEntryError> {
+    let grant = alloc::alloc::Global;
+
     let values = view.len();
     let mut rows = scratch_vec(live.len(), grant);
     let mut last: Option<u32> = None;
@@ -1169,8 +1176,9 @@ fn word_form(ty: Ty, ptr_bits: u32) -> Option<WordForm> {
 /// Per instruction, its block.
 fn block_of<'a>(
     view: &View<'_>,
-    grant: alloc::alloc::Global,
 ) -> Result<GuardedVec<u32>, LoopEntryError> {
+    let grant = alloc::alloc::Global;
+
     let mut of = guard_filled(view.len(), NONE, grant);
     for b in 0..view.blocks() {
         for at in view.block(Block(number(b)?)) {
@@ -1220,8 +1228,9 @@ fn successors(
 fn reach<'a>(
     view: &View<'_>,
     from: u32,
-    grant: alloc::alloc::Global,
 ) -> Result<GuardedVec<bool>, LoopEntryError> {
+    let grant = alloc::alloc::Global;
+
     let mut seen = guard_filled(view.blocks(), false, grant);
     let mut work = scratch_vec(0, grant);
     write(&mut seen, index(from)?, true)?;
@@ -1582,13 +1591,11 @@ mod plan_tests {
 
         let func = must_ok_msg(b.finish_checked(), "entry and exit verify");
         let view = func.view();
-        let scratch = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
-        let defs = block_of(&view, alloc)?;
+        let defs = block_of(&view)?;
         let orders: [&[usize]; 2] = [&[], &[1]];
         for order in orders {
             assert_eq!(
-                plan_osr_entries(&view, order, &[0, 1], &defs, 1, alloc).err(),
+                plan_osr_entries(&view, order, &[0, 1], &defs, 1).err(),
                 Some(LoopEntryError::Output(VerifyError {
                     at: At::Block(0),
                     rule: "entry block missing from OSR block order",
@@ -1597,7 +1604,7 @@ mod plan_tests {
         }
         for positions in [[1, 0], [0, 0]] {
             assert_eq!(
-                plan_osr_entries(&view, &[0, 1], &positions, &defs, 1, alloc).err(),
+                plan_osr_entries(&view, &[0, 1], &positions, &defs, 1).err(),
                 Some(LoopEntryError::Output(VerifyError {
                     at: At::Block(1),
                     rule: "non-increasing OSR block position",
@@ -1624,18 +1631,17 @@ mod plan_tests {
 
         let func = must_ok_msg(b.finish_checked(), "loop with live exit value verifies");
         let view = func.view();
-        let scratch = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
-        let defs = block_of(&view, alloc)?;
+        let defs = block_of(&view)?;
         let order = [0, 1, 1, 2, 2, usize::MAX];
-        let plan = plan_osr_entries(&view, &order, &[0, 1, 3], &defs, 1, alloc)?;
+        let plan = plan_osr_entries(&view, &order, &[0, 1, 3], &defs, 1)?;
         assert_eq!(plan.work().insts_scanned, 3); // iconst, br, ret
         let desc = OsrHeaderDesc { header, live_start: 0, live_len: 1 };
         assert_eq!(plan.headers(), &[desc]);
         assert_eq!(plan.all_live_keys(), &[LiveKey(n.0)]);
 
         // Selection folds the branch, but the variant still copies the only use of n.
-        let folded = plan_osr_entries(&view, &[0, 1], &[0, 1, NONE], &defs, 1, alloc)?;
+        let folded = plan_osr_entries(&view, &[0, 1], &[0, 1, NONE], &defs, 1)?;
         assert_eq!(folded.headers(), &[desc]);
         assert_eq!(folded.live_keys(desc)?, &[LiveKey(n.0)]);
         let _variant = folded.entry_variant(view, desc, alloc::alloc::Global)?;
@@ -1664,10 +1670,8 @@ mod plan_tests {
 
         let func = must_ok_msg(b.finish_checked(), "backward unwind edge verifies");
         let view = func.view();
-        let scratch = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
-        let defs = block_of(&view, alloc)?;
-        let plan = plan_osr_entries(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], &defs, 1, alloc)?;
+        let defs = block_of(&view)?;
+        let plan = plan_osr_entries(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], &defs, 1)?;
         assert!(plan.headers().is_empty());
         Ok(())
     }
@@ -1690,10 +1694,8 @@ mod plan_tests {
 
         let func = must_ok_msg(b.finish_checked(), "sequential loops without live inputs verify");
         let view = func.view();
-        let scratch = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
-        let defs = block_of(&view, alloc)?;
-        let plan = plan_osr_entries(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], &defs, 1, alloc)?;
+        let defs = block_of(&view)?;
+        let plan = plan_osr_entries(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], &defs, 1)?;
         let empty = |header| OsrHeaderDesc { header, live_start: 0, live_len: 0 };
         assert_eq!(plan.headers(), &[empty(first), empty(second)]);
         assert!(plan.live_keys(empty(second))?.is_empty());
@@ -1732,11 +1734,10 @@ mod plan_tests {
         // of sibling. Its earlier layout position does not make it live-in.
         let func = must_ok_msg(b.finish_checked(), "sibling branches verify");
         let view = func.view();
-        let scratch = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
-        let defs = block_of(&view, alloc)?;
+        let defs = block_of(&view)?;
         let plan =
-            plan_osr_entries(&view, &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4, 5], &defs, 1, alloc)?;
+            plan_osr_entries(&view, &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4, 5], &defs, 1)?;
         assert_eq!(
             plan.headers(),
             &[
@@ -1788,12 +1789,10 @@ mod plan_tests {
 
         let func = must_ok_msg(b.finish_checked(), "loop body chain verifies");
         let view = func.view();
-        let scratch = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
-        let defs = block_of(&view, alloc)?;
+        let defs = block_of(&view)?;
         let order: [usize; N + 4] = core::array::from_fn(|i| i);
         let positions = order.map(|i| must_ok_msg(number(i), "chain position fits u32"));
-        let plan = plan_osr_entries(&view, &order, &positions, &defs, 1, alloc)?;
+        let plan = plan_osr_entries(&view, &order, &positions, &defs, 1)?;
         assert_eq!(plan.headers(), &[OsrHeaderDesc { header, live_start: 0, live_len: 0 }]);
         assert!(plan.all_live_keys().is_empty());
         assert_eq!(plan.work().walk_steps, 0);
@@ -1832,11 +1831,9 @@ mod plan_tests {
 
         let func = must_ok_msg(b.finish_checked(), "sequential loops with external values verify");
         let view = func.view();
-        let scratch = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
-        let defs = block_of(&view, alloc)?;
+        let defs = block_of(&view)?;
         let order = [0, 1, 2, 3, 4, 5];
-        let plan = plan_osr_entries(&view, &order, &[0, 1, 2, 3, 4, 5], &defs, 1, alloc)?;
+        let plan = plan_osr_entries(&view, &order, &[0, 1, 2, 3, 4, 5], &defs, 1)?;
         assert_eq!(plan.headers(), &[OsrHeaderDesc { header: second, live_start: 0, live_len: 0 }]);
         // One seed per value. Only two walks pop three blocks and probe
         // four predecessors (including the entry edge and back edge).
@@ -1869,10 +1866,9 @@ mod plan_tests {
 
         let func = must_ok_msg(b.finish_checked(), "sequential slot loops verify");
         let view = func.view();
-        let scratch = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
-        let defs = block_of(&view, alloc)?;
-        let plan = plan_osr_entries(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], &defs, 1, alloc)?;
+        let defs = block_of(&view)?;
+        let plan = plan_osr_entries(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], &defs, 1)?;
         let desc = OsrHeaderDesc { header: second, live_start: 0, live_len: 1 };
         assert_eq!(plan.headers(), &[desc]);
         assert_eq!(plan.live_keys(desc)?, &[LiveKey(number(view.len())? + shared.0)]);
@@ -1905,10 +1901,9 @@ mod plan_tests {
 
         let func = must_ok_msg(b.finish_checked(), "cross-block temporaries verify");
         let view = func.view();
-        let scratch = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
-        let defs = block_of(&view, alloc)?;
-        let plan = plan_osr_entries(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], &defs, 1, alloc)?;
+        let defs = block_of(&view)?;
+        let plan = plan_osr_entries(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], &defs, 1)?;
         let desc = OsrHeaderDesc { header, live_start: 0, live_len: 1 };
         assert_eq!(plan.headers(), &[desc]);
         assert_eq!(plan.live_keys(desc)?, &[LiveKey(i.0)]);

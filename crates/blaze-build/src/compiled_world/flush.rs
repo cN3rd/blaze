@@ -52,7 +52,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
     /// Each entry in `counts` is the number of local items in one crate.
     pub fn new_in(counts: &[u32], capacity: usize, alloc: A) -> WorldResult<Self> {
         let queue = ShardFlushQueue::new_in(capacity, alloc)?;
-        let dense = DenseShardWorld::new(counts, alloc::alloc::Global)?;
+        let dense = DenseShardWorld::new(counts)?;
         Ok(Self { dense, queue })
     }
 
@@ -61,7 +61,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
     }
 
     pub fn mount(&mut self, id: DenseShardId, expected: ContentId, bytes: &'a [u8]) -> WorldResult<()> {
-        self.dense.mount(id, expected, bytes, alloc::alloc::Global)
+        self.dense.mount(id, expected, bytes)
     }
 
     /// A full queue blocks only the final phase slot of a shard. On `Full` the slot
@@ -73,8 +73,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
         phase: ShardPhase,
         bytes: &'a [u8],
     ) -> Result<(), InsertError> {
-        let scratch = alloc::alloc::Global;
-        if let Some(id) = self.dense.insert(krate, item, phase, bytes, self.queue.is_full(), scratch)? {
+        if let Some(id) = self.dense.insert(krate, item, phase, bytes, self.queue.is_full())? {
             // The queue reserves its full limit before any slot can be sealed.
             self.queue.pending.push_back(id);
         }

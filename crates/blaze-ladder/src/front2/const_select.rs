@@ -126,7 +126,6 @@ pub(super) fn select_once<'n, S: NamesSource<'n>>(
     trait_: ItemKey,
     args: List,
     ground: &mut PortableTys<'_>,
-    alloc: std::alloc::Global,
 ) -> Selection {
     let self_ty = {
         let g = ground.view();
@@ -137,7 +136,7 @@ pub(super) fn select_once<'n, S: NamesSource<'n>>(
     let spell = Spelling::fixed();
     // An empty block list (no block's `use` is in a trait's own scope); `BlockTraits::module`
     // takes an `Alloc<'static>`, which the caller's `alloc` is not: the store's is.
-    let blocks = BlockTraits::module(store.work_alloc());
+    let blocks = BlockTraits::module();
     let self_ = SelfTy::None;
     let world = BodyWorld {
         names,
@@ -184,12 +183,11 @@ pub(super) fn select_made<'n, S: NamesSource<'n>>(
     trait_: ItemKey,
     args: List,
     ground: &mut PortableTys<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<(ItemKey, List), ConstFail> {
     // For a refusal past the last round (check.rs `rounds_fail`).
     let mut made = 0u64;
     for _ in 0..MOST_ROUNDS {
-        let step = select_once(r.names, &*r.keys, r.index, &*r.store, r.buckets.as_ref(), constant, trait_, args, ground, alloc);
+        let step = select_once(r.names, &*r.keys, r.index, &*r.store, r.buckets.as_ref(), constant, trait_, args, ground);
         match step {
             Selection::Selected { item, args } => return Ok((item, args)),
             Selection::Refused(refused) => return Err(refused.into_fail()),

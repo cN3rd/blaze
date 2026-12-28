@@ -88,14 +88,12 @@ pub fn test_roots<'n, 'a, S: NamesSource<'n>>(
     panic: PanicStrategy,
     exports: &[LibKey],
     frame: &'n crate::front2::locals::LocalSources,
-    tables: std::alloc::Global,
-    alloc: std::alloc::Global,
 ) -> Result<Roots, RootsError> {
     // On the refusal path only: the test's path as the one printer shows it.
     let shown = || -> Box<str> { ItemShown::of_lib(names, test).to_string().into_boxed_str() };
     let refused = |refusal: TestRefusal| RootsError::Test(refusal);
-    let mut store = Store::new(None, frame, tables);
-    let mut keys = Keys::new_in(tables);
+    let mut store = Store::new(None, frame);
+    let mut keys = Keys::new_in();
     if let Err(error) = store.ensure(names, &mut keys, Want::Fn(test)) {
         return Err(refused(TestRefusal::Head { test: shown(), why: error.to_string().into_boxed_str() }));
     }
@@ -113,7 +111,7 @@ pub fn test_roots<'n, 'a, S: NamesSource<'n>>(
     if !matches!(head.header.safety, tc::Safety::Safe) {
         return Err(refused(TestRefusal::Call { test: shown(), what: "is `unsafe`" }));
     }
-    let mut table = RootTable::new(alloc);
+    let mut table = RootTable::new();
     let (form, entry) = if returns_value {
         if !has_termination(names, lang_crates) {
             return Err(refused(TestRefusal::Entry { test: shown(), refusal: TestEntryRefusal::NoTermination }));

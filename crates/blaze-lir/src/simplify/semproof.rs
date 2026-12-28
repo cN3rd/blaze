@@ -455,8 +455,9 @@ fn switch_covers_range(
     inst: usize,
     lo: u64,
     hi: u64,
-    alloc: alloc::alloc::Global,
 ) -> bool {
+    let alloc = alloc::alloc::Global;
+
     if lo > hi {
         return false;
     }
@@ -743,7 +744,7 @@ fn apply_proofs<A: Allocator + Copy>(
                     continue;
                 }
                 if let Some((lo, hi)) = val_range.get(scrutinee).copied().flatten() {
-                    if switch_covers_range(&view, inst, lo, hi, wave_alloc) {
+                    if switch_covers_range(&view, inst, lo, hi) {
                         set_at(&mut elide_switch_default, inst, true);
                         stats.switch_defaults_elided += 1;
                     }

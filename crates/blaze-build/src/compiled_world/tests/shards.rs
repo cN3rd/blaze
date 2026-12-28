@@ -399,8 +399,7 @@ fn bad_reloc_bytes_never_publish_a_mount() {
     let mut damaged = bytes.clone();
     let Some(last) = damaged.last_mut() else { panic!("empty relocation image") };
     *last ^= 1;
-    let alloc = alloc::alloc::Global;
-    let encoded = match writer().encode_signed(alloc, |_| [1; 64]) {
+    let encoded = match writer().encode_signed(|_| [1; 64]) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };

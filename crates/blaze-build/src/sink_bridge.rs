@@ -44,7 +44,6 @@ impl core::error::Error for SinkBridgeError {}
 fn replay_verified_lir<const FIXUPS: bool, A: Allocator + Clone, S: LirSink<A>>(
     view: View<'_>,
     sink: &mut S,
-    alloc: alloc::alloc::Global,
 ) -> Result<(), SinkBridgeError> {
     let table_view = view.tables();
     for (index, &slot) in table_view.slots.iter().enumerate() {
@@ -174,8 +173,9 @@ pub fn select_stage_b_cold_direct_isel<'a>(
     lir: &Verified<'_>,
     names: &'a dyn Names,
     opts: DirectIselOpts<'a>,
-    alloc: alloc::alloc::Global,
 ) -> Result<DirectIselOut, SinkBridgeError> {
+    let alloc = alloc::alloc::Global;
+
     if opts.machine.arch != Arch::Arm64 {
         return Err(SinkBridgeError::UnsupportedMachine(opts.machine));
     }
@@ -185,7 +185,7 @@ pub fn select_stage_b_cold_direct_isel<'a>(
     }
     let mut sink = DirectFastIselSink::new(names, opts);
     // Verified block IDs are in layout order, so selection needs no fixups.
-    replay_verified_lir::<false, alloc::alloc::Global, _>(lir.view(), &mut sink, alloc)?;
+    replay_verified_lir::<false, alloc::alloc::Global, _>(lir.view(), &mut sink)?;
     let out = sink.finish_selection().map_err(SinkBridgeError::Direct)?;
     if out.stats.lir_op_allocs != 0 {
         return Err(SinkBridgeError::LirOpAllocations(out.stats.lir_op_allocs));
@@ -317,7 +317,9 @@ struct ColdAirSink<'a> {
 }
 
 impl<'a> ColdAirSink<'a> {
-    fn new(names: &'a dyn Names, opts: DirectIselOpts<'a>, alloc: alloc::alloc::Global) -> Self {
+    fn new(names: &'a dyn Names, opts: DirectIselOpts<'a>) -> Self {
+    let alloc = alloc::alloc::Global;
+
         Self {
             journal: Journal {
                 events: Vec::new(),
@@ -467,9 +469,8 @@ impl<'a> LirSink<alloc::alloc::Global> for ColdAirSink<'a> {
             self.verifier.finish(&tables.view()).map_err(BuildError::Verify)?;
         }
         let journal = &self.journal;
-        let alloc = alloc::alloc::Global;
         let plan = {
-            if !admitted || has_cycle(places, &journal.edges, alloc) {
+            if !admitted || has_cycle(places, &journal.edges) {
                 return journal.materialize(tables, places).map(ColdSelection::Materialized);
             }
             AirDirectPlan {
@@ -490,8 +491,9 @@ pub fn is_verified_lir_direct_eligible(
     lir: Verified<'_>,
     os: Option<blaze_tier::Os>,
     internal_fast: bool,
-    alloc: alloc::alloc::Global,
 ) -> bool {
+    let alloc = alloc::alloc::Global;
+
     let view = lir.view();
     let tables = view.tables();
     if view.blocks() == 0 || !direct_tables_eligible(&tables, internal_fast) {
@@ -565,7 +567,7 @@ fn direct_op_eligible(
 
 // Only a complete acyclic scan admits direct selection. On malformed edges or
 // unavailable scratch, require materialization and full LIR verification.
-fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: alloc::alloc::Global) -> bool {
+fn has_cycle(places: &[u32], edges: &[(Block, Block)]) -> bool {
     if edges.iter().all(|&(from, to)| {
         matches!((places.get(from.index()), places.get(to.index())), (Some(a), Some(b)) if a < b)
     }) {
@@ -625,8 +627,9 @@ pub fn select_lowering_cold_direct_isel<'a>(
     opts: StageBOpts,
     names: &'a dyn Names,
     selection: DirectIselOpts<'a>,
-    alloc: alloc::alloc::Global,
 ) -> Result<ColdSelection, SinkBridgeError> {
+    let alloc = alloc::alloc::Global;
+
     if selection.machine.arch != Arch::Arm64 {
         return Err(SinkBridgeError::UnsupportedMachine(selection.machine));
     }
@@ -652,15 +655,15 @@ pub fn select_lowering_cold_direct_isel<'a>(
             | StmtKind::FakeRead(_) | StmtKind::Deinit(_) | StmtKind::Defer(_) | StmtKind::TailCall { .. } => false,
         })
     {
-        return lower_lowering_to_b_with_allocator(body, hints, cx, opts, alloc, alloc)
+        return lower_lowering_to_b_with_allocator(body, hints, cx, opts, alloc)
             .and_then(PlainLir::from_stage_b)
             .map(ColdSelection::Materialized)
             .map_err(SinkBridgeError::StageB);
     }
-    let sink = ColdAirSink::new(names, selection, alloc);
+    let sink = ColdAirSink::new(names, selection);
     // Eligibility already excluded both Suspend and Cancelled.
     hints.has_suspend = Some(false);
-    let (selected, stats) = lower_lowering_to_sink_in(body, hints, cx, opts, sink, alloc)
+    let (selected, stats) = lower_lowering_to_sink_in(body, hints, cx, opts, sink)
         .map_err(SinkBridgeError::StageB)?;
     match selected {
         ColdSelection::Direct(plan, out) => Ok(ColdSelection::Direct(plan, finish_stage_a_selection(out, stats)?)),
@@ -790,7 +793,7 @@ mod tests {
         let tables = builder.tables().clone();
         let verified = fixture_ok(builder.finish_verified(), "verify switch fixture");
         let mut sink = FuncSink::new_in(alloc);
-        fixture_ok(replay_verified_lir::<true, _, _>(verified.view(), &mut sink, alloc), "stream switch fixture");
+        fixture_ok(replay_verified_lir::<true, _, _>(verified.view(), &mut sink), "stream switch fixture");
         // Replay creates both blocks in layout order.
         let output = fixture_ok(sink.finish(tables, &[0, 1]), "finish switch fixture");
         assert_eq!(output.view(), verified.view());
@@ -911,10 +914,9 @@ mod tests {
     fn cycle_scan_skips_forward_edges() {
         let places = [0, 1, 2];
         let edges = [(Block(0), Block(2)), (Block(2), Block(1)), (Block(1), Block(2))];
-        let alloc = alloc::alloc::Global;
-        assert!(!has_cycle(&places, &edges[..1], alloc));
-        assert!(!has_cycle(&places, &edges[..2], alloc));
-        assert!(has_cycle(&places, &edges, alloc));
+        assert!(!has_cycle(&places, &edges[..1]));
+        assert!(!has_cycle(&places, &edges[..2]));
+        assert!(has_cycle(&places, &edges));
     }
 
     #[test]
@@ -926,7 +928,7 @@ mod tests {
         }
         let alloc = alloc::alloc::Global;
         let opts = DirectIselOpts::new(MACHINE, CallMode::DirectBl);
-        let mut b = Builder::with_sink(64, alloc, ColdAirSink::new(&Calls, opts, alloc));
+        let mut b = Builder::with_sink(64, alloc, ColdAirSink::new(&Calls, opts));
         let word = [Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &word, &word);
         b.set_signature(sig);
@@ -976,7 +978,7 @@ mod tests {
 
         let alloc = alloc::alloc::Global;
         let opts = DirectIselOpts::new(MACHINE, CallMode::DirectBl);
-        let mut direct = Builder::with_sink(64, alloc, ColdAirSink::new(&FixtureNames, opts, alloc));
+        let mut direct = Builder::with_sink(64, alloc, ColdAirSink::new(&FixtureNames, opts));
         branch(&mut direct);
         let ColdSelection::Direct(plan, selected) = fixture_ok(direct.finish_sink(), "verify branches") else {
             panic!("expected eligible branches");
@@ -986,7 +988,7 @@ mod tests {
         branch(&mut control);
         let verified = fixture_ok(control.finish_verified(), "materialize branches");
         let control = fixture_ok(
-            select_stage_b_cold_direct_isel(&verified.verified(), &FixtureNames, opts, alloc),
+            select_stage_b_cold_direct_isel(&verified.verified(), &FixtureNames, opts),
             "select layout-order edges",
         );
         assert_eq!(plan.blocks(), 3);
@@ -1026,7 +1028,7 @@ mod tests {
             (Case::Convert(Op::Trunc), Ty::I1, true),
         ] {
             let opts = DirectIselOpts::new(MACHINE, CallMode::DirectBl);
-            let mut builder = Builder::with_sink(64, alloc, ColdAirSink::new(&FixtureNames, opts, alloc));
+            let mut builder = Builder::with_sink(64, alloc, ColdAirSink::new(&FixtureNames, opts));
             let signature = builder.sig(Conv::C, Variadic::No, &[], &[]);
             builder.set_signature(signature);
             let block = builder.create_block(BlockKind::Normal);
@@ -1061,7 +1063,7 @@ mod tests {
                 }
                 ColdSelection::Materialized(lir) => {
                     assert!(!super::is_verified_lir_direct_eligible(
-                        lir.verified(), Some(MACHINE.os), opts.internal_fast, alloc,
+                        lir.verified(), Some(MACHINE.os), opts.internal_fast
                     ), "replay admitted rejected {op:?} {ty:?}");
                     false
                 }
@@ -1070,10 +1072,10 @@ mod tests {
         }
     }
 
-    fn rich_fixture(alloc: alloc::alloc::Global) -> VerifiedStageB<alloc::alloc::Global> {
+    fn rich_fixture() -> VerifiedStageB<alloc::alloc::Global> {
         let body = rich_body().finish();
         let checked = fixture_ok(body.verify(), "verify rich XOR fixture");
-        fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER, alloc), "lower rich XOR fixture")
+        fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER), "lower rich XOR fixture")
     }
 
     #[test]
@@ -1095,7 +1097,7 @@ mod tests {
         let opts = DirectIselOpts::new(MACHINE, CallMode::DirectBl);
         let mut facts = ScalarFacts::default();
         let ColdSelection::Materialized(lir) = fixture_ok(select_lowering_cold_direct_isel(
-            body.as_lowering(), LoweringHints::default(), &mut facts, LOWER, &FixtureNames, opts, alloc,
+            body.as_lowering(), LoweringHints::default(), &mut facts, LOWER, &FixtureNames, opts
         ), "lower loop") else { panic!("cyclic body reached direct emission"); };
         assert_eq!(facts.visits.get(), 1);
         assert_eq!(lir.stats().verified_func_materializations, 1);
@@ -1103,7 +1105,7 @@ mod tests {
         assert!(blaze_lir::summary::FnSummary::compute(lir.verified().view(), &alloc).has_loops);
         let control = {
             fixture_ok(
-                lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER, alloc),
+                lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER),
                 "lower loop directly to LIR",
             )
         };
@@ -1112,20 +1114,19 @@ mod tests {
 
     #[test]
     fn stage_a_direct_record_matches_materialized_control() {
-        let alloc = alloc::alloc::Global;
         let air = rich_body().finish();
         let body = fixture_ok(air.verify(), "verify rich XOR fixture");
         let opts = DirectIselOpts::new(MACHINE, CallMode::DirectBl);
         let mut facts = ScalarFacts::default();
         let ColdSelection::Direct(plan, streamed) = fixture_ok(select_lowering_cold_direct_isel(
-            body.as_lowering(), LoweringHints::default(), &mut facts, LOWER, &FixtureNames, opts, alloc,
+            body.as_lowering(), LoweringHints::default(), &mut facts, LOWER, &FixtureNames, opts
         ), "stream rich XOR fixture") else { panic!("expected eligible XOR"); };
         assert_eq!(facts.visits.get(), 1);
         let materialized = {
-            fixture_ok(lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER, alloc), "materialize control")
+            fixture_ok(lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER), "materialize control")
         };
         let replayed = fixture_ok(
-            select_stage_b_cold_direct_isel(&materialized.verified(), &FixtureNames, opts, alloc),
+            select_stage_b_cold_direct_isel(&materialized.verified(), &FixtureNames, opts),
             "select materialized control",
         );
 
@@ -1141,7 +1142,7 @@ mod tests {
         // The planted producer emits equally good code after materializing LIR.
         // Run its result through the same acceptance guard as the streaming producer.
         let control = fixture_ok(
-            select_stage_b_cold_direct_isel(&materialized.verified(), &FixtureNames, opts, alloc),
+            select_stage_b_cold_direct_isel(&materialized.verified(), &FixtureNames, opts),
             "select materializing plant",
         );
         assert!(matches!(
@@ -1161,7 +1162,7 @@ mod tests {
         let reordered = fixture_ok(typed_body::verify_lowering(view), "verify reordered XOR fixture");
         let ColdSelection::Direct(_, selected) = fixture_ok(select_lowering_cold_direct_isel(
             reordered, LoweringHints::default(), &mut ScalarFacts::default(), LOWER,
-            &FixtureNames, opts, alloc,
+            &FixtureNames, opts
         ), "stream reordered XOR fixture") else { panic!("expected eligible XOR"); };
         let reordered_bytes = encoded(&fixture_ok(seal(selected.emitted), "seal reordered record"));
         assert_eq!(streamed_bytes.as_slice(), reordered_bytes.as_slice());
@@ -1192,12 +1193,12 @@ mod tests {
     #[test]
     fn cold_and_hot_emit_the_same_air_result() {
         let alloc = alloc::alloc::Global;
-        let rich = rich_fixture(alloc);
+        let rich = rich_fixture();
         assert!(rich.stats().ssa_promoted_locals > 0);
         assert_eq!(rich.stats().address_taken_locals, 1);
         assert_eq!(rich.view().slots.len(), 1);
         let rich_cold = fixture_ok(select_stage_b_cold_direct_isel(
-            &rich.verified(), &FixtureNames, DirectIselOpts::new(MACHINE, CallMode::DirectBl), alloc,
+            &rich.verified(), &FixtureNames, DirectIselOpts::new(MACHINE, CallMode::DirectBl)
         ), "emit rich XOR directly");
         assert_eq!(rich_cold.stats.lir_op_allocs, 0);
         let streamed = fixture_ok(usize::try_from(rich_cold.stats.lir_ops_streamed), "streamed op count");
@@ -1205,12 +1206,12 @@ mod tests {
         let cold = fixture_ok(seal(rich_cold.emitted), "seal direct XOR");
 
         let folded = fixture_ok(
-            aegraph_optimize(rich.view(), AegraphOpts::new(true), alloc),
+            aegraph_optimize(rich.view(), AegraphOpts::new(true)),
             "fold XOR constants",
         );
         assert!(folded.stats.constants_folded > 0);
         let optimized = fixture_ok(
-            apply_rules(folded.func.view(), RuleFuel::aggressive(), alloc),
+            apply_rules(folded.func.view(), RuleFuel::aggressive()),
             "rewrite rich XOR",
         )
             .unwrap_or(folded.func);

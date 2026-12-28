@@ -1363,8 +1363,8 @@ struct CfgInfo<A: Allocator> {
 }
 
 impl<'a, A: Allocator + Copy> CfgInfo<A> {
-    fn build(view: &View<'_>, alloc: A, scratch: alloc::alloc::Global) -> Self {
-        let inst_block = scratch_owners(view, scratch);
+    fn build(view: &View<'_>, alloc: A) -> Self {
+        let inst_block = scratch_owners(view);
         let graph = CfgAnalysis::build(view, alloc);
         let loops = graph.loops(alloc);
         Self { inst_block, graph, loops }
@@ -4128,8 +4128,9 @@ fn reject_blocked_temp_copies(
     writers: &[TempWriterKind],
     readers: &[TempReader],
     ineligible: &mut [bool],
-    wave_alloc: alloc::alloc::Global,
 ) {
+    let wave_alloc = alloc::alloc::Global;
+
     let Some(last) = readers.last() else { return };
     let has_protected_source = view.blocks() > 0
         && view.params(Block(0)).any(|p| protected_entry_bytes(view, to_u32(p), 1, 0));
@@ -4365,7 +4366,7 @@ fn eliminate_temp_bulk_copies_round<A: Allocator + Copy>(
         }
     }
 
-    reject_blocked_temp_copies(&view, &block_of, &writers, &readers, &mut ineligible, wave_alloc);
+    reject_blocked_temp_copies(&view, &block_of, &writers, &readers, &mut ineligible);
     // Preserve instruction order within each slot without sorting the readers
     // or searching the full reader list for every slot.
     let mut offsets = scratch_filled(nslots.saturating_add(1), 0u32, wave_alloc);
@@ -4896,7 +4897,9 @@ fn field_copy_ty_bytes(ty: Ty, ptr_bits: u32) -> Option<i64> {
     ty.small_copy_bytes(ptr_bits)
 }
 
-fn collect_slot_fields<'a>(view: &View<'_>, scratch: alloc::alloc::Global) -> SlotFields {
+fn collect_slot_fields<'a>(view: &View<'_>) -> SlotFields {
+    let scratch = alloc::alloc::Global;
+
     let mut accesses = scratch_vec(0, scratch);
     let ptr_bits = view.head.ptr_bits;
     let len = view.len();
@@ -5122,7 +5125,7 @@ pub fn scalarize_small_memops<A: Allocator + Copy>(
     let wave_allocator = alloc;
     let wave_alloc = alloc::alloc::Global;
     let slot_fields = if has_slot_candidate {
-        collect_slot_fields(&work_view, wave_alloc)
+        collect_slot_fields(&work_view)
     } else {
         SlotFields { accesses: scratch_vec(0, wave_alloc), prefix_ends: scratch_vec(0, wave_alloc) }
     };
@@ -5255,7 +5258,7 @@ pub fn optimize_memssa<A: Allocator + Copy>(
     {
         let work = cur.as_ref().map_or(view, |f| f.view());
         let alias = AliasAnalysis::analyze(&work, alloc);
-        let cfg = CfgInfo::build(&work, alloc, alloc::alloc::Global);
+        let cfg = CfgInfo::build(&work, alloc);
         let (hoisted_fn, hoisted) = hoist_invariant_loads_ssa(work, &alias, &cfg, alloc)?;
         stats.loads_hoisted = hoisted;
         if let Some(f) = hoisted_fn {
@@ -5267,7 +5270,7 @@ pub fn optimize_memssa<A: Allocator + Copy>(
     {
         let work = cur.as_ref().map_or(view, |f| f.view());
         let alias = AliasAnalysis::analyze(&work, alloc);
-        let cfg = CfgInfo::build(&work, alloc, alloc::alloc::Global);
+        let cfg = CfgInfo::build(&work, alloc);
         let fwd = forward_loads_memssa(work, &alias, &cfg, alloc)?;
         stats.loads_forwarded = fwd.loads_forwarded;
         stats.mem_phis_inserted = fwd.mem_phis_inserted;

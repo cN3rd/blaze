@@ -52,7 +52,6 @@ fn main() {}
 
 #[test]
 fn impl_future_body_uses_the_signature_output_region() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "toolchain");
     let root = "/w2/src/main.rs";
@@ -64,8 +63,8 @@ fn impl_future_body_uses_the_signature_output_region() {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front end");
-    let bodies = world.bodies(alloc);
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front end");
+    let bodies = world.bodies();
     let body = |name: &str| {
         bodies.iter().find_map(|&(body, _)| match body {
             BodyRef::Free(key) if names.item_text(key)?.name == Some(name) => Some(body),
@@ -74,20 +73,20 @@ fn impl_future_body_uses_the_signature_output_region() {
     };
 
     for name in ["clean", "no_capture"] {
-        let (types, borrows) = world.check_borrows(body(name), alloc);
+        let (types, borrows) = world.check_borrows(body(name));
         assert!(types.is_clean() && types.findings.is_empty() && types.undecided.is_empty(), "{name}: {types:?}");
         assert!(borrows.is_clean(), "{name}: {borrows:?}");
         println!("{name}: clean");
     }
 
-    let (types, borrows) = world.check_borrows(body("uncaptured_local"), alloc);
+    let (types, borrows) = world.check_borrows(body("uncaptured_local"));
     assert!(types.is_clean() && types.findings.is_empty() && types.undecided.is_empty(), "uncaptured_local: {types:?}");
     assert!(borrows.refused.is_none(), "uncaptured_local: {borrows:?}");
     assert!(borrows.findings.iter().any(|finding| finding.code == "E0515"), "uncaptured_local: {borrows:?}");
     println!("uncaptured_local: E0515");
 
     for name in ["f", "g", "two_lifetimes", "async_borrowed"] {
-        let (types, borrows) = world.check_borrows(body(name), alloc);
+        let (types, borrows) = world.check_borrows(body(name));
         if !types.is_clean() {
             println!("{name}: type verdict {types:?}");
             continue;
@@ -101,7 +100,7 @@ fn impl_future_body_uses_the_signature_output_region() {
         }
     }
 
-    let types = world.check(body("wrong"), alloc);
+    let types = world.check(body("wrong"));
     assert!(!types.diagnostics.is_empty(), "wrong: the async output bool must not satisfy `Future<Output = u8>`");
     println!("wrong: type error");
 }

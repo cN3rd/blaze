@@ -93,7 +93,7 @@ fn draw(tape: &Tape, at: usize, limits: &unpack::Limits) -> Drawn {
     files[0].1.push(b'!');
     let tampered = archive_of(&folder, &files);
     let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive));
-    let (truth, _) = unpack::crate_record(&name, &version, sha256, &archive, limits, Global)
+    let (truth, _) = unpack::crate_record(&name, &version, sha256, &archive, limits)
         .expect("an honest crate's record");
     Drawn { name, version, archive, tampered, sha256, truth: truth.as_slice().to_vec() }
 }
@@ -219,7 +219,7 @@ fn command<'l>(
     io: &mut CargoIo<'_>,
     limits: Limits,
 ) -> Result<Machine<'l>, Broke> {
-    let mut machine = Machine::new(units.into(), limits, Global);
+    let mut machine = Machine::new(units.into(), limits);
     for _ in 0..1_000 {
         if machine.is_done() {
             if let Some(broke) = io.broke.take() {

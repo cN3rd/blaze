@@ -133,7 +133,7 @@ impl<'a, 'f> SinkLane<'f> {
         (chunk, idx - base)
     }
 
-    fn push(&self, item: SunkItem<'f>, alloc: std::alloc::Global) {
+    fn push(&self, item: SunkItem<'f>) {
         let idx = self.len.fetch_add(1, Ordering::Relaxed);
         let (chunk_idx, off) = Self::slot_coords(idx);
         let Some(chunk_cell) = self.chunks.get(chunk_idx) else {
@@ -226,7 +226,9 @@ impl From<KindError> for EngineCheckError {
 
 impl<'a, 'f> Sink<'f> {
     /// A request's sink over the body rows `prepare` decided.
-    pub(crate) fn new(mut decided: blaze_engine::Buffer, alloc: std::alloc::Global) -> Sink<'f> {
+    pub(crate) fn new(mut decided: blaze_engine::Buffer) -> Sink<'f> {
+    let alloc = std::alloc::Global;
+
         decided.done.sort_unstable_by_key(|row| row.name);
         decided.owed.sort_unstable();
         let mut lanes = SVec::with_capacity(SINK_LANES);
@@ -240,7 +242,7 @@ impl<'a, 'f> Sink<'f> {
     fn push(&self, name: Name, item: SunkItem<'f>) {
         let lane_idx = usize::from(name.subject.0[0]) & (SINK_LANES - 1);
         if let Some(lane) = self.lanes.get(lane_idx) {
-            lane.push(item, self.alloc);
+            lane.push(item);
         }
     }
 
@@ -260,7 +262,7 @@ impl<'a, 'f> Sink<'f> {
     /// host holds each placed read to today's digest (K1), so the list is the setup's, its digests
     /// today's (a definer not final yet ends the run in `Need`, `ran_of`). How it stands is the
     /// phase merge's: owed when the setup listed it owed, else on its reads.
-    fn decided(&self, src: &Recorded<'_>, task: &Task, alloc: std::alloc::Global) -> Option<(Done, Standing)> {
+    fn decided(&self, src: &Recorded<'_>, task: &Task) -> Option<(Done, Standing)> {
         let name = task.planned.name;
         let at = self.decided.done.binary_search_by_key(&name, |done| done.name).ok()?;
         let row = &self.decided.done[at];
@@ -319,7 +321,7 @@ impl<'a, 'f> Sunk<'f> {
 
 /// The drive's stop as the command's error: a kind's [`Refusal::Host`] is the typed error that
 /// kind kept (rule 19), any other the driver's own, copied into the command's heap.
-pub(crate) fn stopped(error: blaze_engine::ready::Error, sunk: &mut Sunk<'_>, heap: std::alloc::Global) -> CliError {
+pub(crate) fn stopped(error: blaze_engine::ready::Error, sunk: &mut Sunk<'_>) -> CliError {
     if let blaze_engine::ready::Error::Refused { name, refusal: Refusal::Host { .. } } = &error {
         if let Some(kept) = sunk.failure(*name) {
             return EngineCheckError::from(kept).into();
@@ -346,7 +348,7 @@ impl<'a> TaskKind<'a> for PublishedKind<'_, '_> {
 
     fn run(&self, _cx: &(), src: &Recorded<'_>, task: &Task, out: &mut Out) -> Ran {
         let name = task.planned.name;
-        match self.sink.decided(src, task, std::alloc::Global) {
+        match self.sink.decided(src, task) {
             Some((done, standing)) => ran_of(src, done, standing, out),
             None => self.sink.fail(name, KindError::Host { task: name, what: "discovery published no row for this unit task" }),
         }
@@ -375,7 +377,7 @@ impl<'a> TaskKind<'a> for FileItemsKind<'_> {
 
     /// Reads nothing: it stands by its key (the file's text and edition, the module form).
     fn run(&self, _cx: &(), src: &Recorded<'_>, task: &Task, out: &mut Out) -> Ran {
-        let done = crate::engine_tasks::Tasks { outlined: self.outlined }.outline(task, std::alloc::Global);
+        let done = crate::engine_tasks::Tasks { outlined: self.outlined }.outline(task);
         ran_of(src, done, Standing::As(Stands::ByKey), out)
     }
 }
@@ -402,7 +404,7 @@ impl<'a> TaskKind<'a> for GivenKind<'_, '_> {
         let Some(&(_, answer)) = self.given.binary_search_by_key(&name, |(one, _)| *one).ok().and_then(|at| self.given.get(at)) else {
             return self.sink.fail(name, KindError::Host { task: name, what: "a `Given` task whose answer is not in today's planned checkout reads (engine_ready_check.rs `GivenKind`)" });
         };
-        let done = crate::engine_script_reads::given_done(task, answer, std::alloc::Global);
+        let done = crate::engine_script_reads::given_done(task, answer);
         ran_of(src, done, Standing::As(Stands::ByKey), out)
     }
 }
@@ -461,7 +463,6 @@ impl<'a> TaskKind<'a> for HeadKind<'_, '_> {
         let Some(pre) = self.pre.binary_search_by_key(&name, |one| one.done.name).ok().and_then(|at| self.pre.get(at)) else {
             return self.sink.fail(name, KindError::Host { task: name, what: "a `Signature`/`ImplBucket` task with no precomputed row (engine_ready_check.rs `HeadKind`)" });
         };
-        let alloc = std::alloc::Global;
         let mut reads = SVec::with_capacity(pre.done.reads.len());
         for &(id, _) in pre.done.reads.iter() {
             reads.push((id, src.peek(&id).unwrap_or(blaze_drive::key::ABSENT)));
@@ -521,7 +522,7 @@ impl<'a> TaskKind<'a> for LintKind<'_, '_> {
         if unit_of(outline, name).is_none() {
             return self.sink.fail(name, KindError::Host { task: name, what: "a `Lint` task its file's outline lists no unit of" });
         }
-        let (done, kept) = self.lints.lint_one(self.root, outline, task, std::alloc::Global);
+        let (done, kept) = self.lints.lint_one(self.root, outline, task);
         let ran = ran_of(src, done, Standing::As(Stands::ByKey), out);
         if let Ran::Done(_) = &ran {
             self.sink.push_lint(name, kept);
@@ -580,7 +581,7 @@ impl<'a> TaskKind<'a> for BodyKind<'_, '_, '_> {
     fn run(&self, _cx: &(), src: &Recorded<'_>, task: &Task, out: &mut Out) -> Ran {
         let name = task.planned.name;
         // A row the setup decided (no check to run): the phase path's same row.
-        if let Some((done, standing)) = self.sink.decided(src, task, std::alloc::Global) {
+        if let Some((done, standing)) = self.sink.decided(src, task) {
             return ran_of(src, done, standing, out);
         }
         let Some(runner) = self.runner.as_ref() else {
@@ -606,7 +607,7 @@ impl<'a> TaskKind<'a> for BodyKind<'_, '_, '_> {
             return Ran::Need(needs);
         }
         let cells = HostCells { src };
-        let mut run = match runner.run_body(&cells, task, std::alloc::Global) {
+        let mut run = match runner.run_body(&cells, task) {
             Ok(run) => run,
             Err(error) => return self.sink.fail(name, KindError::NotInSetup(error)),
         };
@@ -667,10 +668,8 @@ pub(crate) fn drive_edit<'a, 'f, 'r>(
     outlined: &[Outlined],
     stages: Stages<'_, 'f, '_>,
     pool: &mut Workers<'_>,
-    alloc: std::alloc::Global,
-    heap: std::alloc::Global,
 ) -> Result<Driven<'f, 'r>, CliError> {
-    let sink: Sink<'f> = Sink::new(stages.decided, alloc);
+    let sink: Sink<'f> = Sink::new(stages.decided);
     // The kinds borrow the sink for the drive alone: it is taken whole after it.
     let drove = {
         let outlines = FileItemsKind { outlined };
@@ -701,7 +700,7 @@ pub(crate) fn drive_edit<'a, 'f, 'r>(
         }
     };
     let mut sunk = sink.into_sunk();
-    let blaze_engine::shell::Drove { quiet, panicked } = drove.map_err(|error| stopped(error, &mut sunk, heap))?;
+    let blaze_engine::shell::Drove { quiet, panicked } = drove.map_err(|error| stopped(error, &mut sunk))?;
     let finished = quiet.finish()?;
     Ok(Driven { finished, sunk, panicked })
 }
@@ -757,12 +756,11 @@ mod tests {
         let checkout = tempfile::tempdir().expect("checkout");
         let root = checkout.path();
         let clock = Instant::now();
-        let alloc = std::alloc::Global;
         let source = ContentId([7; 32]);
         let tools = blaze_engine::Tools([blaze_drive::Tool(source); blaze_drive::key::KINDS]);
         let name = Name::units();
         let planned = [Planned { name, phase: blaze_engine::Phase::new(Stage::Units, 0), source, file: name }];
-        let (names, tasks) = cold_candidates(&planned, &tools, alloc).expect("admitted");
+        let (names, tasks) = cold_candidates(&planned, &tools).expect("admitted");
         let files = [(name, planned.as_slice())];
         let engine = blaze_engine::Engine::new_in(
             tools, blaze_engine::Answer::new(), &blaze_engine::Edit { files: &files },
@@ -775,7 +773,7 @@ mod tests {
         let lints = LintsStage::new(None, source);
         let stages = Stages { lints: &lints, root: &root, runner: None, decided, pre_heads: &[], head_entering: &[] };
         let mut workers = Workers { clock: &clock, start: Instant::now(), workers: core::num::NonZeroU32::MIN };
-        let driven = drive_edit(engine, &[], &[], &[], stages, &mut workers, alloc, alloc).expect("ready drive");
+        let driven = drive_edit(engine, &[], &[], &[], stages, &mut workers, ).expect("ready drive");
         assert!(driven.panicked.is_empty());
         assert_eq!(driven.finished.entered.as_slice(), &[name]);
         assert_eq!(driven.finished.answer.row_facts(name).expect("answer").expect("units").out, source);
@@ -783,9 +781,7 @@ mod tests {
 
     #[test]
     fn sink_lock_free_lanes_collect_across_chunk_rollovers() {
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
-        let sink: Sink<'_> = Sink::new(blaze_engine::Buffer::new(), alloc);
+        let sink: Sink<'_> = Sink::new(blaze_engine::Buffer::new());
 
         // Push 400 failures across all 16 lanes (25 per lane => crosses chunk 0..1 rollover).
         let mut names = SVec::with_capacity(400);

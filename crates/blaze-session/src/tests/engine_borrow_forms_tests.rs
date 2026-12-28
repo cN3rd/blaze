@@ -47,7 +47,7 @@ const ARGS_WRONG: &str = "pub struct Arguments<'a> {\n    pub parts: &'a [u8],\n
 /// blaze-world's fixture shelf whose core declares the borrow check's lang items
 /// (`fixture::CORE_WITH_LANGS`: `copy`, `drop`, `owned_box`), written on the home `/h` beside
 /// the plain one (main.rs `shelf`), in `alloc`: its id.
-fn shelf_with_langs(io: &TestWorld, alloc: std::alloc::Global) -> blaze_toolchain::ToolchainId {
+fn shelf_with_langs(io: &TestWorld) -> blaze_toolchain::ToolchainId {
     install_shelf(io.home(), blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG))
 }
 
@@ -74,7 +74,7 @@ fn check_text_on(text: &str, core: Core) -> (std::string::String, std::vec::Vec<
     let before = stdout(&io).len();
     let mut o = opts(&io, 2, true);
     if core == Core::Langs {
-        o.toolchain = shelf_with_langs(&io, o.heap);
+        o.toolchain = shelf_with_langs(&io);
     }
     let (ids, checked) = engine_opts(&io, o);
     let said = stdout(&io).split_off(before);
@@ -370,8 +370,6 @@ fn thiserror_option_source_unwraps_instead_of_casting_option() {
         out
     }
 
-    let heap = std::alloc::Global;
-    let alloc = std::alloc::Global;
     let expand = |src: &str| -> std::string::String {
         let stream = lex(src, Edition::E2021).expect("lex derive input");
         let call = ProcCall {

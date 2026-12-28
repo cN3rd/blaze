@@ -897,7 +897,7 @@ fn run_egraph_bundle<A: Allocator + Copy>(
     let mut cur = view.to_func_in(alloc);
     for _ in 0..2 {
         let erased = alloc;
-        let step = aegraph_optimize(cur.view(), AegraphOpts::new(true), alloc::alloc::Global)?;
+        let step = aegraph_optimize(cur.view(), AegraphOpts::new(true))?;
         let (licm_func, hoisted) = hoist_loop_invariants(step.func.view(), alloc)?;
         let prop = propagate(licm_func.view(), alloc)?;
         let cleaned = dead(prop.view(), alloc)?;

@@ -80,12 +80,11 @@ fn check_std_modules(
     sources: &[SourceFile<'_>],
     module_filter: impl Fn(&str) -> bool,
 ) -> usize {
-    let alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(names, &frame, sources, alloc)
+    let mut world = ProjectWorld::new(names, &frame, sources)
         .unwrap_or_else(|e| panic!("ProjectWorld::new: {e}"));
 
-    let listed = list_crate_with(names, std_krate, Listing::FnsAndInitializers, alloc);
+    let listed = list_crate_with(names, std_krate, Listing::FnsAndInitializers);
     let k = names.krate(std_krate);
     let mut checked = 0usize;
     let mut failures = Vec::new();
@@ -111,7 +110,7 @@ fn check_std_modules(
             }
             BodyRef::Member { name, .. } => format!("{mod_path}::{name}"),
         };
-        let (types, borrows) = world.check_borrows(entry.body, alloc);
+        let (types, borrows) = world.check_borrows(entry.body);
         if !types.is_clean() {
             failures.push(format!("{label}: typeck not clean: {types:?}"));
         } else if !borrows.is_clean() {
@@ -359,17 +358,17 @@ fn exo_std_host_bridge_typechecks_and_runs() {
     // Compile and JIT-execute HOST_BRIDGE_PROGRAM against the overlaid `library/std`.
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &sources, &mut left_out, std::alloc::Global)
+    let mut program = Front2Program::survey(&names, &frame, &sources, &mut left_out)
         .unwrap_or_else(|e| panic!("Front2Program::survey: {e}"));
     assert!(
         program.own_left_out().is_none(),
         "user program item left out: {:?}",
         program.own_left_out()
     );
-    let built = build_with(&mut program, blaze_build::OverflowChecks::On, std::alloc::Global)
+    let built = build_with(&mut program, blaze_build::OverflowChecks::On)
         .unwrap_or_else(|e| panic!("build_with: {e}"));
     let argv = must_ok(Argv::new("exo_app", &[]), "argv");
-    let ran = ran_built_given(built, Given { host: None, args: Some(argv.c()) }, std::alloc::Global)
+    let ran = ran_built_given(built, Given { host: None, args: Some(argv.c()) })
         .unwrap_or_else(|e| panic!("ran_built_given: {e}"));
     drop(argv);
     assert_eq!(

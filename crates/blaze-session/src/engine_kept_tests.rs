@@ -21,8 +21,8 @@ pub(crate) fn explain(
     err: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     let place = &opts.place;
-    let opened = crate::store::open_for_command(place.home_root(), place.max_store_bytes, root, place.checkout, err, opts.heap)?;
-    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global)?;
+    let opened = crate::store::open_for_command(place.home_root(), place.max_store_bytes, root, place.checkout, err)?;
+    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns)?;
     let answer_root = crate::engine_answer::root_name(place.checkout);
     let mut text = String::new();
     let status = match crate::engine_answer::load_pointer(&mut store, &answer_root)? {
@@ -34,7 +34,7 @@ pub(crate) fn explain(
             line(&mut text, format_args!("{why}"));
             1
         }
-        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root, std::alloc::Global)? {
+        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root)? {
             Err(why) => {
                 line(&mut text, format_args!("{why}"));
                 1
@@ -128,7 +128,7 @@ impl<'n, 'm> Names<'n, 'm, '_> {
         for item in outline.items().iter() {
             let mut chain = String::new();
             let mut at = Some(item);
-            let mut names = { let alloc = std::alloc::Global; std::vec::Vec::new() };
+            let mut names = {  std::vec::Vec::new() };
             while let Some(entry) = at {
                 {  names.push(entry.name.map_or("_", |range| entry.text(text, range))); }
                 at = entry.parent.map(|up| outline.item(up));
@@ -312,11 +312,11 @@ pub(crate) fn with_kept<R>(
     with: impl FnOnce(&Kept<'_>) -> R,
 ) -> Result<Option<R>, CliError> {
     let place = &opts.place;
-    let opened = crate::store::open_for_command(place.home_root(), place.max_store_bytes, root, place.checkout, err, opts.heap)?;
-    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global)?;
+    let opened = crate::store::open_for_command(place.home_root(), place.max_store_bytes, root, place.checkout, err)?;
+    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns)?;
     let answer_root = crate::engine_answer::root_name(place.checkout);
     let got = match crate::engine_answer::load_pointer(&mut store, &answer_root)? {
-        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root, std::alloc::Global)? {
+        Some(Ok(pointer)) => match crate::engine_answer::load_answer(&mut store, pointer.root)? {
             Ok((kept, _)) => Some(with(&kept)),
             Err(_) => None,
         },

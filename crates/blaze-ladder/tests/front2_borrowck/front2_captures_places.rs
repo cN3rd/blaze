@@ -133,7 +133,6 @@ struct Said {
 }
 
 fn verdicts(wanted: &[&'static str]) -> Vec<Said> {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/places/src/main.rs";
@@ -147,11 +146,11 @@ fn verdicts(wanted: &[&'static str]) -> Vec<Said> {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for &name in wanted {
         let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
-        let (v, b) = world.check_borrows(BodyRef::Free(key), alloc);
+        let (v, b) = world.check_borrows(BodyRef::Free(key));
         let said = Said {
             name,
             types_clean: v.is_clean() && v.reads.is_some(),

@@ -111,8 +111,9 @@ fn origins<'s, A: Allocator + Copy>(
     cfg: &CfgAnalysis<A>,
     incoming: &dce::Incoming,
     classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-    scratch: alloc::alloc::Global,
 ) -> Option<GuardedVec<u32>> {
+    let scratch = alloc::alloc::Global;
+
     let mut root = scratch_filled(view.len(), NONE, scratch);
     for &b in &cfg.rpo {
         let block = view.block(Block(b));
@@ -170,8 +171,9 @@ impl<'s> Clobbers {
     fn build(
         view: &View<'_>,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-        scratch: alloc::alloc::Global,
     ) -> Option<Self> {
+    let scratch = alloc::alloc::Global;
+
         let len = view.len().checked_add(1)?;
         core::alloc::Layout::array::<u32>(len).ok()?;
         let mut offsets = scratch_vec(len, scratch);
@@ -232,8 +234,9 @@ struct Scratch {
 // edges, so an empty bypass upstream of the copy need never be searched.
 fn components<'s, A: Allocator + Copy>(
     cfg: &CfgAnalysis<A>,
-    scratch: alloc::alloc::Global,
 ) -> Option<GuardedVec<u32>> {
+    let scratch = alloc::alloc::Global;
+
     let mut rank = scratch_filled(cfg.blocks, NONE, scratch);
     let mut work = scratch_vec(0, scratch);
     for &b in &cfg.rpo {
@@ -274,8 +277,9 @@ impl<A: Allocator + Copy> Analysis<'_, A> {
     fn alternates<'s>(
         &self,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-        scratch: alloc::alloc::Global,
     ) -> Option<GuardedVec<Alternate>> {
+    let scratch = alloc::alloc::Global;
+
         let view = &self.view;
         let mut alt = scratch_filled(view.len(), Alternate::None, scratch);
         // Check each argument once, even on a switch carrying many distinct
@@ -383,7 +387,6 @@ impl<A: Allocator + Copy> Analysis<'_, A> {
         copy: usize,
         src: u32,
         scratch: &mut Scratch,
-        _alloc: alloc::alloc::Global,
     ) -> Option<()> {
         let cb = *self.owner.get(copy)?;
         let sb = *self.owner.get(to_idx(src))?;
@@ -465,7 +468,6 @@ impl<A: Allocator + Copy> Analysis<'_, A> {
         users: &[usize],
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
         scratch: &mut Scratch,
-        alloc: alloc::alloc::Global,
     ) -> Option<u32> {
         if alternate == Alternate::Unproven {
             return None;
@@ -687,7 +689,7 @@ impl<A: Allocator + Copy> Analysis<'_, A> {
         } else if scratch.reads.iter().any(|&r| !precedes(ci, r)) {
             return None;
         }
-        self.stable(ci, src, scratch, alloc)?;
+        self.stable(ci, src, scratch)?;
         Some(src)
     }
 }
@@ -713,22 +715,22 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     let cfg = CfgAnalysis::build(&view, alloc);
     let block_kept = scratch_filled(view.blocks(), true, grant);
     let jump = scratch_filled(view.len(), NONE, grant);
-    let incoming = dce::incoming(&view, &block_kept, &jump, grant)?;
+    let incoming = dce::incoming(&view, &block_kept, &jump)?;
     let invalid =
         || SimplifyError::Refused { inst: 0, what: "invalid heap forwarding table index" };
-    let root = origins(&view, &cfg, &incoming, &classify_call, grant).ok_or_else(invalid)?;
+    let root = origins(&view, &cfg, &incoming, &classify_call).ok_or_else(invalid)?;
     if !cfg.dom_settled || root.iter().all(|&r| r == NONE) {
         return Ok(HeapFwdOutput { func: view.to_func_in(alloc), stats });
     }
     let analysis = Analysis {
         view,
-        component: components(&cfg, grant).ok_or_else(invalid)?,
-        clobbers: Clobbers::build(&view, &classify_call, grant).ok_or_else(invalid)?,
+        component: components(&cfg).ok_or_else(invalid)?,
+        clobbers: Clobbers::build(&view, &classify_call).ok_or_else(invalid)?,
         cfg,
-        owner: dce::scratch_owners(&view, grant),
+        owner: dce::scratch_owners(&view),
         root,
     };
-    let alternates = analysis.alternates(&classify_call, grant).ok_or_else(invalid)?;
+    let alternates = analysis.alternates(&classify_call).ok_or_else(invalid)?;
     let n = view.len();
     let mut offsets = scratch_filled(n.checked_add(1).ok_or_else(invalid)?, 0u32, grant);
     let mut users = scratch_vec(0, grant);
@@ -779,8 +781,7 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         unique.dedup();
         let alternate = *alternates.get(p).ok_or_else(invalid)?;
         let candidate = {
-            let alloc = grant;
-            analysis.source(p, alternate, &unique, &classify_call, &mut scratch, alloc)
+            analysis.source(p, alternate, &unique, &classify_call, &mut scratch)
         };
         if let Some(src) = candidate {
             *source.get_mut(p).ok_or_else(invalid)? = src;

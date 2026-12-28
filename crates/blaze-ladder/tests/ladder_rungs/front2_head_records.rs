@@ -123,8 +123,8 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("{what}: resolve_crates: {e}"));
     let sources: Vec<SourceFile<'_>> = rel.iter().map(|(path, text)| SourceFile { path, text }).collect();
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, g).unwrap_or_else(|e| panic!("{what}: front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, g);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("{what}: front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut seen = Seen::default();
 
     // Every item of the crate, asked for by its kind.
@@ -159,14 +159,14 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
     }
 
     // The lifetime parts of every fn and ADT, made (or refused) in the store: a record holds them.
-    let ats: Vec<HeadAt> = heads_in(&store, g).iter().copied().collect();
+    let ats: Vec<HeadAt> = heads_in(&store).iter().copied().collect();
     let parts: Vec<HeadAt> = ats.iter().copied().filter(|at| matches!(at, HeadAt::Fn(_) | HeadAt::Adt(_))).collect();
     store.make_lives(&names, &front.keys, &parts).must("file lifetimes");
 
     let origin = |key| blaze_ladder::front2::project::head_digest::opaque_origin(&names, &front.keys, &store, key);
     for at in ats {
         let made_life = matches!(store.lives_of(at), Some(LifeOf::Fn(Ok(_)) | LifeOf::Adt(Ok(_))));
-        let made = from_store(&store, at).and_then(|h| Ok((encode_with_origins(h, store.tys.view(), g, &origin)?, h.text())));
+        let made = from_store(&store, at).and_then(|h| Ok((encode_with_origins(h, store.tys.view(), &origin)?, h.text())));
         let (bytes, text) = match made {
             Ok(made) => made,
             Err(e @ HeadRecordError::Unencoded { .. }) => {
@@ -180,15 +180,15 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
         if let Some(part) = same(lowered, decoded.as_ref(), store.tys.view()) {
             panic!("{what}: {at:?}: the decoded head differs from the lowered one in {part}");
         }
-        let again = decoded.encode(store.tys.view(), g).unwrap_or_else(|e| panic!("{what}: {at:?}: decoded, not encoded again: {e}"));
+        let again = decoded.encode(store.tys.view()).unwrap_or_else(|e| panic!("{what}: {at:?}: decoded, not encoded again: {e}"));
         assert!(bytes[..] == again[..], "{what}: {at:?}: encoded again, the bytes differ");
-        let fresh = stable_tys(g).must("a fresh stable table");
+        let fresh = stable_tys().must("a fresh stable table");
         let elsewhere = decode(&bytes, text, &fresh, g).unwrap_or_else(|e| panic!("{what}: {at:?}: not decoded into a fresh table: {e}"));
-        let from_fresh = elsewhere.encode(fresh.view(), g).unwrap_or_else(|e| panic!("{what}: {at:?}: not encoded from a fresh table: {e}"));
+        let from_fresh = elsewhere.encode(fresh.view()).unwrap_or_else(|e| panic!("{what}: {at:?}: not encoded from a fresh table: {e}"));
         assert!(bytes[..] == from_fresh[..], "{what}: {at:?}: encoded from a fresh table, the bytes differ");
         if cuts {
             for cut in 0..bytes.len() {
-                let scratch = stable_tys(g).must("a fresh stable table");
+                let scratch = stable_tys().must("a fresh stable table");
                 match decode(&bytes[..cut], text, &scratch, g) {
                     Err(HeadRecordError::Short { .. }) => {}
                     Ok(_) => panic!("{what}: {at:?}: cut at {cut} of {} bytes, decoded", bytes.len()),
@@ -251,8 +251,8 @@ fn one_lifetime_moves_the_digest() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut key = |n: &str| {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
             .unwrap_or_else(|e| panic!("`{n}`: {e}"));
@@ -273,9 +273,9 @@ fn one_lifetime_moves_the_digest() {
     let own = HeadRef::Fn { key, head, preds, static_, regions: Some(regions_x), misses };
     let planted = HeadRef::Fn { key, head, preds, static_, regions: Some(regions_y), misses };
     let tys = store.tys.view();
-    let d = |h| digest(&encode(h, tys, std::alloc::Global).unwrap_or_else(|e| panic!("`pick_x`: not encoded: {e}")));
-    let erased = |h| reader_digest(h, tys, std::alloc::Global).unwrap_or_else(|e| panic!("`pick_x`: no erased digest: {e}"));
-    let regions = |h| regions_digest(h, tys, std::alloc::Global).unwrap_or_else(|e| panic!("`pick_x`: no regions digest: {e}"));
+    let d = |h| digest(&encode(h, tys).unwrap_or_else(|e| panic!("`pick_x`: not encoded: {e}")));
+    let erased = |h| reader_digest(h, tys).unwrap_or_else(|e| panic!("`pick_x`: no erased digest: {e}"));
+    let regions = |h| regions_digest(h, tys).unwrap_or_else(|e| panic!("`pick_x`: no regions digest: {e}"));
     assert_eq!(d(own), d(own), "one head, two encodings, one digest");
     assert_eq!(regions(own), regions(own), "one head, two regions digests");
     assert_ne!(d(own), d(planted), "a head whose regions differ has another record digest");

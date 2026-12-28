@@ -23,7 +23,6 @@ fn main() {
         }
         _ => fail("usage: read <Cargo.lock> <store folder> [whole=<crate name>]"),
     };
-    let alloc = Global;
     let text =
         std::fs::read(lock_path).unwrap_or_else(|e| fail(&format!("reading {lock_path}: {e}")));
     let lock = Lock::read(&text).unwrap_or_else(|e| fail(&format!("{lock_path}: {e}")));

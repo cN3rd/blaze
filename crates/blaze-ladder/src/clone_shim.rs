@@ -265,7 +265,6 @@ fn capture_keys(
     facts: &dyn LayoutFacts,
     ground: &mut PortableTys<'_>,
     key: &mut Vec<PTy>,
-    alloc: std::alloc::Global,
 ) -> Result<Option<List>, BuildError> {
     let mut captures = None;
     let mut todo = Vec::new();
@@ -303,7 +302,7 @@ fn capture_keys(
                     return Err(BuildError::Malformed { what: "wrong generic argument count for clone field" });
                 }
                 for field in adt.fields.iter().rev() {
-                    let t = blaze_build::ground(adt.types, field.ty, args.as_slice(), ground, alloc, facts)?;
+                    let t = blaze_build::ground(adt.types, field.ty, args.as_slice(), ground, facts)?;
                     todo.push((t, child));
                 }
             }
@@ -316,7 +315,7 @@ fn capture_keys(
                     (c.types, c.env)
                 };
                 let args = <[_]>::to_vec(view.list(args).map_err(past_ground)?);
-                let env = blaze_build::ground(types, env, args.as_slice(), ground, alloc, facts)?;
+                let env = blaze_build::ground(types, env, args.as_slice(), ground, facts)?;
                 let PNode::Tuple(fields) = ground.view().node(env).map_err(past_ground)? else {
                     return Err(BuildError::Malformed { what: "a capture environment that is not a tuple" });
                 };
@@ -351,12 +350,11 @@ impl CloneShim {
         copy: Option<ItemKey>,
         facts: &dyn LayoutFacts,
         ground: &mut PortableTys<'_>,
-        alloc: std::alloc::Global,
         mut holds: impl FnMut(ItemKey, PTy, &mut PortableTys<'_>) -> Result<bool, ResolveError>,
     ) -> Result<ClonePlan, NoteError> {
         let mut key = Vec::new();
         key.push(self.me);
-        let captures = { capture_keys(self.me, facts, ground, &mut key, alloc)? };
+        let captures = { capture_keys(self.me, facts, ground, &mut key)? };
         let bytes = match (self.rule, copy) {
             (CopyRule::Always, _) => true,
             (CopyRule::Solver, None) => false,
@@ -401,7 +399,7 @@ pub(crate) struct Clones {
 impl Clones {
     /// Asks the lang items once per build; a lookup the front end refuses stops it by name.
     /// `alloc` is the build's: it holds the `Self` met for the build.
-    pub(crate) fn of<P: FrontEnd>(program: &P, alloc: std::alloc::Global) -> Result<Clones, LangRefusal> {
+    pub(crate) fn of<P: FrontEnd>(program: &P) -> Result<Clones, LangRefusal> {
         Ok(Clones {
             clone: program.lang_trait_fn(LangItem::Clone, "clone"),
             copy: program.lang_item(LangItem::Copy)?,
@@ -426,14 +424,13 @@ impl Clones {
         caller: usize,
         called: Instance,
         ground: &mut PortableTys<'_>,
-        alloc: std::alloc::Global,
     ) -> Option<Result<usize, NoteError>> {
         let shim = match self.shim_of(called, ground) {
             Ok(shim) => shim?,
             Err(e) => return Some(Err(NoteError::Build(e))),
         };
         let c = program.fn_index(shim.clone)?;
-        Some(self.note(program, facts, caller, shim, ground, alloc).map(|()| c))
+        Some(self.note(program, facts, caller, shim, ground).map(|()| c))
     }
 
     /// [`Clones::owner`] for non-ADT types that never have user-written `impl Clone`.
@@ -444,14 +441,13 @@ impl Clones {
         caller: usize,
         called: Instance,
         ground: &mut PortableTys<'_>,
-        alloc: std::alloc::Global,
     ) -> Option<Result<usize, NoteError>> {
         let shim = match recognize(self.clone, called, ground, false) {
             Ok(shim) => shim?,
             Err(e) => return Some(Err(NoteError::Build(e))),
         };
         let c = program.fn_index(shim.clone)?;
-        Some(self.note(program, facts, caller, shim, ground, alloc).map(|()| c))
+        Some(self.note(program, facts, caller, shim, ground).map(|()| c))
     }
 
     /// Fallback after `FrontEnd::resolve` returned `ResolveError::NoImpl`:
@@ -464,14 +460,13 @@ impl Clones {
         called: Instance,
         trait_: ItemKey,
         ground: &mut PortableTys<'_>,
-        alloc: std::alloc::Global,
     ) -> Option<Result<usize, NoteError>> {
         let shim = match language_clone_adt(program, caller, called, trait_, ground) {
             Ok(shim) => shim?,
             Err(e) => return Some(Err(NoteError::Resolve(e))),
         };
         let c = program.fn_index(shim.clone)?;
-        Some(self.note(program, facts, caller, shim, ground, alloc).map(|()| c))
+        Some(self.note(program, facts, caller, shim, ground).map(|()| c))
     }
 
     /// Asks `shim`'s `Self: Copy` in fn `caller`'s world, once per `Self`. A fn item and a fn
@@ -485,16 +480,17 @@ impl Clones {
         caller: usize,
         shim: CloneShim,
         ground: &mut PortableTys<'_>,
-        alloc: std::alloc::Global,
     ) -> Result<(), NoteError> {
+    let alloc = std::alloc::Global;
+
         if self.copies.borrow().contains_key(&shim.me) {
             return Ok(());
         }
-        let plan = shim.plan(self.copy, facts, ground, alloc, |trait_, ty, ground| {
+        let plan = shim.plan(self.copy, facts, ground, |trait_, ty, ground| {
             program.holds(caller, trait_, ty, ground)
         })?;
         let mut copies = self.copies.borrow_mut();
-        { let _alloc = std::alloc::Global;
+        {
             copies.insert(shim.me, (plan, caller));
         }
         Ok(())
@@ -554,7 +550,6 @@ impl Clone for u32 {
 ";
 
     fn run_edition(front: NewFront<'static>, body: &str) -> Result<u8, crate::run::RunError> {
-        let _alloc = std::alloc::Global;
         let text = {
             let mut text = std::string::String::with_capacity(PRELUDE.len() + body.len());
             text.push_str(PRELUDE);
@@ -562,7 +557,7 @@ impl Clone for u32 {
             text
         };
         let files = [SourceFile { path: "src/main.rs", text: text.as_str() }];
-        run(&files, "src/main.rs", None, front, std::alloc::Global)
+        run(&files, "src/main.rs", None, front)
     }
 
     #[test]
@@ -680,7 +675,6 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
         }
     }
 
-    let alloc = std::alloc::Global;
     let mut types = PortableTys::new_in();
     let param = crate::must_ok(types.intern(PNode::Param(0)), "intern param");
     let flag = crate::must_ok(types.intern(PNode::Bool), "intern flag");
@@ -710,7 +704,7 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
     let shim = crate::must_some(CloneShim::of(clone, tuple_ty, tuple), "tuple clone shim");
     let [small, large] = [byte_env, wide_env].map(|env| {
         let changed = Facts(ClosureFacts { env, ..facts.0 });
-        crate::must_ok(shim.plan(Some(copy), &changed, &mut ground, alloc, |_, _, _| Ok(true)), "plan changed captures")
+        crate::must_ok(shim.plan(Some(copy), &changed, &mut ground, |_, _, _| Ok(true)), "plan changed captures")
     });
     assert!(small.bytes && large.bytes);
     assert_ne!(small.key_args, large.key_args);
@@ -727,11 +721,11 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
         let without_adts = crate::must_ok(recognize(Some(clone), called, &ground, false), "recognize without ADTs");
         assert_eq!(without_adts.is_none(), matches!(node, PNode::Adt(..)));
         let always = matches!(node, PNode::FnDef(..) | PNode::FnPtr(..));
-        let no_copy = crate::must_ok(shim.plan(None, &facts, &mut ground, alloc, |_, _, _| unreachable!()), "plan without Copy");
+        let no_copy = crate::must_ok(shim.plan(None, &facts, &mut ground, |_, _, _| unreachable!()), "plan without Copy");
         assert_eq!(no_copy.bytes, always);
-        let yes = crate::must_ok(shim.plan(Some(copy), &facts, &mut ground, alloc, |_, _, _| Ok(true)), "plan with Copy");
+        let yes = crate::must_ok(shim.plan(Some(copy), &facts, &mut ground, |_, _, _| Ok(true)), "plan with Copy");
         let mut count = 0;
-        let no = crate::must_ok(shim.plan(Some(copy), &facts, &mut ground, alloc, |trait_, ty, table| {
+        let no = crate::must_ok(shim.plan(Some(copy), &facts, &mut ground, |trait_, ty, table| {
             assert_eq!(trait_, copy);
             count += 1;
             if matches!(node, PNode::Closure { .. }) {
@@ -747,12 +741,12 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
         assert_eq!(yes.key_args == no.key_args, always);
         if matches!(node, PNode::Closure { .. }) {
             let uncaptured = Facts(ClosureFacts { env: empty, ..facts.0 });
-            let other = crate::must_ok(shim.plan(Some(copy), &uncaptured, &mut ground, alloc, |_, _, _| unreachable!()), "plan empty closure");
+            let other = crate::must_ok(shim.plan(Some(copy), &uncaptured, &mut ground, |_, _, _| unreachable!()), "plan empty closure");
             assert!(other.bytes);
             assert_ne!(other.key_args, yes.key_args);
         }
         if !always {
-            let error = shim.plan(Some(copy), &facts, &mut ground, alloc, |_, _, _| Err(ResolveError::NotGround { item: clone }));
+            let error = shim.plan(Some(copy), &facts, &mut ground, |_, _, _| Err(ResolveError::NotGround { item: clone }));
             assert!(matches!(error, Err(NoteError::Resolve(ResolveError::NotGround { item })) if item == clone));
         }
     }

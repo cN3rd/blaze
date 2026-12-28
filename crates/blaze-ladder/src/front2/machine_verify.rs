@@ -262,7 +262,6 @@ impl Cfg for NoCfg {
 /// `parser` -> `blaze-zir` -> `front2` -> `blaze-typeck` -> `blaze-machine`.
 pub(crate) fn verify_machine_source(
     text: &str,
-    alloc: std::alloc::Global,
 ) -> Result<VerifiedMachine, MachineFrontError> {
     let mut cfg = NoCfg;
     let lowered = lower_signature(text, Edition::E2024, &mut cfg)
@@ -296,7 +295,7 @@ mod tests {
             }
         "#;
         let verified = crate::must_ok(
-            verify_machine_source(src, std::alloc::Global), "valid parsed machine must verify end-to-end",
+            verify_machine_source(src), "valid parsed machine must verify end-to-end",
         );
         assert_eq!(verified.state_count(), 4);
         assert_eq!(verified.terminal_count(), 2);
@@ -305,7 +304,6 @@ mod tests {
 
     #[test]
     fn front2_refuses_two_handle_operations_on_one_transition() {
-        let h = std::alloc::Global;
         let src = r#"
             machine Duplicate {
                 #[entry]
@@ -317,12 +315,11 @@ mod tests {
                 state Closed;
             }
         "#;
-        assert_eq!(verify_machine_source(src, h), Err(MachineFrontError::InvalidHandleAttr));
+        assert_eq!(verify_machine_source(src), Err(MachineFrontError::InvalidHandleAttr));
     }
 
     #[test]
     fn front2_refuses_transition_leaving_terminal_state() {
-        let h = std::alloc::Global;
         let src = r#"
             machine BadTerminal {
                 #[entry]
@@ -336,7 +333,7 @@ mod tests {
             }
         "#;
         assert_eq!(
-            verify_machine_source(src, h),
+            verify_machine_source(src),
             Err(MachineFrontError::Verify(
                 MachineCheckError::TransitionLeavingTerminalState { state: Name::of("Closed") }
             ))
@@ -345,7 +342,6 @@ mod tests {
 
     #[test]
     fn front2_refuses_empty_non_terminal_dead_state() {
-        let h = std::alloc::Global;
         let src = r#"
             machine DeadNonTerminal {
                 #[entry]
@@ -358,7 +354,7 @@ mod tests {
             }
         "#;
         assert_eq!(
-            verify_machine_source(src, h),
+            verify_machine_source(src),
             Err(MachineFrontError::Verify(
                 MachineCheckError::DeadNonTerminalState { state: Name::of("Stuck") }
             ))

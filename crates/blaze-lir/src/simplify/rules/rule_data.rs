@@ -2237,7 +2237,7 @@ mod tests {
         b.ret(&[sum_v]);
         let func = must_ok_msg(b.finish_verified(), "valid func").into_func();
 
-        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default(), alloc), "apply_rules");
+        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default()), "apply_rules");
         assert!(out.changed, "DataRule add_and_xor_to_or must fire");
         assert!(out.stats.egraph_rewrites_applied >= 1);
         let has_or = (0..out.func.view().len()).any(|i| out.func.view().op(i) == Op::Or);
@@ -2294,7 +2294,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok_msg(b.finish_verified(), "valid func").into_func();
 
-        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default(), alloc), "apply_rules");
+        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default()), "apply_rules");
         assert!(out.changed);
         assert!(out.stats.egraph_rewrites_applied >= 2);
 
@@ -2334,7 +2334,7 @@ mod tests {
         b.ret(&[z]);
         let func = must_ok_msg(b.finish_verified(), "valid func").into_func();
 
-        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default(), alloc), "apply_rules");
+        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default()), "apply_rules");
         assert!(out.changed);
         assert!(
             out.stats.colored_branch_facts_used >= 1,
@@ -2398,7 +2398,7 @@ mod tests {
                 };
                 b.ret(&[res]);
                 let func = must_ok_msg(b.finish_verified(), "valid dst func").into_func();
-                let Ok(out) = apply_rules(func.view(), RuleFuel::default(), alloc) else {
+                let Ok(out) = apply_rules(func.view(), RuleFuel::default()) else {
                     return Err(Broken::Oracle(DataRuleMismatch("apply_rules failed")));
                 };
                 if out.stats.egraph_rewrites_applied == 0 {

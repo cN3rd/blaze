@@ -367,9 +367,9 @@ pub(crate) fn plan_elision(
 /// The `MacroModule` parts of a graph record `graph_record` made over the graph source
 /// `graph_source`: one per proc-macro unit, by subject, sorted and without repeats. The decoded
 /// graph is scratch, made over `scratch` and dropped here.
-pub(crate) fn parts(graph_source: ContentId, graph_record: &[u8], scratch: std::alloc::Global) -> Result<std::vec::Vec<(Name, ContentId)>, blaze_unit_graph::record::RecordRefused> {
+pub(crate) fn parts(graph_source: ContentId, graph_record: &[u8]) -> Result<std::vec::Vec<(Name, ContentId)>, blaze_unit_graph::record::RecordRefused> {
     let decoded = blaze_unit_graph::record::decode(graph_record)?;
-    let made = parts_of_subjects(graph_source, macro_subjects(&decoded.graph), scratch);
+    let made = parts_of_subjects(graph_source, macro_subjects(&decoded.graph));
     let mut parts = std::vec::Vec::with_capacity(made.len());
     parts.extend_from_slice(&made);
     Ok(parts)
@@ -455,7 +455,7 @@ pub(crate) fn seal_part_source_with_dep_probes<'s>(
 /// `graph_source`: [`parts`] without the graph, for a reader of the crate list's macro table
 /// (crate_list.rs version 6, engine_units.rs `read_back`: no graph decoded under a standing
 /// graph). Sorted by subject, each once.
-pub(crate) fn parts_of_subjects<'s>(graph_source: ContentId, subjects: impl Iterator<Item = ContentId>, alloc: std::alloc::Global) -> std::vec::Vec<(Name, ContentId)> {
+pub(crate) fn parts_of_subjects<'s>(graph_source: ContentId, subjects: impl Iterator<Item = ContentId>) -> std::vec::Vec<(Name, ContentId)> {
     let coarse_graph = CoarseDigest::new(graph_source);
     let mut parts = { std::vec::Vec::new() };
     scope(|snap| {
@@ -588,7 +588,6 @@ pub(crate) fn list(
                                                 live_hex.as_str()
                                             ))
                                         .as_str(),
-                                        probes.shared(),
                                     ),
                                 )),
                                 Err(err) => Err(MacroListFailure::Probes(err)),
@@ -598,7 +597,6 @@ pub(crate) fn list(
                             crate::scripts::ProbeSetupError::from_str(
                                 crate::scripts::ProbeErrorKind::PlannedDrift,
                                 "proc-macro has dependency build scripts at lookup time without a planned probe identity",
-                                probes.shared(),
                             ),
                         )),
                         None => match probes.dep_probe_identity_hex() {
@@ -617,7 +615,6 @@ pub(crate) fn list(
                             crate::scripts::ProbeSetupError::from_str(
                                 crate::scripts::ProbeErrorKind::PlannedDrift,
                                 "proc-macro was planned with a dependency-probe identity but has no dependency build scripts at lookup time",
-                                probes.shared(),
                             ),
                         )),
                         None => Ok(ListedMacro { identity: id, dep_probes: None }),
@@ -812,8 +809,8 @@ mod tracked_key_tests {
         let files_b = ContentId::of("test macro files", b"files-b");
         let sub = subject_of("my_derive", "0.1.0");
 
-        let parts_a = parts_of_subjects(graph_a, core::iter::once(sub), std::alloc::Global);
-        let parts_b = parts_of_subjects(graph_b, core::iter::once(sub), std::alloc::Global);
+        let parts_a = parts_of_subjects(graph_a, core::iter::once(sub));
+        let parts_b = parts_of_subjects(graph_b, core::iter::once(sub));
         assert_eq!(parts_a.len(), 1);
         assert_ne!(parts_a[0].1, parts_b[0].1);
 
@@ -962,7 +959,7 @@ mod elision_tests {
     use super::{ComptimePatch, Edition, Lock, LockId, compute_elided_proc_macros, has_source_indirection};
     use blaze_unit_graph::{HostFeatureSide, Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
 
-    fn unit<'a>(at: u32, name: &str, kind: UnitKind, alloc: std::alloc::Global) -> Unit {
+    fn unit<'a>(at: u32, name: &str, kind: UnitKind) -> Unit {
         let for_host = matches!(kind, UnitKind::ProcMacro);
         Unit {
             package: LockId(at),
@@ -984,7 +981,6 @@ mod elision_tests {
 
     #[test]
     fn scans_transitive_consumers_and_declines_mixed_package_origins() -> Result<(), blaze_manifest::lock::LockRefused> {
-        let alloc = std::alloc::Global;
         let lock = Lock::read(br#"
 version = 4
 [[package]]
@@ -1003,11 +999,11 @@ name = "consumer"
 version = "1.0.219"
 "#)?;
         let mut graph = UnitGraph { units: Vec::new(), resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
-        graph.units.push(unit(0, "serde_derive", UnitKind::ProcMacro, alloc));
-        let mut bridge = unit(2, "bridge", UnitKind::Lib, alloc);
+        graph.units.push(unit(0, "serde_derive", UnitKind::ProcMacro));
+        let mut bridge = unit(2, "bridge", UnitKind::Lib);
         bridge.deps.push(UnitDep { name: String::from("serde_derive"), unit: UnitId(0) });
         graph.units.push(bridge);
-        let mut consumer = unit(3, "consumer", UnitKind::Lib, alloc);
+        let mut consumer = unit(3, "consumer", UnitKind::Lib);
         consumer.deps.push(UnitDep { name: String::from("bridge"), unit: UnitId(1) });
         graph.units.push(consumer);
 
@@ -1027,7 +1023,7 @@ version = "1.0.219"
         assert!(scan(&graph, unsupported).is_empty());
         assert!(compute_elided_proc_macros(ComptimePatch::Off, &graph, &lock, |_, _, _| panic!("disabled plan read sources")).is_empty());
 
-        graph.units.push(unit(1, "serde_derive", UnitKind::ProcMacro, alloc));
+        graph.units.push(unit(1, "serde_derive", UnitKind::ProcMacro));
         assert!(scan(&graph, covered).is_empty());
         Ok(())
     }

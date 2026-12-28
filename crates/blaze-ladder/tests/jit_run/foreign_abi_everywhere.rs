@@ -151,7 +151,7 @@ fn fixture(text: &str) -> Fixture {
     let files = [(String::from(ROOT), String::from(text))];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
@@ -172,9 +172,9 @@ fn fixture(text: &str) -> Fixture {
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -237,9 +237,9 @@ fn try_walk(f: &Fixture) -> Result<String, String> {
     let main = fn_named(f, "main");
     let names = reader(f);
     let b = builder();
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(names, Some(main), &b, alloc());
-    match walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker, alloc()) {
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(names, Some(main), &b);
+    match walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker) {
         Ok((_, counts)) if logged(names.records).is_empty() => Ok(counts.to_string()),
         Ok((_, counts)) => Err(format!("the walk ({counts}) left the records' log {:?}", logged(names.records))),
         Err(e) => Err(format!("the record walk: {e}; the records filed {:?}", logged(names.records))),
@@ -259,7 +259,7 @@ fn walk(f: &Fixture, position: &str) -> String {
 fn run_whole(text: &str) -> u8 {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
-    blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
+    blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"))
 }
 

@@ -118,7 +118,6 @@ fn parse_header_branch<'a>(
     view: &View<'_>,
     header: u32,
     params: &core::ops::Range<usize>,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<HeaderBranch> {
     let term = view.terminator(Block(header));
     if view.op(term) != Op::Br {
@@ -181,7 +180,7 @@ fn parse_header_branch<'a>(
         return None;
     }
 
-    let exit_args = edge_args_in(view, exit_start, exit_argc, wave_alloc)?;
+    let exit_args = edge_args_in(view, exit_start, exit_argc)?;
 
     Some(HeaderBranch {
         iv_inst,
@@ -502,7 +501,6 @@ fn parse_simple_loop<'a, A: Allocator + Copy>(
     pre_args: GuardedVec<u32>,
     preds: &AllPreds<A>,
     inst_block: &[u32],
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<SimpleLoop> {
     if header == 0 || view.block_kind(Block(header)) != BlockKind::Normal {
         return None;
@@ -539,9 +537,9 @@ fn parse_simple_loop<'a, A: Allocator + Copy>(
     if h_params.is_empty() || b_argc != h_params.len() || pre_args.len() != h_params.len() {
         return None;
     }
-    let back_args = edge_args_in(view, bat + 2, b_argc, wave_alloc)?;
+    let back_args = edge_args_in(view, bat + 2, b_argc)?;
 
-    let hb = parse_header_branch(view, header, &h_params, wave_alloc)?;
+    let hb = parse_header_branch(view, header, &h_params)?;
     let iv_next = at_u32(&back_args, hb.iv_pos);
     let bound_b = at_u32(inst_block, to_idx(hb.bound));
     if hb.body_blk != body
@@ -589,8 +587,9 @@ struct FusionPlan {
 fn find_fusion_candidate<'a, A: Allocator + Copy>(
     view: &View<'_>,
     alloc: &A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<FusionPlan> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
     // At most eight rewrites, eight candidate pairs per scan, twelve
@@ -598,7 +597,7 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
     if blocks < 5 || !within_nest_budget(view) || view.head.ptr_bits != 64 {
         return None;
     }
-    let inst_block = scratch_owners(view, wave_alloc);
+    let inst_block = scratch_owners(view);
     let mut candidates = 8usize;
     let cfg = CfgAnalysis::build(view, *alloc);
     let preds = AllPreds::from_cfg(&cfg, *alloc);
@@ -633,10 +632,10 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
             continue;
         }
         let p1_argc = to_idx(at_u32(view.extra, p1_at + 1));
-        let pre1_args = edge_args_in(view, p1_at + 2, p1_argc, wave_alloc)?;
+        let pre1_args = edge_args_in(view, p1_at + 2, p1_argc)?;
 
         let Some(loop1) =
-            parse_simple_loop(view, header1, pre1, pre1_args, &preds, &inst_block, wave_alloc)
+            parse_simple_loop(view, header1, pre1, pre1_args, &preds, &inst_block)
         else {
             continue;
         };
@@ -678,7 +677,7 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
                 let jat = to_idx(at_u32(view.data, ex_term));
                 let h2 = at_u32(view.extra, jat);
                 let argc2 = to_idx(at_u32(view.extra, jat + 1));
-                let args2 = edge_args_in(view, jat + 2, argc2, wave_alloc)?;
+                let args2 = edge_args_in(view, jat + 2, argc2)?;
                 for &a in args2.iter() {
                     let b = at_u32(&inst_block, to_idx(a));
                     if b == loop1.header || b == loop1.body {
@@ -728,7 +727,6 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
             pre2_args,
             &preds,
             &inst_block,
-            wave_alloc,
         ) else {
             continue;
         };
@@ -764,7 +762,7 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
         {
             continue;
         }
-        let facts = collect_dominating_assumes(view, &cfg, pre1, wave_alloc);
+        let facts = collect_dominating_assumes(view, &cfg, pre1);
         if facts.len() > 32 {
             continue;
         }
@@ -857,9 +855,8 @@ fn find_fusion_candidate<'a, A: Allocator + Copy>(
                 }
                 let across = producer(a) != producer(b);
                 let safe = {
-                    let alloc = wave_alloc;
-                    fusion_independent(a.bytes, b.bytes, last_iv, alloc)
-                        && (across || fusion_independent(b.bytes, a.bytes, last_iv, alloc))
+                    fusion_independent(a.bytes, b.bytes, last_iv)
+                        && (across || fusion_independent(b.bytes, a.bytes, last_iv))
                 };
                 if !safe || (!across && a.store_val != NONE && b.store_val != NONE) {
                     legal = false;
@@ -932,7 +929,7 @@ pub fn fuse_adjacent_loops<A: Allocator + Copy>(
     let mut fused_count = 0u32;
 
     for _ in 0..8 {
-        let Some(plan) = find_fusion_candidate(&cur.view(), &alloc, wave_alloc) else {
+        let Some(plan) = find_fusion_candidate(&cur.view(), &alloc) else {
             break;
         };
         let v = cur.view();
@@ -1423,8 +1420,9 @@ struct InterchangePlan {
 fn find_interchange_candidate<'a, A: Allocator + Copy>(
     view: &View<'_>,
     alloc: &A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<InterchangePlan> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 5 || !within_nest_budget(view) {
@@ -1434,7 +1432,7 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
     let mut candidates = 8usize;
     let cfg = CfgAnalysis::build(view, *alloc);
     let preds = AllPreds::from_cfg(&cfg, *alloc);
-    let inst_block = scratch_owners(view, wave_alloc);
+    let inst_block = scratch_owners(view);
 
     for oh in 1..blocks {
         let outer_hdr = to_u32(oh);
@@ -1480,7 +1478,7 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
             continue;
         }
 
-        let Some(outer_hb) = parse_header_branch(view, outer_hdr, &oh_params, wave_alloc) else {
+        let Some(outer_hb) = parse_header_branch(view, outer_hdr, &oh_params) else {
             continue;
         };
         let outer_iv = outer_hb.iv_inst;
@@ -1528,7 +1526,7 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
             let jat = to_idx(at_u32(view.data, ip_term));
             let ih = at_u32(view.extra, jat);
             let argc = to_idx(at_u32(view.extra, jat + 1));
-            let args = edge_args_in(view, jat + 2, argc, wave_alloc)?;
+            let args = edge_args_in(view, jat + 2, argc)?;
             (Some(ip), ih, ip, args)
         } else {
             // Direct `outer_hdr -> inner_hdr` (only when `inner_hdr` receives args from `Br`,
@@ -1543,7 +1541,6 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
             inner_pre_args,
             &preds,
             &inst_block,
-            wave_alloc,
         ) else {
             continue;
         };
@@ -1866,7 +1863,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
 ) -> Result<LoopNestOutput<A>, SimplifyError> {
     let wave_allocator = alloc;
     let wave_alloc = alloc::alloc::Global;
-    let Some(plan) = find_interchange_candidate(&view, &alloc, wave_alloc) else {
+    let Some(plan) = find_interchange_candidate(&view, &alloc) else {
         return Ok(LoopNestOutput {
             func: view.to_func_in(alloc),
             stats: LoopNestStats::default(),
@@ -2624,12 +2621,11 @@ mod tests {
     fn fusion_preserves_observable_memory_and_refuses_future_reads() {
         let run = |view: View<'_>| {
             must_ok_msg(crate::verify_in(view, alloc::alloc::Global), "stream IR verifies");
-            let alloc = alloc::alloc::Global;
             let mut mem = EvalMem::new();
-            let id = mem.alloc_buf(40, alloc);
+            let id = mem.alloc_buf(40);
             let p = SimVal::Ptr { alloc: id, offset: 0 };
             let q = SimVal::Ptr { alloc: id, offset: 8 };
-            interp::eval(view, &[p, q], &mut mem, &NoCallees, alloc)
+            interp::eval(view, &[p, q], &mut mem, &NoCallees)
         };
         let returned = |sum| EvalOutcome::Returned([sum, 0], 1);
         for (case, expected) in [
@@ -2773,7 +2769,7 @@ mod tests {
         assert_eq!(inter.stats.loops_tiled, 0);
 
         let iv = inter.func.view();
-        let ib_map = scratch_owners(&iv, alloc::alloc::Global);
+        let ib_map = scratch_owners(&iv);
         let Some(ld_inst) = (0..iv.len()).find(|&k| iv.op(k) == Op::Load) else {
             panic!("must contain Load");
         };

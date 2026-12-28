@@ -174,24 +174,24 @@ pub struct NativeSummary {
 }
 
 /// The key of the program's native library (NATIVE.md 3.1), computed before any work.
-pub(crate) fn native_key<'a>(inputs: &NativeInputs<'_, 'a>, alloc: std::alloc::Global) -> Result<ContentId, NativeError<'a>> {
-    let line = link_line(inputs, alloc)?;
-    let linked = { bind(&line.libraries, inputs.installs, alloc)? };
+pub(crate) fn native_key<'a>(inputs: &NativeInputs<'_, 'a>) -> Result<ContentId, NativeError<'a>> {
+    let line = link_line(inputs)?;
+    let linked = { bind(&line.libraries, inputs.installs)? };
     let roots = foreign_names(inputs.crates)?;
-    let rust = export_names(inputs.crates, alloc)?;
+    let rust = export_names(inputs.crates)?;
     Ok(key_of(inputs, &line, &linked, &roots, &rust))
 }
 
 /// The libraries the program's link line asks for, in link order, each once, by where its
 /// install name comes from: the caller reads each SDK stub ([`Source::Stub`]) and hands the
 /// libraries back resolved in [`NativeInputs::installs`] (whose own value is not read here).
-pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: std::alloc::Global) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
-    Ok(link_line(inputs, alloc)?.libraries)
+pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
+    Ok(link_line(inputs)?.libraries)
 }
 
 /// Each library asked, resolved: as it came (Linux's sonames) or from `installs` (an SDK
 /// stub's), deduplicated by install name, in link order.
-fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], _alloc: std::alloc::Global) -> Result<Vec<Linked<'a>>, NativeError<'a>>
+fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>]) -> Result<Vec<Linked<'a>>, NativeError<'a>>
 {
     let mut linked = Vec::<Linked<'a>>::new();
     linked.try_reserve_exact(asked.len()).map_err(|_| NativeError::Alloc)?;
@@ -226,12 +226,11 @@ fn native_layout_parts<'a>(
     seed: FixedState,
     symbols: &'a FrozenVec<Box<[u8]>>,
 ) -> Result<(blaze_native::image::Image<'a>, ContentId, usize, usize), NativeError<'a>> {
-    let alloc = std::alloc::Global;
     let platform = inputs.platform;
-    let line = link_line(inputs, alloc)?;
-    let linked = { bind(&line.libraries, inputs.installs, alloc)? };
+    let line = link_line(inputs)?;
+    let linked = { bind(&line.libraries, inputs.installs)? };
     let root_names = foreign_names(inputs.crates)?;
-    let rust_names = export_names(inputs.crates, alloc)?;
+    let rust_names = export_names(inputs.crates)?;
     let key = key_of(inputs, &line, &linked, &root_names, &rust_names);
     let roots = mangled(platform, &root_names, symbols)?;
     let rust = mangled(platform, &rust_names, symbols)?;
@@ -331,7 +330,7 @@ fn platform_code(platform: Platform) -> u8 {
 }
 
 /// The link line of the program (NATIVE.md 3.2).
-fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, _alloc: std::alloc::Global) -> Result<LinkLine<'a>, NativeError<'a>> {
+fn link_line<'a>(inputs: &NativeInputs<'_, 'a>) -> Result<LinkLine<'a>, NativeError<'a>> {
     let platform = inputs.platform;
     let mut line = LinkLine { inputs: Vec::new(), libraries: Vec::new() };
     // The C library, which every program's image loads: asked by the program's crate.
@@ -550,7 +549,7 @@ fn foreign_names<'a>(crates: &[CrateNative<'_, 'a>]) -> Result<Vec<&'a str>, Nat
 /// sorted, unique: the native library needs each Rust word once whichever crate exports it. Two
 /// crates exporting one name are refused where the program is assembled (blaze-export
 /// `MergeError::TwoExports`, from the exports' items), not here.
-fn export_names<'a>(crates: &[CrateNative<'_, 'a>], _alloc: std::alloc::Global) -> Result<Vec<&'a str>, NativeError<'a>> {
+fn export_names<'a>(crates: &[CrateNative<'_, 'a>]) -> Result<Vec<&'a str>, NativeError<'a>> {
     let mut names = Vec::new();
     for krate in crates {
         for export in krate.links.exports.iter() {
@@ -627,7 +626,7 @@ mod tests {
     const ARCHIVE: &[u8] = b"!<arch>\n";
 
     /// A build script's outputs record: `printed` as its standard output, `files` left in OUT_DIR.
-    fn record(printed: &str, files: &[(&str, &[u8])], _alloc: std::alloc::Global) -> Vec<u8> {
+    fn record(printed: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut outputs = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
         for &(name, bytes) in files {
             outputs.add_file(name, bytes, FileLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
@@ -649,7 +648,7 @@ mod tests {
 
     /// Each `-l<name>` resolved for macOS from the stub text given: what the caller reads from
     /// the SDK and hands back as [`NativeInputs::installs`].
-    fn linked<'a>(stubs: &[(&'a str, &'a [u8])], _alloc: std::alloc::Global) -> Vec<Linked<'a>> {
+    fn linked<'a>(stubs: &[(&'a str, &'a [u8])]) -> Vec<Linked<'a>> {
         let mut out = Vec::new();
         for &(name, bytes) in stubs {
             let Ok(Source::Stub(at)) = libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name }) else {
@@ -663,11 +662,11 @@ mod tests {
     fn key_with<'a>(text: &'a str, installs: &[Linked<'a>], producer: &ProducerId<Native>, bump: &'a elsa::FrozenVec<String>) -> Result<ContentId, NativeError<'a>> {
         let links = links(text, bump);
         let crates = [CrateNative { package: "t@0.1.0", outputs: None, links: &links }];
-        native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs }, std::alloc::Global)
+        native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs })
     }
 
     fn key_of_text<'a>(text: &'a str, producer: &ProducerId<Native>, bump: &'a elsa::FrozenVec<String>) -> ContentId {
-        let installs = linked(&[("c", LIBSYSTEM), ("z", LIBZ)], std::alloc::Global);
+        let installs = linked(&[("c", LIBSYSTEM), ("z", LIBZ)]);
         key_with(text, &installs, producer, bump).unwrap_or_else(|e| panic!("key refused: {e:?}"))
     }
 
@@ -680,19 +679,18 @@ mod tests {
     #[test]
     fn the_key_holds_each_stubs_install_name() {
         let bump = &elsa::FrozenVec::new();
-        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let text = "#[link(name = \"z\")]\nextern \"C\" { fn crc32(); }\n";
         let other: &[u8] = b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libz.2.dylib'\n...\n";
-        let one = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", LIBZ)], alloc), &producer, bump);
-        let two = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", other)], alloc), &producer, bump);
+        let one = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", LIBZ)]), &producer, bump);
+        let two = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", other)]), &producer, bump);
         let one = crate::must_ok(one, "first stub");
         let two = crate::must_ok(two, "second stub");
         assert_ne!(one, two, "the key does not hold the stub's install name");
-        let again = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", LIBZ)], alloc), &producer, bump);
+        let again = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", LIBZ)]), &producer, bump);
         assert_eq!(one, crate::must_ok(again, "first stub again"), "one stub, two keys");
-        let unread = key_with(text, &linked(&[("c", LIBSYSTEM)], alloc), &producer, bump);
+        let unread = key_with(text, &linked(&[("c", LIBSYSTEM)]), &producer, bump);
         assert!(matches!(unread, Err(NativeError::Unread {
             package: "t@0.1.0", library: Library { kind: LibraryKind::Dylib, name: "z" },
         })), "{unread:?}");
@@ -770,11 +768,10 @@ mod tests {
     #[test]
     fn a_record_with_deferred_c_is_refused() {
         let bump = &elsa::FrozenVec::new();
-        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let links = links("", bump);
-        let installs = linked(&[("c", LIBSYSTEM)], alloc);
+        let installs = linked(&[("c", LIBSYSTEM)]);
         let printed = "cargo:rustc-link-search=native=/out\ncargo:rustc-link-lib=static=ring_core_0_17_14_\n";
         let first = "cc\0-c\0/package/crypto/mem.c\0-o\0/out/mem.o";
         let mut deferred = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
@@ -785,15 +782,15 @@ mod tests {
         deferred.encode_into(&mut bytes);
         let outputs = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
         let crates = [CrateNative { package: "ring@0.17.14", outputs: Some((ContentId([3; 32]), outputs)), links: &links }];
-        let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs }, alloc);
+        let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs });
         assert!(matches!(got, Err(NativeError::DeferredC {
             package: "ring@0.17.14", requests: 2, first: request,
         }) if request == first), "{got:?}");
-        let built = record(printed, &[("libring_core_0_17_14_.a", ARCHIVE)], alloc);
+        let built = record(printed, &[("libring_core_0_17_14_.a", ARCHIVE)]);
         let outputs = OutputsRef::open(&built).unwrap_or_else(|e| panic!("{e:?}"));
         let crates = [CrateNative { package: "ring@0.17.14", outputs: Some((ContentId([3; 32]), outputs)), links: &links }];
         let inputs = NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs };
-        let line = link_line(&inputs, alloc).unwrap_or_else(|e| panic!("the built record refused: {e:?}"));
+        let line = link_line(&inputs).unwrap_or_else(|e| panic!("the built record refused: {e:?}"));
         assert_eq!(line.inputs.len(), 1);
         assert_eq!(line.inputs[0].from, Origin { package: "ring@0.17.14", file: "libring_core_0_17_14_.a" });
         std::println!("natives: a record with deferred C requests is refused: 2 requests, first cc");
@@ -808,16 +805,15 @@ mod tests {
     #[test]
     fn c_kzg_double_line_is_one_input() {
         let bump = &elsa::FrozenVec::new();
-        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let printed = "cargo:rustc-link-lib=static=ckzg\ncargo:rustc-link-search=native=/out\ncargo:rustc-link-lib=ckzg\n";
-        let bytes = record(printed, &[("libckzg.a", ARCHIVE)], alloc);
+        let bytes = record(printed, &[("libckzg.a", ARCHIVE)]);
         let outputs = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
         let links = links("", bump);
         let crates = [CrateNative { package: "c-kzg@2.1.8", outputs: Some((ContentId([7; 32]), outputs)), links: &links }];
         let inputs = NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &[] };
-        let line = link_line(&inputs, alloc).unwrap_or_else(|e| panic!("refused: {e:?}"));
+        let line = link_line(&inputs).unwrap_or_else(|e| panic!("refused: {e:?}"));
         assert_eq!(line.inputs.len(), 1);
         assert_eq!(line.inputs[0].from, Origin { package: "c-kzg@2.1.8", file: "libckzg.a" });
         assert_eq!(line.inputs[0].kind(), InputKind::Archive { whole: false });
@@ -835,11 +831,10 @@ mod tests {
     #[test]
     fn search_outside_out_dir_refused() {
         let bump = &elsa::FrozenVec::new();
-        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let links = links("", bump);
-        let installs = linked(&[("c", LIBSYSTEM)], alloc);
+        let installs = linked(&[("c", LIBSYSTEM)]);
         let cases = [
             ("/usr/lib", "cargo:rustc-link-search=native=/usr/lib\ncargo:rustc-link-lib=static=z\n", true),
             ("/outside", "cargo:rustc-link-search=native=/outside\ncargo:rustc-link-lib=static=z\n", true),
@@ -853,10 +848,10 @@ mod tests {
                 assert!(parsed.notes.iter().any(|note| note.kind == NoteKind::Malformed(Malformed::LinkSearch)),
                     "a traversal path must be rejected while parsing build-script output");
             }
-            let bytes = record(printed, &[("lib/libz.a", ARCHIVE)], alloc);
+            let bytes = record(printed, &[("lib/libz.a", ARCHIVE)]);
             let outputs = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
             let crates = [CrateNative { package: "libz-sys@1.1.22", outputs: Some((ContentId([1; 32]), outputs)), links: &links }];
-            let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs }, alloc);
+            let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs });
             if path == "/out/../etc" {
                 assert!(matches!(got, Err(NativeError::StaticNotFound { package: "libz-sys@1.1.22", name: "z" })), "{got:?}");
             } else if refused {
@@ -878,17 +873,16 @@ mod tests {
     #[test]
     fn pthread_arg_accepted_others_refused() {
         let bump = &elsa::FrozenVec::new();
-        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let links = links("", bump);
-        let pthread = record("cargo:rustc-link-arg=-pthread\n", &[], alloc);
-        let build_id = record("cargo:rustc-link-arg=-Wl,--build-id=sha1\n", &[], alloc);
-        let rpath = record("cargo:rustc-link-arg=-Wl,-rpath,/x\n", &[], alloc);
-        two_crates(&pthread, &pthread, &links, &producer, alloc, None);
-        two_crates(&build_id, &pthread, &links, &producer, alloc, None);
-        two_crates(&rpath, &pthread, &links, &producer, alloc, Some(("app@0.1.0", "-Wl,-rpath,/x")));
-        two_crates(&pthread, &rpath, &links, &producer, alloc, None);
+        let pthread = record("cargo:rustc-link-arg=-pthread\n", &[]);
+        let build_id = record("cargo:rustc-link-arg=-Wl,--build-id=sha1\n", &[]);
+        let rpath = record("cargo:rustc-link-arg=-Wl,-rpath,/x\n", &[]);
+        two_crates(&pthread, &pthread, &links, &producer, None);
+        two_crates(&build_id, &pthread, &links, &producer, None);
+        two_crates(&rpath, &pthread, &links, &producer, Some(("app@0.1.0", "-Wl,-rpath,/x")));
+        two_crates(&pthread, &rpath, &links, &producer, None);
     }
 
     /// Asserts the key's refusal (`None`: a key) for a program crate whose script record is
@@ -898,7 +892,6 @@ mod tests {
         second: &'a [u8],
         links: &'a CrateLinks<'a>,
         producer: &'a ProducerId<Native>,
-        alloc: std::alloc::Global,
         expected: Option<(&str, &str)>,
     ) {
         let a = OutputsRef::open(first).unwrap_or_else(|e| panic!("{e:?}"));
@@ -907,8 +900,8 @@ mod tests {
             CrateNative { package: "app@0.1.0", outputs: Some((ContentId([2; 32]), a)), links },
             CrateNative { package: "dep@0.1.0", outputs: Some((ContentId([3; 32]), b)), links },
         ];
-        let installs = linked(&[("c", LIBSYSTEM)], alloc);
-        match native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs: &installs }, alloc) {
+        let installs = linked(&[("c", LIBSYSTEM)]);
+        match native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs: &installs }) {
             Ok(_) => assert_eq!(expected, None),
             Err(NativeError::LinkArg { package, arg }) => assert_eq!(expected, Some((package, arg))),
             Err(other) => panic!("unexpected refusal: {other:?}"),
@@ -922,21 +915,20 @@ mod tests {
     #[test]
     fn two_versions_of_same_crate_keep_distinct_archives() {
         let bump = &elsa::FrozenVec::new();
-        let alloc = std::alloc::Global;
         let producers = Producers::for_tests(b"natives");
         let producer = producers.get::<Native>();
         let links = links("", bump);
         let stdout = "cargo:rustc-link-lib=static=secp256k1\ncargo:rustc-link-search=native=/out\n";
         let dup_stdout = "cargo:rustc-link-lib=static=secp256k1\ncargo:rustc-link-lib=static:+whole-archive=secp256k1\ncargo:rustc-link-search=native=/out\n";
-        let v10 = record(stdout, &[("libsecp256k1.a", b"!<arch>\nv10")], alloc);
-        let v14 = record(dup_stdout, &[("libsecp256k1.a", b"!<arch>\nv14")], alloc);
+        let v10 = record(stdout, &[("libsecp256k1.a", b"!<arch>\nv10")]);
+        let v14 = record(dup_stdout, &[("libsecp256k1.a", b"!<arch>\nv14")]);
         let out10 = OutputsRef::open(&v10).unwrap_or_else(|e| panic!("{e:?}"));
         let out14 = OutputsRef::open(&v14).unwrap_or_else(|e| panic!("{e:?}"));
         let crates = [
             CrateNative { package: "secp256k1_sys", outputs: Some((ContentId([10; 32]), out10)), links: &links },
             CrateNative { package: "secp256k1_sys", outputs: Some((ContentId([14; 32]), out14)), links: &links },
         ];
-        let line = link_line(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &[] }, alloc)
+        let line = link_line(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &[] })
             .unwrap_or_else(|e| panic!("link_line refused: {e:?}"));
         assert_eq!(line.inputs.len(), 2, "both secp256k1_sys versions' archives must stay on the link line");
         assert_eq!(line.inputs[0].outputs, ContentId([10; 32]));

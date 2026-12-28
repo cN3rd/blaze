@@ -1011,7 +1011,7 @@ pub(crate) fn run_session<'s, 'f>(
             record.hand(made.record)?;
             record.out = ContentId::of(GRAPH_OUT_DOMAIN, record.payload_bytes()?);
             // One `MacroModule` part per proc-macro crate (macros.rs): the module lookups.
-            match crate::macros::parts(task.source, record.payload_bytes()?, std::alloc::Global) {
+            match crate::macros::parts(task.source, record.payload_bytes()?) {
                 Ok(parts) => record.parts.extend(parts.iter().map(|(name, source)| Part { name: *name, locate: Locate::Source(*source), place: 0 })),
                 Err(refused) => {
                     let words = format!("the dependency graph's own record does not decode at byte {}: {}", refused.at, refused.why);
@@ -1074,7 +1074,6 @@ mod tests {
         use super::{ObjectFormat, TargetAbi, TargetTriple, target_desc_for};
         use blaze_unit_graph::Platform;
 
-        let alloc = std::alloc::Global;
 
         let cases = [
             (

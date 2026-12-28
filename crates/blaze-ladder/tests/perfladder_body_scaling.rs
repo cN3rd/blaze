@@ -103,7 +103,6 @@ fn check_group_reuse(n: usize) {
     files.insert(input.root.into(), root);
     let modules = Modules(&files);
     let storage = ScopeStorage::default();
-    let alloc = std::alloc::Global;
     let names = must_ok(resolve_crates(&[input], Sysroot::default(), &modules, &modules, &storage), "resolve");
     let krate = names.krate(0);
     let bytes = must_ok(held_bodies_record::write(krate), "held bodies");
@@ -120,7 +119,7 @@ fn check_group_reuse(n: usize) {
     let items = must_ok(ItemsRecord::open(aligned(&items_bytes, &storage)), "open items");
     assert_eq!(items.impls(), 1);
     let row = must_some(must_ok(items.impl_at(0), "read impl"), "one impl");
-    let tables = must_ok(write_impl_tables(&names, 0, &[row], alloc), "file impl");
+    let tables = must_ok(write_impl_tables(&names, 0, &[row]), "file impl");
     let mut shelf = ImplShelf::new(ImplShelfOpts {});
     must_ok(shelf.put(input.key, &tables.records), "shared shelf");
     let table_id = impl_tables_out(&tables.records);
@@ -144,11 +143,11 @@ fn check_group_reuse(n: usize) {
         let key = body_scope_key_from_parts(input.key, body.key, body.module, text);
         assert_eq!(key, expected[&body.key], "the cached file must match the held row");
 
-        let view = TableSet::lent(&shelf, alloc);
-        let log = Log::new(&["demo"], alloc);
+        let view = TableSet::lent(&shelf);
+        let log = Log::new(&["demo"]);
         let reader_storage = ScopeStorage::default();
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
-        let records = Records::new(&keys, &load, &log, &reader_storage, alloc);
+        let records = Records::new(&keys, &load, &log, &reader_storage);
         records.share_solver_snapshot(&view, &snapshot);
         let id = must_some(records.solver_snapshot(Some(&view)), "solver snapshot");
         assert_eq!(snapshot.get(), Some(&Some(id)));

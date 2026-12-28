@@ -194,7 +194,7 @@ fn fixture_of(files: &[(String, String)], panic: blaze_build::Panic) -> Fixture 
     let a = alloc();
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files, edition, panic };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
@@ -216,9 +216,9 @@ fn fixture_of(files: &[(String, String)], panic: blaze_build::Panic) -> Fixture 
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -287,8 +287,8 @@ fn walk(f: &Fixture, ids: &TextIds, store: &mut dyn CodeStore) -> (Counts, Check
 /// must be empty after it.
 fn walk_keeping(f: &Fixture, ids: &dyn BodyIds, entry: ItemKey, store: &mut dyn CodeStore, b: &Builder) -> (Counts, Maker<'static, blaze_ladder::body_ids::Fixture>) {
     let names = reader(f);
-    let mut maker = Maker::new(names, Some(entry), b, alloc());
-    let (_, counts) = walk_records(entry, ids, store, b, &producer(), &mut maker, alloc()).unwrap_or_else(|e| {
+    let mut maker = Maker::new(names, Some(entry), b);
+    let (_, counts) = walk_records(entry, ids, store, b, &producer(), &mut maker).unwrap_or_else(|e| {
         // Printed too: the test's own output is what a failed run shows first, the records' log
         // with it (a gap the source filed is often the cause).
         println!("the record walk: {e}; the records filed {:?}", logged(names.records));
@@ -337,7 +337,7 @@ impl BodyIds for EveryItem {
 #[test]
 fn a_second_run_over_names_records_finds_every_record_and_checks_no_body() {
     let f = fixture(PROGRAM);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let ids = ids_of(&f, true);
     let (first, first_checks) = walk(&f, &ids, &mut store);
     assert_eq!((first.reached, first.found, first.made), (REACHED, 0, REACHED), "first run {first}");
@@ -366,14 +366,14 @@ fn an_edited_body_is_made_alone_over_names_records() {
     let edited = PROGRAM.replace("fn alpha() -> i32 {\n    1\n}", "fn alpha() -> i32 {\n    5\n}");
     assert_ne!(edited, PROGRAM, "the edit applies");
     let before = fixture(PROGRAM);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     walk(&before, &ids_of(&before, true), &mut store);
     let after_fixture = fixture(&edited);
     let ids = ids_of(&after_fixture, true);
     let (after, checks) = walk(&after_fixture, &ids, &mut store);
     assert_eq!((after.reached, after.found, after.made), (REACHED, REACHED - 1, 1), "after the edit {after}");
     assert_eq!((checks.check_one, checks.constructed, checks.by_construction), (1, 1, 0), "the edit's checks {checks:?}");
-    let (control, _) = walk(&after_fixture, &ids, &mut MemoryStore::new_in(alloc()));
+    let (control, _) = walk(&after_fixture, &ids, &mut MemoryStore::new_in());
     assert_eq!((control.found, control.made), (0, REACHED), "control {control}");
     println!("d106 maker over names records edit: {after}, check_one {}, by construction {}; control {control}", checks.check_one, checks.by_construction);
 }
@@ -433,7 +433,7 @@ fn tracked_call(f: &Fixture, want: (u32, u32)) -> Tracked {
     let names = reader(f);
     let here = fn_named(f, "here");
     let main = fn_named(f, "main");
-    let mut program = RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main), alloc()).unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
+    let mut program = RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main)).unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
     program.check_one(main).unwrap_or_else(|e| panic!("`main`'s check: {e}")).must("`main` is a fn of the program");
     let i = program.fn_index(main).must("`main` has a row once checked");
     let exprs = u32::try_from(program.function(i).must("indexed function row").body.must("`main`'s body is live until `done`").0.exprs.len()).must("expression count");
@@ -528,7 +528,7 @@ fn async_rung() -> Vec<(String, String)> {
 fn an_async_program_is_walked_over_names_records() {
     let f = fixture_of(&async_rung(), blaze_build::Panic::Abort);
     let entry = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (counts, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &builder_with(blaze_build::Panic::Abort));
     assert!(counts.reached > 0 && counts.made == counts.reached && counts.found == 0, "every instance reached is made: {counts}");
     let program = maker.program().must("a first run constructs the program");
@@ -670,7 +670,7 @@ fn walk_async(items: &str, async_owners: &[&str]) -> (Counts, Counts) {
     let f = fixture_of(&async_program(items), blaze_build::Panic::Abort);
     let entry = fn_named(&f, "main");
     let b = builder_with(blaze_build::Panic::Abort);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let program = maker.program().must("a first run constructs the program");
@@ -751,7 +751,7 @@ fn trait_object_tables_are_made_over_names_records() {
     let f = fixture_of(&dyn_rung(), blaze_build::Panic::Abort);
     let names = reader(&f);
     let main = fn_named(&f, "main");
-    let mut program = RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main), alloc()).unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
+    let mut program = RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main)).unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
     let traits = ["Tr", "Sub", "Base"].map(|t| (t, item_named(&f, ItemKind::Trait, t)));
     for (t, k) in traits {
         assert!(program.object_trait(k).is_none(), "control: `{t}`'s table before any body named it");
@@ -778,7 +778,7 @@ fn trait_object_tables_are_made_over_names_records() {
 fn a_dyn_walks_vtable_words_are_tabled() {
     let f = fixture_of(&dyn_rung(), blaze_build::Panic::Abort);
     let entry = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let b = builder_with(blaze_build::Panic::Abort);
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
@@ -927,21 +927,21 @@ fn the_personality_routine_is_a_root_over_names_records() {
     let with = fixture(&std::format!("{PROGRAM}{PERSONALITY_ROUTINE}"));
     let names = reader(&with);
     let routine = fn_named(&with, "rust_eh_personality");
-    let got = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the run's roots: {e}"));
+    let got = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame, ).unwrap_or_else(|e| panic!("the run's roots: {e}"));
     let last = got.root(got.len() - 1);
     assert_eq!(last.tabled, routine, "the last root row is not the routine");
     assert_eq!(got.head().personality, Some(last.symbol), "the head does not name the routine's row");
     assert_ne!(Some(got.head().line.symbol), got.head().personality, "the routine was named as the entry");
-    let abort = run_roots(names.records, names.lang_crates, PanicStrategy::Abort, &[], names.frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the run's roots, abort: {e}"));
+    let abort = run_roots(names.records, names.lang_crates, PanicStrategy::Abort, &[], names.frame, ).unwrap_or_else(|e| panic!("the run's roots, abort: {e}"));
     assert_eq!(abort.head().personality, None, "a program built to abort named a routine");
     assert_eq!(abort.len() + 1, got.len(), "built to abort, the routine is still a root");
 
     let without = fixture(PROGRAM);
     let names = reader(&without);
-    let unwinds = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame, alloc(), alloc()).unwrap_or_else(|e| panic!("a program with no routine, built to unwind, was refused at its start: {e}"));
+    let unwinds = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame, ).unwrap_or_else(|e| panic!("a program with no routine, built to unwind, was refused at its start: {e}"));
     assert_eq!(unwinds.head().personality, None, "a program with no routine named one");
     assert_eq!(unwinds.len() + 1, got.len(), "a program with no routine has a root row for one");
-    let abort = run_roots(names.records, names.lang_crates, PanicStrategy::Abort, &[], names.frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the run's roots, abort, no routine: {e}"));
+    let abort = run_roots(names.records, names.lang_crates, PanicStrategy::Abort, &[], names.frame, ).unwrap_or_else(|e| panic!("the run's roots, abort, no routine: {e}"));
     assert_eq!(abort.head().personality, None);
     println!("d106 personality over names records: named {:x}; none declared: no routine named", routine.0);
 }
@@ -988,17 +988,17 @@ fn an_export_only_c_calls_is_a_root_and_an_unexported_fn_is_not() {
     let (exported, unexported) = (fn_named(&with, "blaze_on_error"), fn_named(&with, "unexported"));
     let tabled = |roots: &blaze_ladder::run::special::Roots, item: ItemKey| (0..roots.len()).find(|&i| roots.root(i).tabled == item);
 
-    let got = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[export], names.frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the run's roots: {e}"));
+    let got = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[export], names.frame, ).unwrap_or_else(|e| panic!("the run's roots: {e}"));
     let at = tabled(&got, exported).unwrap_or_else(|| panic!("the export C calls is no root row"));
-    let word = blaze_ladder::symbols::fn_symbol(exported, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY, alloc()).must("the word's symbol");
+    let word = blaze_ladder::symbols::fn_symbol(exported, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY).must("the word's symbol");
     assert_eq!(got.root(at).symbol, word, "the export's row is not at the word's symbol");
     assert_eq!(got.head().personality, Some(got.root(got.len() - 1).symbol), "the personality's row is no longer last");
     assert_eq!(tabled(&got, unexported), None, "an unexported fn no word names is a root");
     // An export handed twice (two crates' tables naming one fn) is one row.
-    let twice = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[export, export], names.frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the run's roots, twice: {e}"));
+    let twice = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[export, export], names.frame, ).unwrap_or_else(|e| panic!("the run's roots, twice: {e}"));
     assert_eq!(twice.len(), got.len(), "one export handed twice is two rows");
 
-    let none = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the run's roots, no export: {e}"));
+    let none = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame, ).unwrap_or_else(|e| panic!("the run's roots, no export: {e}"));
     assert_eq!(tabled(&none, exported), None, "handed no export, the exported fn is a root anyway: the test does not see the cause");
     assert_eq!(none.len() + 1, got.len(), "the export is not exactly one row more");
     println!("d106 export roots: {} rows with the export, {} without", got.len(), none.len());
@@ -1029,7 +1029,7 @@ fn an_adt_no_body_named_is_a_need_the_lazy_program_fills() {
     let f = fixture(&std::format!("{PROGRAM}{LONE}"));
     let names = reader(&f);
     let main = fn_named(&f, "main");
-    let mut program = RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main), alloc()).unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
+    let mut program = RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main)).unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
     program.check_one(main).unwrap_or_else(|e| panic!("`main`'s check: {e}")).must("a fn of the program");
     let i = program.fn_index(main).must("`main` has a row");
     let made = |program: &mut RecordsProgram<'static>| program.make_asked(i).unwrap_or_else(|e| panic!("`make_asked`: {e}"));
@@ -1114,7 +1114,7 @@ fn a_struct_met_through_a_projection_while_listing_coroutines_is_made_over_names
     let f = fixture_of(&async_program(HELD_THROUGH_PROJECTION), blaze_build::Panic::Abort);
     let entry = fn_named(&f, "main");
     let b = builder_with(blaze_build::Panic::Abort);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let program = maker.program().must("a first run constructs the program");
@@ -1139,13 +1139,13 @@ fn a_local_fn_passed_as_a_value_is_made_over_names_records() {
     let f = fixture(LOCAL_FN_VALUE);
     let entry = {
         let records = reader(&f).records;
-        match start_of(records, alloc()).unwrap_or_else(|e| panic!("the start rule over records: {e}")) {
+        match start_of(records).unwrap_or_else(|e| panic!("the start rule over records: {e}")) {
             StartOf::Exported(Entry2::CMain(lib)) => checker_of(lib),
             other => panic!("the start is `main` exported from `outer`'s body, not {other:?}"),
         }
     };
     let b = builder();
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert_eq!((first.reached, first.found, first.made), (4, 0, 4), "`main`, `apply`, the local `hosted` and `from_file` are made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
@@ -1206,7 +1206,7 @@ fn a_macro_written_entry_and_every_kind_of_fn_are_found_over_names_records() {
     let f = fixture(MACRO_ENTRY);
     let entry = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     println!("d106 macro entry: first {first}");
     assert_eq!((first.reached, first.found, first.made), (5, 0, 5), "every instance of the macro-written entry is made: {first}");
@@ -1320,7 +1320,7 @@ fn a_local_fn_of_a_written_block_is_found_cold_over_names_records() {
         let f = fixture(&text);
         let entry = fn_named(&f, "main");
         let b = builder();
-        let mut store = MemoryStore::new_in(alloc());
+        let mut store = MemoryStore::new_in();
         let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
         assert_eq!((first.reached, first.found, first.made), (3, 0, 3), "{shape}: `main`, `Field::mul` and the local `m` are made: {first}");
         let mul = {
@@ -1356,7 +1356,7 @@ fn an_entry_exported_from_a_macro_written_body_is_found_over_names_records() {
     let f = fixture(NESTED_ENTRY);
     let entry = {
         let records = reader(&f).records;
-        let start = start_of(records, alloc()).unwrap_or_else(|e| panic!("the start rule over records: {e}"));
+        let start = start_of(records).unwrap_or_else(|e| panic!("the start rule over records: {e}"));
         assert!(logged(records).is_empty(), "the start rule's reads: {:?}", logged(records));
         match start {
             StartOf::Exported(Entry2::CMain(lib)) => {
@@ -1367,7 +1367,7 @@ fn an_entry_exported_from_a_macro_written_body_is_found_over_names_records() {
         }
     };
     let b = builder();
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert_eq!((first.reached, first.found, first.made), (3, 0, 3), "the nested entry, its local fn and the file's fn are made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
@@ -1421,10 +1421,10 @@ fn a_static_is_a_record_of_its_own_named_by_the_code() {
 
     let f = fixture(STATICS);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let names = reader(&f);
-    let mut maker = Maker::new(names, Some(main), &builder(), alloc());
-    let (walk, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()).unwrap_or_else(|e| {
+    let mut maker = Maker::new(names, Some(main), &builder());
+    let (walk, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
         println!("the record walk: {e}");
         panic!("the record walk: {e}")
     });
@@ -1450,7 +1450,7 @@ fn a_static_is_a_record_of_its_own_named_by_the_code() {
     assert_eq!((g_view.datum.place(), g_view.datum.bytes(), g_view.datum.words()), (Place::ReadOnly, &b"hello\n"[..], 0));
     assert_eq!(walk.symbol(statics[1]), static_symbol(greeting), "a static's row is by its symbol");
 
-    let (_, second) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder(), alloc()), alloc()).must("the second walk");
+    let (_, second) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder())).must("the second walk");
     assert_eq!((second.found, second.made), (3, 0), "second run {second}");
 
     // The edit: GREETING's text moves its key alone (the stand-in keys GREETING by its text).
@@ -1471,7 +1471,7 @@ fn a_static_is_a_record_of_its_own_named_by_the_code() {
         }
     }
     let edited = fixture(&STATICS.replace("[104, 101, 108, 108, 111, 10]", "[104, 105, 33, 33, 33, 10]"));
-    let (walk, third) = walk_records(main, &Edited(greeting), &mut store, &builder(), &producer(), &mut Maker::new(reader(&edited), Some(main), &builder(), alloc()), alloc()).must("the edited walk");
+    let (walk, third) = walk_records(main, &Edited(greeting), &mut store, &builder(), &producer(), &mut Maker::new(reader(&edited), Some(main), &builder())).must("the edited walk");
     assert_eq!((third.found, third.made), (2, 1), "edit {third}");
     let row = (0..walk.len()).find(|&r| walk.tabled(r) == greeting).must("GREETING's row");
     let g = StaticEntryView::read(store.get(walk.key(row).must("keyed")).must("reads").must("put")).must("reads");
@@ -1566,7 +1566,7 @@ fn format_args_constructors_are_found_over_names_records() {
     let f = fixture(FMT);
     let main = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, maker) = walk_keeping(&f, &EveryItem, main, &mut store, &b);
     assert_eq!((first.reached, first.found, first.made), (4, 0, 4), "`main` and `new_display`, `new_debug`, `new_lower_hex` at `u32` are made: {first}");
     let program = maker.program().must("a first run constructs the program");
@@ -1578,7 +1578,7 @@ fn format_args_constructors_are_found_over_names_records() {
     assert_eq!((again.reached, again.found, again.make_calls()), (4, 4, 0), "a second walk makes none: {again}");
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: FMT }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
+    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"));
     assert_eq!(status, 42, "each placeholder's entry made by its own constructor, from the argument's own bytes");
     println!("d106 fmt over names records: first {first}; again {again}; run status {status}");
@@ -1665,10 +1665,10 @@ fn a_vtable_is_a_datum_its_namer_carries() {
 
     let f = fixture(DYN);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let names = reader(&f);
-    let mut maker = Maker::new(names, Some(main), &builder(), alloc());
-    let (walk, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()).unwrap_or_else(|e| {
+    let mut maker = Maker::new(names, Some(main), &builder());
+    let (walk, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
         println!("the record walk: {e}");
         panic!("the record walk: {e}")
     });
@@ -1721,7 +1721,7 @@ fn a_vtable_is_a_datum_its_namer_carries() {
         }));
         gets
     };
-    let (walk2, third) = walk_records(main, &Edited(gets),&mut store, &builder(), &producer(), &mut Maker::new(reader(&edited), Some(main), &builder(), alloc()), alloc()).must("the edited walk");
+    let (walk2, third) = walk_records(main, &Edited(gets),&mut store, &builder(), &producer(), &mut Maker::new(reader(&edited), Some(main), &builder())).must("the edited walk");
     assert_eq!((third.reached, third.made), (first.reached, 1), "the edit made get alone: {third}");
     let again = store.get(walk2.key(0).must("keyed")).must("the store reads").must("put");
     assert_eq!(again, &main_bytes[..], "main's entry, its vtable's datum with it, is the same");
@@ -1826,10 +1826,10 @@ pub extern \"C-unwind\" fn main() -> i32 {
         }));
         found.must("META item key")
     };
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let names = reader(&f);
-    let mut maker = Maker::new(names, Some(main), &builder(), alloc());
-    let (walk, summary) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()).unwrap_or_else(|e| {
+    let mut maker = Maker::new(names, Some(main), &builder());
+    let (walk, summary) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
         panic!("the record walk for STATIC_DYN: {e}");
     });
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
@@ -1976,7 +1976,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
         }
         fn make_static(&mut self, grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
             // Fresh pooled worker: `entry = None` -> `program.fn_count() == 0` and no ADTs loaded yet.
-            let mut fresh = Maker::new(self.names, None, &self.b, alloc());
+            let mut fresh = Maker::new(self.names, None, &self.b);
             fresh.make_static(grant, item, entry)
         }
         fn make_thread_local(&mut self, grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
@@ -1999,10 +1999,10 @@ pub extern \"C-unwind\" fn main() -> i32 {
         }));
         found.must("META item key")
     };
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let names = reader(&f);
-    let mut maker = FreshStaticMaker { names, fns: Maker::new(names, Some(main), &builder(), alloc()), b: builder() };
-    let (walk, _) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()).unwrap_or_else(|e| {
+    let mut maker = FreshStaticMaker { names, fns: Maker::new(names, Some(main), &builder()), b: builder() };
+    let (walk, _) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
         panic!("walk_records with fresh static Maker failed: {e}");
     });
     let meta_row = (0..walk.len()).find(|&r| walk.tabled(r) == meta_key).must("META reached");
@@ -2151,10 +2151,10 @@ fn local_types_of_a_body_are_found_over_names_records() {
     for (name, text) in variants.iter() {
         let f = fixture(text);
         let main = fn_named(&f, "main");
-        let mut store = MemoryStore::new_in(alloc());
+        let mut store = MemoryStore::new_in();
         let names = reader(&f);
-        let mut maker = Maker::new(names, Some(main), &builder(), alloc());
-        let got = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc());
+        let mut maker = Maker::new(names, Some(main), &builder());
+        let got = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker);
         let shown = format!("{:?}", got.map(|(_, c)| c.to_string()).map_err(|e| e.to_string()));
         seen.push(format!("PROBE {name}: {}", shown.char_indices().nth(300).map_or(shown.clone(), |(i, _)| shown[..i].to_string())));
     }
@@ -2232,9 +2232,9 @@ trait Fn<Args: Tuple>: FnMut<Args> {
 fn walk_and_run(text: &str) -> (String, u8) {
     let f = fixture(text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f), Some(main), &builder(), alloc());
-    let counts = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()) {
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f), Some(main), &builder());
+    let counts = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
         Ok((_, counts)) => counts.to_string(),
         Err(e) => panic!("the walk refused: {e}"),
     };
@@ -2246,7 +2246,7 @@ fn walk_and_run(text: &str) -> (String, u8) {
 fn run_whole(text: &str) -> u8 {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
+    blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"))
 }
 
@@ -2395,9 +2395,9 @@ pub extern \"C-unwind\" fn main() -> i32 {{
     let line = text[..text.find("m::B").must("the path")].lines().count();
     let f = fixture(&text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f), Some(main), &builder(), alloc());
-    let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()) {
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f), Some(main), &builder());
+    let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
         Ok((_, counts)) => panic!("`m::B` names nothing, and the walk made {counts}"),
         Err(e) => e.to_string(),
     };
@@ -2428,9 +2428,9 @@ fn a_block_use_not_resolved_is_refused_at_its_file_and_line() {
     let line = text[..text.find("#[allow(unused_imports)]").must("the use")].lines().count();
     let f = fixture(&text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f), Some(main), &builder(), alloc());
-    let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()) {
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f), Some(main), &builder());
+    let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
         Ok((_, counts)) => panic!("a block's `use` of no item is refused, and the walk made {counts}"),
         Err(e) => e.to_string(),
     };
@@ -2453,15 +2453,15 @@ fn a_block_use_whose_cfg_is_false_is_not_read() {
     let text = block_use("#[cfg(any())] use nowhere::Missing;");
     let f = fixture(&text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f), Some(main), &builder(), alloc());
-    let counts = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()) {
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f), Some(main), &builder());
+    let counts = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
         Ok((_, counts)) => counts,
         Err(e) => panic!("the cfg'd-out use is removed, and the walk refused: {e}"),
     };
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: &text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
+    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"));
     assert_eq!(status, 3);
     println!("d106 cfg'd-out block use: {counts}; run status {status}");
@@ -2476,7 +2476,7 @@ fn a_block_use_whose_cfg_is_false_is_not_read() {
 fn a_local_generic_union_is_made_over_names_records() {
     let f = fixture(CATCH);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let b = builder();
     let (first, _) = walk_keeping(&f, &EveryItem, main, &mut store, &b);
     assert_eq!(first.made, first.reached, "every instance is made: {first}");
@@ -2484,7 +2484,7 @@ fn a_local_generic_union_is_made_over_names_records() {
     assert_eq!((again.found, again.make_calls()), (again.reached, 0), "a second walk makes none: {again}");
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: CATCH }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
+    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"));
     assert_eq!(status, 5);
     println!("d106 local union: first {first}; again {again}; run status {status}");
@@ -2521,7 +2521,7 @@ fn foreign_abi_of(f: &Fixture, kind: ItemKind, name: &str) -> Option<Option<&'st
 fn walk_clean_and_run(text: &str) -> (String, u8, Fixture) {
     let f = fixture(text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (counts, _) = walk_keeping(&f, &EveryItem, main, &mut store, &builder());
     (counts.to_string(), run_whole(text), f)
 }
@@ -2687,7 +2687,7 @@ fn the_coroutine_table_walks_each_checked_body_once() {
     for (case, files) in cases.iter() {
         let f = fixture_of(files, blaze_build::Panic::Abort);
         let entry = fn_named(&f, "main");
-        let mut store = MemoryStore::new_in(alloc());
+        let mut store = MemoryStore::new_in();
         let (_, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &abort);
         let checks = maker.checks();
         assert!(checks.coroutine_walks > 0, "{case}: control: an async program tables its blocks: {checks:?}");
@@ -2730,7 +2730,7 @@ fn exported_entry(f: &Fixture) -> ItemKey {
     use blaze_ladder::front2::program::{StartOf, start_of};
     use blaze_ladder::front2::start::Entry2;
     let records = reader(f).records;
-    match start_of(records, alloc()).unwrap_or_else(|e| panic!("the start rule over records: {e}")) {
+    match start_of(records).unwrap_or_else(|e| panic!("the start rule over records: {e}")) {
         StartOf::Exported(Entry2::CMain(lib)) => checker_of(lib),
         other => panic!("the start is `main` exported from a body, not {other:?}"),
     }
@@ -2774,12 +2774,12 @@ fn a_run_from_typed_records_makes_body_local_items() {
 fn twin_walk(case: &str, f: &Fixture, entry: ItemKey, b: &Builder) -> (Counts, usize, u32) {
     use blaze_ladder::run::make_one::{FromRecord, Twin};
     let names = reader(f);
-    let checking = Maker::new(names, Some(entry), b, alloc());
-    let typing = FromRecord::rechecked(names, Some(entry), alloc()).unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
-    let reading = Maker::typed(names, Some(entry), typing, b, alloc());
-    let mut twin = Twin::new(checking, reading, alloc());
-    let mut store = MemoryStore::new_in(alloc());
-    let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin, alloc()).unwrap_or_else(|e| {
+    let checking = Maker::new(names, Some(entry), b);
+    let typing = FromRecord::rechecked(names, Some(entry)).unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
+    let reading = Maker::typed(names, Some(entry), typing, b);
+    let mut twin = Twin::new(checking, reading);
+    let mut store = MemoryStore::new_in();
+    let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin).unwrap_or_else(|e| {
         println!("{case}: the twin walk: {e}; the records filed {:?}", logged(names.records));
         panic!("{case}: the twin walk: {e}")
     });
@@ -2820,12 +2820,12 @@ type KindWalk = (Counts, usize, u32, blaze_ladder::run::make_one::TypingCounts);
 fn kind_walk(case: &str, f: &Fixture, entry: ItemKey, b: &Builder, run: fn(ItemKey) -> Option<blaze_ladder::front2::program::lazy::typed::RunChecked>, absent: Option<ItemKey>) -> Result<KindWalk, String> {
     use blaze_ladder::run::make_one::{ByKind, FromRecord, Twin};
     let names = reader(f);
-    let checking = Maker::new(names, Some(entry), b, alloc());
-    let FromRecord(kept) = FromRecord::rechecked(names, Some(entry), alloc()).unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
-    let reading = Maker::typed(names, Some(entry), ByKind::new(Kinds { kept, run, absent }), b, alloc());
-    let mut twin = Twin::new(checking, reading, alloc());
-    let mut store = MemoryStore::new_in(alloc());
-    let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin, alloc()).map_err(|e| format!("{e}"))?;
+    let checking = Maker::new(names, Some(entry), b);
+    let FromRecord(kept) = FromRecord::rechecked(names, Some(entry)).unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
+    let reading = Maker::typed(names, Some(entry), ByKind::new(Kinds { kept, run, absent }), b);
+    let mut twin = Twin::new(checking, reading);
+    let mut store = MemoryStore::new_in();
+    let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin).map_err(|e| format!("{e}"))?;
     assert!(logged(names.records).is_empty(), "{case}: the records filed {:?}", logged(names.records));
     let read_checked = twin.reading.program().map_or(0, |p| p.counts().checked);
     Ok((counts, twin.compared, read_checked, twin.reading.typing().counts()))
@@ -2986,7 +2986,7 @@ fn an_instance_at_another_fns_closure_checks_the_closures_owner() {
     let b = builder_with(blaze_build::Panic::Abort);
     let before = fixture_of(&async_program(APPLY_CLOSURE), blaze_build::Panic::Abort);
     let ids = ids_of(&before, true);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, _) = walk_keeping(&before, &ids, ids.entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "(a) every instance reached is made: {first}");
     let edited = APPLY_CLOSURE.replace("    f() + 1\n", "    1 + f()\n");
@@ -2997,7 +2997,7 @@ fn an_instance_at_another_fns_closure_checks_the_closures_owner() {
     assert!(again.found > 0 && again.made > 0, "(b) `main` found, `apply`'s instance made: {again}");
     let checks = maker.checks();
     assert_eq!(checks.check_one, 2, "(b) `apply` and the closure's owner `main` checked: {checks:?}");
-    let (control, _) = walk_keeping(&after, &ids, ids.entry, &mut MemoryStore::new_in(alloc()), &b);
+    let (control, _) = walk_keeping(&after, &ids, ids.entry, &mut MemoryStore::new_in(), &b);
     assert_eq!((control.found, control.made), (0, control.reached), "(c) control {control}");
     println!("d106 closure owner held by arguments: first {first}; edited {again}, check_one {}; control {control}", checks.check_one);
 }
@@ -3017,10 +3017,10 @@ fn foreign_static_run(text: &str) -> (usize, usize, u8) {
     use blaze_ladder::code_records::EntryView;
     let f = fixture(text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let names = reader(&f);
-    let mut maker = Maker::new(names, Some(main), &builder(), alloc());
-    let (walk, counts) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()).unwrap_or_else(|e| {
+    let mut maker = Maker::new(names, Some(main), &builder());
+    let (walk, counts) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
         println!("the record walk: {e}; the records filed {:?}", logged(names.records));
         panic!("the record walk: {e}")
     });
@@ -3182,7 +3182,7 @@ fn an_opaque_at_a_projected_argument_is_named_and_verified_over_names_records() 
     let f = fixture(&text);
     let entry = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
@@ -3420,7 +3420,7 @@ fn a_closure_behind_nested_opaques_checks_its_owner_on_demand_over_names_records
     let f = fixture(&text);
     let entry = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
@@ -3523,7 +3523,7 @@ fn or_pattern_if_let_guard_drop_temp_and_two_segment_qpath_work_over_names_recor
     let f = fixture(&text);
     let entry = fn_named(&f, "main");
     let b = builder();
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);

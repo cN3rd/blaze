@@ -36,7 +36,7 @@ fn frozen_a(text: &str, evaluate: bool) -> Result<(ContentId, u128), String> {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let key_of = |ns: Namespace, n: &str| {
         let found = names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key

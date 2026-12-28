@@ -55,7 +55,7 @@ fn pick(name: &'static str) -> i32 {
 fn run_whole(text: &str) -> u8 {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_ladder::run::OverflowChecks::Off };
-    blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
+    blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"))
 }
 

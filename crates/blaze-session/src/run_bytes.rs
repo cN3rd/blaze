@@ -159,9 +159,9 @@ impl<'e> DecodedEntry<'e> {
 /// These are the exact names that Walk::step_placed will reconstruct.
 /// The optimized record's own declarations cannot certify a cold edge.
 fn baseline_functions<'a>(
-    front: &impl Front, symbol: [u8; 32], entry: DecodedEntry<'_>, alloc: std::alloc::Global,
+    front: &impl Front, symbol: [u8; 32], entry: DecodedEntry<'_>
 ) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
-    let mut declarations = blaze_ladder::body_ids::DeclaredList::new_in(alloc);
+    let mut declarations = blaze_ladder::body_ids::DeclaredList::new_in();
     entry.declared(front, &mut declarations).map_err(|why| ParentError::Entry { symbol, why })?;
     let mut functions = ByHashSet::with_capacity_and_hasher(declarations.len(), foldhash::fast::FixedState::default());
     for i in 0..declarations.len() {
@@ -173,20 +173,20 @@ fn baseline_functions<'a>(
 /// A staged image keeps just the entry slice and its proof per row. Only a
 /// promoted target with a cold edge needs the full declarations again.
 pub(crate) fn staged_functions<'a>(
-    front: &impl Front, symbol: [u8; 32], bytes: &[u8], proof: Option<VerifiedRecordBytes<'_>>, alloc: std::alloc::Global,
+    front: &impl Front, symbol: [u8; 32], bytes: &[u8], proof: Option<VerifiedRecordBytes<'_>>
 ) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
     let view = proof.map(|checked| EntryView::read_pinned(bytes, Some(checked)))
         .transpose().map_err(|why| ParentError::Entry { symbol, why })?;
-    baseline_functions(front, symbol, DecodedEntry { bytes, view }, alloc)
+    baseline_functions(front, symbol, DecodedEntry { bytes, view })
 }
 
 /// Recover a cold edge only from the entry matching the certified row.
 pub(crate) fn admitted_functions<'a>(
-    row: Row, (front, store): (&impl Front, &dyn CodeStore), alloc: std::alloc::Global,
+    row: Row, (front, store): (&impl Front, &dyn CodeStore)
 ) -> Result<Option<ByHashSet<[u8; 32], foldhash::fast::FixedState>>, ParentError> {
     let mut declared = None;
     if admit_code(row, front, store, |_, _, entry| {
-        declared = Some(baseline_functions(front, row.symbol.0, entry, alloc)?);
+        declared = Some(baseline_functions(front, row.symbol.0, entry)?);
         Ok(())
     })?.is_some() {
         return Ok(None);
@@ -398,10 +398,10 @@ impl<'r, 'a> Chosen<'r> {
     /// `delivery`'s folder: `files` (the records folder, opened by the caller either way, as
     /// the launcher's `BLAZE_LAUNCH_STORE` holds the program's native library), or the inline
     /// folder in `alloc`.
-    pub(crate) fn of(delivery: Delivery, files: RecordsDir<'r>, alloc: std::alloc::Global) -> Chosen<'r> {
+    pub(crate) fn of(delivery: Delivery, files: RecordsDir<'r>) -> Chosen<'r> {
         match delivery {
             Delivery::Files => Chosen::Files(files),
-            Delivery::Inline => Chosen::Inline(RunBytes::new(alloc)),
+            Delivery::Inline => Chosen::Inline(RunBytes::new()),
         }
     }
 
@@ -521,7 +521,7 @@ pub(crate) struct RunBytes {
 }
 
 impl<'a> RunBytes {
-    pub(crate) fn new(alloc: std::alloc::Global) -> RunBytes {
+    pub(crate) fn new() -> RunBytes {
         RunBytes {
             sent: Set::with_hasher(BuildKeyHasher::default()),
             queued: { Vec::new() },
@@ -538,13 +538,12 @@ impl<'a> RunBytes {
 
     /// Bytes precede the patch request on the wire and survive a slot refusal.
     pub(crate) fn note_patch_record(&mut self, record: RecordId) {
-        { let _alloc = std::alloc::Global;
+        {
             self.sent.insert(record.0);
         }
     }
 
     fn keep_code(&mut self, record: RecordId, key: CodeKey) {
-        let _alloc = std::alloc::Global;
         self.codes.insert(record.0, key);
     }
 
@@ -561,7 +560,6 @@ impl<'a> RunBytes {
         if (bytes.len() as u64) > BYTES_RECORD_MOST {
             return Err(refused(SentWhy::TooLong { len: bytes.len() }));
         }
-        let _alloc = std::alloc::Global;
         self.bytes.try_reserve(bytes.len()).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
         self.queued.try_reserve(1).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
         self.bytes.extend_from_slice(bytes);
@@ -605,7 +603,6 @@ impl Folder for RunBytes {
     }
 
     fn seed_key_record(&mut self, key: CodeKey, record: RecordId) {
-        let _alloc = std::alloc::Global;
         self.by_key.insert(key.0.0, record);
     }
 

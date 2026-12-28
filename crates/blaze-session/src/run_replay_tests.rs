@@ -143,16 +143,16 @@ fn row(n: u8) -> Line {
 }
 
 /// The fake first run: its messages and the list it writes.
-fn first_run(alloc: std::alloc::Global) -> (std::vec::Vec<u8>, std::vec::Vec<Line>) {
+fn first_run() -> (std::vec::Vec<u8>, std::vec::Vec<Line>) {
     let mut resolver = Statics::new();
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut out = std::vec::Vec::new();
     needs.serve(&mut resolver, &inbox(), &mut out).expect("the first run served");
     (out, needs.first().lines().collect())
 }
 
 /// `lines` as a list under [`TODAY`] (the planted writer, start_list.rs `encode_lines`).
-fn encoded(lines: &[Line], alloc: std::alloc::Global) -> std::vec::Vec<u8> {
+fn encoded(lines: &[Line]) -> std::vec::Vec<u8> {
     let mut bytes = { std::vec::Vec::new() };
     ({ start_list::encode_lines(&TODAY, HEAD, lines, &mut bytes) }).expect("the list fits");
     bytes.as_slice().to_vec()
@@ -167,14 +167,13 @@ fn encoded(lines: &[Line], alloc: std::alloc::Global) -> std::vec::Vec<u8> {
 /// Prints "run replay: the list holds 4 first answers, each datum once before its first namer; equal bytes".
 #[test]
 fn the_list_holds_every_first_answer_with_each_datum_once_before_its_namer() {
-    let alloc = std::alloc::Global;
-    let (_, lines) = first_run(alloc);
+    let (_, lines) = first_run();
     let statics = Statics::new();
     let want = [row(1), Line::Datum(statics.one[0]), Line::Named(S1), row(2), Line::Datum(statics.both[1]), Line::Named(S1), Line::Named(S2), row(3), row(4)];
     assert_eq!(lines, want, "the list is not every first answer in order, each datum once before its first namer");
-    let bytes = encoded(&lines, alloc);
-    assert_eq!(encoded(&lines, alloc), bytes, "a second encode is other bytes");
-    let view = start_list::read(&bytes, alloc).expect("the list reads");
+    let bytes = encoded(&lines);
+    assert_eq!(encoded(&lines), bytes, "a second encode is other bytes");
+    let view = start_list::read(&bytes).expect("the list reads");
     assert_eq!(view.lines().collect::<std::vec::Vec<_>>(), want, "the rows read are not the rows written");
     std::println!("run replay: the list holds 4 first answers, each datum once before its first namer; equal bytes");
 }
@@ -188,12 +187,11 @@ fn the_list_holds_every_first_answer_with_each_datum_once_before_its_namer() {
 /// Prints "run replay: 5 needs answered from the list, 0 resolved; Data before each namer's Publish".
 #[test]
 fn a_replay_answers_every_first_call_from_the_list_and_resolves_nothing() {
-    let alloc = std::alloc::Global;
-    let (first, lines) = first_run(alloc);
-    let bytes = encoded(&lines, alloc);
-    let start_list::Held::Today(today) = start_list::read(&bytes, alloc).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
+    let (first, lines) = first_run();
+    let bytes = encoded(&lines);
+    let start_list::Held::Today(today) = start_list::read(&bytes).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
     let placed: std::vec::Vec<TodayGroup<'_>> = today.groups().collect();
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut out = std::vec::Vec::new();
     needs.place_ahead(&placed, &mut out).expect("placed");
     let ahead = out.len();
@@ -223,14 +221,13 @@ fn a_replay_answers_every_first_call_from_the_list_and_resolves_nothing() {
 /// Prints "run replay control: without the static groups 2 symbols resolved again".
 #[test]
 fn without_the_static_groups_the_replay_resolves_again() {
-    let alloc = std::alloc::Global;
-    let (_, lines) = first_run(alloc);
+    let (_, lines) = first_run();
     let cut = [row(1), row(4)];
     assert!(lines.contains(&row(2)) && lines.contains(&row(3)), "the first run's list lost the static groups: {lines:?}");
-    let bytes = encoded(&cut, alloc);
-    let start_list::Held::Today(today) = start_list::read(&bytes, alloc).expect("the cut list reads").under(&TODAY) else { panic!("today's list read as another's") };
+    let bytes = encoded(&cut);
+    let start_list::Held::Today(today) = start_list::read(&bytes).expect("the cut list reads").under(&TODAY) else { panic!("today's list read as another's") };
     let placed: std::vec::Vec<TodayGroup<'_>> = today.groups().collect();
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut asked = Statics::new();
     let mut out = std::vec::Vec::new();
     needs.place_ahead(&placed, &mut out).expect("placed");
@@ -252,8 +249,7 @@ fn without_the_static_groups_the_replay_resolves_again() {
 /// Prints "run replay (lazy): run 2 built no front end, 4 of 4 placed; without the static groups the front end is built at echo".
 #[test]
 fn the_lazy_parent_replays_statics_with_no_front_end() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut inbox = need(Needed::Symbol(symbol_of(HUB)));
@@ -264,8 +260,8 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     // Run 1: no list; the head from the roots.
     let mut first = std::vec::Vec::new();
     let (head, lines, built) = {
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         let head = ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut first).expect("the roots");
         needs.serve(&mut lazy, &inbox, &mut first).expect("run 1 served");
@@ -284,9 +280,9 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     calls.set(0);
     let mut second = std::vec::Vec::new();
     let tally = {
-        let start_list::Held::Today(today) = start_list::read(bytes.as_slice(), alloc).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let start_list::Held::Today(today) = start_list::read(bytes.as_slice()).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         let entry = ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
         assert_eq!(entry, head, "the list's head is not run 1's");
@@ -317,9 +313,9 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     ({ start_list::encode_lines(&TODAY, head, &cut, &mut cut_bytes) }).expect("the cut list fits");
     let mut third = std::vec::Vec::new();
     let tally = {
-        let start_list::Held::Today(today) = start_list::read(cut_bytes.as_slice(), alloc).expect("the cut list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let start_list::Held::Today(today) = start_list::read(cut_bytes.as_slice()).expect("the cut list reads").under(&TODAY) else { panic!("today's list read as another's") };
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut third).expect("placed");
         needs.serve(&mut lazy, &inbox, &mut third).expect("run 3 served");

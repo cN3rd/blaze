@@ -51,7 +51,6 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
             exec,
             sig,
             &OutlineOpts::for_generic(count),
-            alloc::alloc::Global,
         )?;
         Ok(())
     }
@@ -75,7 +74,6 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         region_index: u32,
         dest: Option<PlaceId>,
         expr: ExprId,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), BuildError> {
         let region = self
             .outline_plan
@@ -94,8 +92,8 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
             self.expr_scratch.operands.push(if live.is_copy { Operand::Copy(place) } else { Operand::Move(place) });
         }
         let instance = mono_outline_instance(target, self.subst.ground)?;
-        let callee = self.direct_callee(instance.item, instance.args, false, alloc)?;
+        let callee = self.direct_callee(instance.item, instance.args, false)?;
         let args = self.commit_operands(mark)?;
-        self.emit_call_ranges(callee, args, Range::EMPTY, dest, expr, false, alloc)
+        self.emit_call_ranges(callee, args, Range::EMPTY, dest, expr, false)
     }
 }

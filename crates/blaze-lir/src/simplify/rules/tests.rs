@@ -23,7 +23,9 @@ fn index_payload(index: usize) -> u128 {
 }
 
 /// The inclusive loop must trap on its last iteration.
-fn build_bce_slice_loop<'a>(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
+fn build_bce_slice_loop<'a>() -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -122,8 +124,7 @@ impl fmt::Display for PlantDivergence {
 /// BCE must preserve a bounds check that fails at `i == len`.
 #[test]
 fn bce_preserves_out_of_bounds_trap() {
-    let alloc = alloc::alloc::Global;
-    let oob_loop = build_bce_slice_loop(alloc);
+    let oob_loop = build_bce_slice_loop();
 
     blaze_sim::check(Config::cases(64), |tape: &Tape| {
         let len = tape.int_in(1usize..=12, "oob_len");
@@ -133,27 +134,25 @@ fn bce_preserves_out_of_bounds_trap() {
         }
 
         let optimized =
-            must_ok_msg(apply_rules(oob_loop.view(), RuleFuel::default(), alloc), "sound BCE");
+            must_ok_msg(apply_rules(oob_loop.view(), RuleFuel::default()), "sound BCE");
 
         let mut ma = EvalMem::new();
         let mut mb = EvalMem::new();
         let words = elems.map(i64::to_le_bytes);
         let bytes = words[..len].as_flattened();
-        let ba = ma.alloc_bytes(bytes, false, 3, alloc).0;
-        let bb = mb.alloc_bytes(bytes, false, 3, alloc).0;
+        let ba = ma.alloc_bytes(bytes, false, 3).0;
+        let bb = mb.alloc_bytes(bytes, false, 3).0;
         let before = eval(
             oob_loop.view(),
             &[SimVal::Ptr { alloc: ba, offset: 0 }, SimVal::Scalar(index_payload(len))],
             &mut ma,
             &NoCallees,
-            alloc,
         );
         let after = eval(
             optimized.func.view(),
             &[SimVal::Ptr { alloc: bb, offset: 0 }, SimVal::Scalar(index_payload(len))],
             &mut mb,
             &NoCallees,
-            alloc,
         );
         drop(ma);
         drop(mb);
@@ -207,7 +206,9 @@ fn bce_preserves_out_of_bounds_trap() {
 ///     merge(res): return res;
 /// }
 /// ```
-fn build_colored_diamond_kernel<'a>(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
+fn build_colored_diamond_kernel<'a>() -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -298,11 +299,10 @@ fn count_trap_code(view: View<'_>, code: u32) -> usize {
 /// leaking to sibling `else_load`.
 #[test]
 fn colored_branch_facts_diamond_and_leak_control() {
-    let alloc = alloc::alloc::Global;
-    let kernel = build_colored_diamond_kernel(alloc);
+    let kernel = build_colored_diamond_kernel();
 
     let clean_opt =
-        must_ok_msg(apply_rules(kernel.view(), RuleFuel::default(), alloc), "sound colored egraph");
+        must_ok_msg(apply_rules(kernel.view(), RuleFuel::default()), "sound colored egraph");
     assert!(
         clean_opt.stats.colored_branch_facts_used >= 2,
         "colored branch facts must eliminate nested check AND fold branch-local tag+10"
@@ -326,7 +326,7 @@ fn colored_branch_facts_diamond_and_leak_control() {
         }
 
         let optimized = must_ok_msg(
-            apply_rules(kernel.view(), RuleFuel::default(), alloc),
+            apply_rules(kernel.view(), RuleFuel::default()),
             "sound colored egraph",
         );
 
@@ -334,8 +334,8 @@ fn colored_branch_facts_diamond_and_leak_control() {
         let mut mb = EvalMem::new();
         let words = elems.map(i64::to_le_bytes);
         let bytes = words[..len].as_flattened();
-        let ba = ma.alloc_bytes(bytes, false, 3, alloc).0;
-        let bb = mb.alloc_bytes(bytes, false, 3, alloc).0;
+        let ba = ma.alloc_bytes(bytes, false, 3).0;
+        let bb = mb.alloc_bytes(bytes, false, 3).0;
         let args_a = [
             SimVal::Ptr { alloc: ba, offset: 0 },
             SimVal::Scalar(index_payload(idx)),
@@ -348,8 +348,8 @@ fn colored_branch_facts_diamond_and_leak_control() {
             SimVal::Scalar(index_payload(len)),
             SimVal::Scalar(i64_payload(tag)),
         ];
-        let before = eval(kernel.view(), &args_a, &mut ma, &NoCallees, alloc);
-        let after = eval(optimized.func.view(), &args_b, &mut mb, &NoCallees, alloc);
+        let before = eval(kernel.view(), &args_a, &mut ma, &NoCallees);
+        let after = eval(optimized.func.view(), &args_b, &mut mb, &NoCallees);
         drop(ma);
         drop(mb);
         assert!(!matches!(before.outcome, EvalOutcome::EvalFailed(_)), "{:?}", before.outcome);
@@ -383,8 +383,9 @@ fn colored_branch_facts_diamond_and_leak_control() {
 /// - `q = shl(x, 2)` -> `r = q ^ y`, `z = x * 5` (shares `q` via `q + x` for cost 2 instead of 3)
 /// - returns `((w + z) + r) ^ mid`
 fn build_shared_dag_shift_add_kernel<'a>(
-    alloc: alloc::alloc::Global,
 ) -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -434,8 +435,9 @@ fn build_shared_dag_shift_add_kernel<'a>(
 /// `+3` DAG cost because `m1` and `m2` are already effect-pinned roots! Exact Treewidth DP keeps
 /// `Add(m1, m2)` and saves `3` exact DAG cost units.
 fn build_shared_dag_distributivity_kernel<'a>(
-    alloc: alloc::alloc::Global,
 ) -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -506,11 +508,11 @@ fn integer_folds_preserve_division_traps_and_masked_shifts() {
         b.ret(&[value]);
         let original = must_ok_msg(b.finish_verified(), "integer boundary fixture").into_func();
         let optimized = must_ok_msg(
-            apply_rules(original.view(), RuleFuel::aggressive(), alloc),
+            apply_rules(original.view(), RuleFuel::aggressive()),
             "fold integer boundary",
         );
         for view in [original.view(), optimized.func.view()] {
-            assert_eq!(eval(view, &[], &mut mem, &NoCallees, alloc).outcome, expected);
+            assert_eq!(eval(view, &[], &mut mem, &NoCallees).outcome, expected);
         }
     }
     drop(mem);
@@ -533,7 +535,7 @@ fn ordered_self_comparison_and_positive_zero_obey_ieee_rules() {
     b.ret(&[value]);
     let original = must_ok_msg(b.finish_verified(), "IEEE boundary fixture").into_func();
     let optimized = must_ok_msg(
-        apply_rules(original.view(), RuleFuel::aggressive(), alloc),
+        apply_rules(original.view(), RuleFuel::aggressive()),
         "simplify float selection",
     );
     let mut mem = EvalMem::new();
@@ -552,7 +554,6 @@ fn ordered_self_comparison_and_positive_zero_obey_ieee_rules() {
                 &[SimVal::Scalar(u128::from(input.to_bits()))],
                 u128::from(expected.to_bits()),
                 &mut mem,
-                alloc,
             ),
             "unordered values and signed zeros",
         );
@@ -605,7 +606,7 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
             b.ret(&[pow]);
             let original = must_ok_msg(b.finish_verified(), "powi fixture").into_func();
             let optimized = must_ok_msg(
-                apply_rules(original.view(), RuleFuel::aggressive(), alloc),
+                apply_rules(original.view(), RuleFuel::aggressive()),
                 "expand powi",
             );
             let view = optimized.func.view();
@@ -616,7 +617,7 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
             if !keep {
                 let input = if k == 0 { f32::NAN } else { -2.0 };
                 let report =
-                    eval(view, &[SimVal::Scalar(bits(input))], &mut mem, &NoCallees, alloc);
+                    eval(view, &[SimVal::Scalar(bits(input))], &mut mem, &NoCallees);
                 assert_eq!(report.outcome, EvalOutcome::Returned([bits(result), 0], 1));
                 if k == -4 {
                     // x^4 overflows, but (1/x)^4 would be a nonzero subnormal.
@@ -625,7 +626,7 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
                     } else {
                         u128::from((1023u64 + 258) << 52)
                     };
-                    let report = eval(view, &[SimVal::Scalar(x)], &mut mem, &NoCallees, alloc);
+                    let report = eval(view, &[SimVal::Scalar(x)], &mut mem, &NoCallees);
                     assert_eq!(report.outcome, EvalOutcome::Returned([0, 0], 1));
                 }
             }
@@ -665,7 +666,7 @@ fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
         b.ret(&[extracted]);
         let original = must_ok_msg(b.finish_verified(), "packed bytes").into_func();
         let optimized = must_ok_msg(
-            apply_rules(original.view(), RuleFuel::aggressive(), alloc),
+            apply_rules(original.view(), RuleFuel::aggressive()),
             "simplify byte extraction",
         );
         let view = optimized.func.view();
@@ -688,7 +689,6 @@ fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
                     &[SimVal::Scalar(0xaa), SimVal::Scalar(y)],
                     y & (mask >> 8),
                     &mut mem,
-                    alloc,
                 ),
                 "masked high bytes",
             );
@@ -697,7 +697,9 @@ fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
     drop(mem);
 }
 
-fn build_dst_enum_tag_phi<'a>(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
+fn build_dst_enum_tag_phi<'a>() -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
@@ -747,10 +749,11 @@ fn build_dst_enum_tag_phi<'a>(alloc: alloc::alloc::Global) -> Func<alloc::alloc:
 }
 
 fn build_dst_pointer_bump<'a>(
-    alloc: alloc::alloc::Global,
     stride: u128,
     flags: Flags,
 ) -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -789,25 +792,26 @@ fn build_dst_pointer_bump<'a>(
 
 #[test]
 fn rebased_volatile_load_can_return_from_outside_the_allocation() {
-    let alloc = alloc::alloc::Global;
-    let original = build_dst_pointer_bump(alloc, 16, Flags::INBOUNDS | Flags::VOLATILE);
+    let original = build_dst_pointer_bump(16, Flags::INBOUNDS | Flags::VOLATILE);
     let optimized = must_ok_msg(
-        apply_rules(original.view(), RuleFuel::aggressive(), alloc),
+        apply_rules(original.view(), RuleFuel::aggressive()),
         "rebase the loop load",
     );
     assert_eq!(optimized.stats.bump_rewrites, 1);
     let mut mem = EvalMem::new();
-    let buf = mem.alloc_bytes(&37u64.to_le_bytes(), true, 0, alloc).0;
+    let buf = mem.alloc_bytes(&37u64.to_le_bytes(), true, 0).0;
     let args = [SimVal::Ptr { alloc: buf, offset: 0 }, SimVal::Scalar(1)];
-    let before = eval(original.view(), &args, &mut mem, &NoCallees, alloc);
-    let after = eval(optimized.func.view(), &args, &mut mem, &NoCallees, alloc);
+    let before = eval(original.view(), &args, &mut mem, &NoCallees);
+    let after = eval(optimized.func.view(), &args, &mut mem, &NoCallees);
     assert_eq!(before.outcome, EvalOutcome::Returned([37, 0], 1));
     assert_eq!(after.outcome, before.outcome);
     assert_eq!(after.memory_digest, before.memory_digest);
     drop(mem);
 }
 
-fn build_dst_slicecmp<'a>(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
+fn build_dst_slicecmp<'a>() -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
     let mut b = Builder::new_in(64, alloc);
     let sig = b.sig(
         Conv::C,
@@ -838,8 +842,9 @@ fn build_dst_switch_lut<'a>(
     ints: &[u64],
     shape: LutShape,
     min: u128,
-    alloc: alloc::alloc::Global,
 ) -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
     let mut b = Builder::new_in(64, alloc);
     let inputs = [Param::of(Ty::I32)];
     let sig = match shape {
@@ -884,10 +889,9 @@ fn check_idiom_scalar(
     args: &[SimVal],
     expected: u128,
     mem: &mut EvalMem,
-    alloc: alloc::alloc::Global,
 ) -> Result<(), Broken<OptMismatch>> {
-    let before = eval(before, args, mem, &NoCallees, alloc).outcome;
-    let after = eval(after, args, mem, &NoCallees, alloc).outcome;
+    let before = eval(before, args, mem, &NoCallees).outcome;
+    let after = eval(after, args, mem, &NoCallees).outcome;
     if before != EvalOutcome::Returned([expected, 0], 1) || before != after {
         return Err(Broken::Oracle(OptMismatch::ValueOrMem {
             kernel,
@@ -901,7 +905,6 @@ fn check_idiom_scalar(
 
 #[test]
 fn dense_affine_switch_uses_wrapping_arithmetic_without_data() {
-    let alloc = alloc::alloc::Global;
     for ty in [Ty::I8, Ty::I16, Ty::I32, Ty::I64] {
         let mask = must_ok_msg(u64::try_from(super::width_mask(ty.bits(64))), "at most 64 bits");
         for step in [1i64, -1, 2, -2, 4, 8] {
@@ -910,9 +913,9 @@ fn dense_affine_switch_uses_wrapping_arithmetic_without_data() {
             for (i, value) in (0i64..).zip(values[..4].iter_mut()) {
                 *value = base.wrapping_add(u64::from_ne_bytes((step * i).to_ne_bytes())) & mask;
             }
-            let original = build_dst_switch_lut(&values, LutShape::Int(ty), 19, alloc);
+            let original = build_dst_switch_lut(&values, LutShape::Int(ty), 19);
             let optimized = must_ok_msg(
-                apply_rules(original.view(), RuleFuel::aggressive(), alloc),
+                apply_rules(original.view(), RuleFuel::aggressive()),
                 "lower affine switch",
             );
             let view = optimized.func.view();
@@ -932,7 +935,6 @@ fn dense_affine_switch_uses_wrapping_arithmetic_without_data() {
                         &[SimVal::Scalar(key)],
                         u128::from(values[index]),
                         &mut mem,
-                        alloc,
                     ),
                     "affine switch must preserve each case and both default edges",
                 );
@@ -944,7 +946,6 @@ fn dense_affine_switch_uses_wrapping_arithmetic_without_data() {
 
 #[test]
 fn dense_non_affine_switch_uses_narrowest_lossless_table() {
-    let alloc = alloc::alloc::Global;
     // The first three entries look affine. The last one breaks the pattern.
     for (ty, first, last, storage, extension) in [
         (Ty::I64, 3, 255, Ty::I8, Some(Op::Zext)),
@@ -970,9 +971,9 @@ fn dense_non_affine_switch_uses_narrowest_lossless_table() {
         (Ty::I16, 3, 255, Ty::I8, Some(Op::Zext)),
     ] {
         let values = [first, first + 1, first + 2, last, 19];
-        let original = build_dst_switch_lut(&values, LutShape::Int(ty), 0, alloc);
+        let original = build_dst_switch_lut(&values, LutShape::Int(ty), 0);
         let optimized = must_ok_msg(
-            apply_rules(original.view(), RuleFuel::aggressive(), alloc),
+            apply_rules(original.view(), RuleFuel::aggressive()),
             "lower non-affine switch",
         );
         let view = optimized.func.view();
@@ -999,7 +1000,6 @@ fn dense_non_affine_switch_uses_narrowest_lossless_table() {
                     &[SimVal::Scalar(index_payload(key))],
                     u128::from(value),
                     &mut mem,
-                    alloc,
                 ),
                 "the load and extension must reconstruct each result",
             );
@@ -1025,7 +1025,6 @@ fn dst_returned_string<'m>(outcome: &EvalOutcome, mem: &'m EvalMem) -> Option<&'
 #[test]
 fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
     blaze_sim::check(Config::cases(64), |tape: &Tape| {
-        let alloc = alloc::alloc::Global;
         let cfg = RuleFuel::aggressive();
         let n = tape.int_in(1usize..=8, "pointer iteration length");
         let words = core::array::from_fn::<_, 8, _>(|_| tape.int_in(-900i64..=900, "word"));
@@ -1038,12 +1037,12 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
         });
         let input = tape.int_in(1u32..=1000, "nonzero enum input");
 
-        let tagphi = build_dst_enum_tag_phi(alloc);
-        let bump = build_dst_pointer_bump(alloc, 8, Flags::NONE);
-        let compare = build_dst_slicecmp(alloc);
+        let tagphi = build_dst_enum_tag_phi();
+        let bump = build_dst_pointer_bump(8, Flags::NONE);
+        let compare = build_dst_slicecmp();
         let switch_int =
-            build_dst_switch_lut(&ints[..=arm_count], LutShape::Int(Ty::I32), 0, alloc);
-        let switch_str = build_dst_switch_lut(&[], LutShape::Str, 0, alloc);
+            build_dst_switch_lut(&ints[..=arm_count], LutShape::Int(Ty::I32), 0);
+        let switch_str = build_dst_switch_lut(&[], LutShape::Str, 0);
 
         for (kernel, baseline) in [
             ("tagphi", tagphi),
@@ -1053,7 +1052,7 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
             ("string switch LUT", switch_str),
         ] {
             let optimized =
-                must_ok_msg(apply_rules(baseline.view(), cfg, alloc), "optimize Rust idiom");
+                must_ok_msg(apply_rules(baseline.view(), cfg), "optimize Rust idiom");
             let reached = if kernel == "tagphi" {
                 optimized.stats.tagphi_promoted
             } else if kernel == "bump" {
@@ -1081,7 +1080,6 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
                         args,
                         expected,
                         mem,
-                        alloc,
                     )
                 };
                 if kernel == "tagphi" {
@@ -1089,7 +1087,7 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
                     scalar(&[SimVal::Scalar(u128::from(input))], 47, &mut mem)?;
                 } else if kernel == "bump" {
                     let buf = mem
-                        .alloc_bytes(words.map(i64::to_le_bytes).as_flattened(), false, 3, alloc)
+                        .alloc_bytes(words.map(i64::to_le_bytes).as_flattened(), false, 3)
                         .0;
                     let expected = i64_payload(words[..n].iter().sum::<i64>());
                     check_idiom_scalar(
@@ -1099,12 +1097,11 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
                         &[SimVal::Ptr { alloc: buf, offset: 0 }, SimVal::Scalar(index_payload(n))],
                         expected,
                         &mut mem,
-                        alloc,
                     )?;
                 } else if kernel == "slicecmp" {
                     let null = SimVal::Ptr { alloc: u32::MAX, offset: 0 };
                     scalar(&[null, null, SimVal::Scalar(0)], 0, &mut mem)?;
-                    let a = mem.alloc_bytes(&lhs, true, 0, alloc).0;
+                    let a = mem.alloc_bytes(&lhs, true, 0).0;
                     for (len, diff, expected) in [
                         (1, Some((0, 1i16)), u32::MAX),
                         (strided_len, Some((0, -1)), 1),
@@ -1116,7 +1113,7 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
                             let [low, _] = (i16::from(rhs[index]) + delta).to_le_bytes();
                             rhs[index] = low;
                         }
-                        let b = mem.alloc_bytes(&rhs, true, 0, alloc).0;
+                        let b = mem.alloc_bytes(&rhs, true, 0).0;
                         scalar(
                             &[
                                 SimVal::Ptr { alloc: a, offset: 0 },
@@ -1139,9 +1136,9 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
                     for key in (0..=4).chain(core::iter::once(max_key)) {
                         let args = [SimVal::Scalar(index_payload(key))];
                         let before =
-                            eval(baseline.view(), &args, &mut mem, &NoCallees, alloc).outcome;
+                            eval(baseline.view(), &args, &mut mem, &NoCallees).outcome;
                         let after =
-                            eval(optimized.view(), &args, &mut mem, &NoCallees, alloc).outcome;
+                            eval(optimized.view(), &args, &mut mem, &NoCallees).outcome;
                         let expected = Some(DST_SWITCH_STRINGS[key.min(4)]);
                         if dst_returned_string(&before, &mem) != expected
                             || dst_returned_string(&after, &mem) != expected
@@ -1169,11 +1166,10 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
 /// zero fallbacks for `tw <= 6`) with 100% bit-exact return value & observable memory effect order.
 #[test]
 fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
-    let alloc = alloc::alloc::Global;
     let cfg = RuleFuel::aggressive();
 
-    let shift_dag = build_shared_dag_shift_add_kernel(alloc);
-    let shift_opt = must_ok_msg(apply_rules(shift_dag.view(), cfg, alloc), "opt shift shared DAG");
+    let shift_dag = build_shared_dag_shift_add_kernel();
+    let shift_opt = must_ok_msg(apply_rules(shift_dag.view(), cfg), "opt shift shared DAG");
     assert!(
         shift_opt.stats.treewidth_dp_extractions > 0,
         "Treewidth DP must extract shift-add shared DAG"
@@ -1188,9 +1184,9 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
         "Treewidth DP must eliminate multiplies by sharing shift subexpressions"
     );
 
-    let dist_dag = build_shared_dag_distributivity_kernel(alloc);
+    let dist_dag = build_shared_dag_distributivity_kernel();
     let dist_opt =
-        must_ok_msg(apply_rules(dist_dag.view(), cfg, alloc), "opt distributivity shared DAG");
+        must_ok_msg(apply_rules(dist_dag.view(), cfg), "opt distributivity shared DAG");
     assert!(
         dist_opt.stats.treewidth_dp_extractions > 0,
         "Treewidth DP must extract distributivity shared DAG"
@@ -1211,8 +1207,8 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
         // 1. Shift-add + cascaded multiplier shared DAG equivalence + observable store/load order.
         let mut ma = EvalMem::new();
         let mut mb = EvalMem::new();
-        let oa = ma.alloc_buf(8, alloc);
-        let ob = mb.alloc_buf(8, alloc);
+        let oa = ma.alloc_buf(8);
+        let ob = mb.alloc_buf(8);
         let before = eval(
             shift_dag.view(),
             &[
@@ -1222,7 +1218,6 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
             ],
             &mut ma,
             &NoCallees,
-            alloc,
         );
         let after = eval(
             shift_opt.func.view(),
@@ -1233,7 +1228,6 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
             ],
             &mut mb,
             &NoCallees,
-            alloc,
         );
         let mem_eq = ma.bytes(AllocId(oa)) == mb.bytes(AllocId(ob));
         drop(ma);
@@ -1254,8 +1248,8 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
         // 2. Distributivity reverse-sharing DAG equivalence + observable store/load order.
         let mut ma2 = EvalMem::new();
         let mut mb2 = EvalMem::new();
-        let oa2 = ma2.alloc_buf(8, alloc);
-        let ob2 = mb2.alloc_buf(8, alloc);
+        let oa2 = ma2.alloc_buf(8);
+        let ob2 = mb2.alloc_buf(8);
         let before2 = eval(
             dist_dag.view(),
             &[
@@ -1266,7 +1260,6 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
             ],
             &mut ma2,
             &NoCallees,
-            alloc,
         );
         let after2 = eval(
             dist_opt.func.view(),
@@ -1278,7 +1271,6 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
             ],
             &mut mb2,
             &NoCallees,
-            alloc,
         );
         let mem_eq2 = ma2.bytes(AllocId(oa2)) == mb2.bytes(AllocId(ob2));
         drop(ma2);

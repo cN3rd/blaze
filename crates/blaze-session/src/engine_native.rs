@@ -664,7 +664,6 @@ fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platf
     let mut items: Vec<blaze_id::ItemKey> = Vec::with_capacity(names.len());
     if !names.is_empty() {
         // Each word's Rust function: the export of that name among the crates' tables.
-        let alloc = std::alloc::Global;
         // Index only requested spellings, preserving the first matching export in link order.
         let mut exports = {
             let mut requested = hashbrown::HashMap::with_capacity_and_hasher(names.len(), foldhash::fast::FixedState::default());
@@ -675,7 +674,7 @@ fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platf
             requested
         };
         for c in crates.iter() {
-            let links = match native_links::open_table(c.table, alloc) {
+            let links = match native_links::open_table(c.table) {
                 Ok(Table::Links(links)) => links,
                 Ok(Table::Refused(words)) => return Err(NativeError::TableRefused { package: held(c.package, ask), words: held(words, ask) }),
                 Err(why) => return Err(NativeError::TableForm { package: held(c.package, ask), why }),
@@ -694,7 +693,7 @@ fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platf
                 return Err(refused(std::fmt::format(core::format_args!("word {i} `{}` is no crate's export", core::str::from_utf8(name).unwrap_or("(not UTF-8)"))).as_str()));
             };
             let checker = blaze_ladder::front2::keys::checker_of(item);
-            let symbol = blaze_ladder::symbols::fn_symbol(checker, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY, alloc)
+            let symbol = blaze_ladder::symbols::fn_symbol(checker, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY)
                 .map_err(|why| refused(std::fmt::format(core::format_args!("word {i}'s symbol: {why:?}")).as_str()))?;
             words.push(blaze_launch::wire::run::Symbol(symbol.0));
             items.push(item);
@@ -948,7 +947,6 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
         target,
         target_sdk,
         standing.workers.get(),
-        standing.heap,
         ask.shelf_mode,
     ));
 
@@ -967,7 +965,6 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     };
 
     // The crates handed in, by key, to check each crate the walk reaches against.
-    let alloc = std::alloc::Global;
     let mut handed = {
         let mut handed = std::vec::Vec::with_capacity(closure.len());
         handed.extend(closure.iter().map(|c| c.key.0.0));
@@ -1148,12 +1145,11 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
 ) -> Result<ExportNative<'s>, NativeError<'r>> {
     let prepared = prepare_crates(standing, closure, watch, inputs)?;
     let ask = &standing.native;
-    let alloc = std::alloc::Global;
     let crates = &prepared.crates;
     let mut tables = Vec::with_capacity(crates.len());
     let mut outputs = Vec::with_capacity(crates.len());
     for c in crates.iter() {
-        match native_links::open_table(c.table, alloc) {
+        match native_links::open_table(c.table) {
             Ok(Table::Links(links)) => tables.push(links),
             Ok(Table::Refused(words)) => return Err(NativeError::TableRefused { package: held(c.package, ask), words: held(words, ask) }),
             Err(why) => return Err(NativeError::TableForm { package: held(c.package, ask), why }),
@@ -1196,7 +1192,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
         linked.push(ProgramCrate { package: c.package, outputs: output, links: table });
     }
     let producer = &ask.producer;
-    let installs = match native_links::program_libraries(&linked, prepared.platform, producer, alloc) {
+    let installs = match native_links::program_libraries(&linked, prepared.platform, producer) {
         Ok(asked) => stubs_read(&asked, prepared.sdk, ask, inputs)?.installs,
         Err(error) => return Err(NativeError::Link { what: "the program's libraries", words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask) }),
     };
@@ -1216,7 +1212,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
     // name for `native_merge`. Unreferenced `#[no_mangle]` items in the closure (such as Linux
     // `compiler_builtins` outline-atomic helpers like `__aarch64_cas16_acq`) are never called by
     // the native image and must not be forced as mandatory export roots.
-    referenced_exports(&linked, image, inits, alloc)
+    referenced_exports(&linked, image, inits)
         .map_err(|(name, why)| NativeError::Send { words: held(std::fmt::format(core::format_args!("export `{name}` symbol: {why:?}")).as_str(), ask) })
 }
 
@@ -1225,7 +1221,6 @@ fn referenced_exports<'s>(
     linked: &[ProgramCrate<'_, 's>],
     image: blaze_native::image::Image<'s>,
     inits: CapVec<(blaze_id::ItemKey, Option<u32>)>,
-    alloc: std::alloc::Global,
 ) -> Result<ExportNative<'s>, (&'s str, blaze_ladder::symbols::SymbolError)> {
     let mut exports = CapVec::new();
     let mut items = CapVec::new();
@@ -1246,7 +1241,7 @@ fn referenced_exports<'s>(
                     continue;
                 }
                 let checker = blaze_ladder::front2::keys::checker_of(export.item);
-                let symbol = blaze_ladder::symbols::fn_symbol(checker, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY, alloc)
+                let symbol = blaze_ladder::symbols::fn_symbol(checker, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY)
                     .map_err(|why| (export.name, why))?;
                 exports.push(blaze_export::CExport { name: raw_name, symbol });
                 if seen.insert(export.item) {
@@ -1284,10 +1279,9 @@ pub(crate) fn layout_native_module_crates<'s>(
     if crates.iter().all(|c| c.outputs.is_none() && c.table == EMPTY_LINK_TABLE) {
         return Ok(None);
     }
-    let alloc = std::alloc::Global;
     let mut tables = Vec::with_capacity(crates.len());
     for c in crates.iter() {
-        match native_links::open_table(c.table, alloc) {
+        match native_links::open_table(c.table) {
             Ok(Table::Links(links)) => tables.push(links),
             Ok(Table::Refused(words)) => {
                 let mut msg = std::string::String::from("native link table refused for ");
@@ -1329,7 +1323,7 @@ pub(crate) fn layout_native_module_crates<'s>(
     for (c, table) in crates.iter().zip(tables.iter()) {
         linked.push(ProgramCrate { package: c.package, outputs: c.outputs, links: table });
     }
-    let asked = native_links::program_libraries(&linked, platform, &producer, alloc)
+    let asked = native_links::program_libraries(&linked, platform, &producer)
         .map_err(|error| {
             std::fmt::format(core::format_args!("resolving native module libraries: {error:?}"))
                 .as_str()
@@ -1394,7 +1388,7 @@ pub(crate) fn layout_native_module_crates<'s>(
             inits,
         }));
     }
-    referenced_exports(&linked, image, inits, alloc)
+    referenced_exports(&linked, image, inits)
         .map(Some)
         .map_err(|(name, why)| std::fmt::format(core::format_args!("resolving native export symbol {name}: {why:?}")).as_str().to_owned())
 }
@@ -1468,7 +1462,7 @@ fn image_in_with_payload<'m, 'w>(
         (std::vec::Vec::with_capacity(crates.len()), std::vec::Vec::with_capacity(crates.len()))
     };
     for c in crates.iter() {
-        match native_links::open_table(c.table, alloc) {
+        match native_links::open_table(c.table) {
             Ok(Table::Links(links)) => { tables.push(links); },
             Ok(Table::Refused(words)) => return Err(NativeError::TableRefused { package: held(c.package, ask), words: held(words, ask) }),
             Err(why) => return Err(NativeError::TableForm { package: held(c.package, ask), why }),
@@ -1491,7 +1485,7 @@ fn image_in_with_payload<'m, 'w>(
         }
         linked
     };
-    let resolved = match native_links::program_libraries(&linked, platform, &ask.producer, alloc) {
+    let resolved = match native_links::program_libraries(&linked, platform, &ask.producer) {
         Ok(asked) => stubs_read(&asked, sdk, ask, inputs)?,
         Err(error) => return Err(NativeError::Link { what: "the program's libraries", words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask) }),
     };
@@ -1508,7 +1502,7 @@ fn image_in_with_payload<'m, 'w>(
     };
     let record_name = Name::new(Kind::Native, key.0);
     let installs = resolved.installs;
-    let out = match native_links::program_key(&linked, &installs, platform, &ask.producer, alloc) {
+    let out = match native_links::program_key(&linked, &installs, platform, &ask.producer) {
         Ok(out) => out,
         Err(error) => return Err(NativeError::Link { what: "the program's native key", words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask) }),
     };
@@ -1592,7 +1586,7 @@ struct ResolvedStubs<'s> {
 /// from the SDK's folder and retained while the link reads its install name.
 /// Linux asks for none. A stub missing or unread is refused by name ([`NativeError::Stub`]).
 fn stubs_read<'s, 'w>(asked: &[Asked<'s>], sdk: Option<blaze_apple_sdk::Sdk<'_>>, ask: &NativeAsk<'w>, inputs: &'s NativeInputs) -> Result<ResolvedStubs<'s>, NativeError<'w>> {
-    let mut entries = { let alloc = std::alloc::Global; std::vec::Vec::with_capacity(asked.len()) };
+    let mut entries = {  std::vec::Vec::with_capacity(asked.len()) };
     let mut installs = Vec::with_capacity(asked.len());
     for one in asked {
         let Source::Stub(at) = one.source else { continue };
@@ -1831,7 +1825,7 @@ mod tests {
     #[test]
     fn the_fixture_tables_open() {
         let bytes = table(&["z"]);
-        match native_links::open_table(&bytes, std::alloc::Global) {
+        match native_links::open_table(&bytes) {
             Ok(Table::Links(links)) => assert_eq!(links.decls.iter().map(|d| d.name).collect::<std::vec::Vec<_>>(), ["z"]),
             Ok(Table::Refused(why)) => panic!("the fixture's links were refused: {why}"),
             Err(error) => panic!("cannot open the fixture's table: {error:?}"),
@@ -2182,7 +2176,6 @@ mod tests {
 
     #[test]
     fn macho_exports_pure_symbol_flags_libc_overrides_and_allows_c_libraries() {
-        let alloc = std::alloc::Global;
         let build_macho = |exports: &[&[u8]], include_symtab: bool| {
             let mut strtab = blaze_run::guarded::GuardedVec::new();
             strtab.push(0u8);

@@ -183,7 +183,7 @@ fn stored(io: &TestWorld) -> blaze_engine::pages::Kept<'static> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("answer filed").expect("valid pointer");
-        crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("read rows").expect("valid rows").0
+        crate::engine_answer::load_answer(store, pointer.root).expect("read rows").expect("valid rows").0
     })
 }
 

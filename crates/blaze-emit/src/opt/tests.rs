@@ -1804,7 +1804,6 @@ fn opt_beats_reference_and_fast_on_hot_loop_hardware_benchmark() {
 
     let func = must_ok(b.finish_checked());
     let v = must_ok(verify(func.view()));
-    let alloc = ::alloc::alloc::Global;
 
     let machine = Machine {
         arch: Arch::Arm64,

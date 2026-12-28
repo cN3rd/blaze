@@ -279,13 +279,13 @@ impl LoopDomain {
     }
 
     /// Decides whether the domain contains an integer point within the given solver budget.
-    pub fn feasibility(&self, budget: SolverBudget, alloc: alloc::alloc::Global) -> Feasibility {
+    pub fn feasibility(&self, budget: SolverBudget) -> Feasibility {
         let mut rows = <[_]>::to_vec(&[]);
         let mut solver = Solver::new(budget, SolverPolicy::SOUND);
         if append_domain(&mut rows, self, 0, usize::from(self.depth), &mut solver).is_none() {
             return solver.failure();
         }
-        solver.run(&mut rows, alloc)
+        solver.run(&mut rows)
     }
 }
 
@@ -614,15 +614,14 @@ impl Solver {
         Some(())
     }
 
-    fn run(&mut self, rows: &mut Vec<Row>, alloc: alloc::alloc::Global) -> Feasibility {
-        self.solve(rows, 0, alloc).unwrap_or_else(|| self.failure())
+    fn run(&mut self, rows: &mut Vec<Row>) -> Feasibility {
+        self.solve(rows, 0).unwrap_or_else(|| self.failure())
     }
 
     fn solve(
         &mut self,
         rows: &mut Vec<Row>,
         depth: usize,
-        alloc: alloc::alloc::Global,
     ) -> Option<Feasibility> {
         // A projection removes one column. A gray branch adds an equality before
         // eliminating a column. Bound stack use even when the equality budget runs out.
@@ -660,16 +659,16 @@ impl Solver {
                 }
                 continue;
             }
-            let real = self.solve_shadow(rows.as_slice(), column, false, depth + 1, alloc)?;
+            let real = self.solve_shadow(rows.as_slice(), column, false, depth + 1)?;
             if real == Feasibility::Unsat || counts.exact() {
                 return Some(real);
             }
-            if self.solve_shadow(rows.as_slice(), column, true, depth + 1, alloc)?
+            if self.solve_shadow(rows.as_slice(), column, true, depth + 1)?
                 == Feasibility::Feasible
             {
                 return Some(Feasibility::Feasible);
             }
-            return self.solve_gray(rows.as_slice(), column, depth + 1, alloc);
+            return self.solve_gray(rows.as_slice(), column, depth + 1);
         }
     }
 
@@ -879,7 +878,6 @@ impl Solver {
         column: usize,
         dark: bool,
         depth: usize,
-        alloc: alloc::alloc::Global,
     ) -> Option<Feasibility> {
         let mut shadow = <[_]>::to_vec(&[]);
         for row in rows {
@@ -908,7 +906,7 @@ impl Solver {
             }
             self.push_row(&mut shadow, &combined)?;
         }
-        self.solve(&mut shadow, depth, alloc)
+        self.solve(&mut shadow, depth)
     }
 
     fn solve_gray(
@@ -916,7 +914,6 @@ impl Solver {
         rows: &[Row],
         column: usize,
         depth: usize,
-        alloc: alloc::alloc::Global,
     ) -> Option<Feasibility> {
         let mut splinter = <[_]>::to_vec(&[]);
         for (lower, upper) in opposite_sign_pairs(rows, column) {
@@ -941,7 +938,7 @@ impl Solver {
                 equality.rhs = equality.rhs.checked_sub(slack)?;
                 equality.equality = true;
                 self.push_row(&mut splinter, &equality)?;
-                match self.solve(&mut splinter, depth, alloc)? {
+                match self.solve(&mut splinter, depth)? {
                     Feasibility::Feasible => return Some(Feasibility::Feasible),
                     Feasibility::Allocation(cause) => return Some(Feasibility::Allocation(cause)),
                     Feasibility::Unknown => return None,
@@ -1084,9 +1081,8 @@ const fn all_levels(depth: u8) -> u8 {
 pub fn prove_loop_independence(
     domain: &LoopDomain,
     accesses: &[AffineAccess],
-    alloc: alloc::alloc::Global,
 ) -> Result<AffineIndependenceProof, PolyhedralError> {
-    prove_level_independence(domain, accesses, all_levels(domain.depth), alloc)
+    prove_level_independence(domain, accesses, all_levels(domain.depth))
 }
 
 /// Proves that no modeled dependence is carried by a selected level.
@@ -1095,9 +1091,8 @@ pub fn prove_level_independence(
     domain: &LoopDomain,
     accesses: &[AffineAccess],
     level_mask: u8,
-    alloc: alloc::alloc::Global,
 ) -> Result<AffineIndependenceProof, PolyhedralError> {
-    prove_levels(domain, accesses, level_mask, SolverPolicy::SOUND, alloc)
+    prove_levels(domain, accesses, level_mask, SolverPolicy::SOUND)
 }
 
 fn prove_levels(
@@ -1105,7 +1100,6 @@ fn prove_levels(
     accesses: &[AffineAccess],
     level_mask: u8,
     policy: SolverPolicy,
-    alloc: alloc::alloc::Global,
 ) -> Result<AffineIndependenceProof, PolyhedralError> {
     if level_mask & !all_levels(domain.depth) != 0 {
         return Err(PolyhedralError::DimensionMismatch);
@@ -1114,7 +1108,7 @@ fn prove_levels(
     for level in 0..domain.depth {
         if level_mask & (1 << level) != 0 {
             require_unsat(
-                dependence(domain, accesses, Direction { level, backward: None }, policy, alloc)?,
+                dependence(domain, accesses, Direction { level, backward: None }, policy)?,
                 PolyhedralError::DependenceFound { level },
             )?;
         }
@@ -1129,9 +1123,8 @@ pub fn prove_permutable_band(
     accesses: &[AffineAccess],
     outer: u8,
     inner: u8,
-    alloc: alloc::alloc::Global,
 ) -> Result<PermutableBandProof, PolyhedralError> {
-    prove_band(domain, accesses, outer, inner, SolverPolicy::SOUND, alloc)
+    prove_band(domain, accesses, outer, inner, SolverPolicy::SOUND)
 }
 
 fn prove_band(
@@ -1140,7 +1133,6 @@ fn prove_band(
     outer: u8,
     inner: u8,
     policy: SolverPolicy,
-    alloc: alloc::alloc::Global,
 ) -> Result<PermutableBandProof, PolyhedralError> {
     if outer >= inner || inner >= domain.depth {
         return Err(PolyhedralError::DimensionMismatch);
@@ -1154,7 +1146,6 @@ fn prove_band(
                     accesses,
                     Direction { level: p, backward: Some(q) },
                     policy,
-                    alloc,
                 )?,
                 PolyhedralError::NotPermutable { outer: p, inner: q },
             )?;
@@ -1199,7 +1190,6 @@ fn dependence(
     accesses: &[AffineAccess],
     direction: Direction,
     policy: SolverPolicy,
-    alloc: alloc::alloc::Global,
 ) -> Result<Feasibility, PolyhedralError> {
     let mut rows = <[_]>::to_vec(&[]);
     for (index, a) in accesses.iter().enumerate() {
@@ -1212,12 +1202,12 @@ fn dependence(
             if a.rank != b.rank {
                 return Err(PolyhedralError::DimensionMismatch);
             }
-            let first = ordered_pair(&mut rows, domain, a, b, direction, policy, alloc);
+            let first = ordered_pair(&mut rows, domain, a, b, direction, policy);
             if first != Feasibility::Unsat {
                 return Ok(first);
             }
             if offset != 0 && policy.enable_reverse_order {
-                let reverse = ordered_pair(&mut rows, domain, b, a, direction, policy, alloc);
+                let reverse = ordered_pair(&mut rows, domain, b, a, direction, policy);
                 if reverse != Feasibility::Unsat {
                     return Ok(reverse);
                 }
@@ -1234,14 +1224,13 @@ fn ordered_pair(
     right: &AffineAccess,
     direction: Direction,
     policy: SolverPolicy,
-    alloc: alloc::alloc::Global,
 ) -> Feasibility {
     rows.clear();
     let mut solver = Solver::new(SolverBudget::DEFAULT, policy);
     if build_pair(rows, domain, left, right, direction, &mut solver).is_none() {
         return solver.failure();
     }
-    solver.run(rows, alloc)
+    solver.run(rows)
 }
 
 fn build_pair(
@@ -1307,7 +1296,6 @@ pub(crate) fn fusion_independent(
     first: ByteAccess,
     second: ByteAccess,
     last: i64,
-    alloc: alloc::alloc::Global,
 ) -> bool {
     if last < 0 || first.width <= 0 || second.width <= 0 {
         return false;
@@ -1352,16 +1340,15 @@ pub(crate) fn fusion_independent(
             return false;
         }
     }
-    solver.run(&mut rows, alloc) == Feasibility::Unsat
+    solver.run(&mut rows) == Feasibility::Unsat
 }
 
 pub fn prove_bounds_in_range(
     domain: &LoopDomain,
     idx: &AffineExpr,
     len: &AffineExpr,
-    alloc: alloc::alloc::Global,
 ) -> Result<AffineBoundsProof, PolyhedralError> {
-    prove_bounds(domain, idx, len, SolverPolicy::SOUND, alloc)
+    prove_bounds(domain, idx, len, SolverPolicy::SOUND)
 }
 
 fn prove_bounds(
@@ -1369,7 +1356,6 @@ fn prove_bounds(
     idx: &AffineExpr,
     len: &AffineExpr,
     policy: SolverPolicy,
-    alloc: alloc::alloc::Global,
 ) -> Result<AffineBoundsProof, PolyhedralError> {
     if !domain.fits(idx) || !domain.fits(len) {
         return Err(PolyhedralError::DimensionMismatch);
@@ -1381,7 +1367,7 @@ fn prove_bounds(
     lower.rhs = lower.rhs.checked_sub(1).ok_or(PolyhedralError::Overflow)?;
     let mut rows = <[_]>::to_vec(&[]);
     require_unsat(
-        bounds_violation(&mut rows, domain, &lower, policy, alloc),
+        bounds_violation(&mut rows, domain, &lower, policy),
         PolyhedralError::BoundsViolation { is_lower: true },
     )?;
     if policy.enable_upper_bound {
@@ -1390,7 +1376,7 @@ fn prove_bounds(
             .difference(&index)
             .ok_or(PolyhedralError::Overflow)?;
         require_unsat(
-            bounds_violation(&mut rows, domain, &upper, policy, alloc),
+            bounds_violation(&mut rows, domain, &upper, policy),
             PolyhedralError::BoundsViolation { is_lower: false },
         )?;
     }
@@ -1402,7 +1388,6 @@ fn bounds_violation(
     domain: &LoopDomain,
     violation: &Row,
     policy: SolverPolicy,
-    alloc: alloc::alloc::Global,
 ) -> Feasibility {
     rows.clear();
     let mut solver = Solver::new(SolverBudget::DEFAULT, policy);
@@ -1411,7 +1396,7 @@ fn bounds_violation(
     {
         return solver.failure();
     }
-    solver.run(rows, alloc)
+    solver.run(rows)
 }
 
 #[cfg(test)]
@@ -1437,13 +1422,12 @@ mod tests {
 
     #[test]
     fn one_dimensional_dependences_and_gcd_disjoint_accesses() {
-        let alloc = alloc::alloc::Global;
         {
             let domain = rect(&[8]);
             let i = AffineExpr::var(0);
             let one = AffineExpr::constant(1);
             let write = AffineAccess::write_1d(0, i);
-            let independent = must_ok(prove_loop_independence(&domain, &[write], alloc));
+            let independent = must_ok(prove_loop_independence(&domain, &[write]));
             assert!(independent.is_fully_independent());
             assert!(independent.can_vectorize(0) && independent.can_parallelize(0));
             for accesses in [
@@ -1451,13 +1435,13 @@ mod tests {
                 [write, AffineAccess::read_1d(0, must_some(i.checked_add(one)))],
             ] {
                 assert_eq!(
-                    format!("{:?}", prove_loop_independence(&domain, &accesses, alloc)),
+                    format!("{:?}", prove_loop_independence(&domain, &accesses)),
                     format!("{:?}", Err::<(), _>(PolyhedralError::DependenceFound { level: 0 })),
                 );
             }
             let waw = AffineAccess::write_1d(0, AffineExpr::constant(0));
             assert_eq!(
-                format!("{:?}", prove_loop_independence(&domain, &[waw], alloc)),
+                format!("{:?}", prove_loop_independence(&domain, &[waw])),
                 format!("{:?}", Err::<(), _>(PolyhedralError::DependenceFound { level: 0 })),
             );
             let even = must_some(i.scale(2));
@@ -1466,14 +1450,13 @@ mod tests {
                 AffineAccess::read_1d(0, must_some(even.checked_add(one))),
             ];
             assert!(
-                must_ok(prove_loop_independence(&domain, &disjoint, alloc)).is_fully_independent()
+                must_ok(prove_loop_independence(&domain, &disjoint)).is_fully_independent()
             );
         }
     }
 
     #[test]
     fn byte_dependence_matches_ordered_iteration_pairs() {
-        let alloc = alloc::alloc::Global;
         {
             for a in -5..=5 {
                 for b in -5..=5 {
@@ -1489,7 +1472,7 @@ mod tests {
                                 })
                             });
                             assert_eq!(
-                                fusion_independent(first, second, 5, alloc),
+                                fusion_independent(first, second, 5),
                                 !conflict,
                                 "strides {a}, {b}, widths {wa}, {wb}, offset {offset}"
                             );
@@ -1499,12 +1482,12 @@ mod tests {
             }
             let up = ByteAccess { stride: i64::MAX, offset: i64::MAX, width: 8 };
             let down = ByteAccess { stride: i64::MIN, offset: i64::MIN, width: 8 };
-            assert!(fusion_independent(up, down, i64::MAX, alloc));
-            assert!(fusion_independent(down, up, i64::MAX, alloc));
+            assert!(fusion_independent(up, down, i64::MAX));
+            assert!(fusion_independent(down, up, i64::MAX));
             let fixed = ByteAccess { stride: 0, ..up };
-            assert!(fusion_independent(fixed, fixed, 0, alloc));
-            assert!(!fusion_independent(fixed, fixed, 1, alloc));
-            assert!(!fusion_independent(ByteAccess { width: 0, ..up }, down, 1, alloc));
+            assert!(fusion_independent(fixed, fixed, 0));
+            assert!(!fusion_independent(fixed, fixed, 1));
+            assert!(!fusion_independent(ByteAccess { width: 0, ..up }, down, 1));
         }
     }
 
@@ -1535,7 +1518,6 @@ mod tests {
 
     #[test]
     fn gemm_and_stencil_loop_bands() {
-        let alloc = alloc::alloc::Global;
         {
             let [m, n, k] = [0, 1, 2].map(AffineExpr::var);
             let gemm = [
@@ -1544,11 +1526,11 @@ mod tests {
                 AffineAccess::write_2d(2, m, n),
             ];
             let domain = rect(&[4, 5, 6]);
-            let independent = must_ok(prove_level_independence(&domain, &gemm, 0b011, alloc));
+            let independent = must_ok(prove_level_independence(&domain, &gemm, 0b011));
             assert_eq!(independent.independent_mask(), 0b011);
             assert!(!independent.is_level_independent(2));
             assert_eq!(
-                format!("{:?}", prove_loop_independence(&domain, &gemm, alloc)),
+                format!("{:?}", prove_loop_independence(&domain, &gemm)),
                 format!("{:?}", Err::<(), _>(PolyhedralError::DependenceFound { level: 2 })),
             );
             let band = must_some(PermutableBandProof::from_independence(independent, 0, 1));
@@ -1563,12 +1545,12 @@ mod tests {
             ];
             let domain = rect(&[5, 5]);
             assert_eq!(
-                format!("{:?}", prove_loop_independence(&domain, &wavefront, alloc)),
+                format!("{:?}", prove_loop_independence(&domain, &wavefront)),
                 format!("{:?}", Err::<(), _>(PolyhedralError::DependenceFound { level: 0 })),
             );
-            assert!(must_ok(prove_permutable_band(&domain, &wavefront, 0, 1, alloc)).covers(0, 1));
+            assert!(must_ok(prove_permutable_band(&domain, &wavefront, 0, 1)).covers(0, 1));
             assert_eq!(
-                format!("{:?}", prove_permutable_band(&domain, &anti_diagonal(), 0, 1, alloc)),
+                format!("{:?}", prove_permutable_band(&domain, &anti_diagonal(), 0, 1)),
                 format!(
                     "{:?}",
                     Err::<(), _>(PolyhedralError::NotPermutable { outer: 0, inner: 1 })
@@ -1596,10 +1578,10 @@ mod tests {
             must_ok(domain.add_constraint(must_some(constraint)));
         }
         let alloc = alloc::alloc::Global;
-        let proof = { must_ok(prove_bounds_in_range(&domain, &j, &n, alloc)) };
+        let proof = { must_ok(prove_bounds_in_range(&domain, &j, &n)) };
         assert_eq!(proof.depth(), 2);
         assert_eq!(
-            format!("{:?}", { prove_bounds_in_range(&domain, &i, &i, alloc) }),
+            format!("{:?}", { prove_bounds_in_range(&domain, &i, &i) }),
             format!("{:?}", Err::<(), _>(PolyhedralError::BoundsViolation { is_lower: false })),
         );
 
@@ -1635,7 +1617,6 @@ mod tests {
         input: &[Row],
         budget: SolverBudget,
         policy: SolverPolicy,
-        alloc: alloc::alloc::Global,
     ) -> Feasibility {
         let mut rows = <[_]>::to_vec(&[]);
         let mut solver = Solver::new(budget, policy);
@@ -1644,12 +1625,11 @@ mod tests {
                 return solver.failure();
             }
         }
-        solver.run(&mut rows, alloc)
+        solver.run(&mut rows)
     }
 
     #[test]
     fn euclidean_substitution_and_overflow_are_distinct() {
-        let alloc = alloc::alloc::Global;
         let budget = SolverBudget::DEFAULT;
         let policy = SolverPolicy::SOUND;
         {
@@ -1658,15 +1638,15 @@ mod tests {
             let x_le_two = row(1, 0, 2, false);
             let x_le_one = row(1, 0, 1, false);
             assert_eq!(
-                solve_rows(&[equation, x_ge_zero, x_le_two], budget, policy, alloc),
+                solve_rows(&[equation, x_ge_zero, x_le_two], budget, policy),
                 Feasibility::Feasible
             );
             assert_eq!(
-                solve_rows(&[equation, x_ge_zero, x_le_one], budget, policy, alloc),
+                solve_rows(&[equation, x_ge_zero, x_le_one], budget, policy),
                 Feasibility::Unsat
             );
             assert_eq!(
-                solve_rows(&[row(i128::MIN, 1, 0, false)], budget, policy, alloc),
+                solve_rows(&[row(i128::MIN, 1, 0, false)], budget, policy),
                 Feasibility::Unknown,
             );
         }
@@ -1690,14 +1670,13 @@ mod tests {
         let last_param = must_ok(AffineExpr::param(MAX_PARAMS - 1));
         let subscript = must_some(innermost.checked_add(last_param));
         let mut access = [AffineAccess::write_1d(0, subscript)];
-        let alloc = alloc::alloc::Global;
         {
             let mask = 1 << (MAX_DIMS - 1);
-            let proof = must_ok(prove_level_independence(&domain, &access, mask, alloc));
+            let proof = must_ok(prove_level_independence(&domain, &access, mask));
             assert_eq!(proof.independent_mask(), mask);
             access[0] = AffineAccess::write_1d(0, last_param);
             assert_eq!(
-                format!("{:?}", prove_level_independence(&domain, &access, mask, alloc)),
+                format!("{:?}", prove_level_independence(&domain, &access, mask)),
                 format!(
                     "{:?}",
                     Err::<(), _>(PolyhedralError::DependenceFound { level: depth - 1 })
@@ -1716,10 +1695,9 @@ mod tests {
         ];
         // The real system has the point (1/2, 0), but no integer point.
         let no_splits = SolverBudget { max_splinters: 0, ..SolverBudget::DEFAULT };
-        let alloc = alloc::alloc::Global;
-        assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND, alloc), Feasibility::Unknown);
+        assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND), Feasibility::Unknown);
         assert_eq!(
-            solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND, alloc),
+            solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND),
             Feasibility::Unsat,
         );
     }
@@ -1736,10 +1714,9 @@ mod tests {
         // shadow, while the (3, 3) pair forces y <= 0. The lower row of
         // the (-5, 3) pair has zero slack at (0, 0).
         let no_splits = SolverBudget { max_splinters: 0, ..SolverBudget::DEFAULT };
-        let alloc = alloc::alloc::Global;
-        assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND, alloc), Feasibility::Unknown);
+        assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND), Feasibility::Unknown);
         assert_eq!(
-            solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND, alloc),
+            solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND),
             Feasibility::Feasible,
         );
     }
@@ -1843,25 +1820,24 @@ mod tests {
         idx: AffineExpr,
         len: AffineExpr,
         policy: SolverPolicy,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), Broken<OracleFailure>> {
         let facts = lattice_facts(domain, extents, accesses, idx, len);
         for outer in 0..domain.depth() {
             let mask = 1 << outer;
-            if prove_levels(domain, accesses, mask, policy, alloc).is_ok()
+            if prove_levels(domain, accesses, mask, policy).is_ok()
                 && facts.carried & mask != 0
             {
                 return Err(Broken::Oracle(OracleFailure::FalseIndependence(outer)));
             }
             for inner in outer + 1..domain.depth() {
-                if prove_band(domain, accesses, outer, inner, policy, alloc).is_ok()
+                if prove_band(domain, accesses, outer, inner, policy).is_ok()
                     && !facts.permutable(outer, inner)
                 {
                     return Err(Broken::Oracle(OracleFailure::FalsePermutability { outer, inner }));
                 }
             }
         }
-        if prove_bounds(domain, &idx, &len, policy, alloc).is_ok() && !facts.bounds_safe {
+        if prove_bounds(domain, &idx, &len, policy).is_ok() && !facts.bounds_safe {
             return Err(Broken::Oracle(OracleFailure::FalseBounds));
         }
         Ok(())
@@ -1878,7 +1854,6 @@ mod tests {
     fn random_lattice_case(
         tape: &Tape,
         policy: SolverPolicy,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), Broken<OracleFailure>> {
         let depth = tape.int_in(1_u8..=3, "depth");
         let mut extents = [1; 3];
@@ -1908,13 +1883,13 @@ mod tests {
         } else {
             AffineExpr::constant(tape.int_in(0_i64..=8, "constant length"))
         };
-        compare_with_lattice(&domain, extents, &accesses, idx, len, policy, alloc)?;
+        compare_with_lattice(&domain, extents, &accesses, idx, len, policy)?;
 
         let separable = [must_ok(AffineAccess::write_nd(0, &[i, j, k][..dims]))];
         let full_mask = (1 << depth) - 1;
-        if prove_levels(&domain, &separable, full_mask, policy, alloc).is_err()
-            || (depth > 1 && prove_band(&domain, &separable, 0, depth - 1, policy, alloc).is_err())
-            || prove_bounds(&domain, &i, &AffineExpr::constant(extents[0]), policy, alloc).is_err()
+        if prove_levels(&domain, &separable, full_mask, policy).is_err()
+            || (depth > 1 && prove_band(&domain, &separable, 0, depth - 1, policy).is_err())
+            || prove_bounds(&domain, &i, &AffineExpr::constant(extents[0]), policy).is_err()
         {
             return Err(Broken::Oracle(OracleFailure::KnownSeparable));
         }
@@ -1923,12 +1898,11 @@ mod tests {
 
     fn check_controls(
         tape: &Tape,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), Broken<OracleFailure>> {
         let policy = SolverPolicy::SOUND;
         let finite_budget =
             SolverBudget { max_eq_steps: 0, max_splinters: 0, ..SolverBudget::DEFAULT };
-        if solve_rows(&[row(3, -3, 1, true)], finite_budget, policy, alloc) != Feasibility::Unsat {
+        if solve_rows(&[row(3, -3, 1, true)], finite_budget, policy) != Feasibility::Unsat {
             return Err(Broken::Oracle(OracleFailure::GcdDisjoint));
         }
 
@@ -1938,15 +1912,14 @@ mod tests {
         let domain = rect(&[4]);
         let reverse_raw =
             [AffineAccess::read_1d(0, must_some(i.checked_sub(one))), AffineAccess::write_1d(0, i)];
-        compare_with_lattice(&domain, [4, 1, 1], &reverse_raw, i, four, policy, alloc)?;
-        compare_with_lattice(&domain, [4, 1, 1], &[], i, one, policy, alloc)?;
-        compare_with_lattice(&rect(&[4, 4]), [4, 4, 1], &anti_diagonal(), i, four, policy, alloc)?;
-        random_lattice_case(tape, policy, alloc)
+        compare_with_lattice(&domain, [4, 1, 1], &reverse_raw, i, four, policy)?;
+        compare_with_lattice(&domain, [4, 1, 1], &[], i, one, policy)?;
+        compare_with_lattice(&rect(&[4, 4]), [4, 4, 1], &anti_diagonal(), i, four, policy)?;
+        random_lattice_case(tape, policy)
     }
 
     #[test]
     fn lattice_oracle_matches_solver() {
-        let alloc = alloc::alloc::Global;
-        blaze_sim::check(Config::cases(300), |tape: &Tape| check_controls(tape, alloc));
+        blaze_sim::check(Config::cases(300), |tape: &Tape| check_controls(tape));
     }
 }

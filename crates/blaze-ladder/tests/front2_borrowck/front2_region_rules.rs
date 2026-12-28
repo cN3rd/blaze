@@ -94,8 +94,8 @@ fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, St
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, g).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, g);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let impls: Vec<_> = names.items(0).map(|(k, _, _)| k).filter(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some())).collect();
 
     let mut out = Vec::new();
@@ -162,7 +162,7 @@ fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, St
                 Ask::HeaderOf(_) => hr.impl_header.as_ref().ok_or("no impl header column")?.0.as_slice().to_vec(),
                 Ask::FutureOf(_) => {
                     let n = hr.opaque_captures.ok_or("no captures filed")?;
-                    let read = store.regions.reader(g).opaque_captures(key).map_err(|e| format!("the reader: {e:?}"))?;
+                    let read = store.regions.reader().opaque_captures(key).map_err(|e| format!("the reader: {e:?}"))?;
                     if read != n {
                         return Err(format!("the reader gave {read} captures, the store filed {n}"));
                     }
@@ -173,14 +173,14 @@ fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, St
                     let name = blaze_typeck::Name::of(n);
                     let col = hr.impl_assoc.iter().find(|e| e.0 == name).ok_or("no associated type column")?.1.as_slice().to_vec();
                     // The reader the flow lowering asks gives the same column.
-                    let reader = store.regions.reader(g);
+                    let reader = store.regions.reader();
                     let read = reader.impl_assoc(key, name).map_err(|e| format!("the reader: {e:?}"))?;
                     if read.as_slice() != &col[..] {
                         return Err(format!("the reader gave {:?}, the store filed {col:?}", read.as_slice()));
                     }
                     // Through the record: encoded, decoded into the store's table, the same column.
                     let made = from_store(&store, HeadAt::Impl(key)).map_err(|e| format!("from_store: {e}"))?;
-                    let bytes = encode(made, store.tys.view(), g).map_err(|e| format!("encode: {e}"))?;
+                    let bytes = encode(made, store.tys.view()).map_err(|e| format!("encode: {e}"))?;
                     let back = decode(&bytes, made.text(), &store.tys, g).map_err(|e| format!("decode: {e}"))?;
                     let back_col = back.as_ref().regions().and_then(|f| f.regions().impl_assoc.iter().find(|e| e.0 == name).map(|e| e.1.as_slice().to_vec()));
                     if back_col.as_deref() != Some(&col[..]) {
@@ -730,7 +730,6 @@ fn main() {}
     // Deep supertrait chain (> 64 states, e.g. 70 levels): traverses past 64 and resolves `'e`.
     use core::fmt::Write as _;
     use std::string::String as CapString;
-    let alloc = std::alloc::Global;
     let bump = &blaze_scope::resolve::ScopeStorage::default();
     let mut deep = CapString::new();
     crate::must_ok(deep.write_str("trait S0<'a>: 'a {}\n"), "supertrait root");

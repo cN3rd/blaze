@@ -228,7 +228,6 @@ pub(crate) struct VerifiedSfiWords {
 /// in-process execution. Returns `Err(SfiTrapKind)` if malformed or impure.
 pub(crate) fn verify_sfi_test_record<'a>(
     code_bytes: &[u8],
-    alloc: std::alloc::Global,
 ) -> Result<VerifiedSfiWords, SfiTrapKind> {
     if check_record_purity_detail(code_bytes).is_err() {
         return Err(SfiTrapKind::ImpureForeignSymbol);
@@ -267,7 +266,7 @@ pub(crate) enum TestExecOutcome {
 }
 
 impl<'a> TestExecOutcome {
-    pub(crate) fn from_completion(completion: TestCompletion<'_>, _alloc: std::alloc::Global) -> Self {
+    pub(crate) fn from_completion(completion: TestCompletion<'_>) -> Self {
         match completion {
             TestCompletion::NormalReturn => Self::Returned,
             TestCompletion::Panicked(None) => Self::Panicked { payload: None, truncated: false },
@@ -281,7 +280,7 @@ impl<'a> TestExecOutcome {
     }
 
     /// Both execution routes feed the same report and payload into the test loop.
-    pub(crate) fn into_report(self, _alloc: std::alloc::Global) -> (How, String) {
+    pub(crate) fn into_report(self) -> (How, String) {
         let empty = || String::new();
         match self {
             Self::Returned => (How::Reported(Said::Returned), empty()),
@@ -326,7 +325,7 @@ pub(crate) fn fuel_budget_for_deadline(budget: Nanos) -> i64 {
 /// extraction (`&str`, `String`, or unknown payload), guaranteeing a panic never unwinds past
 /// this test slot or corrupts sibling tests.
 #[cfg(test)]
-pub(crate) fn run_in_process_caught<'a, F>(f: F, alloc: std::alloc::Global) -> TestExecOutcome
+pub(crate) fn run_in_process_caught<'a, F>(f: F) -> TestExecOutcome
 where
     F: FnOnce(),
 {
@@ -335,7 +334,7 @@ where
         Ok(()) => TestCompletion::NormalReturn,
         Err(payload) => TestCompletion::Panicked(PanicPayload::from_any(payload.as_ref())),
     };
-    TestExecOutcome::from_completion(completion, alloc)
+    TestExecOutcome::from_completion(completion)
 }
 
 /// Executes a compiled JIT `CodeRecord` in-process through
@@ -343,9 +342,8 @@ where
 pub(crate) fn execute_sfi_code_record<'a>(
     code_bytes: &[u8],
     budget: Nanos,
-    alloc: std::alloc::Global,
 ) -> TestExecOutcome {
-    let verified_words = match verify_sfi_test_record(code_bytes, alloc) {
+    let verified_words = match verify_sfi_test_record(code_bytes) {
         Ok(w) => w,
         Err(kind) => {
             let detail = std::fmt::format(format_args!("{kind}"));
@@ -356,10 +354,10 @@ pub(crate) fn execute_sfi_code_record<'a>(
     let fuel = fuel_budget_for_deadline(budget);
     match execute_aarch64_unit(proof, fuel) {
         InProcessExecOutcome::Returned { .. } => {
-            TestExecOutcome::from_completion(TestCompletion::NormalReturn, alloc)
+            TestExecOutcome::from_completion(TestCompletion::NormalReturn)
         }
         InProcessExecOutcome::Unwound => {
-            TestExecOutcome::from_completion(TestCompletion::Panicked(None), alloc)
+            TestExecOutcome::from_completion(TestCompletion::Panicked(None))
         }
         InProcessExecOutcome::FuelExhausted | InProcessExecOutcome::WorkLimitExceeded => {
             TestExecOutcome::TimedOut { elapsed: budget, budget }
@@ -417,7 +415,9 @@ pub(crate) struct JitPoolCore<'s> {
 }
 
 impl<'a, 's> JitPoolCore<'s> {
-    pub(crate) fn new(width: usize, alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new(width: usize) -> Self {
+    let alloc = std::alloc::Global;
+
         let cap = width.max(1);
         Self {
             width: cap,
@@ -551,7 +551,6 @@ pub(crate) trait RowSfiProbe {
         &self,
         row: u32,
         budget: Nanos,
-        alloc: std::alloc::Global,
     ) -> Option<TestExecOutcome>;
 }
 
@@ -573,11 +572,13 @@ pub(crate) struct HybridJitZygotes<'p, Z: Zygotes, P: RowSfiProbe> {
 }
 
 impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'p, Z, P> {
-    pub(crate) fn new(inner: Z, probe: &'p P, width: usize, alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new(inner: Z, probe: &'p P, width: usize) -> Self {
+    let alloc = std::alloc::Global;
+
         Self {
             inner,
             probe,
-            pool: JitPoolCore::new(width, alloc),
+            pool: JitPoolCore::new(width),
             local_batch: { Vec::new() },
             isolated_started: 0,
             alloc,
@@ -598,7 +599,7 @@ impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'p, Z, P> {
     fn flush_completed_into_batch(&mut self) {
         for done in self.pool.drain_completed() {
             let micros = done.elapsed.0 / 1_000;
-            let (how, text) = done.outcome.into_report(self.alloc);
+            let (how, text) = done.outcome.into_report();
             self.local_batch.push(LocalEnded { row: done.row, test: done.test, micros, how, text });
         }
     }
@@ -613,7 +614,7 @@ impl<Z: Zygotes, P: RowSfiProbe> Zygotes for HybridJitZygotes<'_, Z, P> {
         let route = self.probe.classify_row(row);
         if route == IsolationRoute::InProcessJitSfi {
             let started = self.inner.now();
-            if let Some(outcome) = self.probe.run_in_process_row(row, budget, self.alloc) {
+            if let Some(outcome) = self.probe.run_in_process_row(row, budget) {
                 let spec = JitTaskSpec {
                     row,
                     test,
@@ -706,7 +707,6 @@ mod tests {
 
     #[test]
     fn untraced_local_returns_cannot_be_filed_as_passes() {
-        let _alloc = std::alloc::Global;
         let local = LocalEnded {
             row: 0,
             test: test_id(0),
@@ -792,44 +792,41 @@ mod tests {
         for expectation in [ShouldPanic::No, ShouldPanic::Yes, ShouldPanic::WithMessage("")] {
             assert!(!judge_should_panic(expectation, &outcome));
         }
-        let (how, text) = outcome.into_report(std::alloc::Global);
+        let (how, text) = outcome.into_report();
         assert_eq!(how, How::NoReport { code: 0, torn: 0 });
         assert!(text.as_str().is_empty());
     }
 
     #[test]
     fn non_string_panic_has_no_matchable_message() {
-        let alloc = std::alloc::Global;
-        let outcome = run_in_process_caught(|| std::panic::panic_any(42u32), alloc);
-        assert_eq!(outcome, TestExecOutcome::from_completion(TestCompletion::Panicked(None), alloc));
+        let outcome = run_in_process_caught(|| std::panic::panic_any(42u32));
+        assert_eq!(outcome, TestExecOutcome::from_completion(TestCompletion::Panicked(None)));
         assert!(judge_should_panic(ShouldPanic::Yes, &outcome));
         assert!(!judge_should_panic(ShouldPanic::WithMessage(""), &outcome));
-        let (how, text) = outcome.into_report(alloc);
+        let (how, text) = outcome.into_report();
         assert_eq!(how, How::Reported(Said::Panicked { at: None }));
         assert!(text.as_str().is_empty());
     }
 
     #[test]
     fn completion_preserves_only_the_proven_panic_prefix() {
-        let alloc = std::alloc::Global;
         assert_eq!(
-            TestExecOutcome::from_completion(TestCompletion::NormalReturn, alloc),
+            TestExecOutcome::from_completion(TestCompletion::NormalReturn),
             TestExecOutcome::Returned,
         );
         let mut text = "a".repeat(blaze_launch::wire::run::PANIC_PAYLOAD_MAX);
         text.push_str("omitted");
         let completion = TestCompletion::Panicked(Some(PanicPayload::new(&text)));
-        let outcome = TestExecOutcome::from_completion(completion, alloc);
+        let outcome = TestExecOutcome::from_completion(completion);
         assert!(matches!(&outcome, TestExecOutcome::Panicked { truncated: true, .. }));
         assert!(judge_should_panic(ShouldPanic::WithMessage("aaa"), &outcome));
         assert!(!judge_should_panic(ShouldPanic::WithMessage("omitted"), &outcome));
-        assert_eq!(outcome, run_in_process_caught(|| std::panic::panic_any(text), alloc));
+        assert_eq!(outcome, run_in_process_caught(|| std::panic::panic_any(text)));
     }
 
     #[test]
     fn in_process_catch_unwind_extracts_payload_and_isolates_siblings() {
-        let alloc = std::alloc::Global;
-        let panic_res = run_in_process_caught(|| panic!("expected boom: 42"), alloc);
+        let panic_res = run_in_process_caught(|| panic!("expected boom: 42"));
         assert!(judge_should_panic(ShouldPanic::Yes, &panic_res));
         assert!(judge_should_panic(ShouldPanic::WithMessage("boom: 42"), &panic_res));
         assert!(!judge_should_panic(ShouldPanic::WithMessage("other text"), &panic_res));
@@ -839,7 +836,7 @@ mod tests {
         let sibling_res = run_in_process_caught(|| {
             let sum = 20u32 + 22u32;
             assert_eq!(sum, 42);
-        }, alloc);
+        });
         assert_eq!(sibling_res, TestExecOutcome::Returned);
         assert!(judge_should_panic(ShouldPanic::No, &sibling_res));
     }

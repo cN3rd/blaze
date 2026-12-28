@@ -33,7 +33,9 @@ pub(super) struct Over<P> {
 }
 
 impl<P: FrontEnd> Over<P> {
-    pub(super) fn new(program: Asked<P>, builder: &Builder, alloc: std::alloc::Global) -> Over<P> {
+    pub(super) fn new(program: Asked<P>, builder: &Builder) -> Over<P> {
+    let alloc = std::alloc::Global;
+
         Over {
             program,
             state: None,
@@ -50,7 +52,7 @@ impl<P: FrontEnd> Over<P> {
     /// `Maker::construct`).
     fn ensure(&mut self, first: ItemKey) -> Result<(), RunError> {
         if self.state.is_none() {
-            let state = MakerState::new(&self.program, first, self.isa, self.overflow, self.ub, self.panic, self.alloc)?;
+            let state = MakerState::new(&self.program, first, self.isa, self.overflow, self.ub, self.panic)?;
             self.state = Some(state);
         }
         Ok(())

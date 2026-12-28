@@ -232,7 +232,7 @@ impl fmt::Display for Shown<'_, '_> {
 const MOST_SAID: usize = 300;
 
 /// `what` on one line (a newline written as a space), cut at [`MOST_SAID`] characters.
-fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display, _alloc: std::alloc::Global) -> fmt::Result {
+fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display) -> fmt::Result {
     let mut text = String::new();
     write!(text, "{what}")?;
     for c in text.chars().take(MOST_SAID) {
@@ -244,7 +244,6 @@ fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display, _alloc: std::all
 /// Count each class once, retaining the first example and its encounter order.
 fn classes_of<'a, 's, T: Copy>(
     examples: impl Iterator<Item = (&'s str, T)>,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<(&'s str, usize, T)>, fmt::Error> {
     let mut by_class = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut classes = Vec::new();
@@ -262,11 +261,11 @@ fn classes_of<'a, 's, T: Copy>(
 /// The walk of `world` from `ask`'s roots, its report written to `out` (module docs), `hooks`'
 /// lines where they belong; the counts returned. Returns early, after the roots' refusals and
 /// with nothing walked, when no root lowered and spelled.
-pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<'n>, out: &mut dyn fmt::Write, alloc: std::alloc::Global) -> Result<WalkCounts, WalkError> {
+pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<'n>, out: &mut dyn fmt::Write) -> Result<WalkCounts, WalkError> {
     let names = world.names;
     let prepared = world.prepared;
-    let mut front = Front2::new(names, world.frame, world.sources, alloc).map_err(WalkError::Front)?;
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+    let mut front = Front2::new(names, world.frame, world.sources).map_err(WalkError::Front)?;
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     if world.receivers == Receivers::Found {
         store.pointers = crate::front2::receiver::Pointers::find(&front.index, front.resolver);
     }
@@ -320,7 +319,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     }
 
     // Every walked root checked over one set of records.
-    let mut consts = Consts::new_in(alloc);
+    let mut consts = Consts::new_in();
     let mut records = Records {
         names,
         keys: &mut front.keys,
@@ -341,7 +340,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
             Err(e) => {
                 let body = mains.as_slice().get(i).ok_or(fmt::Error)?;
                 write!(out, "ROOT NOT CHECKED (walked on from its calls by name): {}: ", shown(body.item))?;
-                write_cut(out, e, alloc)?;
+                write_cut(out, e)?;
                 out.write_str("\n")?;
             }
         }
@@ -394,7 +393,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
         } else {
             None
         }
-    }), alloc)?;
+    }))?;
     // A stable order with no buffer of the sort's own: each class's first place breaks a tie.
     let mut order = { Vec::with_capacity(causes.len()) };
     for (at, c) in causes.iter().enumerate() {
@@ -416,14 +415,14 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     // The survey's two lists are the global allocator's vectors of its API (program.rs, run.rs).
     let mut left_out = Default::default();
     let program = match ask.build_from {
-        BuildFrom::Main => Front2Program::make_from(names, world.survey_frame, world.sources, Some(&mut left_out), Starts::Main, world.body_sources, alloc).map(|made| made.program),
+        BuildFrom::Main => Front2Program::make_from(names, world.survey_frame, world.sources, Some(&mut left_out), Starts::Main, world.body_sources).map(|made| made.program),
         BuildFrom::Roots => {
             let mut from = { Vec::with_capacity(walked.len()) };
             for &i in walked.iter() {
                 let body = mains.as_slice().get(i).ok_or(fmt::Error)?;
                 from.push(body.item);
             }
-            Front2Program::make_from(names, world.survey_frame, world.sources, Some(&mut left_out), Starts::Tests(&from), world.body_sources, alloc).map(|made| made.program)
+            Front2Program::make_from(names, world.survey_frame, world.sources, Some(&mut left_out), Starts::Tests(&from), world.body_sources).map(|made| made.program)
         }
     };
     match program {
@@ -432,7 +431,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
             let mut refused = Default::default();
             // The survey builds as `blaze run` and `blaze test` do: the dev profile's overflow
             // checks (D101), which also makes it name a missing `panic_const_*` lang fn.
-            match crate::run::build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, alloc) {
+            match crate::run::build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On) {
                 Err(e) => write!(out, "BUILDS: the survey stopped: {e}\n")?,
                 Ok(survey) => {
                     write!(
@@ -445,7 +444,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
                         left_out.len()
                     )?;
                     counts.builds = Some(BuildCounts { built: survey.built, tried: survey.tried, no_instance: survey.no_instance.len(), left_out: left_out.len() });
-                    let mut classes = classes_of(refused.iter().map(|(f, class)| (&**class, &**f)), alloc)?;
+                    let mut classes = classes_of(refused.iter().map(|(f, class)| (&**class, &**f)))?;
                     // By count, then the class's text: no two classes are equal.
                     classes.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
                     for (class, n, first) in classes.iter() {

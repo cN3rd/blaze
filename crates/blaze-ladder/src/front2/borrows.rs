@@ -102,7 +102,7 @@ pub(crate) struct FieldRegions {
 }
 
 impl FieldRegions {
-    pub(crate) fn new(at: Vec<(u32, u32)>, list: Vec<FieldRegion>, alloc: std::alloc::Global) -> AdtFieldRegions {
+    pub(crate) fn new(at: Vec<(u32, u32)>, list: Vec<FieldRegion>) -> AdtFieldRegions {
         Arc::new(FieldRegions { at, list })
     }
 
@@ -763,7 +763,6 @@ impl<'a> BorrowFacts {
     }
 
     fn new() -> BorrowFacts {
-        let alloc = std::alloc::Global;
         BorrowFacts {
             adts: Vec::new(),
             variants: Vec::new(),
@@ -787,7 +786,7 @@ impl<'a> BorrowFacts {
             alias_copy: Vec::new(),
             callees: Vec::new(),
             calls: super::call_generics::CallBoundsTable::new(),
-            ties: ties::TiesTable::new_in(alloc),
+            ties: ties::TiesTable::new_in(),
             shapes: Vec::new(),
             shape_refused: Vec::new(),
             object_traits: Vec::new(),
@@ -1333,7 +1332,6 @@ fn copy_impl_state<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     trait_: Option<tc::ItemKey>,
     adt: tc::ItemKey,
-    _alloc: std::alloc::Global,
 ) -> Result<CopyImpl, ImplsUnknown> {
     let trait_ = trait_.ok_or(ImplsUnknown::NoLangItem)?;
     let shape = tc::Shape::Adt(adt);
@@ -1479,8 +1477,8 @@ pub enum ImplsUnknown {
 /// fn's text is read: the lowering reads the signature column itself, [`BorrowFacts::read_by`]).
 /// THE ONE HOME of this gathering: the command
 /// ([`ProjectWorld::check_borrows`]) and the census (tests/flow_census.rs) both call it.
-pub(crate) fn gather_facts<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, c: &tc::Checked<'_>, langs: BorrowLangs, alloc: std::alloc::Global) -> BorrowFacts {
-    gather_facts_planted(r, owner, c, langs, FactsPlant::None, alloc)
+pub(crate) fn gather_facts<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, c: &tc::Checked<'_>, langs: BorrowLangs) -> BorrowFacts {
+    gather_facts_planted(r, owner, c, langs, FactsPlant::None)
 }
 
 /// A provider of [`gather_facts`] turned off, for a test's control (rule 23: the cause removed,
@@ -1527,9 +1525,8 @@ pub(crate) fn gather_facts_planted<'n, 'a, S: NamesSource<'n>>(
     c: &tc::Checked<'_>,
     langs: BorrowLangs,
     plant: FactsPlant,
-    alloc: std::alloc::Global,
 ) -> BorrowFacts {
-    gather_facts_in(r, owner, c, langs, plant, alloc)
+    gather_facts_in(r, owner, c, langs, plant)
 }
 
 #[derive(Clone, Copy)]
@@ -1564,7 +1561,6 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     c: &tc::Checked<'_>,
     langs: BorrowLangs,
     plant: FactsPlant,
-    alloc: std::alloc::Global,
 ) -> BorrowFacts {
     let ctx = GatherCtx { owner, c, langs, plant };
     let mut g = BorrowFacts::new();
@@ -1589,20 +1585,20 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
                 | super::by_origin::KeyKind::Anon { .. }
         )
     );
-    let param_outlives = gather_owner_param_bounds(r, owner, langs, &mut g, alloc);
+    let param_outlives = gather_owner_param_bounds(r, owner, langs, &mut g);
     let mut work = GatherWork::new();
-    gather_callees_and_seeds(r, ctx, &mut g, &mut work, alloc);
-    gather_selected_impls_and_traits(r, ctx, &mut g, &mut work, alloc);
-    gather_transitive_trait_heads(r, owner, &mut g, &mut work, alloc);
+    gather_callees_and_seeds(r, ctx, &mut g, &mut work);
+    gather_selected_impls_and_traits(r, ctx, &mut g, &mut work);
+    gather_transitive_trait_heads(r, owner, &mut g, &mut work);
     let mut owner_copy_adts = Vec::<u128>::new();
     if let Some(copy_tr) = langs.copy {
-        gather_alias_copy(r, ctx, copy_tr, &mut g, &mut owner_copy_adts, alloc);
+        gather_alias_copy(r, ctx, copy_tr, &mut g, &mut owner_copy_adts);
     }
-    gather_rpitit_metadata(r, &mut g, &mut work, alloc);
-    let mut adts = collect_body_adts(r, c, &g, &work, alloc);
+    gather_rpitit_metadata(r, &mut g, &mut work);
+    let mut adts = collect_body_adts(r, c, &g, &work);
     // The types the owner assumes well-formed (RFC 1214): its signature's and its impl's
     // header's, laid now; the ADTs they name join the roots of the ADT facts.
-    let implied_in = owner_implied_input(r, owner, alloc);
+    let implied_in = owner_implied_input(r, owner);
     let mut roots = Vec::with_capacity(adts.len());
     roots.extend_from_slice(&adts);
     roots.extend(implied_in.adts());
@@ -1612,7 +1608,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     // fields name, and their outlives requirements (adt_facts.rs, D190 point 2): one fixed
     // point per group, before the rows below take each answer. Each ADT it read is a row of
     // the body's read list (rule 21).
-    let adt_facts = if plant == FactsPlant::NoVariances { None } else { Some(adt_facts_of(r, &roots, alloc)) };
+    let adt_facts = if plant == FactsPlant::NoVariances { None } else { Some(adt_facts_of(r, &roots)) };
     if let Some(t) = &adt_facts {
         for (k, input) in t.reads() {
             adts.push(k);
@@ -1633,8 +1629,8 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     }
     adts.sort_unstable();
     dedup_sorted(&mut adts);
-    gather_adt_rows(r, ctx, &adts, adt_facts.as_ref(), &mut g, alloc);
-    gather_inst_drop_and_copy(r, ctx, adt_facts.as_ref(), owner_copy_adts.as_slice(), &mut g, alloc);
+    gather_adt_rows(r, ctx, &adts, adt_facts.as_ref(), &mut g);
+    gather_inst_drop_and_copy(r, ctx, adt_facts.as_ref(), owner_copy_adts.as_slice(), &mut g);
     ensure_deref_selected_impls(r, &mut g, &mut work.selected);
     // From here the records are only read. Each head's regions (D148) are its head record's,
     // read in place through ONE reader (head_record.rs `RegionReader` over `Store::regions`):
@@ -1642,11 +1638,11 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     // refused, an old form) is named by the lowering at the call that needs them
     // (`Form::RegionsUnread`), never related under a guess.
     {
-        let regions = r.store.regions.reader(alloc);
-        gather_head_reads_and_shapes(r, ctx, &param_outlives, &work, &regions, &mut g, alloc);
-        gather_trait_and_alias_counts(r, ctx, &work, &roots, &regions, &mut g, alloc);
+        let regions = r.store.regions.reader();
+        gather_head_reads_and_shapes(r, ctx, &param_outlives, &work, &regions, &mut g);
+        gather_trait_and_alias_counts(r, ctx, &work, &roots, &regions, &mut g);
     }
-    resolve_rpitit_alias_counts(r, &mut g, alloc);
+    resolve_rpitit_alias_counts(r, &mut g);
     g.items = work.items;
     g
 }
@@ -1664,9 +1660,8 @@ fn collect_owner_param_traits<'n, 'a, S: NamesSource<'n>>(
     g: &mut BorrowFacts,
     lt_pool: &mut Vec<Option<tc::regions::Region>>,
     param_traits: &mut Vec<(u32, tc::ItemKey, usize, usize)>,
-    alloc: std::alloc::Global,
 ) {
-    let owner_regions = r.store.regions.reader(alloc);
+    let owner_regions = r.store.regions.reader();
     // Kept as read: an error is the body's refusal where a clause's lifetimes are needed
     // (before, `.ok()` and the clause taken with no lifetimes).
     let owner_views = owner_regions.clauses(owner);
@@ -1737,7 +1732,7 @@ fn collect_owner_param_traits<'n, 'a, S: NamesSource<'n>>(
         }
     }
     if read_owner_clauses {
-        g.reads.push(clauses_read(owner.0, &owner_regions, r.store.tys.view(), alloc));
+        g.reads.push(clauses_read(owner.0, &owner_regions, r.store.tys.view()));
     }
 }
 
@@ -1771,7 +1766,7 @@ struct CopySupers {
 }
 
 impl<'a> CopySupers {
-    fn new(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self {
             direct: Vec::new(),
             outlives: Vec::new(),
@@ -1781,7 +1776,6 @@ impl<'a> CopySupers {
 
     fn read<'n, S: NamesSource<'n>>(
         &mut self, r: &mut Records<'_, 'n, S>, t: tc::ItemKey, g: &mut BorrowFacts, what: &'static str,
-        _alloc: std::alloc::Global,
     ) -> bool {
         ensure_trait_members(r, t, &mut g.unread, what);
         let Some(def) = r.store.trait_defs.probe(t).loaded() else {
@@ -1803,16 +1797,15 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
     owner: tc::ItemKey,
     langs: BorrowLangs,
     g: &mut BorrowFacts,
-    alloc: std::alloc::Global,
 ) -> Vec<(u32, tc::regions::Region)> {
     let mut param_outlives = Vec::<(u32, tc::regions::Region)>::new();
     let mut lt_pool = Vec::<Option<tc::regions::Region>>::new();
     let mut param_traits = Vec::<(u32, tc::ItemKey, usize, usize)>::new();
-    collect_owner_param_traits(r, owner, langs, g, &mut lt_pool, &mut param_traits, alloc);
+    collect_owner_param_traits(r, owner, langs, g, &mut lt_pool, &mut param_traits);
     if !param_traits.is_empty() {
         let mut visited = Vec::<(tc::ItemKey, usize, usize)>::new();
         let mut stack = Vec::<(tc::ItemKey, usize, usize)>::new();
-        let mut supers = CopySupers::new(alloc);
+        let mut supers = CopySupers::new();
         let mut clauses_recorded = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut known = Map::<u32, (bool, bool), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for &param in g.param_copy.iter() {
@@ -1846,7 +1839,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
                     }
                 }
                 visited.push((t, t_lo, t_len));
-                if !supers.read(r, t, g, "a parameter's trait, for its `Copy` and outlives supertraits", alloc) {
+                if !supers.read(r, t, g, "a parameter's trait, for its `Copy` and outlives supertraits") {
                     continue;
                 }
                 let tys = r.store.tys.view();
@@ -1865,10 +1858,10 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
                 if found_copy && found_static {
                     break;
                 }
-                let t_regions = r.store.regions.reader(alloc);
+                let t_regions = r.store.regions.reader();
                 let t_views = if !supers.direct.is_empty() && t_len > 0 {
                     if clauses_recorded.insert(t) {
-                        g.reads.push(clauses_read(t.0, &t_regions, r.store.tys.view(), alloc));
+                        g.reads.push(clauses_read(t.0, &t_regions, r.store.tys.view()));
                     }
                     match t_regions.clauses(t) {
                         Ok(views) => Some(views),
@@ -1944,7 +1937,6 @@ fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
     ctx: GatherCtx<'_, '_>,
     g: &mut BorrowFacts,
     work: &mut GatherWork,
-    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
     let items: &mut Vec<u128> = &mut work.items;
@@ -2024,7 +2016,7 @@ fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
             g.reads.push(head_read(k, HeadAnswer::NotMade));
         }
     }
-    noted(&mut g.unread, gather_callee_param_views(r, owner, items.as_slice(), &mut g.callee_param_views, alloc));
+    noted(&mut g.unread, gather_callee_param_views(r, owner, items.as_slice(), &mut g.callee_param_views));
 }
 
 type ViewAlloc = std::alloc::Global;
@@ -2056,7 +2048,7 @@ pub(super) struct LocalMethodViews {
 }
 
 impl LocalMethodViews {
-    pub(super) fn new(alloc: std::alloc::Global) -> Self {
+    pub(super) fn new() -> Self {
         Self {
             local: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             active: Vec::new(),
@@ -2120,7 +2112,9 @@ struct MethodSummary {
     reads: Vec<ViewRead, ViewAlloc>,
 }
 
-fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, alloc: ViewAlloc, scratch: std::alloc::Global) -> Result<MethodSummary, FactUnread> {
+fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, alloc: ViewAlloc) -> Result<MethodSummary, FactUnread> {
+    let scratch = std::alloc::Global;
+
     use super::body::BodyError;
     use super::check::CheckFail;
     use super::lower_made::{LowerTarget, lower_made};
@@ -2176,7 +2170,7 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
         return Ok(summary);
     }
     let source = body.typeck.view(r.store.tys.view());
-    let projected = { let alloc = scratch; tc::project_exec(&source, &done) };
+    let projected = {  tc::project_exec(&source, &done) };
     let Some(exec) = projected.map_err(|error| FactUnread::Table {
         item: Some(item), what: "a method's executable body", error,
     })? else {
@@ -2265,21 +2259,21 @@ impl super::body_host::BodySources for ViewSources<'_> {
     fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
         self.inner.seen(krate)
     }
-    fn shown_file<'a>(&self, krate: usize, path: &str, alloc: std::alloc::Global) -> Option<std::string::String> {
+    fn shown_file<'a>(&self, krate: usize, path: &str) -> Option<std::string::String> {
         self.observe();
-        self.inner.shown_file(krate, path, alloc)
+        self.inner.shown_file(krate, path)
     }
     fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> {
         self.observe();
         self.inner.script_file(krate, path)
     }
-    fn run_proc_macro<'a>(&self, krate: usize, def: &blaze_expand::MacroDefinition, call: blaze_expand::ProcCall<'_>, alloc: std::alloc::Global) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
+    fn run_proc_macro<'a>(&self, krate: usize, def: &blaze_expand::MacroDefinition, call: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
         self.observe();
-        self.inner.run_proc_macro(krate, def, call, alloc)
+        self.inner.run_proc_macro(krate, def, call)
     }
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: std::alloc::Global) -> u32 {
+    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>) -> u32 {
         self.observe();
-        self.inner.file_left_reads(krate, call, reads, span, alloc)
+        self.inner.file_left_reads(krate, call, reads, span)
     }
     fn left_package(&self, krate: usize, left: blaze_scope::include_place::LeftPackage<'_>) {
         self.observe();
@@ -2297,10 +2291,10 @@ struct ViewSeeds<'n> {
 
 impl<'n> super::tables::seeds::HeadSeed<'n> for ViewSeeds<'n> {
     fn seed(
-        &self, store: &super::heads::Store<'n>, keys: &super::keys::Keys, need: Want, scratch: std::alloc::Global,
+        &self, store: &super::heads::Store<'n>, keys: &super::keys::Keys, need: Want
     ) -> Result<super::heads::Seeded, super::tables::seeds::SeedError> {
         use super::tables::recorder::ReadSink;
-        let seeded = self.inner.seed(store, keys, need, scratch)?;
+        let seeded = self.inner.seed(store, keys, need)?;
         if seeded == super::heads::Seeded::Filed {
             let cell = super::tables::head::cell_of(self.records, need).map_err(super::tables::seeds::SeedError::Freeze)?;
             let id = super::tables::head::cell_id(cell);
@@ -2325,8 +2319,10 @@ impl<'n> super::tables::seeds::HeadSeed<'n> for ViewSeeds<'n> {
 /// Every edge carries its signature answer, so a hit needs no foreign type IDs.
 fn shared_view<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, method: Method, records: &'n super::source::Records<'n>,
-    langs: &'n [usize], alloc: ViewAlloc, scratch: std::alloc::Global,
+    langs: &'n [usize], alloc: ViewAlloc
 ) -> Result<(Summary, bool), FactUnread> {
+    let scratch = std::alloc::Global;
+
     use super::tables::recorder::{Recorder, RecorderOpts, MOST_READS};
     use super::tables::view::{Tables, TablesOpts};
     // The private head store requires item-lifetime handles. Its receiver
@@ -2334,7 +2330,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
     let work = r.store.work_alloc();
     let reads = Recorder::new(RecorderOpts { alloc: scratch });
     let names = Tables::new(TablesOpts { records, impls: r.names.impl_tables(), lang_crates: langs, reads: &reads });
-    let mut store = super::tables::head::store_boxed(r.store.sized, r.store.pointers, r.store.locals.sources, work);
+    let mut store = super::tables::head::store_boxed(r.store.sized, r.store.pointers, r.store.locals.sources);
     // Even a seed or lowering can evaluate a constant with a stalled
     // async witness. Such a nested gather must not enter this flight.
     {  store.method_views.active.push(method.key); }
@@ -2348,9 +2344,9 @@ fn shared_view<'n, S: NamesSource<'n>>(
         store.seeds = Some(super::tables::seeds::Heads::Shared(std::rc::Rc::new(ViewSeeds { inner: seeds, records })));
     }
     store.maps.const_text_reads = Some(Recorder::new(RecorderOpts { alloc: work }));
-    store.maps.const_proofs = Some(super::heads::ConstProofs::new(work));
-    let mut keys = super::keys::Keys::new_in(work);
-    let mut consts = super::consts::Consts::new_in(work);
+    store.maps.const_proofs = Some(super::heads::ConstProofs::new());
+    let mut keys = super::keys::Keys::new_in();
+    let mut consts = super::consts::Consts::new_in();
     // check_rounds_as initializes the private bucket index from this same
     // recording view, including the seeded path before round zero.
     let mut buckets = None;
@@ -2369,7 +2365,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
         if source.1.body_holds_items {
             return Ok(None);
         }
-        direct_view(&mut probe, method, alloc, scratch).map(Some)
+        direct_view(&mut probe, method, alloc).map(Some)
     });
     let seed_failed = store.seed_error.is_some();
     if let Some(error) = store.seed_error.take() {
@@ -2387,7 +2383,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
         r.names.impls_read(read);
     }
     let Some(mut summary) = answer? else {
-        return local_view(r, method, scratch).map(|summary| (summary, false));
+        return local_view(r, method).map(|summary| (summary, false));
     };
     let reusable = !seed_failed && records.errors().is_empty() && !host.is_some_and(|h| h.observed.get());
     if reusable { summary.reads.extend(inputs.iter().copied()); }
@@ -2404,7 +2400,7 @@ impl Drop for ViewFlight<'_> {
     }
 }
 
-fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, scratch: std::alloc::Global) -> Result<Summary, FactUnread> {
+fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method) -> Result<Summary, FactUnread> {
     let key = method.key;
     if r.store.method_views.active.is_empty() && !method.lib.is_inner() {
         if let Some(records) = r.names.obligation_records() {
@@ -2421,7 +2417,7 @@ fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Me
                         let entry = pinned.get_or_insert(identity, ViewCell::new());
                         let mut produced = None;
                         let cached = entry.get_or_init(|| {
-                            let result = shared_view(r, method, records, langs, views.alloc, scratch);
+                            let result = shared_view(r, method, records, langs, views.alloc);
                             let publish = match &result {
                                 Ok((summary, true)) => Some(summary.clone()),
                                 Ok((_, false)) | Err(_) => None,
@@ -2438,13 +2434,13 @@ fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Me
                             }
                             return Ok(summary.clone());
                         }
-                        return shared_view(r, method, records, langs, views.alloc, scratch).map(|(summary, _)| summary);
+                        return shared_view(r, method, records, langs, views.alloc).map(|(summary, _)| summary);
                     }
                 }
             }
         }
     }
-    local_view(r, method, scratch)
+    local_view(r, method)
 }
 
 fn ensure_method<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method) -> Result<(), FactUnread> {
@@ -2452,7 +2448,7 @@ fn ensure_method<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Met
     ensure_fact(r, method.key, Want::MemberFn(method.lib, method.key), "method's signature")
 }
 
-fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method, scratch: std::alloc::Global) -> Result<Summary, FactUnread> {
+fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method) -> Result<Summary, FactUnread> {
     let key = method.key;
     let unrecorded = r.names.unrecorded();
     let local = r.store.method_views.active.is_empty() && r.store.seeds.is_none() && r.store.maps.const_text_reads.is_none()
@@ -2479,7 +2475,7 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
         ensure_method(r, method)?;
         r.store.read_const_body(r.names, r.keys, key)
             .map_err(|_| FactUnread::Malformed { item: key, what: "method's defining text" })?;
-        direct_view(r, method, alloc, scratch)
+        direct_view(r, method, alloc)
     });
     r.store.observed_sources = previous;
     assert_eq!(r.store.method_views.active.pop(), Some(key));
@@ -2493,7 +2489,6 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
 fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, items: &[u128],
     out: &mut Vec<(u128, u16, tc::FieldView)>,
-    alloc: std::alloc::Global,
 ) -> Result<(), FactUnread> {
     const MAX_METHODS: usize = 32;
     // Across crates, lower_member resolves the defining crate from the method head
@@ -2523,7 +2518,7 @@ fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     let mut summaries = Vec::new();
     let mut views = Vec::new();
     while let Some(&method) = queue.as_slice().get(summaries.len()) {
-        let summary = method_summary(r, method, alloc)?;
+        let summary = method_summary(r, method)?;
         for edge in summary.uses.iter() {
             if queue.len() < MAX_METHODS {
                 if let Some(next) = edge.method {
@@ -2578,7 +2573,6 @@ fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
     ctx: GatherCtx<'_, '_>,
     g: &mut BorrowFacts,
     work: &mut GatherWork,
-    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
     let items: &[u128] = &work.items;
@@ -2729,11 +2723,10 @@ fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
     owner: tc::ItemKey,
     g: &mut BorrowFacts,
     work: &mut GatherWork,
-    alloc: std::alloc::Global,
 ) {
     let traits: &mut Vec<u128> = &mut work.traits;
     let opaques: &mut Vec<u128> = &mut work.opaques;
-    let mut walk = TypeWalk::new(alloc);
+    let mut walk = TypeWalk::new();
     let mut seen_traits = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for &k in traits.iter() {
         seen_traits.insert(k);
@@ -2744,12 +2737,12 @@ fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
                 if seen_traits.insert(trait_.0) {
                     traits.push(trait_.0);
                 }
-                walk.list(tys, args, alloc);
+                walk.list(tys, args);
                 if let tc::PClause::Projection { term, .. } = *cl {
-                    walk.push(term, alloc);
+                    walk.push(term);
                 }
             }
-            tc::PClause::TypeOutlives { ty, .. } => walk.push(ty, alloc),
+            tc::PClause::TypeOutlives { ty, .. } => walk.push(ty),
             tc::PClause::ForFields { .. } | tc::PClause::RegionOutlives { .. }
             | tc::PClause::Const { .. } | tc::PClause::RowLacks { .. } => return,
         }
@@ -2762,8 +2755,7 @@ fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
             } else if let tc::PNode::Opaque(k, _) = node {
                 opaques.push(k.0);
             }
-        },
-        alloc);
+        });
         if !complete {
             note_unread(unread, FactUnread::Bound { item: owner, what: "a clause's nested trait and opaque types", most });
         }
@@ -2844,12 +2836,11 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
     copy_tr: tc::ItemKey,
     g: &mut BorrowFacts,
     owner_copy_adts: &mut Vec<u128>,
-    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
     let mut visited = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut stack = Vec::new();
-    let mut supers = CopySupers::new(alloc);
+    let mut supers = CopySupers::new();
     let mut reaches_copy = |r: &mut Records<'_, 'n, S>, start: tc::ItemKey, g: &mut BorrowFacts| {
         visited.clear();
         stack.clear();
@@ -2859,7 +2850,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
                 return true;
             }
             if visited.len() < 64 && visited.insert(t)
-                && supers.read(r, t, g, "a trait bounding an alias, for whether it reaches `Copy`", alloc)
+                && supers.read(r, t, g, "a trait bounding an alias, for whether it reaches `Copy`")
             {
                 for &sup in supers.direct.iter() {
                     stack.push(tc::ItemKey(sup));
@@ -2971,7 +2962,6 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts,
     work: &mut GatherWork,
-    alloc: std::alloc::Global,
 ) {
     let items: &mut Vec<u128> = &mut work.items;
     let opaques: &mut Vec<u128> = &mut work.opaques;
@@ -3163,7 +3153,6 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
     c: &tc::Checked<'_>,
     g: &BorrowFacts,
     work: &GatherWork,
-    alloc: std::alloc::Global,
 ) -> Vec<u128> {
     let mut adts = Vec::<u128>::new();
     for n in c.types.view().nodes() {
@@ -3171,7 +3160,7 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
             adts.push(k.0);
         }
     }
-    let reader = r.store.regions.reader(alloc);
+    let reader = r.store.regions.reader();
     let tys = r.store.tys.view();
     let mut stack = Vec::new();
     region_roots(r, work, &g.assoc_items, &reader, |root| {
@@ -3192,13 +3181,12 @@ fn gather_adt_rows<'n, 'a, S: NamesSource<'n>>(
     adts: &[u128],
     adt_facts: Option<&super::adt_facts::AdtFactsTable>,
     g: &mut BorrowFacts,
-    alloc: std::alloc::Global,
 ) {
     let mut alias_guard: Option<fields::FieldAliasGuard> = None;
     let mut variant_lens = Vec::new();
     for &k in adts.iter() {
         variant_lens.clear();
-        gather_one_adt(r, ctx, k, adt_facts, &mut alias_guard, &mut variant_lens, g, alloc);
+        gather_one_adt(r, ctx, k, adt_facts, &mut alias_guard, &mut variant_lens, g);
     }
     if let Some(guard) = alias_guard {
         guard.push_reads(&mut g.reads);
@@ -3213,11 +3201,10 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
     ctx: GatherCtx<'_, '_>,
     key: tc::ItemKey,
     g: &mut BorrowFacts,
-    alloc: std::alloc::Global,
 ) -> (Option<bool>, Option<(u32, u32)>, Option<bool>) {
     let GatherCtx { langs, plant, .. } = ctx;
     let k = key.0;
-    let copy_state = copy_impl_state(r, langs.copy, key, alloc);
+    let copy_state = copy_impl_state(r, langs.copy, key);
     // A `Copy` type has no `Drop` impl: the Reference, "Special types and traits", `Copy`:
     // "Copy cannot be implemented for types that implement Drop" (rustc E0184), so YES to
     // `Copy` is NO to `Drop` without asking (an unread candidate cannot be its `Drop`).
@@ -3243,7 +3230,7 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
             let copy_need = if plant == FactsPlant::NoCopyArgs {
                 None
             } else {
-                noted(&mut g.unread, fields::copy_args_of(r, langs, key, copy, &mut g.copy_need, alloc)).flatten()
+                noted(&mut g.unread, fields::copy_args_of(r, langs, key, copy, &mut g.copy_need)).flatten()
             };
             (copy, copy_need)
         }
@@ -3261,7 +3248,6 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
     alias_guard: &mut Option<fields::FieldAliasGuard>,
     variant_lens: &mut Vec<u32>,
     g: &mut BorrowFacts,
-    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, langs, plant } = ctx;
     let key = tc::ItemKey(k);
@@ -3315,7 +3301,7 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
         && fields::adt_has_alias_field(r.store.tys.view(), &row.fields);
     let field_count = row.fields.len();
     let variant_count = row.variants.len();
-    let (copy, copy_need, drop_impl) = gather_copy_drop(r, ctx, key, g, alloc);
+    let (copy, copy_need, drop_impl) = gather_copy_drop(r, ctx, key, g);
     if let Some((start, len)) = copy_need {
         g.copy_args.push((k, start, len));
     }
@@ -3346,7 +3332,6 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
         &mut g.drop_lt_need,
         &mut g.reads,
         &mut g.unread,
-        alloc,
     );
     let needs_drop = drop_summary.needs_drop;
     let drop_need = drop_summary.drop_args;
@@ -3458,7 +3443,6 @@ fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
     adt_facts: Option<&super::adt_facts::AdtFactsTable>,
     owner_copy_adts: &[u128],
     g: &mut BorrowFacts,
-    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, langs, plant } = ctx;
     if !owner_copy_adts.is_empty() && plant != FactsPlant::NoCopyArgs {
@@ -3540,7 +3524,6 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
     work: &GatherWork,
     regions: &dyn RegionFacts,
     g: &mut BorrowFacts,
-    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
     let items: &[u128] = &work.items;
@@ -3579,10 +3562,10 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
     }
     let stys = r.store.tys.view();
     for &k in traits.iter().chain(opaques.iter()) {
-        g.reads.push(clauses_read(k, regions, stys, alloc));
+        g.reads.push(clauses_read(k, regions, stys));
     }
     for &(_, _, a_item) in g.assoc_items.iter() {
-        g.reads.push(clauses_read(a_item.0, regions, stys, alloc));
+        g.reads.push(clauses_read(a_item.0, regions, stys));
     }
     // The generic shape of each head whose signature regions are filed: where its type
     // parameters stand among its positions (blaze-borrow generic_call.rs), counted by
@@ -3619,7 +3602,7 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
         let head = r.store.fns.get(&key);
         let clauses = r.store.preds.get(&key).map(|p| p.clauses.as_slice());
         let extra_outlives: &[(u32, tc::regions::Region)] = if k == owner.0 { param_outlives } else { &[] };
-        g.calls.gather(k, head, clauses, r.store.tys.view(), regions, future, extra_outlives, alloc);
+        g.calls.gather(k, head, clauses, r.store.tys.view(), regions, future, extra_outlives);
         g.ties.gather(k, head, clauses, r.store.tys.view(), regions);
     }
     // Each trait object's principal: whether it declares a lifetime decides how an unsized
@@ -3660,13 +3643,12 @@ fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     roots: &[u128],
     regions: &dyn RegionFacts,
     g: &mut BorrowFacts,
-    alloc: std::alloc::Global,
 ) {
     let GatherCtx { owner, c, plant, .. } = ctx;
     for &node in c.types.view().nodes() {
         count_node(node, g);
     }
-    walk_store_trait_and_alias_counts(r, owner, work, roots, regions, g, alloc);
+    walk_store_trait_and_alias_counts(r, owner, work, roots, regions, g);
     for p in c.selected.iter() {
         g.trait_counts.push((p.trait_.0, None));
         if let Some(name) = p.name {
@@ -3719,25 +3701,25 @@ struct TypeWalk {
 }
 
 impl<'a> TypeWalk {
-    fn new(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self { stack: Vec::new(), seen: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
-    fn push(&mut self, t: tc::PTy, _alloc: std::alloc::Global) {
+    fn push(&mut self, t: tc::PTy) {
         if self.seen.insert(t.0) {
             self.stack.push(t);
         }
     }
 
-    fn list(&mut self, tys: tc::PTys<'_>, args: tc::List, alloc: std::alloc::Global) {
+    fn list(&mut self, tys: tc::PTys<'_>, args: tc::List) {
         if let Ok(list) = tys.list(args) {
             for &t in list {
-                self.push(t, alloc);
+                self.push(t);
             }
         }
     }
 
-    fn visit(&mut self, tys: tc::PTys<'_>, mut limit: Option<u32>, mut visit: impl FnMut(tc::PNode), alloc: std::alloc::Global) -> bool {
+    fn visit(&mut self, tys: tc::PTys<'_>, mut limit: Option<u32>, mut visit: impl FnMut(tc::PNode)) -> bool {
         while let Some(t) = self.stack.pop() {
             if let Some(left) = limit {
                 if left == 0 {
@@ -3755,36 +3737,36 @@ impl<'a> TypeWalk {
             visit(node);
             if let Ok((list, last)) = super::adt_variance::children(tys, t, node) {
                 for &child in list {
-                    self.push(child, alloc);
+                    self.push(child);
                 }
                 if let Some(child) = last {
-                    self.push(child, alloc);
+                    self.push(child);
                 }
             }
         }
         true
     }
 
-    fn clause(&mut self, tys: tc::PTys<'_>, cl: &tc::PClause, g: &mut BorrowFacts, alloc: std::alloc::Global) {
+    fn clause(&mut self, tys: tc::PTys<'_>, cl: &tc::PClause, g: &mut BorrowFacts) {
         match *cl {
             tc::PClause::Trait { trait_, args } => {
                 g.trait_counts.push((trait_.0, None));
-                self.list(tys, args, alloc);
+                self.list(tys, args);
             }
             tc::PClause::ForFields { container, trait_, args } => {
                 g.trait_counts.push((trait_.0, None));
-                self.push(container, alloc);
-                self.list(tys, args, alloc);
+                self.push(container);
+                self.list(tys, args);
             }
             tc::PClause::Projection { trait_, args, name, term } => {
                 g.alias_counts.push((trait_.0, name, None));
                 g.trait_counts.push((trait_.0, None));
-                self.list(tys, args, alloc);
-                self.push(term, alloc);
+                self.list(tys, args);
+                self.push(term);
             }
-            tc::PClause::Const { args, .. } => self.list(tys, args, alloc),
-            tc::PClause::TypeOutlives { ty, .. } => self.push(ty, alloc),
-            tc::PClause::RowLacks { row, .. } => self.push(row, alloc),
+            tc::PClause::Const { args, .. } => self.list(tys, args),
+            tc::PClause::TypeOutlives { ty, .. } => self.push(ty),
+            tc::PClause::RowLacks { row, .. } => self.push(row),
             tc::PClause::RegionOutlives { .. } => {}
         }
     }
@@ -3797,34 +3779,33 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     roots: &[u128],
     regions: &dyn RegionFacts,
     g: &mut BorrowFacts,
-    alloc: std::alloc::Global,
 ) {
     let tys = r.store.tys.view();
-    let mut walk = TypeWalk::new(alloc);
-    region_roots(r, work, &g.assoc_items, regions, |t| walk.push(t, alloc));
+    let mut walk = TypeWalk::new();
+    region_roots(r, work, &g.assoc_items, regions, |t| walk.push(t));
     for &k in work.items.iter() {
         let key = tc::ItemKey(k);
         if let Some(f) = r.store.fns.get(&key) {
             for &t in f.inputs.iter() {
-                walk.push(t, alloc);
+                walk.push(t);
             }
-            walk.push(r.store.fn_output(key).unwrap_or(f.output), alloc);
+            walk.push(r.store.fn_output(key).unwrap_or(f.output));
         }
     }
     let predicates = |key: tc::ItemKey, walk: &mut TypeWalk, g: &mut BorrowFacts| {
         if let Some(p) = r.store.preds.get(&key) {
             for cl in p.clauses.iter() {
-                walk.clause(tys, cl, g, alloc);
+                walk.clause(tys, cl, g);
             }
         }
     };
     let mut add_impl = |key: tc::ItemKey, include_assoc: bool| {
         if let Some(ih) = r.store.impls.get(&key) {
-            walk.push(ih.self_ty, alloc);
-            walk.list(tys, ih.trait_args.list(), alloc);
+            walk.push(ih.self_ty);
+            walk.list(tys, ih.trait_args.list());
             if include_assoc {
                 for &(_, t) in ih.assoc.iter() {
-                    walk.push(t, alloc);
+                    walk.push(t);
                 }
             }
         }
@@ -3839,8 +3820,8 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     }
     if let Some(Origin::Member { container, .. }) = r.keys.origin(owner) {
         add_impl(*container, false);
-        impl_roots(regions, *container, |t| walk.push(t, alloc));
-        clause_roots(regions, *container, &mut |t| walk.push(t, alloc));
+        impl_roots(regions, *container, |t| walk.push(t));
+        clause_roots(regions, *container, &mut |t| walk.push(t));
     }
     for &k in work.items.iter().chain(work.opaques.iter()).chain(work.traits.iter()) {
         predicates(tc::ItemKey(k), &mut walk, g);
@@ -3855,18 +3836,18 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     for &k in work.traits.iter() {
         if let Some(def) = r.store.trait_defs.probe(tc::ItemKey(k)).loaded() {
             for cl in def.supertraits.iter() {
-                walk.clause(tys, cl, g, alloc);
+                walk.clause(tys, cl, g);
             }
         }
     }
     for &k in roots {
         if let Some(row) = r.store.adts.get(&tc::ItemKey(k)) {
             for f in row.fields.iter() {
-                walk.push(f.ty, alloc);
+                walk.push(f.ty);
             }
         }
     }
-    walk.visit(tys, None, |node| count_node(node, g), alloc);
+    walk.visit(tys, None, |node| count_node(node, g));
 }
 
 // Synthetic RPITIT associated types (`async fn` / `-> impl Trait` in traits) are not
@@ -3875,7 +3856,6 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
 fn resolve_rpitit_alias_counts<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts,
-    alloc: std::alloc::Global,
 ) {
     // Alias counts are grouped by trait. Index each made head once, preserving
     // the first row for a name. A failed load is still retried for the next alias.
@@ -3952,7 +3932,6 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
     let Some(src_filed) = r.store.regions.made(source) else {
         return;
     };
-    let alloc = std::alloc::Global;
     let src = src_filed.regions();
     let mut lifetimes = tc::regions::LifetimeParams::new_in(src.params.count());
     for i in 0..src.params.count() {
@@ -4024,7 +4003,7 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
         };
         hr.clauses.push(tc::region_facts::ClauseRegions { nth: cl.nth, binders: cl.binders, col });
     }
-    if let Ok(filed) = super::head_record::FiledRegions::new(hr, &arity, r.store.tys.view(), alloc) {
+    if let Ok(filed) = super::head_record::FiledRegions::new(hr, &arity, r.store.tys.view(), std::alloc::Global) {
         let publish = || {
             let captures = &r.store.maps.opaque_lifetimes;
             let previous = match src.opaque_captures {
@@ -4127,10 +4106,10 @@ fn adt_variances_in(table: &super::adt_facts::AdtFactsTable, key: u128, list: &m
 /// parameters first, as the impl does: heads_regions.rs `impl_header_regions`). A trait's member
 /// assumes no header. Each laid by the one region counter; one not read is the answer's
 /// refusal, by name ([`super::adt_facts::ImpliedRefusal`]).
-fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: tc::ItemKey, alloc: std::alloc::Global) -> super::adt_facts::ImpliedInput {
+fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: tc::ItemKey) -> super::adt_facts::ImpliedInput {
     let mut input = super::adt_facts::ImpliedInput::new();
     let arity = super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names };
-    let reader = r.store.regions.reader(alloc);
+    let reader = r.store.regions.reader();
     let tys = r.store.tys.view();
     match reader.sig(owner) {
         Ok(sig) => {
@@ -4165,7 +4144,7 @@ fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner
 /// fields' region columns (head_record.rs `RegionReader::field`, the one home of a field's
 /// regions) and solved group by group. An ADT whose head cannot be made is a typed refusal,
 /// and so is every ADT whose answer needs it.
-fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128], alloc: std::alloc::Global) -> super::adt_facts::AdtFactsTable {
+fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128]) -> super::adt_facts::AdtFactsTable {
     use super::adt_facts::{AdtFactsInput, AdtFactsRefusal, MOST_ADTS};
     use super::adt_variance::{AdtLang, MOST_LAID_NODES, children};
     let cell = r.index.lang("unsafe_cell").map(checker_of);
@@ -4260,7 +4239,7 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
     rows.sort_unstable_by_key(|&(k, _)| k);
     // Each laid with its fields' columns, as the head record filed them.
     let arity = super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names };
-    let reader = r.store.regions.reader(alloc);
+    let reader = r.store.regions.reader();
     let tys = r.store.tys.view();
     let mut input = AdtFactsInput::new();
     for &(k, unmade) in rows.iter() {
@@ -4444,8 +4423,9 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     reads: &mut impl Extend<Read>,
-    alloc: std::alloc::Global,
 ) -> Decision {
+    let alloc = std::alloc::Global;
+
     if body.typeck.fn_mode != tc::FnMode::Exec || done.stalled.is_empty() || !done.diags.is_empty() {
         return Decision::Nothing;
     }
@@ -4453,7 +4433,7 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
         let scratch = alloc;
         // This path also runs directly from body_reads, before publication.
         let source = body.typeck.view(tc::PTys::EMPTY);
-        let projected = { let alloc = scratch; tc::project_exec(&source, done) };
+        let projected = {  tc::project_exec(&source, done) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
             Ok(None) => return Decision::Nothing,
@@ -4464,26 +4444,26 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
         let done = exec.checked();
         let mut interiors = AsyncInteriors::new(done);
         let langs = BorrowLangs::of(r.index);
-        let facts = gather_facts(r, body.owner, done, langs, scratch);
+        let facts = gather_facts(r, body.owner, done, langs);
         append_fact_reads(&facts, reads);
         // Facts the gathering could not read or answer lower no block, so each stalled row is
         // `FutureWitness`, never a pass decided on a default (rule 3).
         let whole = facts.unread().is_none() && facts.unknown().is_empty();
         if whole {
             if let Ok(tys) = body.tys.view(&r.store.tys) {
-                let reader = r.store.regions.reader(scratch);
+                let reader = r.store.regions.reader();
                 let view = tc::BodyView { types: tys, ..exec.body() };
-                let calls = match call_arguments(r.store, body, view, done, |id| exec.expr(id), scratch) {
+                let calls = match call_arguments(r.store, body, view, done, |id| exec.expr(id)) {
                     Ok(calls) => calls,
                     Err(error) => return Decision::Refused(super::project::Refused::Check(error)),
                 };
                 let mut lowering = facts.read_by(&reader, r.store.tys.view());
                 lowering.bind_calls(&calls);
                 let requirements = Requirements::new();
-                interiors.witness_all(&view, done, &NestedFacts::with_requirements(lowering, &requirements), scratch);
+                interiors.witness_all(&view, done, &NestedFacts::with_requirements(lowering, &requirements));
             }
         }
-        decide_stalled_goals(r, body, &exec, &interiors, reads, scratch, alloc)
+        decide_stalled_goals(r, body, &exec, &interiors, reads, )
     }
 }
 
@@ -4536,7 +4516,6 @@ impl CallArguments {
         report: super::check::CallReport, body: &Body<'_>,
     ) -> Result<Option<std::boxed::Box<Self>>, super::check::CheckFail> {
         let Some(report) = report.filter(|r| !r.bindings.is_empty()) else { return Ok(None) };
-        let _alloc = std::alloc::Global;
         let mut specs = Vec::new();
         super::check::visit_labels(body, |_, _, spec, _| {
             specs.push(spec);
@@ -4579,7 +4558,7 @@ impl CallArguments {
 /// both lowerers map the supplied prefix and use the full signature for the tail.
 pub(super) fn call_arguments<'a>(
     store: &super::heads::Store<'_>, body: &Body<'_>, view: tc::BodyView<'_>, done: &tc::Checked<'_>,
-    project: impl Fn(tc::ExprId) -> Option<tc::ExprId>, alloc: std::alloc::Global,
+    project: impl Fn(tc::ExprId) -> Option<tc::ExprId>
 ) -> Result<CallArguments, super::check::CheckFail> {
     use super::check::CheckFail;
 
@@ -4687,7 +4666,6 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     interiors: &mut AsyncInteriors<'a>,
     inspection: Inspection<'_, '_>,
     plant: FactsPlant,
-    alloc: std::alloc::Global,
 ) -> BorrowVerdict {
     let (mut show, observe) = match inspection {
         Inspection::None => (None, None),
@@ -4700,10 +4678,10 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         return verdict;
     }
     let langs = BorrowLangs::of(r.index);
-    let facts = gather_facts_planted(r, body.owner, done, langs, plant, alloc);
+    let facts = gather_facts_planted(r, body.owner, done, langs, plant);
     // Gather against real item keys before borrowing the completed head table.
     let linear = if facts.unknown().is_empty() && facts.unread().is_none() {
-        match linear::summaries(r, body, done, &facts, langs, reads, alloc) {
+        match linear::summaries(r, body, done, &facts, langs, reads) {
             Ok(summary) => summary,
             Err(why) => {
                 verdict.refused = Some(BorrowRefused::FactUnread(why));
@@ -4717,7 +4695,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     // facts are the gathered ones with the head records' reader. The control
     // (`FactsPlant::NoAliases`) gives none: every call carrying a lifetime is then refused.
     // `FactsPlant::NoFieldRegions` suppresses both `Facts::field_regions` and `RegionFacts::field`.
-    let reader = r.store.regions.reader(alloc);
+    let reader = r.store.regions.reader();
     let regions: &dyn RegionFacts = match plant {
         FactsPlant::NoAliases => &NoRegions,
         FactsPlant::NoFieldRegions | FactsPlant::None | FactsPlant::NoCopyArgs | FactsPlant::NoClosureRequirements
@@ -4770,7 +4748,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     let calls = if let Some(calls) = body.call_plans.as_deref().filter(|_| view.source_exprs.is_empty()) {
         calls
     } else {
-        replay = match call_arguments(r.store, body, view, done, Some, alloc) {
+        replay = match call_arguments(r.store, body, view, done, Some) {
             Ok(calls) => calls,
             Err(error) => {
                 verdict.refused = Some(if let super::check::CheckFail::Check { error, .. } = error {
@@ -4794,7 +4772,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     }
     lowering.bind_calls(calls);
     if let Some(summary) = linear {
-        linear::check_body(r, &view, done, lowering, summary, &mut verdict, show.as_deref_mut(), alloc);
+        linear::check_body(r, &view, done, lowering, summary, &mut verdict, show.as_deref_mut());
     }
     // Each closure's and nested async block's body first, innermost first (borrows_nested.rs
     // `nested_inner_first`): an outlives result of one between two positions of its value (or
@@ -4809,7 +4787,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     let mut coarse: Option<(Refusal, FlowOf)> = None;
     // Each async block's exact interior, when a goal stalled, from its witness lowering, before
     // and apart from the borrow lowerings below (stalled_goals.rs `witness_all`).
-    interiors.witness_all(&view, done, &NestedFacts::with_requirements(lowering, &requirements), alloc);
+    interiors.witness_all(&view, done, &NestedFacts::with_requirements(lowering, &requirements));
     // Finish all requirements before the owner, inline consts and async fn root.
     let mut next = Some(FlowOf::Owner);
     let outer = core::iter::from_fn(|| {
@@ -4818,15 +4796,15 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         Some(of)
     }).filter(|of| !of.is_nested(&view));
     let mut forbid_env_escape = Vec::new();
-    for of in nested_inner_first(&view, alloc).iter().copied().chain(outer) {
+    for of in nested_inner_first(&view).iter().copied().chain(outer) {
         let closure_usage = if let (true, FlowOf::Closure(closure)) = (plant != FactsPlant::NoClosureRequirements, of) {
-            Some(classify_closure_env_use(closure, &view, done, r.store, &langs, &lowering, alloc))
+            Some(classify_closure_env_use(closure, &view, done, r.store, &langs, &lowering))
         } else {
             None
         };
         let lowered = {
             let nested = NestedFacts::with_requirements(lowering, &requirements);
-            flow_of(of, closure_usage, &view, done, &nested, alloc)
+            flow_of(of, closure_usage, &view, done, &nested)
         };
         let (flow, params, mut externals, flow_coarse) = match lowered {
             Ok(x) => x,
@@ -4853,14 +4831,14 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
                         verdict.within = nested_range(&view, of);
                         break;
                     };
-                    prepare_closure_env(closure, done, usage, external_rows, &mut forbid_env_escape, alloc);
+                    prepare_closure_env(closure, done, usage, external_rows, &mut forbid_env_escape);
                 }
             }
         }
         // The control (FactsPlant::NoClosureRequirements): no externals, so no requirement is
         // mapped and each outlives result stays the refusal.
         let externals = if of.is_nested(&view) && plant != FactsPlant::NoClosureRequirements { externals.as_deref() } else { None };
-        if file_flow(&flow, &params, of, &view, externals, &forbid_env_escape, &mut requirements, &mut verdict, alloc) {
+        if file_flow(&flow, &params, of, &view, externals, &forbid_env_escape, &mut requirements, &mut verdict) {
             break;
         }
     }
@@ -4900,7 +4878,6 @@ fn file_flow<'a>(
     forbid_env_escape: &[blaze_flow::Origin],
     requirements: &mut Requirements,
     verdict: &mut BorrowVerdict,
-    alloc: std::alloc::Global,
 ) -> bool {
     let record = match blaze_flow::check_named(view.owner, flow) {
         Ok(record) => record,
@@ -4940,7 +4917,7 @@ fn file_flow<'a>(
                 // emits; a region the call chooses escaping into one the closure keeps is E0521;
                 // any other is refused (never dropped).
                 (BorrowFinding::UnprovenOutlives { span, from, into, .. }, FlowOf::Closure(e) | FlowOf::AsyncBlock(e)) if of.is_nested(view) => {
-                    if let Some(req) = externals.and_then(|ext| propagate_nested_requirement(ext, &flow.known, from, into, alloc)) {
+                    if let Some(req) = externals.and_then(|ext| propagate_nested_requirement(ext, &flow.known, from, into)) {
                         requirements.add(e, req);
                         continue;
                     }
@@ -4950,7 +4927,7 @@ fn file_flow<'a>(
                     // requirement on the owner (blaze-borrow closure.rs `escapes_closure`).
                     if externals.is_some_and(|ext| blaze_borrow::lower::escapes_closure(ext, &flow.known, from, into)) {
                         (span, ("E0521", "borrowed data escapes outside of closure: a region each call chooses must outlive one the closure keeps"))
-                    } else if externals.is_some_and(|ext| env_escapes_closure(ext, &flow.known, forbid_env_escape, from, into, alloc)) {
+                    } else if externals.is_some_and(|ext| env_escapes_closure(ext, &flow.known, forbid_env_escape, from, into)) {
                         (span, ("E0521", "captured variable cannot escape closure body: a per-call environment reference must outlive a region the closure's owner names"))
                     } else {
                         if verdict.refused.is_none() {
@@ -5061,21 +5038,21 @@ fn show_facts(facts: ReadBy<'_>, out: &mut (dyn core::fmt::Write + '_)) -> core:
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// As [`ProjectWorld::check_borrows`], writing each flow the borrow check ran over to `show`
     /// ([`show_flow`]'s form) before its check: a test's view of why a finding was made.
-    pub fn check_borrows_shown<'a>(&mut self, body: BodyRef<'n>, show: &mut (dyn core::fmt::Write + '_), alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
-        self.check_borrows_in(body, Inspection::Flow(show), FactsPlant::None, alloc)
+    pub fn check_borrows_shown<'a>(&mut self, body: BodyRef<'n>, show: &mut (dyn core::fmt::Write + '_)) -> (BodyVerdict, BorrowVerdict) {
+        self.check_borrows_in(body, Inspection::Flow(show), FactsPlant::None)
     }
 
     /// As [`ProjectWorld::check_borrows`] with one fact provider turned off ([`FactsPlant`]):
     /// a test's control only.
     #[doc(hidden)]
-    pub fn check_borrows_planted<'a>(&mut self, body: BodyRef<'n>, plant: FactsPlant, alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
-        self.check_borrows_in(body, Inspection::None, plant, alloc)
+    pub fn check_borrows_planted<'a>(&mut self, body: BodyRef<'n>, plant: FactsPlant) -> (BodyVerdict, BorrowVerdict) {
+        self.check_borrows_in(body, Inspection::None, plant)
     }
 
     /// Checks one body's types ([`ProjectWorld::check`]: its verdict unchanged) and then, when
     /// they were checked clean, its moves and borrows (as [`ProjectWorld::check_borrows_in`]).
-    pub fn check_borrows<'a>(&mut self, body: BodyRef<'n>, alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
-        self.check_borrows_in(body, Inspection::None, FactsPlant::None, alloc)
+    pub fn check_borrows<'a>(&mut self, body: BodyRef<'n>) -> (BodyVerdict, BorrowVerdict) {
+        self.check_borrows_in(body, Inspection::None, FactsPlant::None)
     }
 
     /// Checks safety effects, moves and borrows using an already clean, canonical type record.
@@ -5087,24 +5064,24 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// a required typing side effect cannot be restored. `Some` can contain errors/refusals.
     /// The returned type verdict holds fresh borrow facts, with `reads: None`: canonical
     /// records omit type reads and lint findings, which the caller must retain separately.
-    pub fn check_borrows_from_checked<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, alloc: std::alloc::Global) -> Option<(BodyVerdict, BorrowVerdict)> {
-        self.replay_borrows(body, checked, Inspection::None, alloc)
+    pub fn check_borrows_from_checked<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>) -> Option<(BodyVerdict, BorrowVerdict)> {
+        self.replay_borrows(body, checked, Inspection::None)
     }
 
-    fn replay_borrows<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>, alloc: std::alloc::Global) -> Option<(BodyVerdict, BorrowVerdict)> {
+    fn replay_borrows<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>) -> Option<(BodyVerdict, BorrowVerdict)> {
         let mut outcome = None;
         let mut reads = Vec::new();
-        let verdict = self.check_from_checked_then(body, checked, alloc, |r, lowered, done| {
-            outcome = Some(borrow_and_decide(r, lowered, done, &mut reads, inspection, FactsPlant::None, alloc));
+        let verdict = self.check_from_checked_then(body, checked, |r, lowered, done| {
+            outcome = Some(borrow_and_decide(r, lowered, done, &mut reads, inspection, FactsPlant::None));
         })?;
-        Some(finish_borrows(verdict, outcome, &reads, alloc))
+        Some(finish_borrows(verdict, outcome, &reads))
     }
 
     /// Checks one body's types ([`ProjectWorld::check`]: its verdict unchanged) and then, when
     /// they were checked clean, its moves and borrows over the same lowered body and `Checked`
     /// record (nothing lowered or checked twice). A body whose types were not checked clean is
     /// [`BorrowRefused::Untyped`]: not checked, never clean.
-    fn check_borrows_in<'a>(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
+    fn check_borrows_in<'a>(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant) -> (BodyVerdict, BorrowVerdict) {
         let mut outcome = None;
         let mut reads = Vec::new();
         let mut typed = None;
@@ -5112,7 +5089,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         // interior as a stalled row; the borrow check lowers each async body once, and the
         // rows are decided on the exact interiors of those lowerings (stalled_goals.rs).
         let then = |r: &mut Records<'_, 'n, S>, lowered: &Body<'n>, done: &tc::Checked<'_>| {
-            let (borrows, decided) = borrow_and_decide(r, lowered, done, &mut reads, inspection, plant, alloc);
+            let (borrows, decided) = borrow_and_decide(r, lowered, done, &mut reads, inspection, plant);
             // The checked record (D163 R1), encoded once here where the columns are, AFTER the
             // stalled goals are decided (F18): a check whose stalled goals all held on their exact
             // interiors (`Proved`) keeps the record a clean check keeps; any other decision files
@@ -5127,16 +5104,18 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             }
             outcome = Some((borrows, decided));
         };
-        let mut verdict = self.check_then(body, Stalls::Decide, alloc, then);
+        let mut verdict = self.check_then(body, Stalls::Decide, then);
         verdict.typed = typed;
-        finish_borrows(verdict, outcome, &reads, alloc)
+        finish_borrows(verdict, outcome, &reads)
     }
 }
 
 fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, body: &Body<'n>, done: &tc::Checked<'_>, reads: &mut Vec<Read>,
-    inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: std::alloc::Global,
+    inspection: Inspection<'_, '_>, plant: FactsPlant
 ) -> (BorrowVerdict, Decision) {
+    let alloc = std::alloc::Global;
+
     // Both the fresh and cached check callbacks supply the projected pair
     // for executable owners. Verification owners have no runtime flow.
     if body.typeck.fn_mode != tc::FnMode::Exec {
@@ -5149,11 +5128,11 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
         let scratch = alloc;
         let mut interiors = AsyncInteriors::new(done);
         let mut rows = Vec::new();
-        let checked = { let alloc = scratch; borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant, alloc) };
+        let checked = {  borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant) };
         let decision = if done.stalled.is_empty() || !done.diags.is_empty() {
             Decision::Nothing
         } else if let Some(exec) = tc::CheckedExecBody::from_published(&body.typeck.view(tc::PTys::EMPTY), done) {
-            decide_stalled_goals(r, body, &exec, &interiors, &mut rows, scratch, alloc)
+            decide_stalled_goals(r, body, &exec, &interiors, &mut rows, )
         } else {
             Decision::Refused(super::project::Refused::Check(super::check::CheckFail::Check {
                 owner: body.owner,
@@ -5171,8 +5150,8 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
 
 /// File the fresh borrow and stalled-goal facts on both the full and reused type verdicts.
 /// A reused verdict keeps `reads: None`: these facts cannot certify omitted type reads.
-fn finish_borrows<'a>(mut verdict: BodyVerdict, outcome: Option<(BorrowVerdict, Decision)>, reads: &[Read], alloc: std::alloc::Global) -> (BodyVerdict, BorrowVerdict) {
-    file_borrow_reads(&mut verdict, reads, alloc);
+fn finish_borrows<'a>(mut verdict: BodyVerdict, outcome: Option<(BorrowVerdict, Decision)>, reads: &[Read]) -> (BodyVerdict, BorrowVerdict) {
+    file_borrow_reads(&mut verdict, reads);
     let borrows = match outcome {
         Some((borrows, decision)) => {
             decision.file(&mut verdict);
@@ -5193,8 +5172,9 @@ pub fn lower_and_encode_air<'a>(
     sig: &tc::FnSig<'_>,
     subst: &mut blaze_build::Subst<'_, '_>,
     adts: &dyn blaze_build::Adts,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<u8>, blaze_build::BuildError> {
+    let alloc = std::alloc::Global;
+
     use tc::typed_body::encode_air_record;
 
 
@@ -5218,7 +5198,6 @@ mod region_record_tests {
     #[test]
     fn owner_copy_array_lengths_are_compared_across_type_tables() {
         use blaze_typeck::{PNode, PortableTys};
-        let alloc = std::alloc::Global;
         let mut owner = PortableTys::new_in();
         let mut body = PortableTys::new_in();
         let left = crate::must_ok(owner.intern(PNode::Bool), "intern fixture type");
@@ -5233,20 +5212,19 @@ mod region_record_tests {
     #[test]
     fn bounded_trait_walk_does_not_mark_pending_roots_as_visited() {
         use blaze_typeck::{PNode, PortableTys};
-        let alloc = std::alloc::Global;
         let mut tys = PortableTys::new_in();
         let a = crate::must_ok(tys.intern(PNode::Bool), "intern fixture type");
         let b = crate::must_ok(tys.intern(PNode::Char), "intern fixture type");
-        let mut walk = super::TypeWalk::new(alloc);
+        let mut walk = super::TypeWalk::new();
         {
-            walk.push(a, alloc);
-            walk.push(b, alloc);
-            assert!(!walk.visit(tys.view(), Some(0), |_| unreachable!(), alloc));
+            walk.push(a);
+            walk.push(b);
+            assert!(!walk.visit(tys.view(), Some(0), |_| unreachable!()));
             assert!(walk.stack.is_empty());
-            walk.push(a, alloc);
-            walk.push(b, alloc);
+            walk.push(a);
+            walk.push(b);
             let mut visited = 0;
-            assert!(walk.visit(tys.view(), Some(2), |_| visited += 1, alloc));
+            assert!(walk.visit(tys.view(), Some(2), |_| visited += 1));
             assert_eq!(visited, 2);
         }
     }
@@ -5288,8 +5266,7 @@ impl Holder {
 }
 fn main() {}
 "#;
-        let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let sources = [
             SourceFile { path: "src/main.rs", text: REUSE },
             SourceFile { path: "src/prelude.rs", text: PRELUDE },
@@ -5303,8 +5280,8 @@ fn main() {}
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
-        let mut producer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "producer");
-        let bodies = producer.bodies(alloc);
+        let mut producer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "producer");
+        let bodies = producer.bodies();
         for name in ["local_owner", "closure_owner", "future_owner", "borrow_bad", "effect_bad", "rewritten", "pass"] {
             let body = bodies.iter().find_map(|&(body, _)| {
                 let found = match body {
@@ -5313,14 +5290,14 @@ fn main() {}
                 };
                 found.then_some(body)
             }).unwrap_or_else(|| panic!("missing {name}"));
-            let (full, full_borrows) = producer.check_borrows(body, alloc);
+            let (full, full_borrows) = producer.check_borrows(body);
             let bytes = crate::must_ok(crate::must_some(full.typed.as_ref(), "type check finished").as_ref(), "canonical clean types");
             let mut checked = crate::must_ok(blaze_typeck::checked_record::decode(bytes), "decoded types");
-            let mut consumer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fresh consumer");
+            let mut consumer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fresh consumer");
             if matches!(body, BodyRef::Member { .. }) {
                 assert!(consumer.body_key(body).is_none(), "lookup must not make the member head");
             }
-            let reused = consumer.check_borrows_from_checked(body, &checked, alloc);
+            let reused = consumer.check_borrows_from_checked(body, &checked);
             if name == "rewritten" {
                 assert!(reused.is_none(), "inline-for indices belong to the expanded body");
                 continue;
@@ -5338,11 +5315,11 @@ fn main() {}
                 assert!(crate::must_some(consumer.store.locals.body(owner), "locals registered").rows.iter().any(|row| row.name == "local"));
                 assert!(types.is_clean() && borrows.is_clean(), "{types:?} {borrows:?}");
                 checked.undecided.push(blaze_typeck::Undecided::TargetFeatureCall { callee: owner, at: blaze_typeck::Range { start: 0, end: 0 } });
-                assert!(consumer.check_borrows_from_checked(body, &checked, alloc).is_none(), "undecided safety is not a clean record");
+                assert!(consumer.check_borrows_from_checked(body, &checked).is_none(), "undecided safety is not a clean record");
                 checked.undecided.clear();
                 // A stale shape must request a full check, not index a different body.
                 crate::must_some(checked.expr_ty.pop(), "fixture has expressions");
-                assert!(consumer.check_borrows_from_checked(body, &checked, alloc).is_none());
+                assert!(consumer.check_borrows_from_checked(body, &checked).is_none());
             } else if name == "closure_owner" {
                 assert!(!checked.closures.is_empty());
                 assert!(consumer.store.closures.get(owner, 0).is_ok(), "closure signature restored");
@@ -5396,8 +5373,7 @@ fn take_via_fn_item<'a>(x: &'a u8) -> &'a u8 {
 
 fn main() {}
 "#;
-        let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let sources = [
             SourceFile { path: "src/main.rs", text: SRC },
             SourceFile { path: "src/prelude.rs", text: PRELUDE },
@@ -5410,8 +5386,8 @@ fn main() {}
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
-        let mut producer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "producer");
-        let bodies = producer.bodies(alloc);
+        let mut producer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "producer");
+        let bodies = producer.bodies();
         let find_body = |want: &str| {
             bodies
                 .iter()
@@ -5428,7 +5404,7 @@ fn main() {}
         let warm_body = find_body("warm_apply");
         let target_body = find_body("take_via_fn_item");
 
-        let (full, full_borrows) = producer.check_borrows(target_body, alloc);
+        let (full, full_borrows) = producer.check_borrows(target_body);
         assert!(full.is_clean() && full_borrows.is_clean(), "producer check must be clean: {full:?} {full_borrows:?}");
         let bytes = crate::must_ok(crate::must_some(full.typed.as_ref(), "type check finished").as_ref(), "canonical clean types");
         let checked = crate::must_ok(blaze_typeck::checked_record::decode(bytes), "decoded types");
@@ -5436,22 +5412,22 @@ fn main() {}
         // Fresh consumer world: warm `apply` via `warm_apply` (which never touches `Poison::into_inner`),
         // mirroring Lane B in `completeness.rs` where `Result::unwrap_or_else` is already materialized
         // while `PoisonError::into_inner` is not.
-        let mut consumer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "consumer");
-        let (w_types, w_borrows) = consumer.check_borrows(warm_body, alloc);
+        let mut consumer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "consumer");
+        let (w_types, w_borrows) = consumer.check_borrows(warm_body);
         assert!(w_types.is_clean() && w_borrows.is_clean(), "warm_apply must be clean: {w_types:?} {w_borrows:?}");
 
-        let reused = consumer.check_borrows_from_checked(target_body, &checked, alloc);
+        let reused = consumer.check_borrows_from_checked(target_body, &checked);
         assert!(
             reused.is_none(),
             "unmaterialized Poison::into_inner FnDef must return None so completeness falls back to check_borrows"
         );
-        let (types, borrows) = consumer.check_borrows(target_body, alloc);
+        let (types, borrows) = consumer.check_borrows(target_body);
         assert!(
             types.is_clean() && borrows.is_clean(),
             "reuse + fallback for unmaterialized FnDef member must be clean (no BorrowRefused::Lower): types={types:?} borrows={borrows:?}"
         );
         let (types2, borrows2) = crate::must_some(consumer
-            .check_borrows_from_checked(target_body, &checked, alloc),
+            .check_borrows_from_checked(target_body, &checked),
             "reuse succeeds once Poison::into_inner is materialized");
         assert!(types2.is_clean() && borrows2.is_clean(), "warm reuse must be clean: {types2:?} {borrows2:?}");
     }
@@ -5589,7 +5565,6 @@ fn main() {}
     /// Prints one line per body: its verdict.
     #[test]
     fn signature_regions_come_from_the_head_record() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/l3/src/main.rs".to_string(), SOURCE.to_string())];
@@ -5600,8 +5575,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies
                 .iter()
@@ -5612,18 +5587,18 @@ fn main() {}
                 .unwrap_or_else(|| panic!("missing fixture body {name}"))
         };
 
-        let (types, borrows) = world.check_borrows(body("order_clean"), alloc);
+        let (types, borrows) = world.check_borrows(body("order_clean"));
         std::println!("order_clean: {borrows:?}");
         assert!(types.is_clean(), "order_clean: {types:?}");
         assert!(borrows.is_clean(), "order_clean is clean: {borrows:?}");
 
-        let (types, borrows) = world.check_borrows(body("order_control"), alloc);
+        let (types, borrows) = world.check_borrows(body("order_control"));
         std::println!("order_control: {borrows:?}");
         assert!(types.is_clean(), "order_control: {types:?}");
         assert!(borrows.refused.is_none(), "order_control: {borrows:?}");
         assert!(borrows.findings.iter().any(|d| d.code == "E0597"), "order_control is E0597: {borrows:?}");
 
-        let (_, planted) = world.check_borrows_planted(body("order_control"), FactsPlant::NoAliases, alloc);
+        let (_, planted) = world.check_borrows_planted(body("order_control"), FactsPlant::NoAliases);
         std::println!("order_control with no head regions: {planted:?}");
         assert!(planted.findings.is_empty(), "CONTROL: a finding with no head regions: {planted:?}");
         assert!(matches!(planted.refused, Some(BorrowRefused::RegionsUnread { .. })), "CONTROL: not refused by name: {planted:?}");
@@ -5635,7 +5610,7 @@ fn main() {}
         // `a_mention_through_a_dangling_reference_is_e0597` (`Plant::MentionNothing`).
         // `_ = *r;` is the same mention, `*r;` a read (the Reference, "Expression statements").
         for name in ["mention_control", "assign_mention_control", "statement_read_control"] {
-            let (types, mention) = world.check_borrows(body(name), alloc);
+            let (types, mention) = world.check_borrows(body(name));
             std::println!("{name}: {mention:?}");
             assert!(types.is_clean(), "{name}: {types:?}");
             assert!(mention.refused.is_none(), "{name}: {mention:?}");
@@ -5646,14 +5621,14 @@ fn main() {}
         // nothing. And naming a reference reads nothing through it: only a `Deref` on the
         // way makes the mention a use, so `let _ = r;` with `r` dangling is clean.
         for name in ["mention_no_access", "mention_of_the_reference"] {
-            let (types, clean) = world.check_borrows(body(name), alloc);
+            let (types, clean) = world.check_borrows(body(name));
             std::println!("{name}: {clean:?}");
             assert!(types.is_clean(), "{name}: {types:?}");
             assert!(clean.is_clean(), "{name} is clean: {clean:?}");
         }
 
         // A head that is a program error: the caller is untyped, the error is the callee's.
-        let (types, refused) = world.check_borrows(body("calls_refused"), alloc);
+        let (types, refused) = world.check_borrows(body("calls_refused"));
         std::println!("calls_refused: {types:?} {refused:?}");
         assert!(refused.findings.is_empty(), "calls_refused is checked under a guess: {refused:?}");
         assert!(
@@ -5662,19 +5637,19 @@ fn main() {}
         );
         // `h`'s E0106 is its own check's (a diagnostic, or the refusal that stopped it: the
         // verdict's text names the code either way).
-        let (h_types, _) = world.check_borrows(body("h"), alloc);
+        let (h_types, _) = world.check_borrows(body("h"));
         let h_text = std::format!("{h_types:?}");
         std::println!("h: {h_text}");
         assert!(h_text.contains("E0106"), "h's own check reports its E0106: {h_text}");
 
         // A callee whose signature contains a type macro (`m_macro` takes `byte!()`) has its
         // expanded type's regions laid and its calls borrow-checked cleanly.
-        let (types, mac) = world.check_borrows(body("calls_macro_type"), alloc);
+        let (types, mac) = world.check_borrows(body("calls_macro_type"));
         assert!(types.is_clean(), "calls_macro_type is typed: {types:?}");
         assert!(mac.is_clean(), "calls_macro_type is clean: {mac:?}");
 
         // A head whose regions alone were refused: typed, and the call refused by its name.
-        let (types, soft) = world.check_borrows(body("calls_soft_refused"), alloc);
+        let (types, soft) = world.check_borrows(body("calls_soft_refused"));
         std::println!("calls_soft_refused: {types:?} {soft:?}");
         assert!(types.is_clean(), "calls_soft_refused is typed: {types:?}");
         assert!(soft.findings.is_empty(), "calls_soft_refused is checked under a guess: {soft:?}");
@@ -5753,7 +5728,6 @@ fn main() {}
     /// Prints: `F18: local_send keeps <n> bytes; control: <refusal>; twin: <typed>`
     #[test]
     fn a_body_whose_stalled_goals_were_proved_keeps_its_typed_record() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/f18/src/main.rs".to_string(), SOURCE.to_string())];
@@ -5764,8 +5738,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies
                 .iter()
@@ -5776,7 +5750,7 @@ fn main() {}
                 .unwrap_or_else(|| panic!("missing fixture body {name}"))
         };
 
-        let (types, _) = world.check_borrows(body("local_send"), alloc);
+        let (types, _) = world.check_borrows(body("local_send"));
         assert!(types.is_clean(), "local_send: {types:?}");
         let bytes = match &types.typed {
             Some(Ok(bytes)) => bytes,
@@ -5789,7 +5763,7 @@ fn main() {}
         // CONTROL: the columns as the check left them, before the decision.
         let mut stalled = 0;
         let mut before = None;
-        let _ = world.check_then(body("local_send"), Stalls::Decide, alloc, |_, _, done| {
+        let _ = world.check_then(body("local_send"), Stalls::Decide, |_, _, done| {
             stalled = done.stalled.len();
             before = Some(checked_record::encode(done).map(|_| ()));
         });
@@ -5798,7 +5772,7 @@ fn main() {}
         assert!(matches!(control, Err(CheckedRecordError::NotClean { what: "stalled", .. })), "CONTROL: encoded before the decision: {control:?}");
 
         // TWIN: a stalled goal that fails.
-        let (twin, _) = world.check_borrows(body("local_send_rc"), alloc);
+        let (twin, _) = world.check_borrows(body("local_send_rc"));
         assert!(!twin.is_clean() && twin.diagnostics.iter().any(|d| d.code == "E0277"), "local_send_rc: {twin:?}");
         assert!(!matches!(twin.typed, Some(Ok(_))), "local_send_rc keeps a record: {:?}", twin.typed);
         std::println!("F18: local_send keeps {} bytes; control: {control:?}; twin: {:?}", bytes.len(), twin.typed.as_ref().map(|t| t.as_ref().map(|b| b.len())));
@@ -5881,7 +5855,6 @@ fn main() {}
 
     #[test]
     fn closure_fnonce_env_and_soundness() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/cenv/src/main.rs".to_string(), SOURCE.to_string())];
@@ -5892,8 +5865,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies
                 .iter()
@@ -5905,18 +5878,18 @@ fn main() {}
         };
 
         for name in ["fnonce_and_then_mut_capture", "fnonce_projected_field_mut_capture"] {
-            let (types, borrows) = world.check_borrows(body(name), alloc);
+            let (types, borrows) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
 
         // CONTROL (rule 23): without closure requirements, `fnonce_and_then_mut_capture` falls
         // back to `NestedOutlives`.
-        let (_, planted) = world.check_borrows_planted(body("fnonce_and_then_mut_capture"), FactsPlant::NoClosureRequirements, alloc);
+        let (_, planted) = world.check_borrows_planted(body("fnonce_and_then_mut_capture"), FactsPlant::NoClosureRequirements);
         assert!(matches!(planted.refused, Some(BorrowRefused::NestedOutlives { .. })), "CONTROL: {planted:?}");
 
         // NEGATIVE 1: owner still enforces mutable borrow lifetime of the captured place.
-        let (types, aliasing) = world.check_borrows(body("fnonce_aliasing_conflict_rejected"), alloc);
+        let (types, aliasing) = world.check_borrows(body("fnonce_aliasing_conflict_rejected"));
         assert!(types.is_clean(), "aliasing types: {types:?}");
         assert!(aliasing.refused.is_none(), "aliasing refused: {aliasing:?}");
         assert!(
@@ -5925,7 +5898,7 @@ fn main() {}
         );
 
         // NEGATIVE 2: owner rejects returning a borrow of a local slab through `Option::and_then`.
-        let (types, dangling) = world.check_borrows(body("fnonce_dangling_return_rejected"), alloc);
+        let (types, dangling) = world.check_borrows(body("fnonce_dangling_return_rejected"));
         assert!(types.is_clean(), "dangling types: {types:?}");
         assert!(dangling.refused.is_none(), "dangling refused: {dangling:?}");
         assert!(
@@ -5934,7 +5907,7 @@ fn main() {}
         );
 
         // NEGATIVE 3: `FnMut` closure cannot return `&mut` reborrowed from `&mut self`.
-        let (types, fn_mut) = world.check_borrows(body("fn_mut_escape_rejected"), alloc);
+        let (types, fn_mut) = world.check_borrows(body("fn_mut_escape_rejected"));
         assert!(types.is_clean(), "fn_mut types: {types:?}");
         assert!(fn_mut.refused.is_none(), "fn_mut refused: {fn_mut:?}");
         assert!(
@@ -5945,7 +5918,7 @@ fn main() {}
         // NEGATIVE 4: `ByValue` capture in a `move` `FnOnce` closure cannot return a reference
         // to the closure-owned variable (lowered as `FnOnce::call_once(self)`, so returning `&x`
         // is rustc's exact E0515 dangling local reference error).
-        let (types, by_val) = world.check_borrows(body("fnonce_by_value_escape_rejected"), alloc);
+        let (types, by_val) = world.check_borrows(body("fnonce_by_value_escape_rejected"));
         assert!(types.is_clean(), "by_val types: {types:?}");
         assert!(by_val.refused.is_none(), "by_val refused: {by_val:?}");
         assert!(
@@ -6025,7 +5998,6 @@ fn main() {}
 
     #[test]
     fn dyn_trait_lifetimes_and_defaults_soundness() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/dynr/src/main.rs".to_string(), SOURCE.to_string())];
@@ -6036,8 +6008,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies
                 .iter()
@@ -6057,13 +6029,13 @@ fn main() {}
             "use_assoc",
             "dyn_store_named_lifetime_ok",
         ] {
-            let (types, borrows) = world.check_borrows(body(name), alloc);
+            let (types, borrows) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
 
         // NEGATIVE 1: trait lifetime `'m` of `&'a dyn Store<'m>` cannot satisfy unrelated `'a`.
-        let (types, bad_trait_lt) = world.check_borrows(body("dyn_store_dangling_trait_lifetime_rejected"), alloc);
+        let (types, bad_trait_lt) = world.check_borrows(body("dyn_store_dangling_trait_lifetime_rejected"));
         assert!(types.is_clean(), "bad_trait_lt types: {types:?}");
         assert!(bad_trait_lt.refused.is_none(), "bad_trait_lt refused: {bad_trait_lt:?}");
         assert!(
@@ -6072,7 +6044,7 @@ fn main() {}
         );
 
         // NEGATIVE 2: default object lifetime `'a` of `&'a dyn Store<'m>` cannot satisfy unrelated `'m`.
-        let (types, bad_obj_lt) = world.check_borrows(body("dyn_store_object_default_dangling_rejected"), alloc);
+        let (types, bad_obj_lt) = world.check_borrows(body("dyn_store_object_default_dangling_rejected"));
         assert!(types.is_clean(), "bad_obj_lt types: {types:?}");
         assert!(bad_obj_lt.refused.is_none(), "bad_obj_lt refused: {bad_obj_lt:?}");
         assert!(
@@ -6189,7 +6161,6 @@ fn main() {}
 
     #[test]
     fn defaulted_type_arg_lifetimes_soundness() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/defarg/src/main.rs".to_string(), SOURCE.to_string())];
@@ -6200,8 +6171,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies
                 .iter()
@@ -6222,7 +6193,7 @@ fn main() {}
             "fn_def_ok",
             "calls_all_defaults",
         ] {
-            let (types, borrows) = world.check_borrows(body(name), alloc);
+            let (types, borrows) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
@@ -6234,14 +6205,14 @@ fn main() {}
             "records_local_dangling_rejected",
             "chain_wrong_lt_rejected",
         ] {
-            let (types, bad) = world.check_borrows(body(name), alloc);
+            let (types, bad) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(bad.refused.is_none(), "{name} must not refuse: {bad:?}");
             assert!(!bad.findings.is_empty(), "{name} must be rejected: {bad:?}");
         }
 
         // NEGATIVE 5: defaulted `'static` in `Def` is `quiet` and does NOT satisfy output elision (E0106).
-        let (elision_types, _) = world.check_borrows(body("def_elision_rejected"), alloc);
+        let (elision_types, _) = world.check_borrows(body("def_elision_rejected"));
         let elision_text = std::format!("{elision_types:?}");
         assert!(!elision_types.is_clean(), "def_elision_rejected must fail E0106: {elision_text}");
         assert!(elision_text.contains("E0106"), "def_elision_rejected must report E0106: {elision_text}");
@@ -6314,7 +6285,6 @@ fn closure_records_return_static_rejected() {
 
 fn main() {}
 "#;
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/clrec/src/main.rs".to_string(), SRC.to_string())];
@@ -6325,8 +6295,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SRC }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies
                 .iter()
@@ -6339,14 +6309,14 @@ fn main() {}
 
         // POSITIVE tests must type-check and borrow-check cleanly.
         for name in ["closure_records_refused_ok", "closure_records_no_names_mentioned_ok"] {
-            let (types, borrows) = world.check_borrows(body(name), alloc);
+            let (types, borrows) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
 
         // NEGATIVE 1-2: genuinely independent late lifetimes must still fail `NestedOutlives(Late -> Late)`.
         for name in ["closure_records_distinct_elided_rejected", "closure_independent_late_equated_rejected"] {
-            let (types, bad) = world.check_borrows(body(name), alloc);
+            let (types, bad) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(
                 matches!(
@@ -6362,7 +6332,7 @@ fn main() {}
         }
 
         // NEGATIVE 3: returning a late-bound defaulted lifetime as `'static` must produce a borrow finding.
-        let (types, bad_ret) = world.check_borrows(body("closure_records_return_static_rejected"), alloc);
+        let (types, bad_ret) = world.check_borrows(body("closure_records_return_static_rejected"));
         assert!(types.is_clean(), "closure_records_return_static_rejected types: {types:?}");
         assert!(bad_ret.refused.is_none(), "closure_records_return_static_rejected must not refuse: {bad_ret:?}");
         assert!(
@@ -6505,7 +6475,6 @@ fn main() {}
 
     #[test]
     fn nested_outlives_into_late_propagation_soundness() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/nlate/src/main.rs".to_string(), SOURCE.to_string())];
@@ -6516,8 +6485,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies
                 .iter()
@@ -6529,40 +6498,40 @@ fn main() {}
         };
 
         for name in ["nested_writer_ok", "nested_find_ok", "scope_mut_capture_ok", "scope_generic_param_ok", "unbounded_late_static_capture_ok"] {
-            let (types, borrows) = world.check_borrows(body(name), alloc);
+            let (types, borrows) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
 
         for name in ["nested_writer_escape", "nested_find_escape"] {
-            let (types, borrows) = world.check_borrows(body(name), alloc);
+            let (types, borrows) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.refused.is_none() && !borrows.findings.is_empty(), "{name} borrows: {borrows:?}");
         }
 
         // CONTROL (rule 23): without closure requirements, `scope_mut_capture_ok` falls back to `NestedOutlives`.
-        let (_, planted) = world.check_borrows_planted(body("scope_mut_capture_ok"), FactsPlant::NoClosureRequirements, alloc);
+        let (_, planted) = world.check_borrows_planted(body("scope_mut_capture_ok"), FactsPlant::NoClosureRequirements);
         assert!(matches!(planted.refused, Some(BorrowRefused::NestedOutlives { .. })), "CONTROL: {planted:?}");
 
         // NEGATIVE 1: unbounded `for<'a>` with local borrow capture propagates to `'static` and rejects (E0597).
-        let (types, bad_local) = world.check_borrows(body("unbounded_late_local_capture_rejected"), alloc);
+        let (types, bad_local) = world.check_borrows(body("unbounded_late_local_capture_rejected"));
         assert!(types.is_clean(), "bad_local types: {types:?}");
         assert!(bad_local.refused.is_none(), "bad_local refused: {bad_local:?}");
         assert!(bad_local.findings.iter().any(|d| d.code == "E0597"), "bad_local must be E0597: {bad_local:?}");
 
         // NEGATIVE 2: unbounded `for<'a>` with generic param `T` propagates to `T: 'static` and rejects (E0310).
-        let (types, bad_param) = world.check_borrows(body("unbounded_late_param_rejected"), alloc);
+        let (types, bad_param) = world.check_borrows(body("unbounded_late_param_rejected"));
         assert!(types.is_clean(), "bad_param types: {types:?}");
         assert!(bad_param.refused.is_none(), "bad_param refused: {bad_param:?}");
         assert!(bad_param.findings.iter().any(|d| d.code == "E0310"), "bad_param must be E0310: {bad_param:?}");
 
         // NEGATIVE 3: `Late -> Late` (`'b: 'a`) with no lower bound must never be accepted.
-        let (types, bad_late) = world.check_borrows(body("late_to_late_rejected"), alloc);
+        let (types, bad_late) = world.check_borrows(body("late_to_late_rejected"));
         assert!(types.is_clean(), "bad_late types: {types:?}");
         assert!(!bad_late.is_clean(), "late_to_late must never be accepted: {bad_late:?}");
 
         // NEGATIVE 4: explicit outer `'env` longer than local borrow rejects (E0597) after propagation.
-        let (types, bad_scope) = world.check_borrows(body("fake_scope_short_capture_rejected"), alloc);
+        let (types, bad_scope) = world.check_borrows(body("fake_scope_short_capture_rejected"));
         assert!(types.is_clean(), "bad_scope types: {types:?}");
         assert!(bad_scope.refused.is_none(), "bad_scope refused: {bad_scope:?}");
         assert!(bad_scope.findings.iter().any(|d| d.code == "E0597"), "bad_scope must be E0597: {bad_scope:?}");
@@ -6626,7 +6595,6 @@ fn main() {}
 
     #[test]
     fn closure_self_param_regions_and_soundness() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/cself/src/main.rs".to_string(), SOURCE.to_string())];
@@ -6637,8 +6605,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let member = |method: &str| {
             bodies
                 .iter()
@@ -6650,13 +6618,13 @@ fn main() {}
         };
 
         for name in ["far_ok", "info_ok", "elided_impl_ok"] {
-            let (types, borrows) = world.check_borrows(member(name), alloc);
+            let (types, borrows) = world.check_borrows(member(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
 
         // NEGATIVE 1: outer `&` on `me: &Self` is still a per-call late region (E0521).
-        let (types, bad_ref) = world.check_borrows(member("bad_escape_self_ref"), alloc);
+        let (types, bad_ref) = world.check_borrows(member("bad_escape_self_ref"));
         assert!(types.is_clean(), "bad_escape_self_ref types: {types:?}");
         assert!(bad_ref.refused.is_none(), "bad_escape_self_ref refused: {bad_ref:?}");
         assert!(
@@ -6665,7 +6633,7 @@ fn main() {}
         );
 
         // NEGATIVE 2: `'a` inside `Self` must remain an owner lifetime, never `'static`.
-        let (types, bad_static) = world.check_borrows(member("bad_static_self"), alloc);
+        let (types, bad_static) = world.check_borrows(member("bad_static_self"));
         assert!(types.is_clean(), "bad_static_self types: {types:?}");
         assert!(!bad_static.is_clean(), "bad_static_self must be rejected: {bad_static:?}");
     }
@@ -6808,7 +6776,6 @@ fn main() {}
 
     #[test]
     fn impl_assoc_param_bounds_and_fn_once_by_value_soundness() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/w4sound/src/main.rs".to_string(), SOURCE.to_string())];
@@ -6819,8 +6786,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies
                 .iter()
@@ -6832,29 +6799,29 @@ fn main() {}
         };
 
         // POSITIVE 1: `visitor.visit_seq(&mut items)` selects blanket `&mut A: SeqAccess<'de>` cleanly.
-        let (types, borrows) = world.check_borrows(body("cbor_visit_seq_ok"), alloc);
+        let (types, borrows) = world.check_borrows(body("cbor_visit_seq_ok"));
         assert!(types.is_clean(), "cbor_visit_seq_ok types: {types:?}");
         assert!(borrows.is_clean(), "cbor_visit_seq_ok borrows: {borrows:?}");
 
         // NEGATIVE 1: `'de` through `&mut A: SeqAccess<'de>` must not outlive `'static`.
-        let (types, bad_static) = world.check_borrows(body("cbor_visit_seq_bad_static"), alloc);
+        let (types, bad_static) = world.check_borrows(body("cbor_visit_seq_bad_static"));
         assert!(types.is_clean(), "cbor_visit_seq_bad_static types: {types:?}");
         assert!(bad_static.refused.is_none(), "cbor_visit_seq_bad_static refused: {bad_static:?}");
         assert!(!bad_static.findings.is_empty(), "cbor_visit_seq_bad_static must be rejected: {bad_static:?}");
 
         // POSITIVE 2: `scope.may_overlap(..., move |cx| Ok(fetch_chunk(cx, bufs_chunk)))` passes clean.
-        let (types, borrows) = world.check_borrows(body("may_overlap_by_value_mut_ok"), alloc);
+        let (types, borrows) = world.check_borrows(body("may_overlap_by_value_mut_ok"));
         assert!(types.is_clean(), "may_overlap_by_value_mut_ok types: {types:?}");
         assert!(borrows.is_clean(), "may_overlap_by_value_mut_ok borrows: {borrows:?}");
 
         // NEGATIVE 2: returning a borrow of an owned `move`-captured local MUST still be rejected.
-        let (types, bad_local) = world.check_borrows(body("may_overlap_by_value_local_ref_bad"), alloc);
+        let (types, bad_local) = world.check_borrows(body("may_overlap_by_value_local_ref_bad"));
         assert!(types.is_clean(), "may_overlap_by_value_local_ref_bad types: {types:?}");
         assert!(bad_local.refused.is_none(), "may_overlap_by_value_local_ref_bad refused: {bad_local:?}");
         assert!(!bad_local.findings.is_empty(), "may_overlap_by_value_local_ref_bad must be rejected: {bad_local:?}");
 
         // NEGATIVE 3: under `FnMut`, escaping a reborrow of a `ByValue` `&mut` capture stays E0521.
-        let (types, bad_fn_mut) = world.check_borrows(body("fn_mut_by_value_escape_bad"), alloc);
+        let (types, bad_fn_mut) = world.check_borrows(body("fn_mut_by_value_escape_bad"));
         assert!(types.is_clean(), "fn_mut_by_value_escape_bad types: {types:?}");
         assert!(bad_fn_mut.refused.is_none(), "fn_mut_by_value_escape_bad refused: {bad_fn_mut:?}");
         assert!(
@@ -6965,7 +6932,7 @@ fn main() {}
     #[test]
     fn syn_toml_and_any_param_outlives_e2e_soundness() {
         with_single_file_world("w24bsound", "/w24bsound/", "/w24bsound/src/main.rs", SOURCE, |names, world, alloc| {
-            let bodies = world.bodies(alloc);
+            let bodies = world.bodies();
             let find = |want: &str| {
                 bodies
                     .iter()
@@ -6977,33 +6944,33 @@ fn main() {}
             };
 
             // POSITIVE 1: `syn::punctuated::empty_punctuated_iter_mut` passes cleanly.
-            let (types, borrows) = world.check_borrows(find("syn_empty_punctuated_iter_mut"), alloc);
+            let (types, borrows) = world.check_borrows(find("syn_empty_punctuated_iter_mut"));
             assert!(types.is_clean(), "syn_empty_punctuated_iter_mut types: {types:?}");
             assert!(borrows.is_clean(), "syn_empty_punctuated_iter_mut borrows: {borrows:?}");
 
             // POSITIVE 2: `toml::de::parser::dearray::DeArray::index` passes cleanly.
-            let (types, borrows) = world.check_borrows(find("index"), alloc);
+            let (types, borrows) = world.check_borrows(find("index"));
             assert!(types.is_clean(), "DeArray::index types: {types:?}");
             assert!(borrows.is_clean(), "DeArray::index borrows: {borrows:?}");
 
             // POSITIVE 3: `U: Any` implies `U: 'static`.
-            let (types, borrows) = world.check_borrows(find("any_implies_static_ok"), alloc);
+            let (types, borrows) = world.check_borrows(find("any_implies_static_ok"));
             assert!(types.is_clean(), "any_implies_static_ok types: {types:?}");
             assert!(borrows.is_clean(), "any_implies_static_ok borrows: {borrows:?}");
 
             // NEGATIVE 1: `IterMut<'a, T: 'a>` must NOT imply `T: 'static`.
-            let (types, bad_syn) = world.check_borrows(find("syn_iter_mut_bad_static"), alloc);
+            let (types, bad_syn) = world.check_borrows(find("syn_iter_mut_bad_static"));
             assert!(types.is_clean(), "syn_iter_mut_bad_static types: {types:?}");
             assert!(bad_syn.refused.is_none(), "syn_iter_mut_bad_static refused: {bad_syn:?}");
             assert!(bad_syn.findings.iter().any(|d| d.code == "E0310"), "syn_iter_mut_bad_static must fail E0310: {bad_syn:?}");
 
             // NEGATIVE 2: unrelated return lifetime `'b` on `DeArray<'i>::items.index(index)` must fail borrowck.
-            let (types, bad_toml) = world.check_borrows(find("toml_dearray_bad_lt"), alloc);
+            let (types, bad_toml) = world.check_borrows(find("toml_dearray_bad_lt"));
             assert!(types.is_clean(), "toml_dearray_bad_lt types: {types:?}");
             assert!(!bad_toml.is_clean(), "toml_dearray_bad_lt must fail borrowck: {bad_toml:?}");
 
             // NEGATIVE 3: unbounded `U` passed to `need_static` must fail E0310.
-            let (types, bad_u) = world.check_borrows(find("unbounded_static_bad"), alloc);
+            let (types, bad_u) = world.check_borrows(find("unbounded_static_bad"));
             assert!(types.is_clean(), "unbounded_static_bad types: {types:?}");
             assert!(bad_u.refused.is_none(), "unbounded_static_bad refused: {bad_u:?}");
             assert!(bad_u.findings.iter().any(|d| d.code == "E0310"), "unbounded_static_bad must fail E0310: {bad_u:?}");
@@ -7337,7 +7304,6 @@ fn main() {}
 
     #[test]
     fn wave5_front2_blockers_and_soundness() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
         let files = [("/w5sound/src/main.rs".to_string(), SOURCE.to_string())];
@@ -7348,8 +7314,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let free = |name: &str| {
             bodies
                 .iter()
@@ -7378,7 +7344,7 @@ fn main() {}
             "flatten_take_option_ref_no_drop_ok",
             "custom_pat_no_drop_ok",
         ] {
-            let (types, borrows) = world.check_borrows(free(name), alloc);
+            let (types, borrows) = world.check_borrows(free(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
@@ -7392,7 +7358,7 @@ fn main() {}
             "custom_pat_drop_bad",
             "custom_pat_generic_bad",
         ] {
-            let (types, borrows) = world.check_borrows(free(name), alloc);
+            let (types, borrows) = world.check_borrows(free(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.refused.is_none(), "{name} refused: {borrows:?}");
             assert!(!borrows.findings.is_empty(), "{name} must report a borrow error: {borrows:?}");
@@ -7400,39 +7366,39 @@ fn main() {}
 
         // 2. FieldRegionsUnaligned on PNode::Alias field
         {
-            let (types, borrows) = world.check_borrows(member("lowering_counts_ok"), alloc);
+            let (types, borrows) = world.check_borrows(member("lowering_counts_ok"));
             assert!(types.is_clean(), "lowering_counts_ok types: {types:?}");
             assert!(borrows.is_clean(), "lowering_counts_ok borrows: {borrows:?}");
 
-            let (types, bad) = world.check_borrows(member("lowering_counts_bad_static"), alloc);
+            let (types, bad) = world.check_borrows(member("lowering_counts_bad_static"));
             assert!(types.is_clean(), "lowering_counts_bad_static types: {types:?}");
             assert!(!bad.is_clean(), "lowering_counts_bad_static must be rejected: {bad:?}");
         }
 
         // 3. Parameterized supertrait outlives (`LoadItems<'a>: 'a`)
         for name in ["record_ok", "record_transitive_ok"] {
-            let (types, borrows) = world.check_borrows(member(name), alloc);
+            let (types, borrows) = world.check_borrows(member(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
         for name in ["record_bad_static", "record_unbounded_bad"] {
-            let (types, bad) = world.check_borrows(member(name), alloc);
+            let (types, bad) = world.check_borrows(member(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(!bad.is_clean(), "{name} must NOT be accepted: {bad:?}");
         }
 
         // 4. Default trait object lifetimes in zero-lifetime type aliases (`ArcAlias<dyn SessionStore>`)
         {
-            let (types, borrows) = world.check_borrows(free("alias_object_default_ok"), alloc);
+            let (types, borrows) = world.check_borrows(free("alias_object_default_ok"));
             assert!(types.is_clean(), "alias_object_default_ok types: {types:?}");
             assert!(borrows.is_clean(), "alias_object_default_ok borrows: {borrows:?}");
 
-            let (types, bad) = world.check_borrows(free("alias_object_default_short_bad"), alloc);
+            let (types, bad) = world.check_borrows(free("alias_object_default_short_bad"));
             assert!(types.is_clean(), "alias_object_default_short_bad types: {types:?}");
             assert!(bad.refused.is_none(), "alias_object_default_short_bad refused: {bad:?}");
             assert!(!bad.findings.is_empty(), "alias_object_default_short_bad must reject short borrow: {bad:?}");
 
-            let (types, refused) = world.check_borrows(free("alias_with_lifetime_refused"), alloc);
+            let (types, refused) = world.check_borrows(free("alias_with_lifetime_refused"));
             assert!(types.is_clean(), "alias_with_lifetime_refused types: {types:?}");
             assert!(!refused.is_clean(), "alias_with_lifetime_refused must NOT silently default to 'static: {refused:?}");
         }
@@ -7440,12 +7406,12 @@ fn main() {}
         // 5. `dyn T: TryAsDynCompatible<'a>` (`blaze-text/src/debug.rs`)
         {
             for name in ["trait_info_of_dyn_ok", "try_as_dyn_same_lt_ok"] {
-                let (types, borrows) = world.check_borrows(free(name), alloc);
+                let (types, borrows) = world.check_borrows(free(name));
                 assert!(types.is_clean(), "{name} types: {types:?}");
                 assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
             }
 
-            let (types, bad) = world.check_borrows(free("try_as_dyn_short_as_static_bad"), alloc);
+            let (types, bad) = world.check_borrows(free("try_as_dyn_short_as_static_bad"));
             assert!(types.is_clean(), "try_as_dyn_short_as_static_bad types: {types:?}");
             assert!(bad.refused.is_none(), "try_as_dyn_short_as_static_bad refused: {bad:?}");
             assert!(!bad.findings.is_empty(), "try_as_dyn_short_as_static_bad must be rejected: {bad:?}");
@@ -7709,7 +7675,6 @@ fn main() {}
 
     #[test]
     fn wave6_front2_blockers_and_soundness() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
@@ -7721,8 +7686,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let free = |name: &str| {
             bodies
                 .iter()
@@ -7744,40 +7709,40 @@ fn main() {}
 
         // 1. Positive: `engine_bodies.rs:4005` chain with 70+ `IntoIterator for &` impls + `proof.rs::hit`
         for name in ["pre_open_chain_ok", "make_hit"] {
-            let (types, borrows) = world.check_borrows(free(name), alloc);
+            let (types, borrows) = world.check_borrows(free(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
 
         // 2. Positive: `Lazy<'r, 'a, F, D>` and `Hit<'s, 'b, K>` methods
         for name in ["is_cold_ok", "start_ok", "is_heavy_ok", "cx_ok", "root_ok", "payload_ok"] {
-            let (types, borrows) = world.check_borrows(member(name), alloc);
+            let (types, borrows) = world.check_borrows(member(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
 
         // 3. Negative soundness controls (free functions): MUST be rejected!
         for name in ["flatten_take_vec_drop_bad", "alias_swap_bad", "alias_blanket_bad"] {
-            let (types, bad) = world.check_borrows(free(name), alloc);
+            let (types, bad) = world.check_borrows(free(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(!bad.is_clean(), "{name} must NOT be accepted: {bad:?}");
         }
         // Specifically verify `flatten_take_vec_drop_bad` produces a real borrow finding (not refusal).
         {
-            let (_, bad) = world.check_borrows(free("flatten_take_vec_drop_bad"), alloc);
+            let (_, bad) = world.check_borrows(free("flatten_take_vec_drop_bad"));
             assert!(bad.refused.is_none(), "flatten_take_vec_drop_bad refused: {bad:?}");
             assert!(!bad.findings.is_empty(), "flatten_take_vec_drop_bad must report borrow error: {bad:?}");
         }
 
         // 4. Negative soundness controls (methods): MUST be rejected!
         for name in ["lazy_bad_r_as_a", "lazy_lowering_bad_static", "root_bad_s", "root_bad_static"] {
-            let (types, bad) = world.check_borrows(member(name), alloc);
+            let (types, bad) = world.check_borrows(member(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(!bad.is_clean(), "{name} must NOT be accepted: {bad:?}");
         }
         // Specifically verify `lazy_bad_r_as_a`, `root_bad_s`, `root_bad_static` report exact findings.
         for name in ["lazy_bad_r_as_a", "root_bad_s", "root_bad_static"] {
-            let (_, bad) = world.check_borrows(member(name), alloc);
+            let (_, bad) = world.check_borrows(member(name));
             assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
             assert!(!bad.findings.is_empty(), "{name} must report borrow error: {bad:?}");
         }
@@ -8030,7 +7995,6 @@ fn main() {}
 "#;
 
         let check_crate = |crate_name: &str, ed_str: &str, source: &str, positives: &[&str], negatives: &[&str]| {
-            let alloc = std::alloc::Global;
             let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
             let tc_path = std::fmt::format(format_args!("{home}/{}", blaze_paths::home::TOOLCHAIN));
             let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(tc_path.as_str().into())), "installed toolchain");
@@ -8051,8 +8015,8 @@ fn main() {}
             let crates = inputs.crates();
             let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
             let sources = [SourceFile { path: "src/main.rs", text: source }];
-            let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-            let bodies = world.bodies(alloc);
+            let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+            let bodies = world.bodies();
             let free = |name: &str| {
                 bodies
                     .iter()
@@ -8064,12 +8028,12 @@ fn main() {}
             };
 
             for &name in positives {
-                let (types, borrows) = world.check_borrows(free(name), alloc);
+                let (types, borrows) = world.check_borrows(free(name));
                 assert!(types.is_clean(), "{name} types: {types:?}");
                 assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
             }
             for &name in negatives {
-                let (types, bad) = world.check_borrows(free(name), alloc);
+                let (types, bad) = world.check_borrows(free(name));
                 assert!(types.is_clean(), "{name} types: {types:?}");
                 assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
                 assert!(!bad.findings.is_empty(), "{name} must report borrow error: {bad:?}");
@@ -8320,7 +8284,7 @@ fn crc_for_loop_ok() -> u32 {
                     self.b
                 } }");
             records.share_method_views(views);
-            let mut world = crate::must_ok(ProjectWorld::from_records(records, frame, &[0, 1], a()), "front");
+            let mut world = crate::must_ok(ProjectWorld::from_records(records, frame, &[0, 1]), "front");
             let (lib, key) = crate::must_some(cells(records).iter().find_map(|&w| {
                 if let Want::MemberFn(lib, key) = w { Some((lib, key)) } else { None }
             }), "leaf");
@@ -8339,14 +8303,14 @@ fn crc_for_loop_ok() -> u32 {
             let method = crate::must_some(receiver, "private receiver");
             let reads = Recorder::new(RecorderOpts { alloc: a() });
             let names = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0, 1], reads: &reads });
-            let mut consts = crate::front2::consts::Consts::new_in(a());
+            let mut consts = crate::front2::consts::Consts::new_in();
             let prepared = crate::must_some(world.store.prepared, "prepared macros");
             let mut buckets = None;
             let mut r = super::Records {
                 names, keys, index: &world.front.index, store: &mut world.store, buckets: &mut buckets,
                 order: crate::front2::check::BuildOrder::AsAsked, consts: Some((&mut consts, prepared)),
             };
-            let summary = crate::must_ok(super::method_summary(&mut r, method, a()), "view");
+            let summary = crate::must_ok(super::method_summary(&mut r, method), "view");
             assert!(!summary.direct.is_whole());
             let inputs = crate::must_ok(reads.finish(), "recorded inputs");
             assert!(inputs.contains(&TableRead::Text { key: crate::must_some(member, "leaf text") }));
@@ -8363,7 +8327,6 @@ fn crc_for_loop_ok() -> u32 {
     fn twenty_callers_read_declared_views_and_share_private_receiver_checks() {
         let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         use core::fmt::Write;
-        let alloc = std::alloc::Global;
         let frame = crate::front2::locals::LocalSources::default();
         let mut source = String::from(r#"#![no_core]
 #[lang = "pointee_sized"] pub trait PointeeSized {}
@@ -8384,8 +8347,8 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
         }
         let names = crate::must_ok(resolve_crates(&[input()], Sysroot::default(), &OneFile(&source), &Serial, &scope_storage), "resolve");
         let sources = [SourceFile { path: "src/lib.rs", text: &source }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let mut callers = 0;
         let mut inferred = None;
         for &(body, _) in bodies.iter() {
@@ -8393,11 +8356,11 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
             let Some(name) = names.item_text(key).and_then(|t| t.name) else { continue };
             if name == "inferred" { inferred = Some(body); }
             if !name.starts_with("caller") { continue; }
-            let verdict = world.check_then(body, super::Stalls::Decide, alloc, |r, lowered, done| {
+            let verdict = world.check_then(body, super::Stalls::Decide, |r, lowered, done| {
                 let callee = done.callees.column::<1>()[0];
                 let expected = crate::must_some(r.store.fns.get(&callee), "callee head").param_views[0];
                 let mut views = super::Vec::new();
-                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views, alloc), "gather callee parameter views");
+                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views), "gather callee parameter views");
                 assert_eq!(views.as_slice(), &[(callee.0, expected.0, expected.1)]);
                 assert!(r.store.reads.get(callee).is_none());
                 callers += 1;
@@ -8406,14 +8369,14 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
         }
         assert_eq!(callers, 20);
         assert_eq!(world.store.method_views.checks, 0);
-        let verdict = world.check_then(crate::must_some(inferred, "private view caller"), super::Stalls::Decide, alloc, |r, lowered, done| {
+        let verdict = world.check_then(crate::must_some(inferred, "private view caller"), super::Stalls::Decide, |r, lowered, done| {
             let items = [done.callees.column::<1>()[0].0];
             let mut expected = super::Vec::new();
-            crate::must_ok(super::view_infer::gather_callee_param_views(r, lowered.owner, &items, &mut expected, alloc), "receiver oracle");
+            crate::must_ok(super::view_infer::gather_callee_param_views(r, lowered.owner, &items, &mut expected), "receiver oracle");
             assert_eq!(expected.len(), 1);
             for _ in 0..20 {
                 let mut views = super::Vec::new();
-                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views, alloc), "gather callee parameter views");
+                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views), "gather callee parameter views");
                 assert_eq!(views.as_slice(), expected.as_slice());
             }
         });
@@ -8424,12 +8387,11 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
     #[test]
     fn callee_value_workspace_patterns_end_to_end() {
         let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-        let alloc = std::alloc::Global;
         let frame = crate::front2::locals::LocalSources::default();
         let names = crate::must_ok(resolve_crates(&[input()], Sysroot::default(), &OneFile(SOURCE), &Serial, &scope_storage), "resolve");
         let sources = [SourceFile { path: "src/lib.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let item = |fn_name: &str| {
             bodies
                 .iter()
@@ -8441,13 +8403,13 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
         };
 
         for name in ["ambient_pick_ok", "isel_static_arg_ok", "shapes_written_ok", "crc_for_loop_ok"] {
-            let (types, borrows) = world.check_borrows(item(name), alloc);
+            let (types, borrows) = world.check_borrows(item(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
 
         for bad in ["ambient_pick_conflict_bad", "isel_static_arg_local_bad"] {
-            let (types, borrows) = world.check_borrows(item(bad), alloc);
+            let (types, borrows) = world.check_borrows(item(bad));
             assert!(types.is_clean(), "{bad} types: {types:?}");
             assert!(borrows.refused.is_none(), "{bad} must not refuse: {borrows:?}");
             assert!(!borrows.findings.is_empty(), "{bad} must report a borrow/lifetime error: {borrows:?}");
@@ -8662,7 +8624,6 @@ fn main() {}
 
     #[test]
     fn rfc1156_default_trait_object_lifetimes_soundness() {
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
@@ -8681,8 +8642,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+        let bodies = world.bodies();
         let free = |name: &str| {
             bodies
                 .iter()
@@ -8709,14 +8670,14 @@ fn main() {}
             "pos8_direct_alias",
             "pos8_direct_flip",
         ] {
-            let (types, borrows) = world.check_borrows(free(name), alloc);
+            let (types, borrows) = world.check_borrows(free(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
 
         // Negative 1: `Plain<'a>` has no `: 'a` bound, so `impl<'a> dyn Plain<'a>` still defaults
         // to `+ 'static` and `x: &'b dyn Plain<'a>` fails with a lifetime/borrow error.
-        let (types, bad) = world.check_borrows(free("neg1_plain_requires_static"), alloc);
+        let (types, bad) = world.check_borrows(free("neg1_plain_requires_static"));
         assert!(types.is_clean(), "neg1_plain_requires_static types: {types:?}");
         assert!(bad.refused.is_none(), "neg1_plain_requires_static refused: {bad:?}");
         assert!(!bad.findings.is_empty(), "neg1_plain_requires_static must fail borrowck: {bad:?}");
@@ -8724,7 +8685,7 @@ fn main() {}
         // Negative 2 & 3: multiple distinct `Self: 'a + 'b` bounds without an explicit object
         // lifetime are refused as `Unlaid::ObjectDefault` (ambiguous object lifetime default).
         for name in ["neg2_ambiguous", "neg3_transitive_ambiguous"] {
-            let (types, bad) = world.check_borrows(free(name), alloc);
+            let (types, bad) = world.check_borrows(free(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(
                 matches!(bad.refused, Some(BorrowRefused::RegionsUnread { unlaid: Some(Unlaid::ObjectDefault), .. })),
@@ -8855,14 +8816,14 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: source }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
         f(&names, &mut world, alloc);
     }
 
     #[test]
     fn an_opaque_output_relates_free_regions_only() {
         with_single_file_world("opaque_free", "/opaque_free/", "/opaque_free/src/main.rs", SOURCE, |_names, world, alloc| {
-            let bodies = world.bodies(alloc);
+            let bodies = world.bodies();
             let member = |method: &str| {
                 bodies
                     .iter()
@@ -8876,7 +8837,7 @@ fn main() {}
             // origin pair it could not prove: the deciding output if the cause is another).
             for name in ["plain_iter", "dyn_capture_iter", "dyn_returned", "granted_where", "granted_implied"] {
                 let mut shown = std::string::String::new();
-                let (types, borrows) = world.check_borrows_shown(member(name), &mut ShowBuffer(&mut shown, alloc), alloc);
+                let (types, borrows) = world.check_borrows_shown(member(name), &mut ShowBuffer(&mut shown, alloc));
                 assert!(types.is_clean(), "{name} types: {types:?}");
                 assert!(borrows.is_clean(), "{name} borrows: {borrows:?}\n{}", shown.as_str());
             }
@@ -8888,7 +8849,7 @@ fn main() {}
                 "future_static_bound_bad",
                 "uncaptured_bad",
             ] {
-                let (types, bad) = world.check_borrows(member(name), alloc);
+                let (types, bad) = world.check_borrows(member(name));
                 assert!(types.is_clean(), "{name} types: {types:?}");
                 assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
                 assert!(!bad.findings.is_empty(), "{name} must report a lifetime error: {bad:?}");
@@ -8918,25 +8879,25 @@ pub fn moved(v: Value) -> Value {
 fn main() {}
 "#;
     with_single_file_world("snapshot", "/snapshot/", "/snapshot/src/main.rs", SOURCE, |names, world, alloc| {
-        let bodies = world.bodies(alloc);
+        let bodies = world.bodies();
         let item = |name: &str| {
             bodies.iter().find_map(|&(body, _)| {
                 let BodyRef::Free(key) = body else { return None };
                 (names.item_text(key).and_then(|item| item.name) == Some(name)).then_some(body)
             }).unwrap_or_else(|| panic!("missing fixture fn {name}"))
         };
-        let (types, borrows) = world.check_borrows(item("snapshot"), alloc);
+        let (types, borrows) = world.check_borrows(item("snapshot"));
         assert!(types.is_clean(), "{types:?}");
         assert!(borrows.is_clean(), "{borrows:?}");
         let record = crate::must_ok(crate::must_some(types.typed, "published snapshot"), "encoded snapshot");
         let checked = crate::must_ok(tc::checked_record::decode(&record), "executable snapshot");
         assert_eq!(checked.local_ty.len(), 1, "only the input survives");
-        let (types, borrows) = crate::must_some(world.check_borrows_from_checked(item("snapshot"), &checked, alloc),
+        let (types, borrows) = crate::must_some(world.check_borrows_from_checked(item("snapshot"), &checked),
             "replay the projected record");
         assert!(types.is_clean(), "{types:?}");
         assert!(borrows.is_clean(), "{borrows:?}");
 
-        let (types, moved) = world.check_borrows(item("moved"), alloc);
+        let (types, moved) = world.check_borrows(item("moved"));
         assert!(types.is_clean(), "{types:?}");
         assert!(moved.refused.is_none() && !moved.findings.is_empty(), "{moved:?}");
     });
@@ -8978,7 +8939,7 @@ pub fn stale<'b>(write: &'b Write<'_>) -> &'b [u8] { bytes_of(write) }
 fn main() {}
 "#;
     with_single_file_world("write_args", "/write_args/", "/write_args/src/main.rs", SOURCE, |names, world, alloc| {
-        let bodies = world.bodies(alloc);
+        let bodies = world.bodies();
         let item = |name: &str| {
             bodies.iter().find_map(|&(body, _)| {
                 let BodyRef::Free(key) = body else { return None };
@@ -8986,14 +8947,14 @@ fn main() {}
             }).unwrap_or_else(|| panic!("missing fixture fn {name}"))
         };
         for name in ["bytes_of", "segment", "same_writes", "borrowed"] {
-            let (types, borrows) = world.check_borrows(item(name), alloc);
+            let (types, borrows) = world.check_borrows(item(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
         }
-        let (types, bad) = world.check_borrows(item("escape"), alloc);
+        let (types, bad) = world.check_borrows(item("escape"));
         assert!(types.is_clean(), "{types:?}");
         assert!(bad.refused.is_none() && !bad.findings.is_empty(), "the result borrows writes, not one: {bad:?}");
-        let (_, stale) = world.check_borrows(item("stale"), alloc);
+        let (_, stale) = world.check_borrows(item("stale"));
         assert!(matches!(stale.refused, Some(BorrowRefused::RegionsUnread { unlaid: Some(Unlaid::LifetimeArgs), .. })), "{stale:?}");
     });
 }
@@ -9101,7 +9062,7 @@ fn main() {}
     #[test]
     fn verified_text_and_between_as_do_not_refuse_bound() {
         with_single_file_world("verified_bound", "/verified_bound/", "/verified_bound/src/main.rs", SOURCE, |names, world, alloc| {
-            let bodies = world.bodies(alloc);
+            let bodies = world.bodies();
             let free = |name: &str| {
                 bodies
                     .iter()
@@ -9122,7 +9083,7 @@ fn main() {}
             };
 
             for body in [member("between_as"), free("copy_text_ok"), free("copy_slice_ok")] {
-                let (types, borrows) = world.check_borrows(body, alloc);
+                let (types, borrows) = world.check_borrows(body);
                 assert!(types.is_clean(), "{body:?} types: {types:?}");
                 assert!(borrows.is_clean(), "{body:?} borrows: {borrows:?}");
             }
@@ -9130,7 +9091,7 @@ fn main() {}
             // Negative controls: `#[derive(Copy)]` on `Slice<T, O>` requires `T: Copy`, and an
             // associated type without a `Copy` bound (`NonCopyAssocOffset::Len`) is NOT `Copy`!
             for name in ["copy_slice_non_copy_bad", "copy_generic_t_bad", "copy_non_copy_assoc_bad"] {
-                let (types, bad) = world.check_borrows(free(name), alloc);
+                let (types, bad) = world.check_borrows(free(name));
                 assert!(types.is_clean(), "{name} types: {types:?}");
                 assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
                 assert!(!bad.findings.is_empty(), "{name} must report move error: {bad:?}");
@@ -9275,7 +9236,7 @@ fn main() {}
     #[test]
     fn miniz_oxide_guard_and_typenum_where_adt_copy() {
         with_single_file_world("top100_w19c", "/top100_w19c/", "/top100_w19c/src/main.rs", SOURCE, |names, world, alloc| {
-            let bodies = world.bodies(alloc);
+            let bodies = world.bodies();
             let free = |name: &str| {
                 bodies
                     .iter()
@@ -9293,7 +9254,7 @@ fn main() {}
                 "typenum_where_adt_supertrait_copy_ok",
                 "typenum_where_plus_concrete_ok",
             ] {
-                let (types, borrows) = world.check_borrows(free(name), alloc);
+                let (types, borrows) = world.check_borrows(free(name));
                 assert!(types.is_clean(), "{name} types: {types:?}");
                 assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
             }
@@ -9304,7 +9265,7 @@ fn main() {}
                 ("typenum_unrelated_generic_bad", "E0507"),
                 ("typenum_concrete_non_copy_bad", "E0507"),
             ] {
-                let (types, bad) = world.check_borrows(free(name), alloc);
+                let (types, bad) = world.check_borrows(free(name));
                 assert!(types.is_clean(), "{name} types: {types:?}");
                 assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
                 assert!(
@@ -9418,7 +9379,7 @@ fn main() {}
     #[test]
     fn typenum_array_size_bucket_skips_non_matching_default_scans() {
         with_single_file_world("w22d_inst_drop", "/w22d_inst_drop/", "/w22d_inst_drop/src/main.rs", SOURCE, |names, world, alloc| {
-            let bodies = world.bodies(alloc);
+            let bodies = world.bodies();
             let free = |name: &str| {
                 bodies
                     .iter()
@@ -9430,7 +9391,7 @@ fn main() {}
             };
 
             NO_DEFAULT_SCANS.set(0);
-            let (types, borrows) = world.check_borrows(free("copy_array_u8_u24_ok"), alloc);
+            let (types, borrows) = world.check_borrows(free("copy_array_u8_u24_ok"));
             let scans = NO_DEFAULT_SCANS.get();
             assert!(types.is_clean(), "copy_array_u8_u24_ok types: {types:?}");
             assert!(borrows.is_clean(), "copy_array_u8_u24_ok borrows: {borrows:?}");
@@ -9443,7 +9404,7 @@ fn main() {}
             );
 
             // Negative soundness control: moving out of `&Array<NonCopy, U24>` MUST still report E0507.
-            let (types_bad, bad) = world.check_borrows(free("move_non_copy_array_bad"), alloc);
+            let (types_bad, bad) = world.check_borrows(free("move_non_copy_array_bad"));
             assert!(types_bad.is_clean(), "move_non_copy_array_bad types: {types_bad:?}");
             assert!(bad.refused.is_none(), "move_non_copy_array_bad refused: {bad:?}");
             assert!(
@@ -9640,7 +9601,7 @@ fn main() {}
     #[test]
     fn wave26c_top1k_front2_borrowck_classes() {
         with_single_file_world("w26c_top1k", "/w26c_top1k/", "/w26c_top1k/src/main.rs", SOURCE, |names, world, alloc| {
-            let bodies = world.bodies(alloc);
+            let bodies = world.bodies();
             let by_name = |name: &str| {
                 bodies
                     .iter()
@@ -9662,14 +9623,14 @@ fn main() {}
                 "raw_try_macro_ok",
                 "curve_assoc_copy_ok",
             ] {
-                let (types, borrows) = world.check_borrows(by_name(name), alloc);
+                let (types, borrows) = world.check_borrows(by_name(name));
                 assert!(types.is_clean(), "POSITIVE {name} types: {types:?}");
                 assert!(borrows.is_clean(), "POSITIVE {name} borrows: {borrows:?}");
             }
 
             // Negative lifetime soundness controls (Fixes A, B, C):
             for name in ["hrtb_arg_bad", "defaulted_rhs_self_bad", "defaulted_from_param_bad", "adt_self_field_bad"] {
-                let (types, bad) = world.check_borrows(by_name(name), alloc);
+                let (types, bad) = world.check_borrows(by_name(name));
                 assert!(types.is_clean(), "NEGATIVE {name} types: {types:?}");
                 assert!(bad.refused.is_none(), "NEGATIVE {name} refused: {bad:?}");
                 assert!(
@@ -9680,7 +9641,7 @@ fn main() {}
 
             // Negative Copy soundness controls (Fix G):
             for name in ["curve_assoc_copy_missing_bound_bad", "curve_assoc_copy_unsized_bad"] {
-                let (types, bad) = world.check_borrows(by_name(name), alloc);
+                let (types, bad) = world.check_borrows(by_name(name));
                 assert!(types.is_clean(), "NEGATIVE {name} types: {types:?}");
                 assert!(bad.refused.is_none(), "NEGATIVE {name} refused: {bad:?}");
                 assert!(

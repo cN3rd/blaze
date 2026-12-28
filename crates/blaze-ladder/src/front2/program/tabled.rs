@@ -53,7 +53,7 @@ pub(super) fn table_one<'n>(
         let Some(head) = store.fns.get(&key) else {
             return Err(Front2Refusal::NoHead { function: function() });
         };
-        let symbols = symbols_of(names, head.lib, crate::front2::links::values_key(names, store, head.lib), head.text, path, store.work_alloc())?;
+        let symbols = symbols_of(names, head.lib, crate::front2::links::values_key(names, store, head.lib), head.text, path)?;
         if symbols.extern_weak {
             return Err(Front2Refusal::Attrs {
                 function: function(),
@@ -75,7 +75,7 @@ pub(super) fn table_one<'n>(
         };
         if let Some(llvm) = lazy::seam_rules::llvm_row(foreign, symbols.link_name.as_deref(), path)? {
             return Ok(finish(None, None, llvm.kind, llvm.build, llvm.track_caller, llvm.symbol.into(),
-                Literals::new(std::alloc::Global), Some(llvm.intrinsic)));
+                Literals::new(), Some(llvm.intrinsic)));
         }
         // The head's ABI, a foreign block's overriding it (head_abi.rs: one rule for the table's
         // rows and for the builder's question of a fn left out): the calling convention AND the
@@ -85,12 +85,11 @@ pub(super) fn table_one<'n>(
         let declared_name = crate::front2::panic_entry::local_name(store, key).map_err(local)?;
         // Core's `#[lang = "panic_impl"]` declaration is no symbol: a call of it is a call of the
         // program's `#[panic_handler]` fn (the walk queued it; `resolve` answers it).
-        let alloc = std::alloc::Global;
-        let panic_entry = crate::front2::panic_entry::declares(names, store, key, alloc).map_err(local)?;
+        let panic_entry = crate::front2::panic_entry::declares(names, store, key).map_err(local)?;
         // Alloc's `extern "Rust"` allocator declarations are no symbols either: a call of one is a
         // call of its default (the walk queued it; `resolve` answers it), and the marker
         // `__rust_no_alloc_shim_is_unstable_v2` is built in place as nothing (front2/alloc_shim.rs).
-        let alloc_shim = crate::front2::alloc_shim::declares(names, store, key, alloc)
+        let alloc_shim = crate::front2::alloc_shim::declares(names, store, key)
             .map_err(|why| Front2Refusal::Attrs { function: function(), why: why.detail() })?;
         let export_bound = if !panic_entry && alloc_shim.is_none() && foreign.is_some() && head.container.is_none() {
             lazy::seam_rules::export_binding(names, keys, store, roots, key, || Ok(()))?.is_some()
@@ -101,21 +100,21 @@ pub(super) fn table_one<'n>(
         let (body, checked, kind, symbol, lits) = match (body, bound) {
             (Some((mut body, checked)), Some(_) | None) => {
                 super::bind_exec(store, &mut body, &checked).map_err(Front2Refusal::Check)?;
-                let lits = literals(&body, path, alloc)?;
+                let lits = literals(&body, path)?;
                 (Some(body), Some(checked), FnKind::Free, Box::<str>::from(""), lits)
             }
             // Tabled for its ABI alone (the builder reads a call's ABI from the item the call
             // names): no body, no symbol, never `Foreign`.
-            (None, Some((kind, symbol))) => (None, None, kind, symbol.into(), Literals::new(alloc)),
+            (None, Some((kind, symbol))) => (None, None, kind, symbol.into(), Literals::new()),
             // A declaration in an `extern` block is called by its symbol: its `#[link_name]`,
             // else its name.
             (None, None) if foreign.is_some() && head.container.is_none() => {
                 let symbol = symbols.link_name.unwrap_or_else(|| declared_name.unwrap_or(row_path.ident()).into());
-                (None, None, FnKind::Foreign, symbol, Literals::new(alloc))
+                (None, None, FnKind::Foreign, symbol, Literals::new())
             }
             (None, None) => {
                 let kind = lazy::seam_rules::rust_row_kind(of_trait, symbols.intrinsic, path)?;
-                (None, None, kind, Box::<str>::from(""), Literals::new(alloc))
+                (None, None, kind, Box::<str>::from(""), Literals::new())
             }
         };
         let intrinsic = match (symbols.intrinsic, &body) {
@@ -312,11 +311,10 @@ mod tests {
         let crates = inputs.crates();
         // The store's tables are `'static` (heads.rs `Store::new`): until the test grant hands
         // one down, the global allocator is the only `Alloc<'static>` a test can name.
-        let alloc = std::alloc::Global;
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: HELLO }];
-        let front = crate::front2::Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-        let store = Store::new(front.index.lang("sized"), front.frame, alloc);
+        let front = crate::front2::Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let store = Store::new(front.index.lang("sized"), front.frame);
         let ghost = ItemKey(0x2980e808e42ac8c9057e8231da5614fc);
         let made = crate::front2::row_path::RowPath::of(&names, &front.keys, &store, ghost);
         let no = crate::must_err(made.clone(), "no names source here holds the census's key");

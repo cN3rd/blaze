@@ -62,9 +62,8 @@ fn check_in_order(order: &[&str]) -> Vec<(String, String)> {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let alloc = std::alloc::Global;
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(alloc);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -74,7 +73,7 @@ fn check_in_order(order: &[&str]) -> Vec<(String, String)> {
     let mut got = Vec::new();
     for &n in order {
         let body = bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
-        let v = world.check(body, alloc);
+        let v = world.check(body);
         let shown = if v.is_clean() {
             "clean".to_string()
         } else {

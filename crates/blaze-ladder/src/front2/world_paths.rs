@@ -22,7 +22,7 @@ pub(super) enum SmallPathBuf<'a> {
 
 impl<'a> SmallPathBuf<'a> {
     #[inline]
-    fn with_capacity(cap: usize, _alloc: std::alloc::Global) -> Self {
+    fn with_capacity(cap: usize) -> Self {
         if cap <= 8 {
             Self::Inline { buf: [""; 8], len: 0 }
         } else {
@@ -31,7 +31,7 @@ impl<'a> SmallPathBuf<'a> {
     }
 
     #[inline]
-    fn push(&mut self, value: &'a str, _alloc: std::alloc::Global) {
+    fn push(&mut self, value: &'a str) {
         match self {
             Self::Inline { buf, len } => {
                 if let Some(slot) = buf.get_mut(*len) {
@@ -66,10 +66,10 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
     /// and what the segments before it named ([`Self::path_miss`]).
     pub(super) fn path(&self, scope: ScopeId, p: PathIdx, segments: &[Name]) -> Fetch<PathAnswer> {
         let alloc = self.store.work_alloc();
-        let mut written = SmallPathBuf::with_capacity(segments.len(), alloc);
+        let mut written = SmallPathBuf::with_capacity(segments.len());
         for &s in segments {
             match self.spell.get(s) {
-                Ok(t) => written.push(t, alloc),
+                Ok(t) => written.push(t),
                 Err(u) => return self.gap(Gap::Unspelled(u)),
             }
         }
@@ -132,7 +132,7 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         let mut at_module = site.module;
         let mut local_type = None;
         let (found, via_glob) = match super::scope_table::value_prefix(
-            &self.resolver(), &self.store.locals, scope_owner, self.module, block, first, written.len() == 1, ns, mark, self.store.work_alloc(),
+            &self.resolver(), &self.store.locals, scope_owner, self.module, block, first, written.len() == 1, ns, mark
         ) {
             Ok(prefix) => prefix,
             Err(gap) => return self.gap(Gap::Local(gap)),
@@ -205,15 +205,15 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         let plain = via_use.is_none() && via_glob.is_none() && local_type.is_none() && site.module == self.module && !written.iter().any(|t| *t == "$crate");
         let mut shift = 0u32;
         if let Some(hit) = &via_glob {
-            let mut through = SmallPathBuf::with_capacity(hit.path.len() + written.len() + 1, alloc);
+            let mut through = SmallPathBuf::with_capacity(hit.path.len() + written.len() + 1);
             if hit.abs {
-                through.push("{{root}}", alloc);
+                through.push("{{root}}");
             }
             for &seg in hit.path.iter() {
-                through.push(seg, alloc);
+                through.push(seg);
             }
             for &seg in written.iter().skip(1) {
-                through.push(seg, alloc);
+                through.push(seg);
             }
             let Ok(offset) = u32::try_from(through.len().saturating_sub(written.len())) else {
                 return Ok(Err(PathMiss::Whole));
@@ -224,16 +224,16 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         }
         let mut use_dollar = None;
         if let Some(row) = via_use {
-            let expanded = match expand_local_use(self.names, &self.store.locals, scope_owner, self.module, row, written.get(1..).unwrap_or(&[]), alloc) {
+            let expanded = match expand_local_use(self.names, &self.store.locals, scope_owner, self.module, row, written.get(1..).unwrap_or(&[])) {
                 Ok(e) => e,
                 Err(gap) => return self.gap(Gap::Local(gap)),
             };
-            let mut through = SmallPathBuf::with_capacity(expanded.segments.len() + usize::from(expanded.abs), alloc);
+            let mut through = SmallPathBuf::with_capacity(expanded.segments.len() + usize::from(expanded.abs));
             if expanded.abs {
-                through.push("{{root}}", alloc);
+                through.push("{{root}}");
             }
             for &seg in expanded.segments.iter() {
-                through.push(seg, alloc);
+                through.push(seg);
             }
             let Ok(offset) = u32::try_from(through.len().saturating_sub(written.len())) else {
                 return Ok(Err(PathMiss::Whole));
@@ -281,7 +281,7 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
                 {
                     if let Some(row) = self.store.locals.find(scope_owner, block, first, LocalNs::Value) {
                         if row.kind == LocalKind::Use {
-                            if let Ok(expanded) = expand_local_use(self.names, &self.store.locals, scope_owner, self.module, row, &[], alloc) {
+                            if let Ok(expanded) = expand_local_use(self.names, &self.store.locals, scope_owner, self.module, row, &[]) {
                                 if let Ok(t) = self.resolver().path_with(expanded.module, expanded.dollar, expanded.abs, &expanded.segments, Ns::Type) {
                                     return Ok(Err(PathMiss::At { segment: 0, after: None, why: MissWhy::NotAValue(checker_of(t.key)) }));
                                 }
@@ -374,7 +374,7 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
                     // conversion expanded it (`plain`, and [`fixed_alias`]'s shape): anywhere
                     // else the segment's arguments are still the alias's own, so the path is
                     // the alias itself.
-                    None => match fixed_alias(self.store.tys.view(), generics, ty, alloc) {
+                    None => match fixed_alias(self.store.tys.view(), generics, ty) {
                         Some((adt, _)) if plain => Def::Adt(adt),
                         Some(_) | None => Def::Alias(k),
                     },
@@ -430,7 +430,7 @@ const MOST_ALIAS_NODES: u32 = 4096;
 /// `lower_holes`, so several holes in one argument stay apart). An alias of an alias is already its aliased type here: the head
 /// of an alias is made with every alias in it substituted (types.rs `path_ty`). `None`: any
 /// other aliased type (a tuple, a reference, a projection), or one past [`MOST_ALIAS_NODES`].
-pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: PTy, _alloc: std::alloc::Global) -> Option<(blaze_typeck::ItemKey, Vec<PTy>)> {
+pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: PTy) -> Option<(blaze_typeck::ItemKey, Vec<PTy>)> {
     let PNode::Adt(adt, args) = *view.get(ty)? else { return None };
     let args = view.list(args).ok()?;
     // Unused const parameters contribute no nodes. Keep large indices sparse.
@@ -514,14 +514,13 @@ pub(super) fn expand_local_use<'n, 'a, 'r, 'l: 'a, S: super::source::NamesSource
     default_module: blaze_id::ItemKey,
     row: &super::locals::Row<'l>,
     tail: &[&'a str],
-    alloc: std::alloc::Global,
 ) -> Result<ExpandedLocalUse<'a, 'l, 'r>, LocalGap> {
     let mut abs = row.abs;
     let mut cur_scope = row.scope;
     let mut first_mark = row.first_mark;
-    let mut prefix = SmallPathBuf::with_capacity(row.path.len() + tail.len(), alloc);
+    let mut prefix = SmallPathBuf::with_capacity(row.path.len() + tail.len());
     for &seg in row.path.iter() {
-        prefix.push(seg, alloc);
+        prefix.push(seg);
     }
     let mut module = default_module;
     let mut local_type = None;
@@ -556,12 +555,12 @@ pub(super) fn expand_local_use<'n, 'a, 'r, 'l: 'a, S: super::source::NamesSource
                 visited.push(first_id);
             }
             visited.push(next_id);
-            let mut next = SmallPathBuf::with_capacity(item.path.len() + prefix.len(), alloc);
+            let mut next = SmallPathBuf::with_capacity(item.path.len() + prefix.len());
             for &seg in item.path.iter() {
-                next.push(seg, alloc);
+                next.push(seg);
             }
             for &seg in prefix.get(1..).unwrap_or(&[]) {
-                next.push(seg, alloc);
+                next.push(seg);
             }
             prefix = next;
             abs = item.abs;
@@ -572,7 +571,7 @@ pub(super) fn expand_local_use<'n, 'a, 'r, 'l: 'a, S: super::source::NamesSource
         }
     }
     for &seg in tail.iter() {
-        prefix.push(seg, alloc);
+        prefix.push(seg);
     }
     let (module, dollar) = if local_type.is_some() {
         (module, None)
@@ -615,7 +614,6 @@ pub(super) fn resolve_body_path<'n, 'l, 'a, S: super::source::NamesSource<'n>>(
     texts: &[&'a str],
     ns: Ns,
     mark: Option<blaze_zir::body::mark_site::TextMark>,
-    alloc: std::alloc::Global,
 ) -> Result<Option<ResolvedBodyPath>, LocalGap>
 where
     'l: 'a,
@@ -624,11 +622,11 @@ where
     let Ok(site) = super::item_site::site_in(resolver.names, mark, first, abs, module) else { return Ok(None) };
     let prefix = match scope {
         Some(scope) if !abs && first != "Self" => {
-            Some(super::scope_table::value_prefix(resolver, locals, owner, module, Some(scope), first, texts.len() == 1, ns, mark, alloc)?)
+            Some(super::scope_table::value_prefix(resolver, locals, owner, module, Some(scope), first, texts.len() == 1, ns, mark)?)
         }
         Some(_) | None => None,
     };
-    Ok(resolve_body_path_at(resolver, locals, owner, module, params, consts, abs, texts, ns, site, prefix, alloc))
+    Ok(resolve_body_path_at(resolver, locals, owner, module, params, consts, abs, texts, ns, site, prefix))
 }
 
 /// [`resolve_body_path`] past its first word's site and its block prefix (`prefix`, read only
@@ -646,7 +644,6 @@ fn resolve_body_path_at<'n, 'l, 'a, S: super::source::NamesSource<'n>>(
     ns: Ns,
     site: blaze_zir::body::mark_site::PathSite,
     prefix: Option<(Option<&super::locals::Row<'l>>, Option<super::glob_uses::Hit<'a>>)>,
-    alloc: std::alloc::Global,
 ) -> Option<ResolvedBodyPath>
 where
     'l: 'a,
@@ -701,12 +698,12 @@ where
         && !texts.iter().any(|t| *t == "$crate");
     let mut shift = 0u32;
     let target = if let Some(hit) = &via_glob {
-        let mut through = SmallPathBuf::with_capacity(hit.path.len() + texts.len(), alloc);
+        let mut through = SmallPathBuf::with_capacity(hit.path.len() + texts.len());
         for &seg in hit.path.iter() {
-            through.push(seg, alloc);
+            through.push(seg);
         }
         for &seg in texts.get(1..).unwrap_or(&[]) {
-            through.push(seg, alloc);
+            through.push(seg);
         }
         shift = u32::try_from(through.len().saturating_sub(texts.len())).ok()?;
         at_module = hit.at;
@@ -714,7 +711,7 @@ where
         dollar = hit.dollar;
         resolver.path_with(at_module, dollar, resolved_abs, &through, ns).ok()?
     } else if let Some(row) = via_use {
-        let expanded = expand_local_use(resolver.names, locals, owner, module, row, texts.get(1..).unwrap_or(&[]), alloc).ok()?;
+        let expanded = expand_local_use(resolver.names, locals, owner, module, row, texts.get(1..).unwrap_or(&[])).ok()?;
         shift = u32::try_from(expanded.segments.len().saturating_sub(texts.len())).ok()?;
         at_module = expanded.module;
         resolved_abs = expanded.abs;
@@ -790,7 +787,6 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
             &texts,
             ns,
             mark,
-            std::alloc::Global,
         )
         .map_err(|gap| Why::Unsupported(gap.form, r))?
         else {
@@ -838,8 +834,7 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
         let made = super::types::Heads::alias(self.builder.heads, target.key).ok_or(Why::Need(target.key))?;
         // A refused alias head is the world's gap naming it (`Gap::AliasHead`).
         let Some((generics, ty)) = made else { return Ok(None) };
-        let alloc = std::alloc::Global;
-        let Some((_, of)) = fixed_alias(tys.view(), generics, ty, alloc) else { return Ok(None) };
+        let Some((_, of)) = fixed_alias(tys.view(), generics, ty) else { return Ok(None) };
         let Ok(generics_len) = usize::try_from(generics) else { return Ok(None) };
         let same = of.len() == generics_len && {
             let v = tys.view();

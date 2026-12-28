@@ -272,7 +272,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>) ->
     // are both empty when `texts` is `None`.
     let (written, blocks) = match texts {
         Some(texts) => {
-            let listed = list_with(records, Listing::FnsAndInitializers, alloc::alloc::Global);
+            let listed = list_with(records, Listing::FnsAndInitializers);
             (covered::written_by(records, texts, &listed), covered::in_blocks(records, texts, &listed))
         }
         None => { (Vec::new(), Ok(Vec::new())) },

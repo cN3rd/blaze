@@ -41,7 +41,6 @@ enum Imm {
 
 /// The 8 bytes at `at` of `call` of the 16-byte operands `ops` and rotate amount `imm`.
 fn word_of(call: Sha3Call, ops: &[[u8; 16]], imm: Imm, at: i32) -> Result<u64, ImmRefused> {
-    let heap = alloc::alloc::Global;
     let mut b = Builder::<Global, Full>::new_in(64, Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -89,7 +88,7 @@ fn word_of(call: Sha3Call, ops: &[[u8; 16]], imm: Imm, at: i32) -> Result<u64, I
     };
     let alloc = alloc::alloc::Global;
     let mut legal = f.view().to_func_in(alloc);
-    if let Err(e) = legalize(&mut legal, &NoRoutines, alloc) {
+    if let Err(e) = legalize(&mut legal, &NoRoutines) {
         panic!("{}: the vector operations legalize: {e:?}", call.link_name());
     }
     let outcome = match run_in(legal.view(), &[], 1_000_000, Global) {

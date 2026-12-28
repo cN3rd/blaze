@@ -86,7 +86,7 @@ fn is_head(segment: &str) -> bool {
 }
 
 /// A copy of `segments` in `alloc`.
-fn copy<'a>(segments: &[&'a str], _alloc: std::alloc::Global) -> Vec<&'a str> {
+fn copy<'a>(segments: &[&'a str]) -> Vec<&'a str> {
     <[_]>::to_vec(segments)
 }
 
@@ -108,8 +108,8 @@ pub(crate) struct Start<'a> {
 }
 
 impl<'a> Start<'a> {
-    fn again(&self, alloc: std::alloc::Global) -> Start<'a> {
-        Start { abs: self.abs, at: self.at, path: copy(&self.path, alloc), dollar: self.dollar }
+    fn again(&self) -> Start<'a> {
+        Start { abs: self.abs, at: self.at, path: copy(&self.path), dollar: self.dollar }
     }
 
     /// [`Paths::path_with`] of `path` from this start.
@@ -167,7 +167,7 @@ fn of_namespace<'n, S: NamesSource<'n>>(paths: &Paths<S>, t: &Target, ns: Ns) ->
 
 /// What `name` is through the globs `globs` of ONE block (each with its start): the one item
 /// they import under it in `ns`, `None` when none does, [`AMBIGUOUS`] when two differ.
-fn through<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, globs: &[(&UseAt<'a>, Start<'a>)], name: &'a str, ns: Ns, _alloc: std::alloc::Global) -> Result<Option<Hit<'a>>, LocalGap> {
+fn through<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, globs: &[(&UseAt<'a>, Start<'a>)], name: &'a str, ns: Ns) -> Result<Option<Hit<'a>>, LocalGap> {
     let mut hit: Option<(Hit<'a>, bool)> = None;
     for (glob, start) in globs {
         let gap = |form: &'static str| LocalGap { item: glob.item, form, range: glob.range };
@@ -208,11 +208,13 @@ fn through<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, globs: &[(&UseAt<'a>, S
 
 /// Where `u`'s path is read: its own start, else its first segment through the globs around
 /// it that have a start of their own (nearest block first), else the body's module as written.
-fn start_of<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: &[UseAt<'a>], u: &UseAt<'a>, alloc: std::alloc::Global) -> Result<Start<'a>, LocalGap> {
+fn start_of<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: &[UseAt<'a>], u: &UseAt<'a>) -> Result<Start<'a>, LocalGap> {
+    let alloc = std::alloc::Global;
+
     if let Some(s) = &u.start {
-        return Ok(s.again(alloc));
+        return Ok(s.again());
     }
-    let as_written = |alloc: std::alloc::Global| Start { abs: false, at: module, path: copy(&u.written, alloc), dollar: None };
+    let as_written = |alloc: std::alloc::Global| Start { abs: false, at: module, path: copy(&u.written), dollar: None };
     let Some((&first, tail)) = u.written.split_first() else { return Ok(as_written(alloc)) };
     let mut depth = u.depth;
     let mut at = 0usize;
@@ -226,11 +228,11 @@ fn start_of<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: 
         let mut group = Vec::new();
         while let Some(entry) = uses.get(at).filter(|entry| entry.depth == depth) {
             if let (None, Some(s)) = (entry.bound, &entry.start) {
-                group.push((entry, s.again(alloc)));
+                group.push((entry, s.again()));
             }
             at += 1;
         }
-        if let Some(hit) = through(paths, &group, first, Ns::Type, alloc)? {
+        if let Some(hit) = through(paths, &group, first, Ns::Type)? {
             let mut path = hit.path;
             path.extend_from_slice(tail);
             return Ok(Start { abs: hit.abs, at: hit.at, path, dollar: hit.dollar });
@@ -242,7 +244,7 @@ fn start_of<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: 
 /// What `name` is in `ns` through `uses` (sorted by depth, nearest block first), read in a
 /// body of `module`: each block's named imports of it, then its globs, then the next block
 /// out. `None`: none of them binds it.
-pub(crate) fn lookup<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: &[UseAt<'a>], name: &'a str, ns: Ns, alloc: std::alloc::Global) -> Result<Option<Hit<'a>>, LocalGap> {
+pub(crate) fn lookup<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: &[UseAt<'a>], name: &'a str, ns: Ns) -> Result<Option<Hit<'a>>, LocalGap> {
     if is_head(name) {
         return Ok(None);
     }
@@ -255,7 +257,7 @@ pub(crate) fn lookup<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKe
         remaining = rest;
         // A named import of the block shadows its globs.
         for u in block.iter().filter(|u| u.bound == Some(name)) {
-            let start = start_of(paths, module, uses, u, alloc)?;
+            let start = start_of(paths, module, uses, u)?;
             match start.walk(paths, &start.path, ns) {
                 Ok(target) if (target.consumed as usize) == start.path.len() => {
                     if of_namespace(paths, &target, ns) {
@@ -267,10 +269,10 @@ pub(crate) fn lookup<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKe
         }
         let mut globs = Vec::new();
         for u in block.iter().filter(|u| u.bound.is_none()) {
-            let start = start_of(paths, module, uses, u, alloc)?;
+            let start = start_of(paths, module, uses, u)?;
             globs.push((u, start));
         }
-        if let Some(hit) = through(paths, &globs, name, ns, alloc)? {
+        if let Some(hit) = through(paths, &globs, name, ns)? {
             return Ok(Some(hit));
         }
     }
@@ -305,7 +307,6 @@ fn row_start<'n, 'l, 'a, S: NamesSource<'n>>(
     module: LibKey,
     body: ItemKey,
     row: &Row<'l>,
-    alloc: std::alloc::Global,
 ) -> Result<Option<Start<'a>>, LocalGap>
 where
     'l: 'a,
@@ -336,7 +337,7 @@ where
         // A named import (possibly chained or ending in an opaque macro import): expand through
         // `expand_local_use` so cycle checks and def-site mark resolution stay in one place.
         Some(local) if local.kind == LocalKind::Use => {
-            let expanded = super::world_paths::expand_local_use(names, locals, body, module, row, &[], alloc)?;
+            let expanded = super::world_paths::expand_local_use(names, locals, body, module, row, &[])?;
             path.extend_from_slice(&expanded.segments);
             Ok(Some(Start { abs: expanded.abs, at: expanded.module, path, dollar: expanded.dollar }))
         }
@@ -358,7 +359,6 @@ pub(crate) fn before<'n, 'l, 'a, S: NamesSource<'n>>(
     name: &'a str,
     ns: Ns,
     explicit: Option<&Row<'l>>,
-    alloc: std::alloc::Global,
 ) -> Result<Option<Hit<'a>>, LocalGap>
 where
     'l: 'a,
@@ -402,20 +402,20 @@ where
             // `HirKind::Class` from `HirKind::*` still answers `Ns::Value`. Keep named `use`
             // bindings alongside globs so `lookup` applies per-namespace shadowing.
             for row in b.rows.iter().filter(|r| r.scope == here && r.kind == LocalKind::Use && r.name == name) {
-                let written = copy(&row.path, alloc);
-                let start = row_start(paths.names, locals, module, body, row, alloc)?;
+                let written = copy(&row.path);
+                let start = row_start(paths.names, locals, module, body, row)?;
                 uses.push(UseAt { depth, bound: Some(name), start, written, item: row.key, range: row.range });
             }
         }
-        if let Some(binding) = super::scope_table::direct_name_in(b, here, name, ns, depth, alloc, paths.names, b.names_of_blocks)? {
+        if let Some(binding) = super::scope_table::direct_name_in(b, here, name, ns, depth, paths.names, b.names_of_blocks)? {
             uses.push(binding);
             has_glob_or_direct = true;
             ended = true;
             break;
         }
         for row in b.rows.iter().filter(|r| r.scope == here && is_glob(r)) {
-            let written = copy(&row.path, alloc);
-            let start = row_start(paths.names, locals, module, body, row, alloc)?;
+            let written = copy(&row.path);
+            let start = row_start(paths.names, locals, module, body, row)?;
             uses.push(UseAt { depth, bound: None, start, written, item: row.key, range: row.range });
             has_glob_or_direct = true;
         }
@@ -429,7 +429,7 @@ where
     if !ended {
         return Err(LocalGap { item: first.item, form: TOO_DEEP, range: first.range });
     }
-    let hit = lookup(paths, module, &uses, name, ns, alloc)?;
+    let hit = lookup(paths, module, &uses, name, ns)?;
     Ok(hit.filter(|h| !explicit_is_use || of_namespace(paths, &h.target, ns)))
 }
 
@@ -445,10 +445,10 @@ pub(crate) struct PatternBlocks {
 impl<'a> PatternBlocks {
     /// Of the body `owner` whose text is `text`, the item `item` (a member's: its container)
     /// of crate `krate`.
-    pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str, alloc: std::alloc::Global) -> PatternBlocks {
+    pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str) -> PatternBlocks {
         let nested = { blaze_zir::nested::scan(text) };
         // The library's block modules, the one answer `Locals::keep` and `body::lower_at` take too.
-        let modules = names.crate_key(krate).and_then(|crate_key| locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested, alloc).0);
+        let modules = names.crate_key(krate).and_then(|crate_key| locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested).0);
         PatternBlocks { nested, modules }
     }
 }
@@ -470,7 +470,6 @@ pub(crate) fn by_uses<'n, 'a, S: NamesSource<'n>>(
     block_uses: &[BlockUse<'a>],
     local_names: &[&str],
     planted: super::scope_table::Planted,
-    alloc: std::alloc::Global,
 ) -> Result<Option<Target>, LocalGap> {
     // The body's scope table (super::scope_table), built at the first `use` whose path starts
     // with an item of a block.
@@ -518,8 +517,8 @@ pub(crate) fn by_uses<'n, 'a, S: NamesSource<'n>>(
                 };
             }
             // `::a::*` is read from the global root, whatever the blocks declare.
-            let start = leaf.abs.then(|| Start { abs: true, at: module, path: copy(&leaf.segments, alloc), dollar: None });
-            uses.push(UseAt { depth: u.depth, bound, start, written: copy(&leaf.segments, alloc), item, range });
+            let start = leaf.abs.then(|| Start { abs: true, at: module, path: copy(&leaf.segments), dollar: None });
+            uses.push(UseAt { depth: u.depth, bound, start, written: copy(&leaf.segments), item, range });
             leaves_of.push((u.scope.0, range, dollar));
         }
     }
@@ -533,7 +532,7 @@ pub(crate) fn by_uses<'n, 'a, S: NamesSource<'n>>(
             continue;
         };
         if is_head(first) {
-            let path = copy(&entry.written, alloc);
+            let path = copy(&entry.written);
             entry.start = Some(Start { abs: false, at: module, path, dollar: root });
         } else if local_names.contains(&first) {
             // An item of a block: read at the module of the block the `use` is written in, the
@@ -543,7 +542,7 @@ pub(crate) fn by_uses<'n, 'a, S: NamesSource<'n>>(
                 let Some(crate_key) = paths.names.crate_of(module).and_then(|k| paths.names.crate_key(k)) else {
                     return Err(LocalGap { item, form: THROUGH_LOCAL, range });
                 };
-                let built = super::scope_table::build(crate_key, module, view, &blocks.nested, blocks.modules.as_ref().map(super::scope_table::OwnedHandBlocks::as_ref), planted, alloc)
+                let built = super::scope_table::build(crate_key, module, view, &blocks.nested, blocks.modules.as_ref().map(super::scope_table::OwnedHandBlocks::as_ref), planted)
                     .map_err(|r| LocalGap { item, form: r.form(), range })?;
                 table = Some(built);
             }
@@ -552,18 +551,18 @@ pub(crate) fn by_uses<'n, 'a, S: NamesSource<'n>>(
                 Some(super::scope_table::ScopeAt::Own(m) | super::scope_table::ScopeAt::Inherits(m)) => m,
                 Some(super::scope_table::ScopeAt::Unfiled(_)) | None => return Err(LocalGap { item, form: THROUGH_LOCAL, range }),
             };
-            let path = copy(&entry.written, alloc);
+            let path = copy(&entry.written);
             entry.start = Some(Start { abs: false, at: m, path, dollar: None });
         } else if entry.bound != Some(first) {
             if let Some((_, through, abs, dollar)) = named.iter().find(|(b, _, _, _)| *b == first) {
                 // A named import of a block: its path stands for the name (one step: an import
                 // through another block import is read as written there; `use x::x;` names the
                 // `x` outside), its first segment's `$crate` with it.
-                let mut path = copy(through, alloc);
+                let mut path = copy(through);
                 path.extend_from_slice(tail);
                 entry.start = Some(Start { abs: *abs, at: module, path, dollar: *dollar });
             }
         }
     }
-    Ok(lookup(paths, module, &uses, name, Ns::Value, alloc)?.map(|hit| hit.target))
+    Ok(lookup(paths, module, &uses, name, Ns::Value)?.map(|hit| hit.target))
 }

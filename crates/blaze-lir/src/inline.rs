@@ -301,7 +301,7 @@ fn inline_as<A: Allocator + Copy>(
     let mut summaries: Map<BodyId, FnSummary, FixedState, A> = new_map(&alloc);
     let scratch = alloc;
     let (nodes, children) =
-        plan_trivial(view, root, bodies, bound, &mut summaries, &alloc, alloc::alloc::Global)?;
+        plan_trivial(view, root, bodies, bound, &mut summaries, &alloc)?;
     let (func, _imported) = emit(&nodes, &children, bodies, false, swap, &alloc)?;
     let mut read = guard_vec(alloc::vec::Vec::new(), alloc::alloc::Global);
     let count = nodes.len().saturating_sub(1);
@@ -382,7 +382,6 @@ pub(crate) fn inline_guided_with_base_cache<A: Allocator + Copy>(
         base,
         local,
         &alloc,
-        alloc::alloc::Global,
     )?;
     let (func, imported_refs) =
         emit(&nodes, &children, bodies, policy.allow_external_refs, false, &alloc)?;
@@ -630,8 +629,9 @@ fn closed_with<A: Allocator + Copy>(
 /// terminate blocks (fast path: zero allocation).
 fn cleanup_blocks<'a>(
     view: View<'_>,
-    grant: alloc::alloc::Global,
 ) -> Result<GuardedVec<bool>, InlineError> {
+    let grant = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let mut any = false;
     for b in 0..blocks {
@@ -793,7 +793,9 @@ fn residual_eh_with<A: Allocator + Copy>(
 /// A spliced multi-return has scalar continuation parameters and no whole
 /// value. Index non-projection uses once per caller, even for forward uses.
 /// Verification checks each projection index against the source members.
-fn unprojected_uses<'a>(view: View<'_>, grant: alloc::alloc::Global) -> GuardedVec<bool> {
+fn unprojected_uses<'a>(view: View<'_>) -> GuardedVec<bool> {
+    let grant = alloc::alloc::Global;
+
     let mut used = guard_filled(view.len(), false, grant);
     for at in 0..view.len() {
         if view.op(at) != Op::Project {
@@ -1034,7 +1036,6 @@ fn candidate_trivial<'a, 'v, A: Allocator + Copy>(
     unprojected: &mut Option<GuardedVec<bool>>,
     summaries: &mut Map<BodyId, FnSummary, FixedState, A>,
     alloc: &A,
-    grant: alloc::alloc::Global,
 ) -> Result<Option<(BodyId, View<'v>, FnSummary)>, InlineError> {
     let Ok(n_idx) = usize::try_from(n) else {
         return Ok(None);
@@ -1079,7 +1080,7 @@ fn candidate_trivial<'a, 'v, A: Allocator + Copy>(
         return Ok(None);
     }
     if !check_legal(nodes, n, at, cs, id, callee, || {
-        unprojected.get_or_insert_with(|| unprojected_uses(view, grant)).get(at) == Some(&false)
+        unprojected.get_or_insert_with(|| unprojected_uses(view)).get(at) == Some(&false)
     })? {
         return Ok(None);
     }
@@ -1094,8 +1095,9 @@ fn plan_trivial<'a, 'v, A: Allocator + Copy>(
     bound: Bound,
     summaries: &mut Map<BodyId, FnSummary, FixedState, A>,
     alloc: &A,
-    grant: alloc::alloc::Global,
 ) -> Result<(GuardedVec<Node<'v>>, Map<(u32, usize), u32, FixedState, A>), InlineError> {
+    let grant = alloc::alloc::Global;
+
     verify::verify_in(view, alloc).map_err(InlineError::Verify)?;
     let mut nodes = guard_vec(alloc::vec::Vec::new(), grant);
     let mut children: Map<(u32, usize), u32, FixedState, A> = new_map(alloc);
@@ -1112,7 +1114,7 @@ fn plan_trivial<'a, 'v, A: Allocator + Copy>(
     });
     // Only non-root frames have a callee summary, needed once when that frame closes.
     let mut stack = guard_vec(alloc::vec::Vec::new(), grant);
-    stack.push((0u32, 0usize, None, cleanup_blocks(view, grant)?, None));
+    stack.push((0u32, 0usize, None, cleanup_blocks(view)?, None));
     let mut used = 0u64;
     while let Some(top) = stack.last_mut() {
         let (n, at) = (top.0, top.1);
@@ -1146,7 +1148,7 @@ fn plan_trivial<'a, 'v, A: Allocator + Copy>(
             continue;
         }
         if let Some((id, callee, summary)) = candidate_trivial(
-            &nodes, n, at, bodies, bound, used, &mut top.2, summaries, alloc, grant,
+            &nodes, n, at, bodies, bound, used, &mut top.2, summaries, alloc
         )? {
             // With no intervening invoke, the entire splice inherits cleanup semantics.
             let in_cleanup = if caller.in_cleanup || top.3.is_empty() {
@@ -1181,7 +1183,7 @@ fn plan_trivial<'a, 'v, A: Allocator + Copy>(
                 in_cleanup,
             });
             let _previous = children.insert((n, at), child);
-            stack.push((child, 0, None, cleanup_blocks(callee, grant)?, Some(summary)));
+            stack.push((child, 0, None, cleanup_blocks(callee)?, Some(summary)));
         }
     }
     Ok((nodes, children))
@@ -1199,8 +1201,9 @@ struct BlockLoop {
 fn block_loops<'a>(
     view: View<'_>,
     inherited: u8,
-    grant: alloc::alloc::Global,
 ) -> Result<GuardedVec<BlockLoop>, InlineError> {
+    let grant = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let mut loops = guard_filled(blocks, BlockLoop { depth: inherited, run: 0 }, grant);
     if blocks <= 1 {
@@ -1445,7 +1448,6 @@ fn enqueue_sites<'v, A: Allocator + Copy>(
     summaries: &mut Map<BodyId, FnSummary, FixedState, A>,
     heap: &mut MaxHeap<SiteCandidate<'v>>,
     alloc: &A,
-    grant: alloc::alloc::Global,
 ) -> Result<(), InlineError> {
     let Ok(n_idx) = usize::try_from(n) else {
         return Ok(());
@@ -1463,8 +1465,8 @@ fn enqueue_sites<'v, A: Allocator + Copy>(
         return Ok(());
     }
     let view = caller.view;
-    let loops = block_loops(view, caller.loop_depth, grant)?;
-    let cleanup = cleanup_blocks(view, grant)?;
+    let loops = block_loops(view, caller.loop_depth)?;
+    let cleanup = cleanup_blocks(view)?;
     let mut unprojected = None;
     let blocks = view.blocks();
     for b in 0..blocks {
@@ -1519,7 +1521,7 @@ fn enqueue_sites<'v, A: Allocator + Copy>(
                 }
             }
             if !check_legal(nodes, n, at, cs, id, callee, || {
-                unprojected.get_or_insert_with(|| unprojected_uses(view, grant)).get(at)
+                unprojected.get_or_insert_with(|| unprojected_uses(view)).get(at)
                     == Some(&false)
             })? {
                 continue;
@@ -1651,8 +1653,9 @@ fn plan_guided<'a, 'v, A: Allocator + Copy>(
     base: Option<&dyn SummaryLookup>,
     summaries: &mut Map<BodyId, FnSummary, FixedState, A>,
     alloc: &A,
-    grant: alloc::alloc::Global,
 ) -> Result<(GuardedVec<Node<'v>>, Map<(u32, usize), u32, FixedState, A>), InlineError> {
+    let grant = alloc::alloc::Global;
+
     verify::verify_in(view, alloc).map_err(InlineError::Verify)?;
     let mut raw_nodes = guard_vec(alloc::vec::Vec::new(), grant);
     let mut raw_summaries = guard_vec(alloc::vec::Vec::<Option<FnSummary>>::new(), grant);
@@ -1672,7 +1675,7 @@ fn plan_guided<'a, 'v, A: Allocator + Copy>(
 
     let mut heap = MaxHeap::new();
     enqueue_sites(
-        &raw_nodes, 0, 0, bodies, weights, policy, base, summaries, &mut heap, alloc, grant,
+        &raw_nodes, 0, 0, bodies, weights, policy, base, summaries, &mut heap, alloc
     )?;
 
     let invalid = || InlineError::Refused { inst: 0, what: "invalid inline planning index" };
@@ -1795,7 +1798,6 @@ fn plan_guided<'a, 'v, A: Allocator + Copy>(
             summaries,
             &mut heap,
             alloc,
-            grant,
         )?;
     }
 
@@ -1833,7 +1835,7 @@ fn plan_guided<'a, 'v, A: Allocator + Copy>(
                 }
             }
             if needs_eh_prune {
-                let cleanup = cleanup_blocks(node.view, grant)?;
+                let cleanup = cleanup_blocks(node.view)?;
                 let eh = residual_eh_with(node.view, i_u32, &raw_children, &node_eh, &cleanup);
                 *node_eh.get_mut(i).ok_or_else(invalid)? = eh;
                 if matches!(node.invoke_unwind_kind, Some(BlockKind::Catch | BlockKind::Terminate))
@@ -3251,7 +3253,7 @@ fn emit<A: Allocator + Copy>(
     // pads require a split `BlockKind::Cold` body block for inlined `Op::Resume` jumps.
     let mut frame_cleanup = scratch_vec(nodes.len(), grant);
     for node in nodes {
-        frame_cleanup.push(cleanup_blocks(node.view, grant)?);
+        frame_cleanup.push(cleanup_blocks(node.view)?);
     }
     let mut frame_unwind = scratch_vec::<Option<UnwindTarget>>(nodes.len(), grant);
     frame_unwind.push(None);
@@ -3544,8 +3546,9 @@ mod tests {
 
     fn inline_slot_write(
         kind: ParamKind,
-        alloc: alloc::alloc::Global,
     ) -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
         let ptr = Param {
             kind,
             facts: Facts { size: 8, align: 3, ..Facts::default() },
@@ -3624,9 +3627,8 @@ mod tests {
 
     #[test]
     fn inlined_sret_write_exposes_caller_slot_to_sroa() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
-        let out = inline_slot_write(ParamKind::Sret, alloc);
+        let out = inline_slot_write(ParamKind::Sret);
         let scalar = must_ok_msg(
             crate::simplify::memssa::scalarize_small_memops(out.view(), alloc),
             "scalarization succeeds",
@@ -3644,9 +3646,8 @@ mod tests {
 
     #[test]
     fn inlined_byval_write_mutates_only_a_private_copy() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
-        let out = inline_slot_write(ParamKind::Byval, alloc);
+        let out = inline_slot_write(ParamKind::Byval);
         let outcome = must_ok_msg(run_in(out.view(), &[], TEST_FUEL, alloc), "inlined byval runs");
         // The callee reads 7 from its copy and the caller still reads 7 after the write.
         assert!(matches!(outcome, Outcome::Returned(values) if values[..] == [Val::Int(14)]));
@@ -3668,7 +3669,6 @@ mod tests {
 
     #[test]
     fn memory_arguments_require_compatible_layouts_even_for_always() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         for (kind, size, align, caller_size, expected) in [
             (ParamKind::Sret, 8, 3, 4, false),
@@ -3734,7 +3734,6 @@ mod tests {
 
     #[test]
     fn inlines_multi_return_wide_ptr_wrapper() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
 
         // Callee: `wide_wrap(p: ptr [NONNULL], len: i64) -> (ptr, i64)`
@@ -3882,7 +3881,6 @@ mod tests {
 
     #[test]
     fn inlines_nested_partial_ord_lt_through_min() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
 
         // Leaf callee: `lt(&usize, &usize) -> bool (i8 zext)`
@@ -4068,7 +4066,6 @@ mod tests {
 
     #[test]
     fn inlines_unwinding_invoke_rewriting_call_and_call_indirect() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
 
         // Callee: `helper(x: i64, fn_ptr: ptr) -> i64`: calls opaque extern `ext(x)` and
@@ -4154,7 +4151,6 @@ mod tests {
 
     #[test]
     fn inlines_unwinding_invoke_with_callee_cleanup_and_resume() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
 
         // Callee has its own `Op::Invoke` -> `callee_pad(Cleanup)` which calls `drop_callee(p)`
@@ -4243,7 +4239,6 @@ mod tests {
 
     #[test]
     fn inlines_three_level_nested_invoke_call_resume_chain() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
 
         // Leaf `c`: calls opaque `ext(x)` (plain `Op::Call`) AND invokes `ext2(x)` with cleanup+resume.
@@ -4335,7 +4330,6 @@ mod tests {
 
     #[test]
     fn always_inline_catch_stays_out_of_cleanup_calls() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         for kind in [BlockKind::Cleanup, BlockKind::Terminate] {
             // An indirect invoke keeps the callee closed, so the trivial inliner
@@ -4408,7 +4402,6 @@ mod tests {
 
     #[test]
     fn catch_invoke_inlines_plain_calls_but_refuses_inner_eh_shadowing() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
 
         // Plain-call callee: safe to inline into `BlockKind::Catch` (Call -> Invoke(..., catch_pad)).
@@ -4508,7 +4501,6 @@ mod tests {
 
     #[test]
     fn inlines_multi_return_unwinding_invoke() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
 
         // Multi-return callee `(ptr, i64) -> (ptr, i64)` with an un-inlined `Call` that may unwind.
@@ -4595,7 +4587,6 @@ mod tests {
 
     #[test]
     fn inlining_variadic_c_call_into_invoke_keeps_plain_call() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
 
         // Callee wraps a C-variadic call (like `fcntl(fd, cmd, arg)`).
@@ -4702,7 +4693,6 @@ mod tests {
 
     #[test]
     fn stale_summary_cannot_move_stack_operations_into_caller() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let caller = unary_body(alloc, Inline::None, 0, &[1]);
         let earlier = unary_body(alloc, Inline::Always, 1, &[]);
@@ -4771,7 +4761,6 @@ mod tests {
 
     #[test]
     fn escaping_data_addresses_stay_shared_with_residual_calls() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         for (relocated, repeated) in [(false, false), (false, true), (true, true)] {
             let mut b = Builder::<_, Full>::new_in(64, alloc);
@@ -4847,7 +4836,6 @@ mod tests {
 
     #[test]
     fn private_data_loads_still_inline_and_share_one_copy() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let caller = unary_body(alloc, Inline::None, 0, &[2]);
         let mut b = Builder::<_, Full>::new_in(64, alloc);
@@ -4895,7 +4883,6 @@ mod tests {
             LoopWithExits,
         }
 
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let policy = InlinePolicy::default();
         let hot = policy.hot_weight_threshold;
@@ -4975,7 +4962,6 @@ mod tests {
 
     #[test]
     fn repeated_copy_budget_is_per_callee() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let mut bodies = guard_vec(alloc::vec::Vec::new(), alloc);
         bodies.push((body_id(1), unary_body(alloc, Inline::None, 0, &[3, 3])));
@@ -5004,7 +4990,6 @@ mod tests {
 
     #[test]
     fn always_requires_a_subset_of_root_features() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         for (required, available, expected) in [
             ("", "+avx2", true),
@@ -5046,7 +5031,6 @@ mod tests {
 
     #[test]
     fn large_caller_inlines_tiny_leaves_and_six_deep_always_chain() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let mut bodies = guard_vec(alloc::vec::Vec::new(), alloc);
         let mut links = guard_vec(alloc::vec::Vec::new(), alloc);
@@ -5076,7 +5060,6 @@ mod tests {
 
     #[test]
     fn always_calls_stop_before_midopt_block_limit() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let mut bodies = guard_vec(alloc::vec::Vec::new(), alloc);
         bodies.push((body_id(1), unary_body(alloc, Inline::None, 0, &[MAX_CALLER_BLOCKS / 2])));
@@ -5104,7 +5087,6 @@ mod tests {
 
     #[test]
     fn always_fanout_respects_total_caller_ceiling() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let mut bodies = guard_vec(alloc::vec::Vec::new(), alloc);
         let mut links = guard_vec(alloc::vec::Vec::new(), alloc);
@@ -5132,7 +5114,6 @@ mod tests {
 
     #[test]
     fn always_stops_at_direct_and_mutual_recursion() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         for direct in [true, false] {
             let mut bodies = guard_vec(alloc::vec::Vec::new(), alloc);

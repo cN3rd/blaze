@@ -111,7 +111,6 @@ fn check<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarget, 
 #[test]
 fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -134,17 +133,17 @@ fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
 
     // (planted, core's body first)
     for (planted, core_first) in [(false, true), (false, false), (true, false)] {
-        let mut front = Front2::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let mine_impl = front.index.impls.iter().find(|at| at.krate == program && at.header.contains("Mine")).map(|at| checker_of(at.key)).must("the program's `impl PartialEq<Mine> for u32`");
-        let mut store = Store::new(front.index.lang("sized"), front.frame, a);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = Pointers::find(&front.index, front.resolver);
-        let mut buckets = Some(Buckets::for_source_in(&names, &front.index, std::alloc::Global));
+        let mut buckets = Some(Buckets::for_source_in(&names, &front.index));
         if planted {
             if let Some(b) = buckets.as_mut() {
                 b.plant_whole_program_sight();
             }
         }
-        let mut consts = Consts::new_in(std::alloc::Global);
+        let mut consts = Consts::new_in();
         store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
         let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = checker_of(front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)"));

@@ -42,11 +42,10 @@ fn own_bodies_checked_with_item_relative_diagnostics() {
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let alloc = std::alloc::Global;
     let t = Instant::now();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let t_world = t.elapsed();
-    let bodies = world.bodies(alloc);
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -59,13 +58,13 @@ fn own_bodies_checked_with_item_relative_diagnostics() {
     let bad = bodies.iter().find(|(b, _)| name_of(b) == "bad").map(|(b, _)| *b).must("`bad` listed");
 
     let t = Instant::now();
-    let m = world.check(main, alloc);
+    let m = world.check(main);
     let t_first = t.elapsed();
     let t = Instant::now();
-    let b = world.check(bad, alloc);
+    let b = world.check(bad);
     let t_next = t.elapsed();
     let t = Instant::now();
-    let again = world.check(main, alloc);
+    let again = world.check(main);
     let t_again = t.elapsed();
     println!("COST: names {t_names:?}; world {t_world:?}; first body (main) {t_first:?}; next body (bad) {t_next:?}; main again {t_again:?}");
     println!("main: {m:?}");

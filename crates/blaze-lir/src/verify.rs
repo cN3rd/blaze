@@ -918,7 +918,9 @@ fn block_id(b: usize) -> Result<u32> {
 }
 
 /// The block of each instruction, by layout.
-fn block_of<'a>(view: &View<'_>, scratch: alloc::alloc::Global) -> Result<GuardedVec<u32>> {
+fn block_of<'a>(view: &View<'_>) -> Result<GuardedVec<u32>> {
+    let scratch = alloc::alloc::Global;
+
     let mut of = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, view.len())) }, scratch);
     for b in 0..view.blocks() {
         let id = block_id(b)?;
@@ -1070,7 +1072,7 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
             return Err(error);
         }
     }
-    let of = block_of(view, scratch)?;
+    let of = block_of(view)?;
     // Instructions.
     for (at, (&raw_ty, &data)) in view.tys.iter().zip(view.data).enumerate() {
         let op = view.op(at);

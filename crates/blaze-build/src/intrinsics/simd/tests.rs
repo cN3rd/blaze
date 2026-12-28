@@ -348,7 +348,7 @@ fn wide_512bit_simd_chunks_into_four_native_128bit_vectors() {
             None
         }
     }
-    if let Err(err) = blaze_lir::legalize::legalize(&mut legal, &NoRoutines, alloc) {
+    if let Err(err) = blaze_lir::legalize::legalize(&mut legal, &NoRoutines) {
         panic!("512-bit chunked SIMD legalizes: {err:?}");
     }
     // The reference evaluator refuses `Flags::IN_RANGE` on shifts; clear promise flags before eval.

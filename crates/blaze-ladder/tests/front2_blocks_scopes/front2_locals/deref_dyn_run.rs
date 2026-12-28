@@ -240,7 +240,7 @@ fn auto_deref_method(r: &dyn SubPair) -> u32 {
 fn run(main: &str) -> u8 {
     let text = [HEAD, main].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
         .unwrap_or_else(|e| panic!("the run failed: {e}"))
 }
 

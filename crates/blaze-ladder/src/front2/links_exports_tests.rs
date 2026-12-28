@@ -88,7 +88,6 @@ fn two_exporters_of_one_name_refused() {
 #[test]
 fn link_section_init_array_statics_collected_sorted_and_round_tripped() {
     let bump = &elsa::FrozenVec::new();
-    let alloc = std::alloc::Global;
 
     let src = "\
 #[used]\n\
@@ -122,7 +121,7 @@ static CFG_OUT_INIT: extern \"C\" fn() = f;\n";
     // Round-trip through `native_links::write_table` / `open_table` (TABLE_FORM 2).
     let mut table_bytes = std::vec::Vec::new();
     crate::must_ok({ crate::native_links::write_table(&links, &mut table_bytes) }, "write_table");
-    let opened = match crate::must_ok(crate::native_links::open_table(table_bytes.as_slice(), alloc), "open_table") {
+    let opened = match crate::must_ok(crate::native_links::open_table(table_bytes.as_slice()), "open_table") {
         crate::native_links::Table::Links(opened) => opened,
         crate::native_links::Table::Refused(msg) => panic!("unexpected refusal: {msg}"),
     };

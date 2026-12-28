@@ -203,7 +203,7 @@ impl<'s, A: Allocator> NameTable<'s, A> {
     /// Inserts an explicit `(Name, &str)` entry.
     pub(crate) fn insert(&mut self, name: Name, text: &'s str) {
         let (by_name, storage) = &mut self.by_name;
-        { let _alloc = std::alloc::Global;
+        {
             by_name.insert(name, text);
         }
     }
@@ -365,8 +365,8 @@ pub(crate) fn format_ty_in<'a, 'n, S, A, B>(
     A: Allocator,
     B: Allocator + Copy,
 {
-    { let alloc = std::alloc::Global;
-        format_ty(tys, root, cx, out, alloc);
+    {
+        format_ty(tys, root, cx, out);
     }
 }
 
@@ -376,7 +376,6 @@ fn format_ty<'a, 'n, S, A>(
     root: PTy,
     cx: &TypeFmtCx<'a, 'n, S, A>,
     out: &mut OwnString,
-    _alloc: std::alloc::Global,
 )
 where
     S: NamesSource<'n>,
@@ -822,7 +821,7 @@ pub(super) fn clamp_char_boundary(s: &str, offset: usize) -> usize {
 /// Iteratively checks whether `root` in `tys` contains any `PNode::Infer` hole.
 fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Option<bool> {
     let scratch = std::alloc::Global;
-    let mut stack = { let _alloc = scratch;
+    let mut stack = {
         let mut stack = Vec::with_capacity(16);
         stack.push(root);
         stack
@@ -837,8 +836,8 @@ fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Op
         if matches!(node, PNode::Infer) {
             return Some(true);
         }
-        { let alloc = scratch;
-            type_children_into(tys, node, &mut stack, alloc).ok()?;
+        {
+            type_children_into(tys, node, &mut stack).ok()?;
         }
     }
     Some(false)
@@ -1044,7 +1043,7 @@ fn ident_matches_tail(text: &str, ident: &str) -> bool {
 
 #[cfg(test)]
 /// Marks `root_pat` and all of its descendant pattern IDs in `marked` iteratively.
-fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool], _alloc: std::alloc::Global) {
+fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool]) {
     let mut stack = Vec::with_capacity(16);
     let stack = &mut stack;
     stack.push(root_pat);
@@ -1165,7 +1164,7 @@ where
     // Track synthetic try-desugaring internal expressions so we avoid noisy hints on generated
     // `Try::branch` / `Try::from_residual` / `ControlFlow` nodes.
     let scratch = std::alloc::Global;
-    let mut synthetic_expr = { let _alloc = scratch;
+    let mut synthetic_expr = {
         let mut flags = Vec::new();
         flags.resize(body_view.exprs.len(), false);
         flags
@@ -1194,8 +1193,8 @@ where
         }
         if let Some(arm_slice) = body_view.arms.get(arms.range()) {
             for arm in arm_slice {
-                { let alloc = scratch;
-                    mark_expr_shallow_synthetic(body_view, arm.body, synthetic_expr, alloc);
+                {
+                    mark_expr_shallow_synthetic(body_view, arm.body, synthetic_expr);
                 }
             }
         }
@@ -1228,7 +1227,7 @@ where
 
     // 3. Binding hints: locals, match arms (including narrowed union residuals), if-let, closure params.
     if opts.bindings {
-        let mut skip_pat = { let _alloc = scratch;
+        let mut skip_pat = {
             let mut flags = Vec::new();
             flags.resize(body_view.pats.len(), false);
             flags
@@ -1237,13 +1236,13 @@ where
 
         // Skip fn parameters (always explicitly typed in Rust signatures).
         for &p in body_view.params {
-            { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat, alloc) };
+            {  mark_pat_tree(body_view, p, skip_pat) };
         }
         // Skip `let pat: ConcreteTy = ...` when the annotation has no `_` hole.
         for stmt in body_view.stmts {
             if let Stmt::Let { pat, ty: Some(ann_ty), .. } = *stmt {
                 if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
-                    { let alloc = scratch; mark_pat_tree(body_view, pat, skip_pat, alloc) };
+                    {  mark_pat_tree(body_view, pat, skip_pat) };
                 }
             }
         }
@@ -1255,7 +1254,7 @@ where
                         for (&p, &opt_ty) in p_slice.iter().zip(t_slice.iter()) {
                             if let Some(ann_ty) = opt_ty {
                                 if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
-                                    { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat, alloc) };
+                                    {  mark_pat_tree(body_view, p, skip_pat) };
                                 }
                             }
                         }
@@ -1455,7 +1454,7 @@ where
 }
 
 #[cfg(test)]
-fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool], _alloc: std::alloc::Global) {
+fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool]) {
     let mut stack = Vec::with_capacity(8);
     let stack = &mut stack;
     stack.push(root);
@@ -1880,10 +1879,9 @@ pub(crate) fn inspect_source<A: Allocator + Copy>(
     edition: PackageEdition,
     filter_item: Option<&str>,
     opts: InspectOpts,
-    store_alloc: std::alloc::Global,
     alloc: A,
 ) -> Result<InspectOutput, InspectError> {
-    let detailed = inspect_source_detailed(source, edition, filter_item, opts, store_alloc, alloc)?;
+    let detailed = inspect_source_detailed(source, edition, filter_item, opts, alloc)?;
     if detailed.output.items.is_empty() {
         if let Some(message) = detailed.first_failure {
             return Err(InspectError::CheckFailed { message });
@@ -1900,13 +1898,11 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
     edition: PackageEdition,
     filter_item: Option<&str>,
     opts: InspectOpts,
-    store_alloc: std::alloc::Global,
     alloc: A,
 ) -> Result<DetailedInspect, InspectError> {
     let expanded_comptime = super::item_comptime_for::expand_source_item_comptime_fors(
         source,
         edition,
-        store_alloc,
     )
     .map_err(InspectError::ComptimeFor)?;
     let source = expanded_comptime.expanded_text().unwrap_or(source);
@@ -1955,16 +1951,15 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
 
     let front_frame = super::locals::LocalSources::default();
     let source_files = [SourceFile { path: "src/lib.rs", text: source }];
-    let mut front = Front2::new(&names, &front_frame, &source_files, store_alloc).map_err(InspectError::Front)?;
+    let mut front = Front2::new(&names, &front_frame, &source_files).map_err(InspectError::Front)?;
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
-    let (mut buckets, mut consts) = (None, Consts::new_in(store_alloc));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let (mut buckets, mut consts) = (None, Consts::new_in());
 
     let name_table = NameTable::from_source(source, alloc);
     let line_index = LineIndex::new(source);
 
     // Collect every function and impl method in crate 0, sorted by source offset.
-    let _scratch = std::alloc::Global;
     let mut candidates = Vec::new();
     for (lib_key, _, _) in names.items(0) {
         let Some(kind) = NamesSource::kind_of_item(&names, lib_key) else { continue };
@@ -2408,7 +2403,7 @@ fn double(x: u32) -> _ {
 }
 ";
         let out = crate::must_ok(
-            inspect_source(src, RUST_2024, None, InspectOpts::default(), alloc, alloc),
+            inspect_source(src, RUST_2024, None, InspectOpts::default(), alloc),
             "inspect plain rust",
         );
         assert_eq!(out.items.len(), 1);

@@ -169,7 +169,7 @@ fn probe_container_member<'n, C: MemberCatalog<'n>>(
 // Collect before reading members so the source never has to reenter its item iterator.
 type Containers<'n> = CapVec<(LibKey, ItemKind)>;
 
-fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: std::alloc::Global) -> Containers<'n> {
+fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize) -> Containers<'n> {
     let mut containers = CapVec::new();
     catalog.catalog_each_lang(krate, &mut |_, lib| match catalog.catalog_kind_of_item(lib) {
         Some(kind @ (ItemKind::Trait | ItemKind::Impl)) => { containers.push((lib, kind)) },
@@ -184,7 +184,7 @@ fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: s
     containers
 }
 
-fn crate_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, _alloc: std::alloc::Global) -> Option<Containers<'n>> {
+fn crate_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize) -> Option<Containers<'n>> {
     let mut containers = CapVec::new();
     let listed = catalog.catalog_each_item_kind(krate, &mut |lib, kind, ctor| {
         if matches!(kind, ItemKind::Trait | ItemKind::Impl) || (kind == ItemKind::Struct && ctor) {
@@ -212,7 +212,6 @@ fn index_members<'n, C: MemberCatalog<'n>>(
 fn member_index<'n, C: MemberCatalog<'n>>(
     catalog: C,
     containers: Containers<'n>,
-    alloc: std::alloc::Global,
 ) -> MemberIndex<'n> {
     let count = u32::try_from(containers.len()).unwrap_or(u32::MAX);
     let mut rows = Map::with_hasher(foldhash::fast::FixedState::default());
@@ -227,10 +226,9 @@ fn member_index<'n, C: MemberCatalog<'n>>(
 fn shared_member_index<'n, C: MemberCatalog<'n>>(
     catalog: C,
     containers: Containers<'n>,
-    alloc: std::alloc::Global,
 ) -> super::shared::SharedMemberIndex {
     let count = u32::try_from(containers.len()).unwrap_or(u32::MAX);
-    let mut ix = super::shared::SharedMemberIndex::new_in(count, alloc);
+    let mut ix = super::shared::SharedMemberIndex::new_in(count);
     index_members(catalog, containers, |key, row| ix.put(key, row.container, row.kind, row.name));
     ix
 }
@@ -462,8 +460,8 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         let lang = if let Some(lang) = shared.get_lang_members(crate_key) {
             lang
         } else {
-            let containers = lang_containers(names, krate, self.alloc);
-            let index = shared_member_index(names, containers, shared.alloc());
+            let containers = lang_containers(names, krate);
+            let index = shared_member_index(names, containers);
             if self.names_failed() {
                 return Some(Err(self.unlisted_crate(krate)));
             }
@@ -491,8 +489,8 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return Ok(ix.clone());
         }
         let ix = shared.get_or_build_crate_members(crate_key, || {
-            let containers = crate_containers(names, krate, alloc).ok_or(())?;
-            let index = shared_member_index(names, containers, shared.alloc());
+            let containers = crate_containers(names, krate).ok_or(())?;
+            let index = shared_member_index(names, containers);
             if self.names_failed() { return Err(()); }
             Ok(index)
         }).map_err(|()| self.unlisted_crate(krate))?;
@@ -547,7 +545,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     fn probe_fast_member(&self, key: ItemKey, krate: usize) -> Option<Option<MemberRow<'n>>> {
         let names = self.front.names;
         if !self.lang_member_rows.borrow().contains_key(&krate) {
-            let ix = member_index(names, lang_containers(names, krate, self.alloc), self.alloc);
+            let ix = member_index(names, lang_containers(names, krate));
             self.lang_member_rows.borrow_mut().insert(krate, ix);
         }
         if let Some(found) = self.lang_member_rows.borrow().get(&krate).and_then(|ix| ix.rows.get(&key).copied()) {
@@ -574,10 +572,10 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return Ok(ix.containers);
         }
         let names = self.front.names;
-        let Some(containers) = crate_containers(names, krate, self.alloc) else {
+        let Some(containers) = crate_containers(names, krate) else {
             return Err(self.unlisted_crate(krate));
         };
-        let ix = member_index(names, containers, self.alloc);
+        let ix = member_index(names, containers);
         if self.names_failed() {
             return Err(self.unlisted_crate(krate));
         }
@@ -701,7 +699,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             // statement macro call, whose locals are reached by their own route below); a
             // walk that could not read the line is the walk's refusal, never "not indexed".
             let chain_of = |within: u32| -> Result<Option<Chain<'n>>, LazyRefusal> {
-                let keys = match walked.chain_to(within, alloc) {
+                let keys = match walked.chain_to(within) {
                     Ok(Ok(keys)) => keys,
                     Ok(Err(_unkeyed)) => return Ok(None),
                     Err(r) => {
@@ -758,7 +756,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         // The process's start, declared in a body: its chain by the start rule.
         if let Some(Entry2::Hosted(lib) | Entry2::CMain(lib)) = self.start {
             if checker_of(lib) == key {
-                let chain = crate::front2::nested_exports::enclosing_bodies(names, alloc, lib).map_err(|r| LazyRefusal::Row { function: self.refused_shown(key), refusal: Box::new(r) })?;
+                let chain = crate::front2::nested_exports::enclosing_bodies(names, lib).map_err(|r| LazyRefusal::Row { function: self.refused_shown(key), refusal: Box::new(r) })?;
                 let mut targets: Chain<'n> = Vec::new();
                 targets.extend(chain.iter().map(|&k| LowerTarget::Free(k)));
                 return self.lower_chain(key, &targets).and_then(|()| self.filed_local(key, krate, "the start rule's chain of the bodies around the process's exported start"));
@@ -904,8 +902,7 @@ mod locate_tests {
 
     #[test]
     fn derived_member_keys_file_the_container_and_refuse_clashes() {
-        let alloc = std::alloc::Global;
-        let keys = Keys::new_in(alloc);
+        let keys = Keys::new_in();
         let container = LibKey(blaze_ids::ContentId([3; 32]));
         let row = MemberRow { container, kind: MemberKind::Fn, name: "method" };
         let key = member_key_of(checker_of(container), row.kind, row.name);
@@ -916,7 +913,7 @@ mod locate_tests {
         }));
         assert_eq!(keys.origin(checker_of(container)), Some(&crate::front2::keys::Origin::Item(container)));
 
-        let conflict = Keys::new_in(alloc);
+        let conflict = Keys::new_in();
         let mut other = container;
         other.0.0[..16].copy_from_slice(&key.0.to_be_bytes());
         crate::must_ok(conflict.item(other), "file colliding item");
@@ -1046,10 +1043,9 @@ mod locate_tests {
             SpyContainer { lib: tuple_struct, kind: ItemKind::Struct, lang: None, ctor: true, members: &[] },
         ];
         let spy = SpyCatalog::new(&containers);
-        let alloc = std::alloc::Global;
 
         // 1. Targeted lang fast path resolves `PartialEq::eq` with 0 `each_item` calls and 0 `WithText` calls!
-        let lang_ix = member_index(&spy, lang_containers(&spy, 0, alloc), alloc);
+        let lang_ix = member_index(&spy, lang_containers(&spy, 0));
         let eq_key = member_key_of(checker_of(partial_eq), MemberKind::Fn, "eq");
         assert_eq!(
             lang_ix.rows.get(&eq_key).copied().flatten(),
@@ -1070,7 +1066,7 @@ mod locate_tests {
         assert_eq!(spy.with_text_calls.get(), 0);
 
         // 3. Full crate fallback also uses NameOnly (0 WithText) and indexes tuple struct ctors.
-        let full_ix = member_index(&spy, crate_containers(&spy, 0, alloc).ok_or("missing crate containers")?, alloc);
+        let full_ix = member_index(&spy, crate_containers(&spy, 0).ok_or("missing crate containers")?);
         assert_eq!(spy.each_item_calls.get(), 1);
         assert_eq!(spy.with_text_calls.get(), 0, "full crate member_index must never read source text");
         let ctor_key = member_key_of(checker_of(tuple_struct), MemberKind::Ctor, "");

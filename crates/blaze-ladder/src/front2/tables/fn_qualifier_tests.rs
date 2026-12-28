@@ -21,14 +21,14 @@ fn facts(app: &'static str) -> (FnQualifiers, FnKind, ContentId) {
     });
     let lib = crate::must_some(key, "the app declares f");
     let text = crate::must_some(names.text_of(lib), "the body of f").text;
-    let made = crate::must_ok(freeze(names, sized, Pointers::NOT_LOOKED_UP, Want::Fn(lib), frame, a(), a()), "freeze f");
+    let made = crate::must_ok(freeze(names, sized, Pointers::NOT_LOOKED_UP, Want::Fn(lib), frame, ), "freeze f");
     let frozen = crate::must_ok(FrozenHead::read(&made.bytes), "the frozen cell of f");
     let entry = crate::must_some(frozen.heads().find(|entry| entry.at == HeadAt::Fn(checker_of(lib))), "the function's head");
-    let tys = crate::must_ok(crate::front2::rows::stable_tys(a()), "a fresh type table");
+    let tys = crate::must_ok(crate::front2::rows::stable_tys(), "a fresh type table");
     let Head::Fn { head, .. } = crate::must_ok(head_record::decode(entry.record, Some(text), &tys, a()), "decode f") else {
         panic!("f is a function")
     };
-    let index = Index::from_source_in(names, &[], a()).unwrap_or_else(|_| panic!("no duplicate lang item"));
+    let index = Index::from_source_in(names, &[]).unwrap_or_else(|_| panic!("no duplicate lang item"));
     let count = crate::must_some(names.head_lowerings(), "each record reader counts its lowerings");
     let before = count.total();
     let result = (head.qualifiers, head.const_call(names, &index), frozen.meaning());

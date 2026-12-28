@@ -160,8 +160,8 @@ fn inferred_outlives_and_implied_bounds() {
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -173,7 +173,7 @@ fn inferred_outlives_and_implied_bounds() {
     let mut implied = |n: &str| -> (String, String) {
         let b = find(n);
         let mut shown = String::new();
-        let (types, _) = world.check_borrows_shown(b, &mut shown, std::alloc::Global);
+        let (types, _) = world.check_borrows_shown(b, &mut shown);
         assert!(types.is_clean(), "{n}'s types: {types:?}");
         let line = shown.lines().find(|l| l.starts_with("implied ")).unwrap_or("<no implied line>").to_string();
         println!("{n}: {line}");
@@ -315,8 +315,8 @@ fn zero_param_adt_does_not_poison_implied_outlives() {
 
     let sources = [SourceFile { path: "src/main.rs", text: ZERO_PARAM_MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -328,7 +328,7 @@ fn zero_param_adt_does_not_poison_implied_outlives() {
     let mut check = |n: &str| -> (String, bool, bool, Vec<&'static str>, String) {
         let b = find(n);
         let mut shown = String::new();
-        let (types, v) = world.check_borrows_shown(b, &mut shown, std::alloc::Global);
+        let (types, v) = world.check_borrows_shown(b, &mut shown);
         assert!(types.is_clean(), "{n}'s types: {types:?}");
         let line = shown.lines().find(|l| l.starts_with("implied ")).unwrap_or("<no implied line>").to_string();
         let codes: Vec<&'static str> = v.findings.iter().map(|d| d.code).collect();

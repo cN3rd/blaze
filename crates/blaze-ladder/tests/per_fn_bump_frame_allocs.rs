@@ -198,7 +198,7 @@ fn make_fixture(storage: &'static ScopeStorage<'static>) -> Fixture<'static> {
     let a = alloc();
     let edition = must_ok(edition::PackageEdition::of_manifest("2024"), "2024");
     let user = UserCrate { name: "per_fn_bump", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Abort };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = must_ok(Inputs::new(&user, &tc), "inputs");
     let crates = inputs.crates();
     let keys = crates.iter().map(|c| c.key).collect();
@@ -280,8 +280,8 @@ fn per_fn_make_replays_identical_record_bytes() {
     let storage = &*Box::leak(Box::new(ScopeStorage::default()));
     let fixture = Box::leak(Box::new(make_fixture(storage)));
     let frame = Box::leak(Box::new(LocalSources::default()));
-    let log = Box::leak(Box::new(Log::new(&fixture.crate_names, alloc())));
-    let records = Box::leak(Box::new(Records::new(&fixture.keys, &fixture.kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), alloc())));
+    let log = Box::leak(Box::new(Log::new(&fixture.crate_names)));
+    let records = Box::leak(Box::new(Records::new(&fixture.keys, &fixture.kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     let names = NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None };
     let main_key = item_named(names.records, ItemKind::Function, "main");
     let mix_key = item_named(names.records, ItemKind::Function, "mix_loop");
@@ -290,10 +290,10 @@ fn per_fn_make_replays_identical_record_bytes() {
 
     let a = alloc();
     let b = builder();
-    let mut store = MemoryStore::new_in(a);
-    let mut cap = CaptureGrant { inner: Maker::new(names, Some(main_key), &b, a), grant: None };
+    let mut store = MemoryStore::new_in();
+    let mut cap = CaptureGrant { inner: Maker::new(names, Some(main_key), &b), grant: None };
     // Full warmup walk constructs LazyProgram, checks `main`/`mix_loop`/`eval_step`, and captures a `Grant`.
-    let _ = must_ok(walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cap, a), "warmup walk");
+    let _ = must_ok(walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cap), "warmup walk");
     let grant = must_some(cap.grant, "walk captured grant");
     let mut maker = cap.inner;
 
@@ -305,7 +305,7 @@ fn per_fn_make_replays_identical_record_bytes() {
         let list = must_ok(ground.intern_list(&[ty]), "intern list");
         { let alloc = a;
             let mut buf = EntryBuffer::new();
-            must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf, alloc), "encode");
+            must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf), "encode");
             encoded_names.push(buf);
         }
     }
@@ -314,7 +314,7 @@ fn per_fn_make_replays_identical_record_bytes() {
         let list = must_ok(ground.intern_list(&[ty]), "intern list");
         { let alloc = a;
             let mut buf = EntryBuffer::new();
-            must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf, alloc), "encode");
+            must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf), "encode");
             encoded_names.push(buf);
         }
     }

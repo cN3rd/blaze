@@ -209,8 +209,9 @@ fn plan(
     nodes: &mut [Node],
     leaves: &mut Vec<u32>,
     leaf_starts: &mut [usize],
-    alloc: alloc::alloc::Global,
 ) -> Option<()> {
+    let alloc = alloc::alloc::Global;
+
     let mut stack = scratch_vec(0, alloc);
     let mut inner = scratch_vec(0, alloc);
     let mut carried: crate::GuardedVec<(u32, u32)> = scratch_vec(0, alloc);
@@ -563,8 +564,7 @@ pub(super) fn try_reassociate_with_laws<A: Allocator + Copy>(
     {
         let cfg = CfgAnalysis::build(&view, alloc);
         ({
-            let alloc = scratch;
-            plan(&view, laws, &cfg.rpo, &mut nodes, &mut leaves, &mut leaf_starts, alloc)
+            plan(&view, laws, &cfg.rpo, &mut nodes, &mut leaves, &mut leaf_starts)
         })
         .ok_or_else(invalid)?;
     }

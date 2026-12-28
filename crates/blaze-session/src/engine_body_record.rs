@@ -83,7 +83,9 @@ pub(crate) fn open_stage_a(body: Name, key: blaze_cas::Key, bytes: &[u8]) -> Res
 }
 
 #[cfg(test)]
-pub(crate) fn test_air_body(bits: u128, alloc: std::alloc::Global) -> std::vec::Vec<u8> {
+pub(crate) fn test_air_body(bits: u128) -> std::vec::Vec<u8> {
+    let alloc = std::alloc::Global;
+
     use blaze_typeck::typed_body::{
         AirBodyBuilder, BlockDecl, BlockKind, ConstDecl, ConstId, ConstKind, Local, LocalDecl,
         LocalKind, Operand, Place, PlaceId, PortableTy, PortableTys, Range, Span, Statement, StmtKind, Value,
@@ -248,7 +250,7 @@ pub(crate) struct WorkerTypedBatch {
 }
 
 impl WorkerTypedBatch {
-    fn new_in(shared: std::alloc::Global) -> Self {
+    fn new_in() -> Self {
         Self {
             puts: std::vec::Vec::new(),
             hit_program: std::vec::Vec::new(),
@@ -351,11 +353,12 @@ impl<'h> SyncTypedFrom<'h> {
     pub(crate) fn reader<'w>(
         self,
         snapshot: &'w crate::store::StoreSnapshot,
-        alloc: std::alloc::Global,
     ) -> SnapshotTyped<'w>
     where
         'h: 'w,
     {
+    let alloc = std::alloc::Global;
+
         let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
             std::boxed::Box::new(self.ids);
         SnapshotTyped { snapshot, records: self.records, ids, alloc, pending: None }
@@ -367,12 +370,13 @@ impl<'h> SyncTypedFrom<'h> {
     pub(crate) fn reader_persisting<'w>(
         self,
         snapshot: &'w crate::store::StoreSnapshot,
-        alloc: std::alloc::Global,
-        shared: std::alloc::Global,
     ) -> SnapshotTyped<'w>
     where
         'h: 'w,
     {
+    let alloc = std::alloc::Global;
+    let shared = std::alloc::Global;
+
         let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
             std::boxed::Box::new(self.ids);
         SnapshotTyped {
@@ -380,7 +384,7 @@ impl<'h> SyncTypedFrom<'h> {
             records: self.records,
             ids,
             alloc,
-            pending: Some((shared, core::cell::RefCell::new(WorkerTypedBatch::new_in(shared)))),
+            pending: Some((shared, core::cell::RefCell::new(WorkerTypedBatch::new_in()))),
         }
     }
 }
@@ -408,7 +412,7 @@ impl SnapshotTyped<'_> {
         if batch.is_empty() {
             return None;
         }
-        Some(core::mem::replace(&mut *batch, WorkerTypedBatch::new_in(*shared)))
+        Some(core::mem::replace(&mut *batch, WorkerTypedBatch::new_in()))
     }
 }
 
@@ -471,11 +475,12 @@ impl StoreTyped<'_> {
 fn decode_body_source<'s>(
     ids: &dyn IdsLookupView,
     records: &dyn crate::engine_run_answer::Records,
-    alloc: std::alloc::Global,
     key: blaze_typeck::ItemKey,
     mut get: impl FnMut(Name, Key) -> Result<Option<&'s [u8]>, TypedReadError>,
     mut on_dep_hit: impl FnMut(Key, blaze_ladder::code_records::CodeClass),
 ) -> Result<blaze_ladder::front2::program::lazy::typed::BodySource, blaze_ladder::front2::program::lazy::typed::TypedGap> {
+    let alloc = std::alloc::Global;
+
     use blaze_ladder::front2::program::lazy::typed::{BodySource, RunChecked, TypedGap, is_local};
     use crate::run_ids::Grain;
     let grain = match ids.grain(key) {
@@ -551,7 +556,6 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         decode_body_source(
             &self.ids.lookup(),
             self.from.records,
-            self.from.alloc,
             key,
             |check, at| match lent.get(&blaze_cas::Key(at.0)) {
                 Ok(found) => Ok(found.map(|lend| lend.bytes)),
@@ -627,7 +631,6 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for SnapshotTyped<'_
         decode_body_source(
             &*self.ids,
             self.records,
-            self.alloc,
             key,
             |check, at| snapshot.get(at).map_err(|why| TypedReadError::Snapshot { body: check, key: at, why }),
             |dep_key, class| {
@@ -746,7 +749,7 @@ pub(crate) mod tests {
 
     /// Minimal valid `CheckedRecord` raw bytes with 2 type nodes (`Bool`, `Uint(U8)`) and
     /// `expr_count` `ExprTy` rows alternating between `PTy(0)` and `PTy(1)`.
-    pub(crate) fn sample_checked_bytes(expr_count: u32, alloc: std::alloc::Global) -> GuardedVec<u8> {
+    pub(crate) fn sample_checked_bytes(expr_count: u32) -> GuardedVec<u8> {
         use blaze_typeck::checked_record::{CHECKED_RECORD_MAGIC, COL_ALIGN, COLS, Col, HEADER_LEN};
         let mut raw = GuardedVec::new();
         raw.extend_from_slice(&CHECKED_RECORD_MAGIC);
@@ -916,10 +919,10 @@ pub(crate) mod tests {
 
         // 1. Cache miss returns `BodySource::Run(Toolchain | Dependency)` with zero dep hits.
         let mut hits = 0usize;
-        let miss_tc = super::decode_body_source(&lookup, &EmptyRecords, alloc, tc_item, |_, _| Ok(None), |_, _| hits += 1)
+        let miss_tc = super::decode_body_source(&lookup, &EmptyRecords, tc_item, |_, _| Ok(None), |_, _| hits += 1)
             .expect("miss tc");
         assert!(matches!(miss_tc, BodySource::Run(RunChecked::Toolchain)));
-        let miss_dep = super::decode_body_source(&lookup, &EmptyRecords, alloc, dep_item, |_, _| Ok(None), |_, _| hits += 1)
+        let miss_dep = super::decode_body_source(&lookup, &EmptyRecords, dep_item, |_, _| Ok(None), |_, _| hits += 1)
             .expect("miss dep");
         assert!(matches!(miss_dep, BodySource::Run(RunChecked::Dependency)));
         assert_eq!(hits, 0);
@@ -928,7 +931,6 @@ pub(crate) mod tests {
         let local_dep = super::decode_body_source(
             &lookup,
             &EmptyRecords,
-            alloc,
             dep_local,
             |_, _| panic!("local dep fn must not probe store"),
             |_, _| hits += 1,
@@ -937,7 +939,7 @@ pub(crate) mod tests {
         assert!(matches!(local_dep, BodySource::Run(RunChecked::Dependency)));
 
         // 2. Hit with small raw Checked record (Toolchain).
-        let small_raw = sample_checked_bytes(4, alloc);
+        let small_raw = sample_checked_bytes(4);
         let small_enc = crate::store::record_codec::encode_selective_in(
             small_raw.as_slice(),
             crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
@@ -949,7 +951,6 @@ pub(crate) mod tests {
         let hit_tc = super::decode_body_source(
             &lookup,
             &EmptyRecords,
-            alloc,
             tc_item,
             |_, at| {
                 assert_eq!(at, tc_key);
@@ -968,7 +969,7 @@ pub(crate) mod tests {
         assert_eq!(saw_hit, Some((tc_key, CodeClass::Toolchain)));
 
         // 3. Hit with large BZR1-compressed Checked record (Dependency).
-        let large_raw = sample_checked_bytes(2048, alloc);
+        let large_raw = sample_checked_bytes(2048);
         let large_enc = crate::store::record_codec::encode_selective_in(
             large_raw.as_slice(),
             crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
@@ -980,7 +981,6 @@ pub(crate) mod tests {
         let hit_dep = super::decode_body_source(
             &lookup,
             &EmptyRecords,
-            alloc,
             dep_item,
             |_, at| {
                 assert_eq!(at, dep_key);
@@ -1005,7 +1005,6 @@ pub(crate) mod tests {
         let err_bzr1 = super::decode_body_source(
             &lookup,
             &EmptyRecords,
-            alloc,
             dep_item,
             |_, _| Ok(Some(bad_bzr1.as_slice())),
             |_, _| panic!("corrupt bytes must not register hit"),
@@ -1017,7 +1016,6 @@ pub(crate) mod tests {
         let err_raw = super::decode_body_source(
             &lookup,
             &EmptyRecords,
-            alloc,
             tc_item,
             |_, _| Ok(Some(bad_raw.as_slice())),
             |_, _| panic!("corrupt raw bytes must not register hit"),
@@ -1027,9 +1025,8 @@ pub(crate) mod tests {
 
     #[test]
     fn air_body_key_and_open_round_trip_and_wrong_key_refusal() {
-        let alloc = std::alloc::Global;
-        let raw1 = super::test_air_body(1, alloc);
-        let raw2 = super::test_air_body(2, alloc);
+        let raw1 = super::test_air_body(1);
+        let raw2 = super::test_air_body(2);
         let k1 = super::body_ir_key(raw1.as_slice());
         let k2 = super::body_ir_key(raw2.as_slice());
         assert_ne!(k1, k2);

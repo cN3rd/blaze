@@ -288,8 +288,9 @@ mod tests {
 fn find_counted_loops<'a, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &CfgInfo<A>,
-    wave_alloc: alloc::alloc::Global,
 ) -> crate::GuardedVec<CountedLoop> {
+    let wave_alloc = alloc::alloc::Global;
+
     let mut loops = super::scratch_vec(0, wave_alloc);
     let mut latches = super::scratch_vec(0, wave_alloc);
     for &header in &cfg.graph.rpo {
@@ -302,11 +303,11 @@ fn find_counted_loops<'a, A: Allocator + Copy>(
         }
         let Some(pre) = cfg.loop_entries(header, &mut latches) else { continue };
         let &[latch] = latches.as_slice() else { continue };
-        let Some((initial, _)) = read_header_edge(view, pre, header, params.len(), wave_alloc)
+        let Some((initial, _)) = read_header_edge(view, pre, header, params.len())
         else {
             continue;
         };
-        let Some((back, _)) = read_header_edge(view, latch, header, params.len(), wave_alloc)
+        let Some((back, _)) = read_header_edge(view, latch, header, params.len())
         else {
             continue;
         };
@@ -487,11 +488,11 @@ pub fn rewrite_local_aos_to_soa<A: Allocator + Copy>(
 
         let Some(remaining) = scans_left.checked_sub(1) else { break };
         scans_left = remaining;
-        let cfg = CfgInfo::build(&v, alloc, wave_alloc);
+        let cfg = CfgInfo::build(&v, alloc);
         if !cfg.graph.dom_settled {
             break;
         }
-        let v_loops = find_counted_loops(&v, &cfg, wave_alloc);
+        let v_loops = find_counted_loops(&v, &cfg);
         if v_loops.is_empty() {
             break;
         }

@@ -45,7 +45,7 @@ pub trait BodySource<'n>: NamesSource<'n> {
     /// Calls `each` once with the text of file `file` of the program's own crate and its
     /// outline; `false`, `each` not called, when there is no such text. An outline made for
     /// the call is made in `alloc`.
-    fn with_outline(self, file: u32, alloc: std::alloc::Global, each: &mut dyn FnMut(&str, &Outline)) -> bool;
+    fn with_outline(self, file: u32, each: &mut dyn FnMut(&str, &Outline)) -> bool;
 
     /// The text the item `key` is written in (a file or an expansion), from its row alone: no
     /// text is read and no file is proved at item grain ([`list_files_with`] asks it of every
@@ -63,7 +63,7 @@ impl<'n> BodySource<'n> for &'n Names<'n> {
         self.outline_at(0, At::File(file)).map(|(text, _)| text)
     }
 
-    fn with_outline(self, file: u32, _alloc: std::alloc::Global, each: &mut dyn FnMut(&str, &Outline)) -> bool {
+    fn with_outline(self, file: u32, each: &mut dyn FnMut(&str, &Outline)) -> bool {
         // The solve's own outline of the file: nothing is outlined twice.
         match self.outline_at(0, At::File(file)) {
             Some((text, outline)) => {
@@ -88,7 +88,7 @@ impl<'n> BodySource<'n> for &'n source::Records<'n> {
         self.file_now(0, file)
     }
 
-    fn with_outline(self, file: u32, alloc: std::alloc::Global, each: &mut dyn FnMut(&str, &Outline)) -> bool {
+    fn with_outline(self, file: u32, each: &mut dyn FnMut(&str, &Outline)) -> bool {
         let Some(text) = self.file_now(0, file) else { return false };
         let Some(edition) = self.edition_of(0) else { return false };
         // The outline today's item rows' `outline` indexes are in: the same function over the
@@ -131,22 +131,22 @@ pub enum Listing {
 /// Every body of the program's own crate (crate 0) over `names`, sorted by [`BodyRef`]: each
 /// free fn with a body, then each fn member of each impl and trait. A free fn's row that is
 /// also filed as a member is one body, the member.
-pub(crate) fn list_bodies<'n, 'a, S: BodySource<'n>>(names: S, alloc: std::alloc::Global) -> Vec<Listed<'n>> {
-    list_with(names, Listing::Fns, alloc)
+pub(crate) fn list_bodies<'n, 'a, S: BodySource<'n>>(names: S) -> Vec<Listed<'n>> {
+    list_with(names, Listing::Fns)
 }
 
 /// [`list_bodies`] holding what `listing` names.
-pub fn list_with<'n, 'a, S: BodySource<'n>>(names: S, listing: Listing, alloc: std::alloc::Global) -> Vec<Listed<'n>> {
-    list_crate_with(names, 0, listing, alloc)
+pub fn list_with<'n, 'a, S: BodySource<'n>>(names: S, listing: Listing) -> Vec<Listed<'n>> {
+    list_crate_with(names, 0, listing)
 }
 
 /// Lists a crate's bodies in a shared names world.
-pub fn list_crate_with<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, alloc: std::alloc::Global) -> Vec<Listed<'n>> {
-    list_in(names, krate, listing, None, alloc)
+pub fn list_crate_with<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing) -> Vec<Listed<'n>> {
+    list_in(names, krate, listing, None)
 }
 
 /// The one listing of [`list_with`] and [`list_files_with`]: `files` `None` lists every item.
-fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, files: Option<&[u32]>, alloc: std::alloc::Global) -> Vec<Listed<'n>> {
+fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, files: Option<&[u32]>) -> Vec<Listed<'n>> {
     let initializers = listing == Listing::FnsAndInitializers;
     // Whether the item `key` is listed by `files`: asked only of an item with text (a fn,
     // initializer or container), whose row has a place, so no row without one is asked.
@@ -342,7 +342,7 @@ impl<'n> ByChain<'n> {
 /// The index of `listed` (from [`list_bodies`] over the same `names`) by (file, chain), each
 /// chain computed by `chain` from the body's entry in its file's outline. Each file is
 /// outlined at most once; the rows and any outline made live in `alloc`.
-pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], chain: ChainOf<'_>, alloc: std::alloc::Global) -> Result<ByChain<'n>, ChainError<'n>> {
+pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], chain: ChainOf<'_>) -> Result<ByChain<'n>, ChainError<'n>> {
     let mut placed = Vec::new();
     let mut unplaced = 0u32;
     for l in listed {
@@ -358,7 +358,7 @@ pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'
         let count = remaining.iter().take_while(|row| row.0 == file).count();
         let run = remaining.get(..count).ok_or(ChainError::NoEntry { file, entry, body })?;
         let mut refused: Option<ChainError<'n>> = None;
-        let outlined = names.with_outline(file, alloc, &mut |text, outline| {
+        let outlined = names.with_outline(file, &mut |text, outline| {
             let result = {
                 chain_rows(file, run.iter().map(|&(_, entry, body)| (entry, body)), text, outline, chain, &mut rows)
             };
@@ -374,7 +374,7 @@ pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'
         }
         remaining = remaining.get(count..).ok_or(ChainError::NoEntry { file, entry, body })?;
     }
-    by_chain_of(rows, unplaced, alloc)
+    by_chain_of(rows, unplaced)
 }
 
 /// [`index_by_chain`] of the bodies of one file, `file`, whose text `text` and outline `outline`
@@ -389,7 +389,6 @@ pub fn index_outlined_by_chain<'n>(
     text: &str,
     outline: &Outline,
     chain: ChainOf<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<ByChain<'n>, ChainError<'n>> {
     let mut placed = { Vec::with_capacity(listed.len()) };
     for l in listed {
@@ -401,7 +400,7 @@ pub fn index_outlined_by_chain<'n>(
     placed.sort_unstable();
     let mut rows = { Vec::with_capacity(placed.len()) };
     chain_rows(file, placed.iter().copied(), text, outline, chain, &mut rows)?;
-    by_chain_of(rows, 0, alloc)
+    by_chain_of(rows, 0)
 }
 
 /// [`index_outlined_by_chain`] over an already-serialized [`FileItemsView`], avoiding re-lexing
@@ -416,7 +415,6 @@ pub fn index_view_by_chain<'n>(
     view: FileItemsView<'_>,
     only_entries: Option<&[u32]>,
     chain: &dyn Fn(FileItemsView<'_>, ItemIndex) -> ContentId,
-    alloc: std::alloc::Global,
 ) -> Result<ByChain<'n>, ChainError<'n>> {
     let mut placed = { Vec::with_capacity(listed.len()) };
     for l in listed {
@@ -442,7 +440,7 @@ pub fn index_view_by_chain<'n>(
             rows.push((file, id, entry, body));
         }
     }
-    by_chain_of(rows, 0, alloc)
+    by_chain_of(rows, 0)
 }
 
 fn body_fits_kind(body: BodyRef<'_>, kind: ItemKind) -> bool {
@@ -481,7 +479,7 @@ fn chain_rows<'n>(
 /// are refused with [`ChainError::Collision`]. Multiple distinct `BodyRef`s at the exact same
 /// `(file, chain, entry)` — produced when one physical file is mounted in multiple modules of the
 /// same crate via `#[path = "..."]` — are all preserved in deterministic `BodyRef` order.
-fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: u32, _alloc: std::alloc::Global) -> Result<ByChain<'n>, ChainError<'n>> {
+fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: u32) -> Result<ByChain<'n>, ChainError<'n>> {
     rows.sort_unstable_by(|a, b| (a.0, &a.1.0, a.3, a.2).cmp(&(b.0, &b.1.0, b.3, b.2)));
     for pair in rows.windows(2) {
         if let [first, second] = pair {
@@ -506,7 +504,6 @@ use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
 
     #[test]
     fn by_chain_preserves_multi_mounted_same_entry_and_refuses_collisions() {
-        let alloc = std::alloc::Global;
         let chain = ContentId([7u8; 32]);
         let body_a = BodyRef::Free(key(1));
         let body_b = BodyRef::Free(key(2));
@@ -519,7 +516,7 @@ use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
             rows.push((0, chain, 5, body_a));
             rows
         };
-        let by = crate::must_ok(by_chain_of(multi, 0, alloc), "multi-mounted same entry must succeed");
+        let by = crate::must_ok(by_chain_of(multi, 0), "multi-mounted same entry must succeed");
         let got = {
             let mut out = Vec::new();
             out.extend(by.all(0, chain));
@@ -536,7 +533,7 @@ use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
             rows.push((0, unique_chain, 2, body_a));
             rows
         };
-        let by_single = crate::must_ok(by_chain_of(single, 0, alloc), "unique entry must succeed");
+        let by_single = crate::must_ok(by_chain_of(single, 0), "unique entry must succeed");
         assert_eq!(by_single.get(0, unique_chain), Ok(Some(body_a)));
         assert_eq!(by_single.get(0, chain), Ok(None));
 
@@ -547,7 +544,7 @@ use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
             rows.push((0, chain, 6, body_b));
             rows
         };
-        assert!(matches!(by_chain_of(diff_entry, 0, alloc), Err(ChainError::Collision { file: 0, .. })));
+        assert!(matches!(by_chain_of(diff_entry, 0), Err(ChainError::Collision { file: 0, .. })));
 
         // Negative 2: duplicate identical (file, chain, entry, body) must collide.
         let dup_body = {
@@ -556,6 +553,6 @@ use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
             rows.push((0, chain, 5, body_a));
             rows
         };
-        assert!(matches!(by_chain_of(dup_body, 0, alloc), Err(ChainError::Collision { file: 0, .. })));
+        assert!(matches!(by_chain_of(dup_body, 0), Err(ChainError::Collision { file: 0, .. })));
     }
 }

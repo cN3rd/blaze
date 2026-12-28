@@ -20,7 +20,6 @@ pub(super) fn publish(
     store: &mut dyn Store<'_>,
     shard: Key,
     rows: &[(Name, &[u8], Option<Part>)],
-    alloc: std::alloc::Global,
     mut filed: impl FnMut(Name, Key),
 ) -> Result<u32, CliError> {
     let mut entries = GuardedVec::with_capacity(rows.len());

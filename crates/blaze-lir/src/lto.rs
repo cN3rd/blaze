@@ -208,9 +208,10 @@ pub fn tarjan_sccs(
     node_count: usize,
     adj_offsets: &[u32],
     adj: &[u32],
-    alloc: alloc::alloc::Global,
 ) -> SccOrder {
-    match checked_sccs(node_count, adj_offsets, adj, alloc) {
+    let alloc = alloc::alloc::Global;
+
+    match checked_sccs(node_count, adj_offsets, adj) {
         Some(order) => order,
         None => SccOrder { nodes: alloc::vec::Vec::new(), offsets: alloc::vec::Vec::new() },
     }
@@ -226,8 +227,9 @@ pub(crate) fn checked_sccs<'s>(
     node_count: usize,
     adj_offsets: &[u32],
     adj: &[u32],
-    scratch: alloc::alloc::Global,
 ) -> Option<SccOrder> {
+    let scratch = alloc::alloc::Global;
+
     u32::try_from(node_count).ok()?;
     if adj_offsets.len() != node_count.checked_add(1)?
         || adj_offsets.first() != Some(&0)
@@ -531,8 +533,9 @@ fn build_module_call_graph<'a, A: Allocator + Copy>(
     id_to_index: &Map<BodyId, usize, FixedState, A>,
     external: &dyn Bodies,
     alloc: A,
-    scratch: alloc::alloc::Global,
 ) -> Result<(GuardedVec<u32>, GuardedVec<u32>), SimplifyError> {
+    let scratch = alloc::alloc::Global;
+
     let n = module.len();
     let oversized = SimplifyError::Refused { inst: 0, what: "too many LTO nodes" };
     if u32::try_from(n).is_err() {
@@ -805,7 +808,7 @@ pub fn summarize_escape_with_callees<A: Allocator + Copy>(
     }
 
     let arena = alloc;
-    let sources = crate::simplify::escape::escape_sources(view, alloc::alloc::Global);
+    let sources = crate::simplify::escape::escape_sources(view);
     let mut param_escapes = sources.local;
     if (sources.local | sources.calls) != 0 {
         for inst in 0..len {
@@ -1039,10 +1042,10 @@ pub fn lto_optimize_module_with_budget<A: Allocator + Copy>(
     let scratch = alloc::alloc::Global;
     // Build intra-module call graph (including transitive external callback edges) in CSR form.
     let (adj_offsets, adj) =
-        build_module_call_graph(module, &id_to_index, external, alloc, scratch)?;
+        build_module_call_graph(module, &id_to_index, external, alloc)?;
 
     // Condense call graph into reverse-topological SCCs (callees before callers).
-    let sccs = checked_sccs(n, &adj_offsets, &adj, scratch)
+    let sccs = checked_sccs(n, &adj_offsets, &adj)
         .ok_or(SimplifyError::Refused { inst: 0, what: "invalid LTO call graph" })?;
     let mut node_scc: GuardedVec<u32> = guard_filled(n, 0u32, scratch);
     for scc_idx in 0..sccs.len() {
@@ -1645,7 +1648,6 @@ pub fn run_dag_sequential<T: Send + Sync, F>(
     dependents_offsets: &[u32],
     dependents: &[u32],
     priorities: &[u64],
-    out_alloc: alloc::alloc::Global,
     f: F,
 ) -> Result<OwnVec<T>, SimplifyError>
 where
@@ -1752,7 +1754,6 @@ pub trait LtoRunner {
     fn par_map<T: Send, F>(
         &self,
         count: usize,
-        out_alloc: alloc::alloc::Global,
         f: F,
     ) -> Result<OwnVec<T>, SimplifyError>
     where
@@ -1777,7 +1778,6 @@ pub trait LtoRunner {
         dependents_offsets: &[u32],
         dependents: &[u32],
         priorities: &[u64],
-        out_alloc: alloc::alloc::Global,
         f: F,
     ) -> Result<OwnVec<T>, SimplifyError>
     where
@@ -1789,7 +1789,6 @@ pub trait LtoRunner {
             dependents_offsets,
             dependents,
             priorities,
-            out_alloc,
             f,
         )
     }
@@ -1827,7 +1826,6 @@ impl LtoRunner for SequentialLtoRunner {
     fn par_map<T: Send, F>(
         &self,
         count: usize,
-        out_alloc: alloc::alloc::Global,
         f: F,
     ) -> Result<OwnVec<T>, SimplifyError>
     where
@@ -1986,7 +1984,6 @@ pub fn lto_optimize_module_par<R: LtoRunner>(
     external: &(dyn Bodies + Sync),
     weights: &(dyn SiteWeights + Sync),
     policy: InlinePolicy,
-    alloc: alloc::alloc::Global,
     runner: &R,
 ) -> Result<ModuleLto<alloc::alloc::Global>, SimplifyError> {
     lto_optimize_module_par_with_watch(
@@ -1994,7 +1991,6 @@ pub fn lto_optimize_module_par<R: LtoRunner>(
         external,
         weights,
         policy,
-        alloc,
         runner,
         &NoopLtoNodeWatch,
     )
@@ -2011,7 +2007,6 @@ pub fn lto_optimize_module_par_with_watch<R: LtoRunner>(
     external: &(dyn Bodies + Sync),
     weights: &(dyn SiteWeights + Sync),
     policy: InlinePolicy,
-    alloc: alloc::alloc::Global,
     runner: &R,
     watch: &dyn LtoNodeWatch,
 ) -> Result<ModuleLto<alloc::alloc::Global>, SimplifyError> {
@@ -2021,7 +2016,6 @@ pub fn lto_optimize_module_par_with_watch<R: LtoRunner>(
         weights,
         policy,
         RegBudget::AARCH64,
-        alloc,
         runner,
         watch,
     )
@@ -2041,10 +2035,11 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     weights: &(dyn SiteWeights + Sync),
     policy: InlinePolicy,
     reg_budget: RegBudget,
-    alloc: alloc::alloc::Global,
     runner: &R,
     watch: &dyn LtoNodeWatch,
 ) -> Result<ModuleLto<alloc::alloc::Global>, SimplifyError> {
+    let alloc = alloc::alloc::Global;
+
     let n = module.len();
     if n == 0 {
         return Ok(ModuleLto {
@@ -2057,14 +2052,13 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     }
     let id_to_index = index_module(module, alloc)?;
 
-    let arena = alloc;
     let scratch = alloc::alloc::Global;
     // Build intra-module call graph (including transitive external callback edges) in CSR form.
     let (adj_offsets, adj) =
-        build_module_call_graph(module, &id_to_index, external, alloc, scratch)?;
+        build_module_call_graph(module, &id_to_index, external, alloc)?;
 
     // Condense call graph into reverse-topological SCCs (callees before callers).
-    let sccs = checked_sccs(n, &adj_offsets, &adj, scratch)
+    let sccs = checked_sccs(n, &adj_offsets, &adj)
         .ok_or(SimplifyError::Refused { inst: 0, what: "invalid LTO call graph" })?;
     let scc_count = sccs.len();
 
@@ -2075,7 +2069,6 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     let module_ref = &*module;
     let pre_results = runner.par_map(
         n,
-        alloc,
         |idx,
          scratch|
          -> Result<
@@ -2283,7 +2276,6 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
         dependents_offsets.as_slice(),
         dependents.as_slice(),
         priorities.as_slice(),
-        alloc,
         |task_idx, completed, scratch| -> DagTaskResult {
             if task_idx >= n {
                 return Ok(None);
@@ -2521,8 +2513,9 @@ pub fn advise_jit_tier_up<A: Allocator + Copy>(
     bodies: &[OptimizedBody<A>],
     pgo: &PgoSiteTable<A>,
     min_weight: u64,
-    alloc: alloc::alloc::Global,
 ) -> Result<alloc::vec::Vec<TierUpCandidate>, alloc::collections::TryReserveError> {
+    let alloc = alloc::alloc::Global;
+
     let mut out = guard_vec(alloc::vec::Vec::new(), alloc);
     out.try_reserve_exact(bodies.len())?;
     for b in bodies {
@@ -2680,7 +2673,7 @@ fn opt_optimize_body<A: Allocator + Copy>(
     }
     let has_loops = {
         let erased = alloc;
-        let ae = aegraph_optimize(cur.view(), AegraphOpts::new(true), alloc::alloc::Global)?;
+        let ae = aegraph_optimize(cur.view(), AegraphOpts::new(true))?;
         let has_loops = ae.stats.natural_loops > 0;
         cur = ae.func.view().to_func_in(alloc);
         has_loops
@@ -2723,7 +2716,7 @@ fn opt_optimize_body<A: Allocator + Copy>(
     };
     if bce_changed || unsw_changed || ifc_changed {
         let erased = alloc;
-        cur = aegraph_optimize(cur.view(), AegraphOpts::new(true), alloc::alloc::Global)?
+        cur = aegraph_optimize(cur.view(), AegraphOpts::new(true))?
             .func
             .view()
             .to_func_in(alloc);
@@ -3896,8 +3889,9 @@ fn devirt_module_cha_and_pgo<'a, A: Allocator + Copy>(
     indirect: &dyn IndirectProfiles,
     min_hit_percent: u8,
     alloc: A,
-    scratch: alloc::alloc::Global,
 ) -> Result<GuardedVec<GuardedVec<ImportedRef>>, SimplifyError> {
+    let scratch = alloc::alloc::Global;
+
     /// Dominant monomorphic threshold for `BPG1` PIC: when target #0 accounts for `>= 90%` of
     /// executions, emit a single fast branch without a second cold check arm.
     const PIC_DOMINANT_PERCENT: u8 = 90;
@@ -4629,7 +4623,6 @@ pub fn lto_optimize_module_opt_with_alloc_classifier<A: Allocator + Copy>(
         indirect,
         opts.min_devirt_hit_percent,
         alloc,
-        alloc::alloc::Global,
     )?;
     let cha_overlay = ChaBodiesOverlay {
         id_to_index: &pre_id_to_index,
@@ -5045,7 +5038,6 @@ mod tests {
             func::{Inline, ParamKind},
         };
 
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let caller = BodyId([1; 32]);
         let callee = BodyId([2; 32]);
@@ -5673,7 +5665,6 @@ mod tests {
             &bank,
             &NoWeights,
             policy,
-            shared,
             &SequentialLtoRunner,
         ));
 
@@ -5848,7 +5839,6 @@ mod tests {
             &bank,
             &sites,
             policy,
-            shared,
             &SequentialLtoRunner,
         ));
 
@@ -6422,8 +6412,6 @@ mod tests {
 
     #[test]
     fn dag_ready_heap_and_run_dag_sequential_respect_priority_and_detect_cycles() {
-        let shared = alloc::alloc::Global;
-        let scratch = alloc::alloc::Global;
         let mut heap = DagReadyHeap::with_capacity(1);
         heap.push(10, 3);
         heap.push(50, 1);
@@ -6435,10 +6423,10 @@ mod tests {
         assert_eq!(heap.pop(), Some((10, 3)));
         assert_eq!(heap.pop(), None);
 
-        let invalid = run_dag_sequential(0, &[], &[0], &[0], &[], shared, |u, _, _| u);
+        let invalid = run_dag_sequential(0, &[], &[0], &[0], &[], |u, _, _| u);
         assert!(invalid.is_err());
         let invalid =
-            run_dag_sequential(2, &[0, 0], &[0, 1, 1], &[1], &[0, 1], shared, |_, _, _| -> usize {
+            run_dag_sequential(2, &[0, 0], &[0, 1, 1], &[1], &[0, 1], |_, _, _| -> usize {
                 panic!("task ran before dependency validation")
             });
         assert!(invalid.is_err());
@@ -6462,7 +6450,6 @@ mod tests {
                 &dependents_offsets,
                 &dependents,
                 &priorities,
-                shared,
                 |u, completed, _scratch| {
                     let p = pos.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
                     order[p].store(u, core::sync::atomic::Ordering::Relaxed);
@@ -6488,7 +6475,7 @@ mod tests {
         let cyc_dep = [1u32, 0];
         let cyc_prio = [1u64, 1];
         let err =
-            run_dag_sequential(2, &cyc_deps, &cyc_off, &cyc_dep, &cyc_prio, shared, |u, _, _| u);
+            run_dag_sequential(2, &cyc_deps, &cyc_off, &cyc_dep, &cyc_prio, |u, _, _| u);
         assert!(err.is_err(), "cyclic DAG must fail with SimplifyError::Refused");
     }
 
@@ -6617,13 +6604,12 @@ mod tests {
             fn par_map<T: Send, F>(
                 &self,
                 count: usize,
-                out_alloc: alloc::alloc::Global,
                 f: F,
             ) -> Result<OwnVec<T>, SimplifyError>
             where
                 F: Fn(usize, alloc::alloc::Global) -> T + Sync,
             {
-                SequentialLtoRunner.par_map(count, out_alloc, f)
+                SequentialLtoRunner.par_map(count, f)
             }
 
             fn par_dag<T: Send + Sync, F>(
@@ -6633,7 +6619,6 @@ mod tests {
                 dependents_offsets: &[u32],
                 dependents: &[u32],
                 priorities: &[u64],
-                out_alloc: alloc::alloc::Global,
                 f: F,
             ) -> Result<OwnVec<T>, SimplifyError>
             where
@@ -6690,7 +6675,7 @@ mod tests {
             FrontierProbeRunner { max_ready_frontier: core::sync::atomic::AtomicUsize::new(0) };
         let seq = must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy, alloc));
         let par =
-            must_ok(lto_optimize_module_par(par_mod, &bank, &NoWeights, policy, shared, &probe));
+            must_ok(lto_optimize_module_par(par_mod, &bank, &NoWeights, policy, &probe));
 
         assert_eq!(par.scc_count, 3, "leaf + 8-node recursive ring + root = 3 SCCs");
         assert_eq!(par.scc_count, seq.scc_count);
@@ -6808,7 +6793,6 @@ mod tests {
             &bank,
             &NoWeights,
             policy,
-            shared,
             &SequentialLtoRunner,
             &NoopLtoNodeWatch,
         ));

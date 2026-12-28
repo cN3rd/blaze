@@ -173,7 +173,6 @@ impl WalkFailureCollector {
             count: usize,
             items: Vec<(&'a str, ItemKey, [u8; 32])>,
         }
-        let alloc = std::alloc::Global;
         let mut groups = { Vec::new() };
         let mut by_signature = std::collections::BTreeMap::new();
         for entry in entries.iter() {
@@ -313,7 +312,6 @@ mod tests {
     /// - `FailurePolicy::FailFast` halts immediately after the FIRST failing symbol.
     #[test]
     fn failure_policy_keep_going_reports_all_failures_while_fail_fast_stops_at_first() -> core::fmt::Result {
-        let shared = std::alloc::Global;
         let items = [
             (ItemKey(1), [1u8; 32], "crate_a::ok_start"),
             (ItemKey(2), [2u8; 32], "crate_a::panic_oob_first"),

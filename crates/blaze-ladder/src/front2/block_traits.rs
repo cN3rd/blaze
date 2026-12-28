@@ -103,7 +103,7 @@ pub(crate) struct BlockTraits {
 
 impl BlockTraits {
     /// Every block answers the module's traits.
-    pub(crate) fn module(_alloc: std::alloc::Global) -> BlockTraits {
+    pub(crate) fn module() -> BlockTraits {
         BlockTraits {
             default: None,
             scopes: Vec::new(),
@@ -126,7 +126,7 @@ impl BlockTraits {
 
     /// `own` is in scope in every block too (a member's own trait, [`super::own_trait`]): each
     /// kept list gets it, still sorted; lists shared by blocks stay shared.
-    pub(crate) fn add(&mut self, own: ItemKey, _alloc: std::alloc::Global) {
+    pub(crate) fn add(&mut self, own: ItemKey) {
         {
             let mut keys = Vec::new();
             let mut scopes = Vec::with_capacity(self.scopes.len());
@@ -180,7 +180,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
 
     /// The traits `row`, an item of a block of the body `owner`, brings into scope there,
     /// appended to `out` (checker keys, unsorted).
-    fn row(&self, owner: ItemKey, row: &Row<'n>, out: &mut Vec<ItemKey>, alloc: std::alloc::Global) -> Result<(), LocalGap> {
+    fn row(&self, owner: ItemKey, row: &Row<'n>, out: &mut Vec<ItemKey>) -> Result<(), LocalGap> {
         match row.kind {
             LocalKind::Trait => return self.declared(row, out),
             LocalKind::Use => {}
@@ -248,7 +248,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         let (kind, skip) = to_path_head(abs, path.as_slice(), first_mark, krate_key);
         let w = Written { kind, segments: path.as_slice().get(skip..).ok_or(Self::gap(row, UNRESOLVED))? };
         if row.name == GLOB {
-            return self.glob(row, w, krate, at, out, alloc);
+            return self.glob(row, w, krate, at, out);
         }
         let len = w.segments.len();
         match self.names.walk(at, Namespace::Types, w) {
@@ -311,7 +311,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
     }
 
     /// The traits a glob row `use <w>::*;` brings into scope.
-    fn glob(&self, row: &Row<'n>, w: Written<'_, &str>, krate: usize, at: LibKey, out: &mut Vec<ItemKey>, alloc: std::alloc::Global) -> Result<(), LocalGap> {
+    fn glob(&self, row: &Row<'n>, w: Written<'_, &str>, krate: usize, at: LibKey, out: &mut Vec<ItemKey>) -> Result<(), LocalGap> {
         let target = if w.segments.is_empty() {
             // `self::*`, `super::*`, `crate::*`: the module the head names. `self` and `super`
             // as the names library reads a path's head: a block's module is passed over (the
@@ -341,7 +341,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         // edition prelude into the body's scope.
         // Keep the importing side of the path walk. A local module is seen from
         // its declaring block. A `$crate` head changes the target alone.
-        let traits = self.names.traits_exported_for(target, at, alloc).map_err(|_| Self::gap(row, UNRESOLVED))?;
+        let traits = self.names.traits_exported_for(target, at).map_err(|_| Self::gap(row, UNRESOLVED))?;
         for &k in traits.iter() {
             out.push(checker_of(k));
         }
@@ -350,14 +350,14 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
 
     /// The traits the rows of block `scope` of `body` and of every block around it bring in,
     /// appended to `out`; the innermost refusal, if any.
-    fn chain(&self, owner: ItemKey, body: &BodyLocals<'n>, scope: u32, out: &mut Vec<ItemKey>, alloc: std::alloc::Global) -> Option<LocalGap> {
+    fn chain(&self, owner: ItemKey, body: &BodyLocals<'n>, scope: u32, out: &mut Vec<ItemKey>) -> Option<LocalGap> {
         let mut refused = None;
         let mut here = Some(scope);
         // A chain is at most as long as the body's blocks.
         for _ in 0..=body.parents.len() {
             let Some(h) = here else { break };
             for row in body.rows.iter().filter(|r| r.scope == h) {
-                if let Err(g) = self.row(owner, row, out, alloc) {
+                if let Err(g) = self.row(owner, row, out) {
                     refused = refused.or(Some(g));
                 }
             }
@@ -384,12 +384,12 @@ fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &
 /// The traits in scope at each block of the body `owner` (whose module is `module`, of crate
 /// `krate`) whose list is not `module_traits` (sorted checker keys, the body's `traits`).
 /// Every kept list is in `alloc`; the scratch too.
-pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, _krate: usize, module_traits: &[ItemKey], alloc: std::alloc::Global) -> BlockTraits {
-    collect(names, locals, owner, module, module_traits, alloc)
+pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, _krate: usize, module_traits: &[ItemKey]) -> BlockTraits {
+    collect(names, locals, owner, module, module_traits)
 }
 
-fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, module_traits: &[ItemKey], alloc: std::alloc::Global) -> BlockTraits {
-    let mut out = BlockTraits::module(alloc);
+fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, module_traits: &[ItemKey]) -> BlockTraits {
+    let mut out = BlockTraits::module();
     let body = locals.body(owner);
     if body.is_none() && locals.head(owner).is_none() {
         return out;
@@ -409,7 +409,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
             break;
         }
         if let Some(b) = locals.body(h.enclosing) {
-            if let Some(g) = reader.chain(h.enclosing, b, h.scope, &mut base, alloc) {
+            if let Some(g) = reader.chain(h.enclosing, b, h.scope, &mut base) {
                 base_refused = base_refused.or(Some(g));
             }
         }
@@ -432,7 +432,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
         let start = own_keys.len();
         let mut refused = None;
         for row in b.rows.iter().filter(|r| r.scope == s) {
-            if let Err(g) = reader.row(owner, row, &mut own_keys, alloc) {
+            if let Err(g) = reader.row(owner, row, &mut own_keys) {
                 refused = refused.or(Some(g));
             }
         }

@@ -91,7 +91,7 @@ fn length_heads(io: &TestWorld, width_source: &str, expected: u64) -> (bool, std
             let mut heads = frozen.heads();
             let record = heads.next().expect("the function head").record;
             assert!(heads.next().is_none(), "{name} has one head in this unit");
-            let tys = blaze_ladder::front2::rows::stable_tys(alloc).expect("fresh portable types");
+            let tys = blaze_ladder::front2::rows::stable_tys().expect("fresh portable types");
             let Head::Fn { head, .. } = head_record::decode(record, Some(item), &tys, alloc).expect("decode the signature") else { panic!("{name} is a function") };
             let [input] = &head.inputs[..] else { panic!("{name} takes one parameter") };
             let PNode::Array(_, len) = tys.view().node(*input).expect("parameter type") else { panic!("{name} takes an array") };

@@ -281,17 +281,17 @@ pub fn hash_type_schema<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: alloc::alloc::Global,
 ) -> Result<[u8; 32], SchemaHashError> {
-    hash_type_schema_inner(facts, tys, root, alloc)
+    hash_type_schema_inner(facts, tys, root)
 }
 
 fn hash_type_schema_inner<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: alloc::alloc::Global,
 ) -> Result<[u8; 32], SchemaHashError> {
+    let alloc = alloc::alloc::Global;
+
     let mut h = Hasher::new(SCHEMA_DOMAIN);
     let mut work = Vec::new();
     let mut active_adts = Vec::new();
@@ -843,7 +843,7 @@ mod tests {
     }
 
     impl MockFacts {
-        fn new(_alloc: alloc::alloc::Global) -> Self {
+        fn new() -> Self {
             Self {
                 adts: Vec::new(),
                 reads: RefCell::new(Vec::new()),
@@ -857,7 +857,6 @@ mod tests {
             path_pieces: &'static [&'static str],
             repr: ReprAttrs,
             fields: &[(&'static str, Option<u64>, PTy)],
-            _alloc: alloc::alloc::Global,
         ) {
             let mut fvec = Vec::new();
             for &(name, offset, ty) in fields {
@@ -1009,7 +1008,6 @@ mod tests {
         };
         use crate::comptime_type::{ComptimeSchemaFacts, ComptimeTypes};
 
-        let alloc = alloc::alloc::Global;
         let hash = |argument, noise, width| {
             let mut base = PortableTys::new_in();
             if noise {
@@ -1025,8 +1023,8 @@ mod tests {
                 Ok(value) => value,
                 Err(err) => panic!("payload: {err:?}"),
             };
-            let mut inner = MockFacts::new(alloc);
-            inner.push_struct(STRUCT_A, &["app::A"], ReprAttrs::RUST, &[("x", Some(0), word)], alloc);
+            let mut inner = MockFacts::new();
+            inner.push_struct(STRUCT_A, &["app::A"], ReprAttrs::RUST, &[("x", Some(0), word)]);
 
             let key = ComptimeTypeKey {
                 def_id: ContentId([1; 32]),
@@ -1042,7 +1040,7 @@ mod tests {
             });
             let mut types = ComptimeTypes::new(base.view(), &|key| key == STRUCT_A);
             let reg = {
-                match types.intern(key, def, |_| Some(payload), alloc) {
+                match types.intern(key, def, |_| Some(payload)) {
                     Ok(value) => value,
                     Err(err) => panic!("synthesized enum: {err:?}"),
                 }
@@ -1056,7 +1054,7 @@ mod tests {
                 Err(err) => panic!("root: {err:?}"),
             };
             let facts = ComptimeSchemaFacts::new(&inner, &types);
-            let digest = match hash_type_schema(&facts, ground.view(), root, alloc) {
+            let digest = match hash_type_schema(&facts, ground.view(), root) {
                 Ok(value) => value,
                 Err(err) => panic!("schema: {err:?}"),
             };
@@ -1077,8 +1075,6 @@ mod tests {
 
     #[test]
     fn deterministic_across_runs_and_independent_of_interner_indices() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
 
         // Table 1: intern target types directly.
         let mut g1 = PortableTys::new_in();
@@ -1087,17 +1083,16 @@ mod tests {
         let arr_1 = ok(g1.array_n(u8_1, 4));
         let s_1 = ok(g1.intern(PNode::Adt(STRUCT_A, List::EMPTY)));
 
-        let mut f1 = MockFacts::new(alloc);
+        let mut f1 = MockFacts::new();
         f1.push_struct(
             STRUCT_A,
             &["app::model::User"],
             ReprAttrs::RUST,
             &[("id", Some(0), u32_1), ("tag", Some(4), arr_1)],
-            alloc,
         );
 
-        let h1a = ok(hash_type_schema(&f1, g1.view(), s_1, alloc));
-        let h1b = ok(hash_type_schema(&f1, g1.view(), s_1, alloc));
+        let h1a = ok(hash_type_schema(&f1, g1.view(), s_1));
+        let h1b = ok(hash_type_schema(&f1, g1.view(), s_1));
         assert_eq!(h1a, h1b);
         assert_eq!(f1.reads.borrow().as_slice(), &[STRUCT_A, STRUCT_A]);
 
@@ -1113,23 +1108,20 @@ mod tests {
         let s_2 = ok(g2.intern(PNode::Adt(STRUCT_A, List::EMPTY)));
         assert_ne!(s_1, s_2);
 
-        let mut f2 = MockFacts::new(alloc);
+        let mut f2 = MockFacts::new();
         f2.push_struct(
             STRUCT_A,
             &["app", "::model::", "User"],
             ReprAttrs::RUST,
             &[("id", Some(0), u32_2), ("tag", Some(4), arr_2)],
-            alloc,
         );
 
-        let h2 = ok(hash_type_schema(&f2, g2.view(), s_2, alloc));
+        let h2 = ok(hash_type_schema(&f2, g2.view(), s_2));
         assert_eq!(h1a, h2);
     }
 
     #[test]
     fn struct_field_rename_reorder_type_add_remove_and_offset_change_hash() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let i32_t = ok(g.intern(PNode::Int(IntTy::I32)));
@@ -1137,9 +1129,9 @@ mod tests {
         let s_ty = ok(g.intern(PNode::Adt(STRUCT_A, List::EMPTY)));
 
         let hash_fields = |fields: &[(&'static str, Option<u64>, PTy)]| -> [u8; 32] {
-            let mut f = MockFacts::new(alloc);
-            f.push_struct(STRUCT_A, &["m::S"], ReprAttrs::RUST, fields, alloc);
-            ok(hash_type_schema(&f, g.view(), s_ty, alloc))
+            let mut f = MockFacts::new();
+            f.push_struct(STRUCT_A, &["m::S"], ReprAttrs::RUST, fields);
+            ok(hash_type_schema(&f, g.view(), s_ty))
         };
 
         let base = hash_fields(&[("a", Some(0), u32_t), ("b", Some(4), u32_t)]);
@@ -1162,8 +1154,6 @@ mod tests {
 
     #[test]
     fn enum_variant_rename_discriminant_and_ctor_change_hash() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let e_ty = ok(g.intern(PNode::Adt(ENUM_E, List::EMPTY)));
 
@@ -1172,7 +1162,7 @@ mod tests {
                          v0_discr: Option<i128>,
                          v1_discr: Option<i128>|
          -> [u8; 32] {
-            let mut f = MockFacts::new(alloc);
+            let mut f = MockFacts::new();
             let mut variants = Vec::new();
             append(&mut variants, MockVariant {
                 name: v0_name,
@@ -1187,7 +1177,7 @@ mod tests {
                 fields: Vec::new(),
             });
             f.push_enum(ENUM_E, &["m::E"], ReprAttrs::RUST, variants);
-            ok(hash_type_schema(&f, g.view(), e_ty, alloc))
+            ok(hash_type_schema(&f, g.view(), e_ty))
         };
 
         let base = hash_enum("Alpha", CtorKind::Unit, Some(0), Some(1));
@@ -1204,16 +1194,14 @@ mod tests {
 
     #[test]
     fn repr_attributes_change_hash() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let s_ty = ok(g.intern(PNode::Adt(STRUCT_A, List::EMPTY)));
 
         let hash_repr_case = |repr: ReprAttrs| -> [u8; 32] {
-            let mut f = MockFacts::new(alloc);
-            f.push_struct(STRUCT_A, &["m::S"], repr, &[("x", Some(0), u32_t)], alloc);
-            ok(hash_type_schema(&f, g.view(), s_ty, alloc))
+            let mut f = MockFacts::new();
+            f.push_struct(STRUCT_A, &["m::S"], repr, &[("x", Some(0), u32_t)]);
+            ok(hash_type_schema(&f, g.view(), s_ty))
         };
 
         let h_rust = hash_repr_case(ReprAttrs::RUST);
@@ -1240,8 +1228,6 @@ mod tests {
 
     #[test]
     fn nested_struct_field_edit_changes_outer_hash() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let u64_t = ok(g.intern(PNode::Uint(UintTy::U64)));
@@ -1249,10 +1235,10 @@ mod tests {
         let outer_ty = ok(g.intern(PNode::Adt(STRUCT_OUTER, List::EMPTY)));
 
         let hash_outer = |inner_field_ty: PTy| -> [u8; 32] {
-            let mut f = MockFacts::new(alloc);
-            f.push_struct(STRUCT_INNER, &["m::Inner"], ReprAttrs::RUST, &[("v", Some(0), inner_field_ty)], alloc);
-            f.push_struct(STRUCT_OUTER, &["m::Outer"], ReprAttrs::RUST, &[("inner", Some(0), inner_ty)], alloc);
-            ok(hash_type_schema(&f, g.view(), outer_ty, alloc))
+            let mut f = MockFacts::new();
+            f.push_struct(STRUCT_INNER, &["m::Inner"], ReprAttrs::RUST, &[("v", Some(0), inner_field_ty)]);
+            f.push_struct(STRUCT_OUTER, &["m::Outer"], ReprAttrs::RUST, &[("inner", Some(0), inner_ty)]);
+            ok(hash_type_schema(&f, g.view(), outer_ty))
         };
 
         assert_ne!(hash_outer(u32_t), hash_outer(u64_t));
@@ -1260,18 +1246,16 @@ mod tests {
 
     #[test]
     fn arrays_and_slices_distinguished() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
         let arr4 = ok(g.array_n(u8_t, 4));
         let arr8 = ok(g.array_n(u8_t, 8));
         let slice = ok(g.intern(PNode::Slice(u8_t)));
-        let facts = MockFacts::new(alloc);
+        let facts = MockFacts::new();
 
-        let h4 = ok(hash_type_schema(&facts, g.view(), arr4, alloc));
-        let h8 = ok(hash_type_schema(&facts, g.view(), arr8, alloc));
-        let hs = ok(hash_type_schema(&facts, g.view(), slice, alloc));
+        let h4 = ok(hash_type_schema(&facts, g.view(), arr4));
+        let h8 = ok(hash_type_schema(&facts, g.view(), arr8));
+        let hs = ok(hash_type_schema(&facts, g.view(), slice));
         assert_ne!(h4, h8);
         assert_ne!(h4, hs);
         assert_ne!(h8, hs);
@@ -1279,8 +1263,6 @@ mod tests {
 
     #[test]
     fn structural_record_sorts_fields_canonically() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
@@ -1305,39 +1287,37 @@ mod tests {
         let l_rev = ok(g.intern_list(&[sorted_tys[1], sorted_tys[0]]));
         let rec_rev = ok(g.intern(PNode::Record(rev_schema, l_rev)));
 
-        let f_default = MockFacts::new(alloc);
-        let mut f_rev = MockFacts::new(alloc);
+        let f_default = MockFacts::new();
+        let mut f_rev = MockFacts::new();
         f_rev.record_override = Some((rev_schema, rev_names));
 
-        let h_sorted = ok(hash_type_schema(&f_default, g.view(), rec_sorted, alloc));
-        let h_rev = ok(hash_type_schema(&f_rev, g.view(), rec_rev, alloc));
+        let h_sorted = ok(hash_type_schema(&f_default, g.view(), rec_sorted));
+        let h_rev = ok(hash_type_schema(&f_rev, g.view(), rec_rev));
         assert_eq!(h_sorted, h_rev);
 
         // Changing a field's type changes the record's hash.
         let diff_tys = if sorted[0] == na { [u8_t, i32_t] } else { [i32_t, u8_t] };
         let l_diff = ok(g.intern_list(&diff_tys));
         let rec_diff = ok(g.intern(PNode::Record(schema, l_diff)));
-        let h_diff = ok(hash_type_schema(&f_default, g.view(), rec_diff, alloc));
+        let h_diff = ok(hash_type_schema(&f_default, g.view(), rec_diff));
         assert_ne!(h_sorted, h_diff);
     }
 
     #[test]
     fn pattern_types_hash_range_bounds_and_const_sets() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let nz1 = ok(g.pattern(u32_t, u32_t, 32, &[(1, u128::from(u32::MAX))]));
         let nz2 = ok(g.pattern(u32_t, u32_t, 32, &[(2, u128::from(u32::MAX))]));
         let set_a = ok(g.pattern_const_set(u32_t, &[10, 20]));
         let set_b = ok(g.pattern_const_set(u32_t, &[10, 30]));
-        let facts = MockFacts::new(alloc);
+        let facts = MockFacts::new();
 
-        let h_plain = ok(hash_type_schema(&facts, g.view(), u32_t, alloc));
-        let h_nz1 = ok(hash_type_schema(&facts, g.view(), nz1, alloc));
-        let h_nz2 = ok(hash_type_schema(&facts, g.view(), nz2, alloc));
-        let h_set_a = ok(hash_type_schema(&facts, g.view(), set_a, alloc));
-        let h_set_b = ok(hash_type_schema(&facts, g.view(), set_b, alloc));
+        let h_plain = ok(hash_type_schema(&facts, g.view(), u32_t));
+        let h_nz1 = ok(hash_type_schema(&facts, g.view(), nz1));
+        let h_nz2 = ok(hash_type_schema(&facts, g.view(), nz2));
+        let h_set_a = ok(hash_type_schema(&facts, g.view(), set_a));
+        let h_set_b = ok(hash_type_schema(&facts, g.view(), set_b));
 
         assert_ne!(h_plain, h_nz1);
         assert_ne!(h_nz1, h_nz2);
@@ -1347,8 +1327,6 @@ mod tests {
 
     #[test]
     fn nested_generic_option_and_diamond_dag_succeed_without_false_cycle() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
         let l_u32 = ok(g.intern_list(&[u32_t]));
@@ -1360,7 +1338,7 @@ mod tests {
         let inner_ty = ok(g.intern(PNode::Adt(STRUCT_INNER, List::EMPTY)));
         let outer_ty = ok(g.intern(PNode::Adt(STRUCT_OUTER, List::EMPTY)));
 
-        let mut facts = MockFacts::new(alloc);
+        let mut facts = MockFacts::new();
         let mut opt_variants = Vec::new();
         append(&mut opt_variants, MockVariant {
             name: "None",
@@ -1377,26 +1355,23 @@ mod tests {
             fields: some_fields,
         });
         facts.push_enum(OPTION_K, &["core::option::Option"], ReprAttrs::RUST, opt_variants);
-        facts.push_struct(STRUCT_INNER, &["m::Point"], ReprAttrs::RUST, &[("x", Some(0), u32_t)], alloc);
+        facts.push_struct(STRUCT_INNER, &["m::Point"], ReprAttrs::RUST, &[("x", Some(0), u32_t)]);
         facts.push_struct(
             STRUCT_OUTER,
             &["m::Segment"],
             ReprAttrs::RUST,
             &[("left", Some(0), inner_ty), ("right", Some(4), inner_ty)],
-            alloc,
         );
 
-        let h1 = ok(hash_type_schema(&facts, g.view(), opt_u32, alloc));
-        let h2 = ok(hash_type_schema(&facts, g.view(), opt_opt_u32, alloc));
-        let h_outer = ok(hash_type_schema(&facts, g.view(), outer_ty, alloc));
+        let h1 = ok(hash_type_schema(&facts, g.view(), opt_u32));
+        let h2 = ok(hash_type_schema(&facts, g.view(), opt_opt_u32));
+        let h_outer = ok(hash_type_schema(&facts, g.view(), outer_ty));
         assert_ne!(h1, h2);
         assert_ne!(h_outer, h1);
     }
 
     #[test]
     fn refuses_non_persistable_types() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let u8_t = ok(g.intern(PNode::Uint(UintTy::U8)));
         let u32_t = ok(g.intern(PNode::Uint(UintTy::U32)));
@@ -1418,8 +1393,8 @@ mod tests {
         let foreign = ok(g.intern(PNode::Foreign(FOREIGN_K)));
         let bad_struct = ok(g.intern(PNode::Adt(STRUCT_A, List::EMPTY)));
 
-        let mut facts = MockFacts::new(alloc);
-        facts.push_struct(STRUCT_A, &["m::Bad"], ReprAttrs::RUST, &[("ptr", Some(0), ptr_u8)], alloc);
+        let mut facts = MockFacts::new();
+        facts.push_struct(STRUCT_A, &["m::Bad"], ReprAttrs::RUST, &[("ptr", Some(0), ptr_u8)]);
 
         for ty in [
             ref_u32,
@@ -1437,7 +1412,7 @@ mod tests {
             foreign,
             bad_struct,
         ] {
-            let err = match hash_type_schema(&facts, g.view(), ty, alloc) {
+            let err = match hash_type_schema(&facts, g.view(), ty) {
                 Err(err) => err,
                 Ok(hash) => panic!("expected Err, got Ok({hash:?})"),
             };
@@ -1450,33 +1425,29 @@ mod tests {
 
     #[test]
     fn detects_recursive_adt_cycle() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let node_ty = ok(g.intern(PNode::Adt(NODE_K, List::EMPTY)));
 
-        let mut facts = MockFacts::new(alloc);
-        facts.push_struct(NODE_K, &["m::Node"], ReprAttrs::RUST, &[("next", Some(0), node_ty)], alloc);
+        let mut facts = MockFacts::new();
+        facts.push_struct(NODE_K, &["m::Node"], ReprAttrs::RUST, &[("next", Some(0), node_ty)]);
 
         assert_eq!(
-            hash_type_schema(&facts, g.view(), node_ty, alloc),
+            hash_type_schema(&facts, g.view(), node_ty),
             Err(SchemaHashError::CycleDetected { adt: NODE_K }),
         );
     }
 
     #[test]
     fn enforces_walk_limit_bound() {
-        let heap = alloc::alloc::Global;
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let mut cur = ok(g.intern(PNode::Uint(UintTy::U8)));
         for _ in 0..=MAX_TY_WALK {
             let list = ok(g.intern_list(&[cur]));
             cur = ok(g.intern(PNode::Tuple(list)));
         }
-        let facts = MockFacts::new(alloc);
+        let facts = MockFacts::new();
         assert_eq!(
-            hash_type_schema(&facts, g.view(), cur, alloc),
+            hash_type_schema(&facts, g.view(), cur),
             Err(SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK }),
         );
 
@@ -1485,13 +1456,13 @@ mod tests {
         let wide = ok(g.intern_list(&[bound; MAX_TY_WALK]));
         let pattern = ok(g.intern(PNode::Pat(base, wide)));
         assert_eq!(
-            hash_type_schema(&facts, g.view(), pattern, alloc),
+            hash_type_schema(&facts, g.view(), pattern),
             Err(SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK }),
         );
 
         // Adversarial ADT reporting u32::MAX variants must fail the budget check before reserving.
         let huge_ty = ok(g.intern(PNode::Adt(HUGE_K, List::EMPTY)));
-        let mut adv_facts = MockFacts::new(alloc);
+        let mut adv_facts = MockFacts::new();
         append(&mut adv_facts.adts, MockAdt {
             key: HUGE_K,
             path_pieces: &["m::Huge"],
@@ -1501,7 +1472,7 @@ mod tests {
             variants: Vec::new(),
         });
         assert_eq!(
-            hash_type_schema(&adv_facts, g.view(), huge_ty, alloc),
+            hash_type_schema(&adv_facts, g.view(), huge_ty),
             Err(SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK }),
         );
     }

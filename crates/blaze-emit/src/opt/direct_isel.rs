@@ -4781,7 +4781,6 @@ mod tests {
 
     #[test]
     fn direct_entry_reserves_only_declared_gpr_returns() {
-        let alloc = ::alloc::alloc::Global;
         let returns = [Param::of(Ty::I64)];
         for (rets, mask) in [(&returns[..0], 0u32), (&returns[..], 1u32)] {
             compile_via_direct_sink(|b| {
@@ -4806,7 +4805,6 @@ mod tests {
     fn direct_result_call_forwards_only_the_ok_register_and_carry() {
         use crate::enc;
 
-        let alloc = ::alloc::alloc::Global;
         let flag = [Param::of(Ty::I1)];
         let pair = [Param::of(Ty::I16), Param::of(Ty::I1)];
         for (rets, mask) in [(flag.as_slice(), 0u32), (pair.as_slice(), 1u32)] {
@@ -4978,7 +4976,6 @@ mod tests {
 
     #[test]
     fn direct_powi_requires_a_strong_matching_runtime_symbol_and_small_exponent() {
-        let alloc = ::alloc::alloc::Global;
         for (ty, place, power, expanded) in [
             (Ty::F32, 1, 0i32, true),
             (Ty::F32, 1, 3, true),
@@ -5323,7 +5320,6 @@ mod tests {
 
     #[test]
     fn direct_vector_conversion_across_register_and_stack_args() {
-        let alloc = ::alloc::alloc::Global;
         let short = must_some(Ty::vector(Ty::I32.elem(), 2));
         let wide = must_some(Ty::vector(Ty::I64.elem(), 2));
         let mut params = [Param::of(short); 10];
@@ -5374,7 +5370,6 @@ mod tests {
 
     #[test]
     fn direct_wave2a_wide_calls_use_register_pairs_and_stack_pairs() {
-        let alloc = ::alloc::alloc::Global;
         let wide_params = [Param::of(Ty::I128); 5];
         let wide_ret = [Param::of(Ty::I128)];
         let callee = compile_via_direct_sink(|b| {
@@ -5437,7 +5432,6 @@ mod tests {
 
     #[test]
     fn direct_wave2a_tail_calls_restore_frame_and_pass_gpr_and_fp_args() {
-        let alloc = ::alloc::alloc::Global;
         let params = [Param::of(Ty::I64), Param::of(Ty::F64)];
         let rets = [Param::of(Ty::I64)];
         let callee = compile_via_direct_sink(|b| {
@@ -5496,7 +5490,6 @@ mod tests {
 
     #[test]
     fn direct_wave2a_byval_calls_copy_before_placing_arguments() {
-        let alloc = ::alloc::alloc::Global;
         let mut byval = Param::of(Ty::PTR);
         byval.kind = blaze_lir::func::ParamKind::Byval;
         byval.facts = blaze_lir::builder::Facts { size: 40, align: 4, ..Default::default() };
@@ -5563,7 +5556,6 @@ mod tests {
 
     #[test]
     fn direct_wave2a_high_multiply_all_widths() {
-        let alloc = ::alloc::alloc::Global;
         for (ty, bits) in [(Ty::I1, 1u32), (Ty::I8, 8), (Ty::I16, 16), (Ty::I32, 32), (Ty::I64, 64)] {
             for op in [Op::Umulhi, Op::Smulhi] {
                 let out = compile_via_direct_sink(|b| {
@@ -5607,7 +5599,6 @@ mod tests {
 
     #[test]
     fn direct_wave2a_float_round_remainder_and_copy_sign() {
-        let alloc = ::alloc::alloc::Global;
         for ty in [Ty::F32, Ty::F64] {
             for (op, expected) in [
                 (Op::Floor, -3.0f64),
@@ -5671,7 +5662,6 @@ mod tests {
 
     #[test]
     fn direct_wave2a_stack_save_restore_preserves_frame_slots() {
-        let alloc = ::alloc::alloc::Global;
         let out = compile_via_direct_sink(|b| {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
@@ -5810,7 +5800,6 @@ mod tests {
 
     #[test]
     fn direct_tpde_uses_native_load_addressing_modes() {
-        let alloc = ::alloc::alloc::Global;
         let source = [11u64, 22, 33, 44];
         for (case, expected, mask, encoding) in [
             (0, 33, 0xffff_fc00, 0xf940_0800),
@@ -5885,7 +5874,6 @@ mod tests {
 
     #[test]
     fn direct_tpde_folds_slot_access_and_integer_identities() {
-        let alloc = ::alloc::alloc::Global;
         let out = compile_via_direct_sink(|b| {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
@@ -6013,7 +6001,6 @@ mod tests {
 
     #[test]
     fn direct_tpde_pointer_offsets_preserve_signed_and_wrapping_semantics() {
-        let alloc = ::alloc::alloc::Global;
         let compile = |extend_after_shift| {
             compile_via_direct_sink(|b| {
                 let sig = b.sig(
@@ -6757,7 +6744,6 @@ mod tests {
 
     #[test]
     fn direct_i128_alu_shifts_and_comparisons_match_native_oracle() {
-        let alloc = ::alloc::alloc::Global;
         for op in [
             Op::Add, Op::Sub, Op::Mul, Op::And, Op::Or, Op::Xor, Op::Neg, Op::Not, Op::Shl,
             Op::Lshr, Op::Ashr, Op::Clz, Op::Ctz, Op::Popcnt, Op::Bswap, Op::Bitrev, Op::Rotl,
@@ -6941,7 +6927,6 @@ mod tests {
 
     #[test]
     fn direct_isel_bulk_memmove_memset_memcpy_memcmp_native_arm64_equivalence() {
-        let alloc = ::alloc::alloc::Global;
 
         // 1. Overlap-safe inline `Memmove` (len = 37: 2x Q128 + W32 + B8).
         fn emit_inline_memmove<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
@@ -7060,7 +7045,6 @@ mod tests {
 
     #[test]
     fn direct_isel_overflow_sat_rotate_and_float_minmax_native_arm64_equivalence() {
-        let alloc = ::alloc::alloc::Global;
 
         // 1. Overflow ops (`Uadd`, `Usub`, `Sadd`, `Ssub`, `Umul`, `Smul`) across I8/I32/I64 + Project(0/1).
         fn emit_overflow_mix<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
@@ -7220,7 +7204,6 @@ mod tests {
 
     #[test]
     fn direct_isel_atomics_fence_and_tls_native_arm64_equivalence() {
-        let alloc = ::alloc::alloc::Global;
 
         fn emit_atomic_suite<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
             let sig = b.sig(
@@ -7322,7 +7305,6 @@ mod tests {
 
     #[test]
     fn direct_isel_float_switch_and_large_frame_native_arm64_equivalence() {
-        let alloc = ::alloc::alloc::Global;
 
         // 1. Float + Fcmp + Select + Fma
         fn emit_fp_fn<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
@@ -7429,7 +7411,6 @@ mod tests {
     /// remain disjoint and execute bit-identically to the reference tier.
     #[test]
     fn direct_isel_colors_disjoint_large_stack_slots_and_preserves_overlapping_live_slots() {
-        let alloc = ::alloc::alloc::Global;
 
         // 12 sequential disjoint 1 MiB slots = 12 MiB uncolored -> MUST color to < 2 MiB!
         fn emit_disjoint_12mib_slots<A: Allocator + Clone, S: Sink<A>>(b: &mut Builder<A, S>) {
@@ -7530,7 +7511,6 @@ mod tests {
         assert!(direct_op_admission(Op::Fpext, Ty::F64, 0, &[], |_| Ty::F64, false).is_err());
         assert!(direct_op_admission(Op::Fptrunc, Ty::F32, 0, &[], |_| Ty::F32, false).is_err());
 
-        let alloc = ::alloc::alloc::Global;
 
         // Exact `core::convert::num::<const impl From<u32> for f64>::from` pattern:
         // checks the signed lower and unsigned upper bounds before converting `u32 -> f64`.
@@ -7727,7 +7707,6 @@ mod tests {
 
     #[test]
     fn direct_isel_colors_bounded_pointer_joins_until_they_escape() {
-        let alloc = ::alloc::alloc::Global;
         for escape in [false, true] {
             let out = compile_via_direct_sink(|b| {
                 let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I1)], &[]);
@@ -7776,7 +7755,6 @@ mod tests {
     /// data read through the escaped pointer, while non-escaping dead slots still pack cleanly.
     #[test]
     fn direct_isel_slot_coloring_pins_store_and_call_escaped_slots() {
-        let alloc = ::alloc::alloc::Global;
 
         // 1. Escaped via `Store` value operand: `s0` (1024 B) address stored in `holder`, then
         //    `SlotDead(s0)`, then `s1` (1024 B) written, then `s0` read back through `holder`.

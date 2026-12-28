@@ -103,7 +103,6 @@ fn borrows_over_records(text: &str, edition_name: &str) -> Vec<(String, String)>
     let position = |name: &str| crate_names.iter().position(|n| *n == name);
     let core = position("core").must("a crate named core");
     let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
-    let g = std::alloc::Global;
     let kept = {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new() };
@@ -117,23 +116,23 @@ fn borrows_over_records(text: &str, edition_name: &str) -> Vec<(String, String)>
         kept
     };
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
-    let mut world = ProjectWorld::from_records(records, frame, &lang_crates, g).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let mut world = ProjectWorld::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let shown = |k: ItemKey| -> String {
         let krate = records.crate_of(k).and_then(|c| crate_names.get(c).copied()).unwrap_or("?");
         let text = records.text_of(k).map(|t| t.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect::<String>()).unwrap_or_else(|| String::from("(no text)"));
         format!("{krate}: `{text}`")
     };
-    let listed: Vec<BodyRef<'static>> = world.bodies(g).iter().map(|(b, _)| *b).collect();
+    let listed: Vec<BodyRef<'static>> = world.bodies().iter().map(|(b, _)| *b).collect();
     let mut out = Vec::new();
     for b in listed {
         let name = match b {
             BodyRef::Free(k) => records.name_of(k).unwrap_or("?").to_string(),
             BodyRef::Member { name, .. } => name.to_string(),
         };
-        let (_, borrows) = world.check_borrows(b, g);
+        let (_, borrows) = world.check_borrows(b);
         let said = match borrows.refused {
             Some(BorrowRefused::FactUnknown { adt, item, fact, why }) => {
                 let adt_text = item.map(&shown).unwrap_or_else(|| format!("{adt:?}"));

@@ -276,7 +276,7 @@ fn wasm32_casts_use_target_pointer_width() {
     let mut codes = Codes::new_in(alloc);
     let mut ground = PortableTys::new_in();
     for (item, expected) in [(signed, u128::from(u64::MAX)), (narrow, 42)] {
-        match crate::value_of(&w, &mut layouts, &mut codes, item, blaze_typeck::List::EMPTY, &mut ground, Limits::DEFAULT, alloc) {
+        match crate::value_of(&w, &mut layouts, &mut codes, item, blaze_typeck::List::EMPTY, &mut ground, Limits::DEFAULT) {
             Ok(Answer::Done(record)) => assert_eq!(int_of(&record), Ok(expected)),
             Ok(Answer::Need(need)) => panic!("unexpected dependency for {item:?}: {need:?}"),
             Err(error) => panic!("wasm32 cast failed for {item:?}: {error:?}"),
@@ -284,7 +284,7 @@ fn wasm32_casts_use_target_pointer_width() {
     }
     // Replaying the cached cast on a 64-bit target would lose its high bit.
     let mut wide = Layouts::with_ptr_bytes_in(8, alloc);
-    let result = crate::value_of(&w, &mut wide, &mut codes, narrow, blaze_typeck::List::EMPTY, &mut ground, Limits::DEFAULT, alloc);
+    let result = crate::value_of(&w, &mut wide, &mut codes, narrow, blaze_typeck::List::EMPTY, &mut ground, Limits::DEFAULT);
     assert!(matches!(result, Err(ConstError {
         refusal: Refusal::Malformed { what: "compiled code reused across target pointer widths" }, ..
     })));
@@ -313,7 +313,7 @@ fn cached_str_records_are_specific_to_pointer_width() -> Result<(), ConstError> 
             let mut layouts = Layouts::with_ptr_bytes_in(width, alloc);
             let mut codes = Codes::new_in(alloc);
             let mut ground = PortableTys::new_in();
-            crate::value_of(&w, &mut layouts, &mut codes, copy, List::EMPTY, &mut ground, Limits::DEFAULT, alloc)
+            crate::value_of(&w, &mut layouts, &mut codes, copy, List::EMPTY, &mut ground, Limits::DEFAULT)
         };
         let Answer::Need(need) = read(other)? else { panic!("reused a foreign string record") };
         assert_eq!(need, Need { kind: NeedKind::Value, item: source, args: List::EMPTY });
@@ -736,11 +736,11 @@ fn discriminants() -> Result<(), String> {
     // The explicit discriminants' records first: the seam returns `Need` until they exist.
     let alloc = alloc::alloc::Global;
     let layouts = Layouts::new_in(alloc);
-    assert!(matches!(eval_discriminant(&w, &layouts, e, 0, alloc), Ok(Answer::Need(_))), "an explicit discriminant not evaluated yet is a need");
+    assert!(matches!(eval_discriminant(&w, &layouts, e, 0), Ok(Answer::Need(_))), "an explicit discriminant not evaluated yet is a need");
     w.eval("E_A_DISC").map_err(|e| alloc::format!("A: {e:?}"))?;
     w.eval("E_C_DISC").map_err(|e| alloc::format!("C: {e:?}"))?;
     w.eval("Over_A_DISC").map_err(|e| alloc::format!("Over A: {e:?}"))?;
-    let d = |w: &World, adt, v| match eval_discriminant(w, &layouts, adt, v, alloc) {
+    let d = |w: &World, adt, v| match eval_discriminant(w, &layouts, adt, v) {
         Ok(Answer::Done(d)) => Ok(d),
         Ok(Answer::Need(n)) => panic!("need {n:?}"),
         Err(e) => Err(alloc::format!("{:?}", e.refusal)),
@@ -778,7 +778,7 @@ fn unsigned_discriminants_cross_the_sign_bit_and_reset_after_max() -> Result<(),
     let alloc = alloc::alloc::Global;
     let layouts = Layouts::new_in(alloc);
     for (variant, expected) in [(1, i128::MIN), (2, i128::MIN + 1), (3, -1), (5, 1)] {
-        assert!(matches!(eval_discriminant(&w, &layouts, wide, variant, alloc), Ok(Answer::Done(d)) if d == expected));
+        assert!(matches!(eval_discriminant(&w, &layouts, wide, variant), Ok(Answer::Done(d)) if d == expected));
     }
     assert_eq!(eval_int(&mut w, "HIGH"), Ok(1u128 << 127));
     assert_eq!(eval_int(&mut w, "CAST"), Ok(1u128 << 127));
@@ -798,7 +798,7 @@ fn implicit_discriminants_stop_at_each_repr_maximum() -> Result<(), ConstError> 
         w.assert_build();
         w.eval("E_A_DISC")?;
         assert!(matches!(
-            eval_discriminant(&w, &layouts, e, 1, alloc),
+            eval_discriminant(&w, &layouts, e, 1),
             Err(ConstError { refusal: Refusal::DiscriminantOverflow { variant: 1 }, .. })
         ), "{ty}");
     }
@@ -1240,7 +1240,7 @@ fn eval_case(c: &Case, plant: Plant) -> Result<u128, String> {
     let mut ground = PortableTys::new_in();
     let mut layout = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
-    match value_of_planted(&w, &mut layout, &mut codes, k, &mut ground, plant, alloc) {
+    match value_of_planted(&w, &mut layout, &mut codes, k, &mut ground, plant) {
         Ok(Answer::Done(r)) => int_of(&r).map_err(|e| alloc::format!("{e:?}")),
         Ok(Answer::Need(n)) => Err(alloc::format!("need {n:?}")),
         Err(ConstError { refusal, .. }) => Err(alloc::format!("{refusal:?}")),
@@ -1315,7 +1315,7 @@ fn control_pointer_comparison_answered_is_caught() {
         for i in 0..n {
             w.eval(&alloc::format!("K{i}")).map_err(|e| Broke::Harness(alloc::format!("{e}")))?;
         }
-        match value_of_planted(&w, &mut layout, &mut codes, k, &mut ground, plant, alloc) {
+        match value_of_planted(&w, &mut layout, &mut codes, k, &mut ground, plant) {
             Err(ConstError { refusal: Refusal::PointerCompare, .. }) => Ok(()),
             Ok(Answer::Done(r)) => Err(Broke::Oracle(alloc::format!("pointer comparison answered {:?}", int_of(&r)))),
             other @ (Ok(Answer::Need(_)) | Err(_)) => Err(Broke::Harness(alloc::format!("{other:?}"))),
@@ -1351,7 +1351,7 @@ fn control_discriminant_of_the_wrong_variant_is_caught() {
         let alloc = alloc::alloc::Global;
         let layouts = Layouts::new_in(alloc);
         for (v, &want) in (0u32..).zip(&model) {
-            match discriminant_with_plant(&w, &layouts, e, v, plant, alloc) {
+            match discriminant_with_plant(&w, &layouts, e, v, plant) {
                 Ok(Answer::Done(got)) if got == want => {}
                 Ok(Answer::Done(got)) => return Err(Broke::Oracle(alloc::format!("wrong discriminant for variant {v}: {got}, the rule gives {want}"))),
                 other @ (Ok(Answer::Need(_)) | Err(_)) => return Err(Broke::Harness(alloc::format!("{other:?}"))),
@@ -1376,7 +1376,6 @@ fn int_binop_names_the_operator() {
 #[test]
 fn overlapping_memory_copy_preserves_init_and_relocs() -> Result<(), Refusal> {
     use crate::mem::{Memory, Origin, Pointer, Scalar};
-    let alloc = alloc::alloc::Global;
     let mut mem = Memory::new(4096);
 
     // 1. Overlapping forward copy (to > from && to < from + size) with init/uninit holes.
@@ -1496,7 +1495,7 @@ fn assert_integer_and_alloc_count(w: &mut World, item: ItemKey, expected: u128, 
     let mut layouts = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     let mut ground = PortableTys::new_in();
-    match crate::value_of(&*w, &mut layouts, &mut codes, item, blaze_typeck::List::EMPTY, &mut ground, w.limits, alloc) {
+    match crate::value_of(&*w, &mut layouts, &mut codes, item, blaze_typeck::List::EMPTY, &mut ground, w.limits) {
         Ok(Answer::Done(record)) => assert_eq!(int_of(&record), Ok(expected)),
         Ok(Answer::Need(need)) => return Err(alloc::format!("unexpected dependency: {need:?}")),
         Err(error) => return Err(alloc::format!("step failed: {error:?}")),
@@ -2518,7 +2517,7 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
         let world = DynWorld { fx: &fx, item: owner, typed, ctors: &ctors, statics: &statics, is_root_static };
         let mut layouts = Layouts::new_in(alloc);
         let mut codes = Codes::new_in(alloc);
-        match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, ground, Limits::DEFAULT, alloc) {
+        match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, ground, Limits::DEFAULT) {
             Ok(Answer::Done(rec)) => Ok(rec),
             Ok(Answer::Need(n)) => panic!("eval {owner:?} missed {n:?}"),
             Err(e) => Err(e.refusal),
@@ -3110,8 +3109,8 @@ fn discriminant_successors_use_target_word_width() -> Result<(), ConstError> {
         w.eval("Unsigned_A_DISC")?;
         let layouts = Layouts::with_ptr_bytes_in(width, alloc);
         for (adt, max) in [(signed, i128::from(i32::MAX)), (unsigned, i128::from(u32::MAX))] {
-            assert!(matches!(eval_discriminant(&w, &layouts, adt, 0, alloc)?, Answer::Done(d) if d == max));
-            let next = eval_discriminant(&w, &layouts, adt, 1, alloc);
+            assert!(matches!(eval_discriminant(&w, &layouts, adt, 0)?, Answer::Done(d) if d == max));
+            let next = eval_discriminant(&w, &layouts, adt, 1);
             if width == 4 {
                 assert!(matches!(next, Err(ConstError { refusal: Refusal::DiscriminantOverflow { variant: 1 }, .. })));
             } else {
@@ -3142,9 +3141,9 @@ fn discriminant_reads_require_the_target_record() -> Result<(), ConstError> {
         ));
         let foreign = Layouts::with_ptr_bytes_in(other, alloc);
         let expected = Need { kind: NeedKind::Value, item, args: List::EMPTY };
-        assert!(matches!(eval_discriminant(&w, &foreign, adt, 0, alloc)?, Answer::Need(need) if need == expected));
+        assert!(matches!(eval_discriminant(&w, &foreign, adt, 0)?, Answer::Need(need) if need == expected));
         let layouts = Layouts::with_ptr_bytes_in(width, alloc);
-        assert!(matches!(eval_discriminant(&w, &layouts, adt, 0, alloc)?, Answer::Done(d) if d == i128::from(width)));
+        assert!(matches!(eval_discriminant(&w, &layouts, adt, 0)?, Answer::Done(d) if d == i128::from(width)));
         let record = w.eval("IS_BYTES")?;
         assert_eq!(int_of(record), Ok(1));
         assert!(record.reads.contains(&key.0));

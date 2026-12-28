@@ -167,7 +167,6 @@ fn compare(label: &str, files: &[(String, String)]) -> Compared {
     let position = |name: &str| crate_names.iter().position(|n| *n == name);
     let core = position("core").must("a crate named core");
     let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
-    let g = std::alloc::Global;
 
     // Over the solved names: every verdict, the bodies by chain, the planted index, and the
     // records written from the solve. Nothing else of the solved names leaves this block.
@@ -175,10 +174,10 @@ fn compare(label: &str, files: &[(String, String)]) -> Compared {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("{label}: resolve_crates: {e}"));
         let sources: Vec<SourceFile<'_>> = files.iter().map(|(path, text)| SourceFile { path, text }).collect();
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = ProjectWorld::new(&names, &frame, &sources, g).unwrap_or_else(|e| panic!("{label}: front2: {e}"));
-        let bodies: Vec<String> = world.bodies(g).iter().map(|(b, at)| format!("{b:?} at {at:?}")).collect();
-        let listed: Vec<BodyRef<'_>> = world.bodies(g).iter().map(|(b, _)| *b).collect();
-        let verdicts: Vec<String> = listed.iter().map(|b| verdict_text(&world.check(*b, g))).collect();
+        let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("{label}: front2: {e}"));
+        let bodies: Vec<String> = world.bodies().iter().map(|(b, at)| format!("{b:?} at {at:?}")).collect();
+        let listed: Vec<BodyRef<'_>> = world.bodies().iter().map(|(b, _)| *b).collect();
+        let verdicts: Vec<String> = listed.iter().map(|b| verdict_text(&world.check(*b))).collect();
         let (rows, unplaced) = {
             let index = world.chains().unwrap_or_else(|e| panic!("{label}: the solved bodies by chain: {e}"));
             (index.rows().to_vec(), index.unplaced())
@@ -200,7 +199,7 @@ fn compare(label: &str, files: &[(String, String)]) -> Compared {
         // The unplaced bodies by name and place: a body with no outline entry must be one a macro
         // wrote (its place an expansion), never one of the file's that lost its entry.
         let unplaced_bodies: Vec<String> = world
-            .listed(g)
+            .listed()
             .iter()
             .filter(|l| l.entry.is_none())
             .map(|l| match l.body {
@@ -246,15 +245,15 @@ fn compare(label: &str, files: &[(String, String)]) -> Compared {
 
     // Over the records alone.
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
-    let mut world = ProjectWorld::from_records(records, frame, &lang_crates, g).unwrap_or_else(|e| panic!("{label}: front2 over records: {e}"));
-    let bodies: Vec<String> = world.bodies(g).iter().map(|(b, at)| format!("{b:?} at {at:?}")).collect();
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let mut world = ProjectWorld::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("{label}: front2 over records: {e}"));
+    let bodies: Vec<String> = world.bodies().iter().map(|(b, at)| format!("{b:?} at {at:?}")).collect();
     assert_eq!(bodies, solved_bodies, "{label}: the bodies listed over records");
-    let listed: Vec<BodyRef<'static>> = world.bodies(g).iter().map(|(b, _)| *b).collect();
+    let listed: Vec<BodyRef<'static>> = world.bodies().iter().map(|(b, _)| *b).collect();
     for (i, body) in listed.iter().enumerate() {
-        let got = verdict_text(&world.check(*body, g));
+        let got = verdict_text(&world.check(*body));
         let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
         assert!(errors.is_empty(), "{label}: body {i} ({body:?}): the records filed {errors:?}");
         // Compared by a bool so a failure prints where the texts part, not two whole verdicts.

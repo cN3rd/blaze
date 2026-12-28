@@ -17,7 +17,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The program's one allocator, made at its top and handed down: a frame, whose memory comes
     // from the OS (no global heap).
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let alloc = std::alloc::Global;
     let mut args = std::env::args().skip(1);
     let Some(dir) = args.next() else {
         eprintln!("usage: names <project dir> [<path>...]");

@@ -117,7 +117,7 @@ impl<'m> Standing<'m> {
 /// touch this partition (including removals), retain it without reading any
 /// task pages, reconstructing the manifest or copying shard payloads.
 pub(super) fn unchanged<'a>(
-    answer: &Answer<'_>, records: &RecordKeys<'_>, old: &[&[u8]], alloc: std::alloc::Global,
+    answer: &Answer<'_>, records: &RecordKeys<'_>, old: &[&[u8]]
 ) -> Result<bool, CliError> {
     let Some(work) = answer.work() else { return Ok(false) };
     if old.is_empty() || work.rows.keys().chain(records.changes.keys()).any(|name| {
@@ -145,8 +145,9 @@ pub(super) fn publish<'a>(
     answer: &Answer<'_>,
     world: &World<'_, &[u8]>,
     old: &[&[u8]],
-    alloc: std::alloc::Global,
 ) -> Result<(SVec<Key>, SVec<Name>, u32), CliError> {
+    let alloc = std::alloc::Global;
+
     // visit_rows applies tombstones before visiting the old pages. A removed
     // row is absent from the updated manifest even when no replacement ran.
     let mut names = SVec::new();
@@ -202,9 +203,8 @@ pub(super) fn publish<'a>(
         let partition = partitions.get_mut(id.0 as usize).ok_or_else(|| CliError::Text { what: "invalid Names/Heads shard index" })?;
         partition.push((*name, payload, part, previous));
     }
-    let local = alloc;
     let mut dirty = SMap::new();
-    let set = shard_delta::build(old, &updated, local, |id, bytes| {
+    let set = shard_delta::build(old, &updated, |id, bytes| {
         let key = frame_key(bytes);
         store.put_local(key, bytes)?;
         dirty.insert(id, key);
@@ -252,7 +252,7 @@ pub(super) fn publish<'a>(
             rewrite = true;
         }
         if rewrite {
-            let written = groups::publish(store, shard, &members, local, |name, key| {
+            let written = groups::publish(store, shard, &members, |name, key| {
                 if records.changes.insert(name, Some(key)).is_none() {
                     relocated.push(name);
                 }
@@ -275,7 +275,6 @@ pub(super) fn reopen<'a, 'm>(
     store: &mut CommandStore<'m, '_, blaze_core::Native>,
     directory: &str,
     base: Option<Key>,
-    alloc: std::alloc::Global,
 ) -> Result<(SVec<&'m [u8]>, SVec<Key>), CliError> {
     let mut frames = SVec::new();
     let mut verified = SVec::new();

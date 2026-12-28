@@ -94,7 +94,7 @@ fn all_hfa_widths_reach_the_lir_signature() -> Result<(), crate::BuildError> {
         let mut cx = LayoutCx { ground: &mut g.t, facts: &world, scratch: alloc::alloc::Global };
         let pass = pass_of(&mut layouts, array, &mut cx, Global, Conv::Aapcs, None)?;
         assert_eq!(pass, Pass::Hfa { ty, count: 4 });
-        let (params, returns) = crate::abi::sig_scratch(&[pass], &[], pass, cx.scratch);
+        let (params, returns) = crate::abi::sig_scratch(&[pass], &[], pass);
         let expected = [blaze_lir::builder::Param::of(ty); 4];
         assert_eq!(params.as_slice(), &expected);
         assert_eq!(returns.as_slice(), &expected);

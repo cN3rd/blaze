@@ -103,9 +103,8 @@ pub extern "C" fn main() -> i32 {
 
 #[test]
 fn a_borrowed_call_of_a_fn_item_checks_and_reads_its_attributes() {
-    let alloc = std::alloc::Global;
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -113,8 +112,8 @@ fn a_borrowed_call_of_a_fn_item_checks_and_reads_its_attributes() {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &files, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+    let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let run = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["run"] })
         .ok()
         .and_then(|f| f.whole(1))

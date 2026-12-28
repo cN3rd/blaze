@@ -387,8 +387,8 @@ mod tests {
             }
         });
         let lib = crate::must_some(item, name);
-        let mut store = Store::new(sized, frame, a());
-        crate::must_ok(store.ensure(names, &mut Keys::new_in(a()), Want::Fn(lib)), "file function head");
+        let mut store = Store::new(sized, frame);
+        crate::must_ok(store.ensure(names, &mut Keys::new_in(), Want::Fn(lib)), "file function head");
         (store, checker_of(lib))
     }
 
@@ -437,8 +437,8 @@ mod tests {
             pub fn swap_slice<'a, T>(a: &'a mut [T], b: &'a mut [T]) -> (&'a mut [T], &'a mut [T]) {
                 flip(a, b)
             }");
-        let mut front = crate::must_ok(Front2::from_records(names, frame, &[1], a()), "construct front end");
-        let mut store = Store::new(sized, frame, a());
+        let mut front = crate::must_ok(Front2::from_records(names, frame, &[1]), "construct front end");
+        let mut store = Store::new(sized, frame);
         let prepared = blaze_scope::body_macros::Prepares::new();
         let mut checked_fn = |name: &str| {
             let mut lib = None;
@@ -450,7 +450,7 @@ mod tests {
             let lib = crate::must_some(lib, name);
             let body = crate::must_ok(lower_fn(names, &prepared, &mut front.keys, &mut store, lib), "lower fixture function");
             let checked = {
-                let spell = crate::must_ok(Spelling::of_in(&body.lowered.view(), a()), "read body spelling");
+                let spell = crate::must_ok(Spelling::of_in(&body.lowered.view()), "read body spelling");
                 let mut buckets = None;
                 let mut records = Records {
                     names, keys: &mut front.keys, index: &front.index, store: &mut store,

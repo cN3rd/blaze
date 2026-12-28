@@ -334,7 +334,6 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_id::ItemKey {
 #[test]
 fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
     let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let g = std::alloc::Global;
     let crates = [
         crate_input(
             "user",
@@ -369,7 +368,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
         rows
     };
     let mut left_out = Vec::new();
-    let _ok = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, "main_ok")], &mut left_out, Some(sources), g)
+    let _ok = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, "main_ok")], &mut left_out, Some(sources))
         .unwrap_or_else(|e| panic!("edition-2021 transparent proc-macros must succeed: {e}"));
     let ok_rows = diagnostics(&left_out);
     assert!(ok_rows.is_empty(), "edition-2021 transparent proc-macros (direct + nested in E2024 rules) must have 0 errors: {ok_rows:?}");
@@ -385,7 +384,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
         ("main_direct_2024", "direct_2024"),
     ] {
         left_out.clear();
-        let res = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, root_name)], &mut left_out, Some(sources), g);
+        let res = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, root_name)], &mut left_out, Some(sources));
         let rows = diagnostics(&left_out);
         let err_text = res.as_ref().err()
             .map(|e| std::fmt::format(format_args!("{e}")))
@@ -399,7 +398,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
     // Negative control for E2015 vs E2024 keyword parsing: `async`/`try` emitted by an E2024
     // transparent proc-macro must be rejected as keywords (failing to parse as identifiers).
     left_out.clear();
-    let res = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, "main_body_2024_async_ident")], &mut left_out, Some(sources), g);
+    let res = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, "main_body_2024_async_ident")], &mut left_out, Some(sources));
     let rows = diagnostics(&left_out);
     assert!(
         rows.iter().any(|r| r.contains("body_2024_async_ident")) || res.is_err(),

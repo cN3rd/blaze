@@ -541,28 +541,28 @@ fn cost_of_one_body() {
     };
     let load: &'static Kept = Box::leak(Box::new(kept));
     let reader = || -> &'static Records<'static> {
-        let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
+        let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
         let storage = Box::leak(Box::new(blaze_scope::resolve::ScopeStorage::default()));
-        Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+        Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
     };
     say(&mut said, &format!("SOLVED {} crates in {} ms", crate_names.len(), start.elapsed().as_millis()));
 
     // Every crate's impl tables.
     let start = Instant::now();
     let records = reader();
-    let mut tables = TableSet::new(g);
+    let mut tables = TableSet::new();
     for krate in 0..crate_names.len() {
         let mut rows = Vec::new();
         NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r));
-        tables.put(write_impl_tables(records, krate, &rows, g).unwrap_or_else(|e| panic!("`{}`'s impl tables: {e}", crate_names[krate])));
+        tables.put(write_impl_tables(records, krate, &rows).unwrap_or_else(|e| panic!("`{}`'s impl tables: {e}", crate_names[krate])));
     }
     let tables: &'static TableSet<'static> = Box::leak(Box::new(tables));
     say(&mut said, &format!("IMPL TABLES of {} crates in {} ms", crate_names.len(), start.elapsed().as_millis()));
 
     // The program's bodies by item key (a member by its own key), in key order.
-    let listing = ProjectWorld::from_records(records, frame(), lang, g).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let listing = ProjectWorld::from_records(records, frame(), lang).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mut bodies: Vec<(ItemKey, BodyRef<'static>)> = Vec::new();
-    for (body, _) in listing.bodies(g).iter() {
+    for (body, _) in listing.bodies().iter() {
         let key = match *body {
             BodyRef::Free(k) => k,
             BodyRef::Member { container, name, .. } => {
@@ -586,14 +586,14 @@ fn cost_of_one_body() {
 
     // 1. TODAY'S PATH: one world for every body.
     let today_records = reader();
-    let mut today = ProjectWorld::from_records(today_records, frame(), lang, g).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let mut today = ProjectWorld::from_records(today_records, frame(), lang).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     today.set_cost(Some(cost));
     let mut today_us: HashMap<ItemKey, u64> = HashMap::new();
     let (mut today_clean, mut today_sum) = (0usize, Spent::default());
     let start = Instant::now();
     for (key, body) in bodies.iter() {
         let (before, t0) = (cost.spent(), Instant::now());
-        let (verdict, borrows) = today.check_borrows(*body, g);
+        let (verdict, borrows) = today.check_borrows(*body);
         today_us.insert(*key, must_ok(u64::try_from(t0.elapsed().as_micros()), "elapsed micros fit u64"));
         today_sum.add(&cost.spent().since(&before));
         if verdict.is_clean() && borrows.refused.is_none() && borrows.findings.is_empty() {
@@ -608,7 +608,6 @@ fn cost_of_one_body() {
     let task_records = reader();
     let unused = Recorder::new(RecorderOpts { alloc: g });
     let view = Tables::new(TablesOpts { records: task_records, impls: Some(tables), lang_crates: lang, reads: &unused });
-    let shared = std::alloc::Global;
     let (mut clean, mut with_whole, mut sum, mut answers) = (0usize, 0usize, Spent::default(), ContentId::of("cost answers", b""));
     let mut whole_sections: HashMap<String, usize> = HashMap::new();
     // The costliest heads (inclusive), each body's four: (bodies, ns in all).
@@ -621,7 +620,7 @@ fn cost_of_one_body() {
     for (key, _) in bodies.iter() {
         let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: Some(cost), needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let (before, b0, t0) = (cost.spent(), BYTES.load(Ordering::Relaxed), Instant::now());
-        let out = check_body(view, &task_of(*key), &body_frame, &NameMake, shared).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"));
+        let out = check_body(view, &task_of(*key), &body_frame, &NameMake).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"));
         let us = must_ok(u64::try_from(t0.elapsed().as_micros()), "elapsed micros fit u64");
         let bytes = BYTES.load(Ordering::Relaxed) - b0;
         let spent = cost.spent().since(&before);
@@ -684,7 +683,7 @@ fn cost_of_one_body() {
     let mut reads_differ: Vec<String> = Vec::new();
     for (key, bytes, reads) in kept_outs.iter() {
         let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let out = check_body(view, &task_of(*key), &body_frame, &NameMake, shared).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"));
+        let out = check_body(view, &task_of(*key), &body_frame, &NameMake).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"));
         let label = NamesSource::name_of(task_records, *key).unwrap_or("?");
         if out.bytes.as_slice() != bytes.as_slice() {
             differ.push(format!("`{label}` answer"));
@@ -719,7 +718,7 @@ fn cost_of_one_body() {
         let mut per_body: Vec<(String, usize)> = Vec::new();
         for (key, bytes, _) in order {
             let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: Some(table), prepared: None, front: None, body_scopes: None };
-            let out = check_body(view, &task_of(*key), &body_frame, &NameMake, shared).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"));
+            let out = check_body(view, &task_of(*key), &body_frame, &NameMake).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"));
             let label = NamesSource::name_of(task_records, *key).unwrap_or("?").to_string();
             if out.bytes.as_slice() != bytes.as_slice() {
                 println!("SHARED DIFFER `{label}`:\n{}\nalone:\n{}", String::from_utf8_lossy(&out.bytes), String::from_utf8_lossy(bytes));
@@ -755,7 +754,7 @@ fn cost_of_one_body() {
     // The freeze's constant evaluator: the store path's own (check.rs `eval_len`), over the
     // program's index and no prepared macros, as a `ProjectWorld` sets it up.
     let const_world: &'static ProjectWorld<'static, &'static Records<'static>> =
-        Box::leak(Box::new(ProjectWorld::from_records(freeze_records, frame(), lang, g).unwrap_or_else(|e| panic!("the world did not start: {e}"))));
+        Box::leak(Box::new(ProjectWorld::from_records(freeze_records, frame(), lang).unwrap_or_else(|e| panic!("the world did not start: {e}"))));
     let prepared = &*Box::leak(Box::new(Prepares::new()));
     let evaluator: &'static mut (dyn ConstValues<'static> + 'static) = Box::leak(Box::new(StoreConsts { names: freeze_records, index: &const_world.front.index, prepared }));
     let start = Instant::now();
@@ -768,7 +767,7 @@ fn cost_of_one_body() {
     let mut refused: HashMap<ItemKey, String> = HashMap::new();
     for (key, _, _) in kept_outs.iter() {
         let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: None, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(freezing)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        if let Err(e) = check_body(view, &task_of(*key), &body_frame, &NameMake, shared) {
+        if let Err(e) = check_body(view, &task_of(*key), &body_frame, &NameMake) {
             let label = NamesSource::name_of(task_records, *key).unwrap_or("?");
             note(&mut said, &format!("SEED REFUSED `{label}`: {e}"));
             refused.insert(*key, e.to_string());
@@ -782,7 +781,7 @@ fn cost_of_one_body() {
     let mut reasons: Vec<(String, usize)> = reasons.into_iter().collect();
     reasons.sort();
     say(&mut said, &format!("SEED REFUSED {} of {} bodies (record form limits); by reason {reasons:?}", refused.len(), kept_outs.len()));
-    let frozen: &'static FrozenTable = Box::leak(Box::new(FrozenTable::of(freezing, g).unwrap_or_else(|e| panic!("the frozen table: {e:?}"))));
+    let frozen: &'static FrozenTable = Box::leak(Box::new(FrozenTable::of(freezing).unwrap_or_else(|e| panic!("the frozen table: {e:?}"))));
     // Read through the BODIES' own names, not the freezer's: one table of frozen bytes serves
     // every reader (seeds.rs `TableView`).
     let table: &'static TableView<'static, &'static Records<'static>> = Box::leak(Box::new(frozen.view(task_records)));
@@ -800,7 +799,7 @@ fn cost_of_one_body() {
     for (key, bytes, _) in kept_outs.iter().filter(|(k, _, _)| !refused.contains_key(k)) {
         let body_frame = BodyFrame { frame: frame(), alloc: g, plant_drop: None, cost: Some(cost), needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(table)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let (before, t0) = (cost.spent(), Instant::now());
-        let out = check_body(view, &task_of(*key), &body_frame, &NameMake, shared).unwrap_or_else(|e| panic!("seeded, the body task of {key:x}: {e}"));
+        let out = check_body(view, &task_of(*key), &body_frame, &NameMake).unwrap_or_else(|e| panic!("seeded, the body task of {key:x}: {e}"));
         let spent = cost.spent().since(&before);
         seeded_sum.add(&spent);
         {

@@ -123,7 +123,6 @@ pub fn callable(
 pub fn visit_arguments(
     args: List,
     tys: PTys<'_>,
-    alloc: alloc::alloc::Global,
     mut owner: impl FnMut(ItemKey),
 ) -> Result<(), FnCodeHashError> {
     // PTys::children_of takes an infallible Extend. Preserve the first refusal.
@@ -186,7 +185,6 @@ fn signature_type(
     facts: &impl FnCodeFacts,
     tys: PTys<'_>,
     mut ty: PTy,
-    alloc: alloc::alloc::Global,
 ) -> Result<(), FnCodeHashError> {
     let mut remaining = MAX_TY_WALK;
     while let Some(&PNode::Ref(kind, inner)) = tys.get(ty) {
@@ -201,7 +199,7 @@ fn signature_type(
         ty = inner;
     }
     h.update(&[0]);
-    h.update(&hash_type_schema(facts, tys, ty, alloc).map_err(FnCodeHashError::Schema)?);
+    h.update(&hash_type_schema(facts, tys, ty).map_err(FnCodeHashError::Schema)?);
     Ok(())
 }
 
@@ -211,10 +209,9 @@ pub fn hash_fn_code(
     facts: &impl FnCodeFacts,
     tys: PTys<'_>,
     root: PTy,
-    alloc: alloc::alloc::Global,
 ) -> Result<[u8; 32], FnCodeHashError> {
     let (owner, ordinal, args) = callable(tys, root)?;
-    visit_arguments(args, tys, alloc, |_| {})?;
+    visit_arguments(args, tys, |_| {})?;
     let code = facts.fn_code(owner, ordinal, args)?;
     if code.size_bytes != 0 {
         return Err(FnCodeHashError::RuntimeState { size_bytes: code.size_bytes });
@@ -232,7 +229,7 @@ pub fn hash_fn_code(
         let count = u32::try_from(group.len()).map_err(|_| FnCodeHashError::InvalidSignature)?;
         h.update(&count.to_le_bytes());
         for &ty in group {
-            signature_type(&mut h, facts, tys, ty, alloc)?;
+            signature_type(&mut h, facts, tys, ty)?;
         }
     }
     Ok(h.finish().0)
@@ -312,9 +309,8 @@ mod tests {
 
     #[test]
     fn commits_to_implementation_and_ground_call_boundary() {
-        let heap = alloc::alloc::Global;
         let tys = PTys::flat(NODES, &[PTy(6)]);
-        let hash = |root, code| match hash_fn_code(&Mock(code), tys, root, alloc::alloc::Global) {
+        let hash = |root, code| match hash_fn_code(&Mock(code), tys, root) {
             Ok(digest) => digest,
             Err(err) => panic!("hashing fixture failed: {err:?}"),
         };
@@ -325,7 +321,7 @@ mod tests {
         let moved = Mock(FnCode { params: &[PTy(2)], ..CODE });
         assert_eq!(
             Ok(initial),
-            hash_fn_code(&moved, PTys::flat(&reordered, &[]), PTy(3), alloc::alloc::Global),
+            hash_fn_code(&moved, PTys::flat(&reordered, &[]), PTy(3)),
         );
         assert_ne!(initial, hash(CLOSURE, CODE));
         assert_ne!(initial, hash(ITEM, FnCode { body_hash: [2; 32], ..CODE }));
@@ -342,7 +338,6 @@ mod tests {
 
     #[test]
     fn refuses_non_items_and_unresolved_nested_arguments_before_asking_world() {
-        let heap = alloc::alloc::Global;
         let one = List { start: 0, len: 1 };
         let nodes = [
             PNode::Uint(UintTy::U32),
@@ -364,27 +359,26 @@ mod tests {
             (PTy(5), FnCodeHashError::FunctionPointer),
             (PTy(7), FnCodeHashError::Dynamic),
         ] {
-            assert_eq!(hash_fn_code(&Mock(CODE), tys, ty, alloc::alloc::Global), Err(refusal));
+            assert_eq!(hash_fn_code(&Mock(CODE), tys, ty), Err(refusal));
         }
     }
 
     #[test]
     fn refuses_missing_implementation_and_preserves_schema_failures() {
-        let heap = alloc::alloc::Global;
         let tys = PTys::flat(NODES, &[PTy(6)]);
         let captured = Mock(FnCode { size_bytes: 4, captures: &[U32], ..CODE });
         assert_eq!(
-            hash_fn_code(&captured, tys, CLOSURE, alloc::alloc::Global),
+            hash_fn_code(&captured, tys, CLOSURE),
             Err(FnCodeHashError::RuntimeState { size_bytes: 4 }),
         );
         let missing = Mock(FnCode { body_hash: [0; 32], ..CODE });
         assert_eq!(
-            hash_fn_code(&missing, tys, ITEM, alloc::alloc::Global),
+            hash_fn_code(&missing, tys, ITEM),
             Err(FnCodeHashError::MissingBody),
         );
         let nodes = [PNode::Adt(OWNER, List::EMPTY), PNode::Bool, NODES[2]];
         assert_eq!(
-            hash_fn_code(&Mock(CODE), PTys::flat(&nodes, &[]), ITEM, alloc::alloc::Global),
+            hash_fn_code(&Mock(CODE), PTys::flat(&nodes, &[]), ITEM),
             Err(FnCodeHashError::Schema(NO_ADT)),
         );
     }

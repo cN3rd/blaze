@@ -143,8 +143,8 @@ fn static_fields_ground_through_projections() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
     let prepared = &Prepares::new();
     let root = names.root(0);
@@ -160,7 +160,7 @@ fn static_fields_ground_through_projections() {
     let arc_like = front.keys.item(arc_like).must("ARC_LIKE's key");
     let bad = front.keys.item(bad).must("BAD's key");
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in(std::alloc::Global);
+    let mut consts = Consts::new_in();
 
     // `Atom<u32>`'s one field is `<u32 as Prim>::Storage` = `Al8<u32>`: size 8, align 8. So
     // `Inner<[u8; 1]>` (repr C) is strong at 0, weak at 8, data at 16, size 24; `Holder`'s
@@ -276,8 +276,8 @@ pub const SUMMARY: Summary = Summary {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: SRC }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
     let prepared = &Prepares::new();
     let root = names.root(0);
@@ -291,7 +291,7 @@ pub const SUMMARY: Summary = Summary {
     let singleton = front.keys.item(lookup("SINGLETON")).must("SINGLETON's key");
     let summary = front.keys.item(lookup("SUMMARY")).must("SUMMARY's key");
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in(std::alloc::Global);
+    let mut consts = Consts::new_in();
     let rec = consts.value(&mut records, prepared, singleton).unwrap_or_else(|e| panic!("SINGLETON: {e}"));
     assert!(!rec.data.allocs.is_empty(), "SINGLETON evaluated to a record");
     let sum = consts.value(&mut records, prepared, summary).unwrap_or_else(|e| panic!("SUMMARY: {e}"));

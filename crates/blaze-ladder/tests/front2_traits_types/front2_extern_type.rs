@@ -65,7 +65,7 @@ unsafe extern \"C\" {
 fn run(decl: &str, main: &str) -> Result<u8, String> {
     let text = [HEAD, decl, main].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| {
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| {
         let said = format!("{e}").replace('\n', " ");
         said.char_indices().nth(400).map_or(said.clone(), |(i, _)| said[..i].to_string())
     })

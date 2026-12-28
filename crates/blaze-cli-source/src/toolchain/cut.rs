@@ -577,7 +577,7 @@ fn answer_need(
                         )));
                     }
                 };
-                (pack, _) = unpack::crate_record(name, &version, sha256, &archive, &UnpackLimits::REAL, Default::default())
+                (pack, _) = unpack::crate_record(name, &version, sha256, &archive, &UnpackLimits::REAL)
                     .map_err(|e| CutError::new(format!("{what}: {e}")))?;
                 PackView::open_verified(&pack).map_err(|e| CutError::new(format!("{what}: {e}")))?
             };

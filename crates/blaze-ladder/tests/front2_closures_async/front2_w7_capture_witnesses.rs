@@ -34,7 +34,6 @@ fn main() {}
 
 #[test]
 fn hooks_and_future_factories_use_their_capture_modes() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/w7/src/main.rs";
@@ -48,14 +47,14 @@ fn hooks_and_future_factories_use_their_capture_modes() {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     for (name, send) in [
         ("hook", true), ("borrowed_hook", true), ("local_hook", false), ("once", true), ("repeat", true),
         ("factory", true), ("local_factory", false), ("discard_place", true),
         ("consume_once", true), ("consume_local", false), ("copied_target", true), ("repeatable_factory", true),
     ] {
         let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
-        let v = world.check(BodyRef::Free(key), alloc);
+        let v = world.check(BodyRef::Free(key));
         assert!(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none(), "{name}: {v:?}");
         if send {
             assert!(v.is_clean() && v.reads.is_some(), "{name}: {v:?}");
@@ -70,7 +69,7 @@ fn hooks_and_future_factories_use_their_capture_modes() {
     let key = crate::must_some(names.items(0).find_map(|(key, _, _)| {
         (names.item_text(key)?.name == Some("consumed_factory")).then_some(key)
     }), "consumed_factory");
-    let v = world.check(BodyRef::Free(key), alloc);
+    let v = world.check(BodyRef::Free(key));
     assert!(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none(), "{v:?}");
     let [d] = v.diagnostics.as_slice() else { panic!("expected one Fn error: {v:?}") };
     assert_eq!(d.code, "E0277", "{d:?}");

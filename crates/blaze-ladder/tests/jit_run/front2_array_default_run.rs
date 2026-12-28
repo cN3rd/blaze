@@ -100,7 +100,7 @@ impl Seedable for Rng {
 fn run(rest: &str) -> Result<u8, String> {
     let text = [HEAD, rest].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}").replace('\n', " "))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// `<[u8; 4] as Default>::default()` (zeros), `make::<[D; 2]>()` (two `D { v: 7 }`) and

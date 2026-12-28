@@ -618,8 +618,9 @@ fn preheader_guards_positive(
 fn discover_counted_loops<'a, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &CfgInfo<A>,
-    wave_alloc: alloc::alloc::Global,
 ) -> (crate::GuardedVec<CountedLoop>, crate::GuardedVec<(u32, u32)>) {
+    let wave_alloc = alloc::alloc::Global;
+
     let mut back_latches = super::scratch_vec(0, wave_alloc);
     let blocks = view.blocks();
     let mut all_natural_loops = super::scratch_vec(0, wave_alloc);
@@ -643,7 +644,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
             continue;
         }
         let latch = at(&back_latches, 0);
-        let Some((in_loop, members)) = cfg.loop_members(header, &back_latches, wave_alloc) else {
+        let Some((in_loop, members)) = cfg.loop_members(header, &back_latches) else {
             continue;
         };
 
@@ -653,7 +654,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
         }
 
         let Some((pre_args, pre_br_skip)) =
-            read_header_edge(view, preheader, header, h_params.len(), wave_alloc)
+            read_header_edge(view, preheader, header, h_params.len())
         else {
             continue;
         };
@@ -666,10 +667,9 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
             header,
             h_params.len(),
             &in_loop,
-            wave_alloc,
         ) {
             // Pre-tested loop (`HeaderBody` / multi-block with header test).
-            let Some(h_br) = read_loop_exit(view, header, &in_loop, wave_alloc) else {
+            let Some(h_br) = read_loop_exit(view, header, &in_loop) else {
                 continue;
             };
             let stay_is_then = h_br.stay_is_then;
@@ -733,7 +733,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
                     members,
                 })
             };
-        } else if let Some(l_br) = read_loop_exit(view, latch, &in_loop, wave_alloc) {
+        } else if let Some(l_br) = read_loop_exit(view, latch, &in_loop) {
             // Post-tested / rotated loop (single block or multiple blocks with a latch test).
             if l_br.stay != header || l_br.stay_args.len() != h_params.len() {
                 continue;
@@ -1568,8 +1568,9 @@ impl<'a> LoopIndex {
         cfg: &CfgInfo<A>,
         counted: &[CountedLoop],
         natural: &[(u32, u32)],
-        wave_alloc: alloc::alloc::Global,
     ) -> Self {
+    let wave_alloc = alloc::alloc::Global;
+
         let mut headers = super::scratch_filled(view.blocks(), None, wave_alloc);
         let mut back_edges = super::scratch_filled(view.blocks(), 0usize, wave_alloc);
         for (idx, lp) in counted.iter().enumerate() {
@@ -3728,15 +3729,15 @@ pub fn optimize_gemm_loops<A: Allocator + Copy>(
         return Ok(GemmOutput { func: view.to_func_in(alloc), stats: GemmStats::default() });
     }
 
-    let cfg = CfgInfo::build(&view, alloc, wave_alloc);
-    let (counted, all_natural_loops) = discover_counted_loops(&view, &cfg, wave_alloc);
+    let cfg = CfgInfo::build(&view, alloc);
+    let (counted, all_natural_loops) = discover_counted_loops(&view, &cfg);
     if counted.is_empty() || (!opts.enable_sme2 && counted.len() < 3) {
         return Ok(GemmOutput { func: view.to_func_in(alloc), stats: GemmStats::default() });
     }
 
     // Collect up to `MAX_GEMMS_PER_FUNC` disjoint triple-nested GEMM kernels in deterministic order.
     let blocks = view.blocks();
-    let index = LoopIndex::build(&view, &cfg, &counted, &all_natural_loops, wave_alloc);
+    let index = LoopIndex::build(&view, &cfg, &counted, &all_natural_loops);
     let mut claimed_blocks = super::scratch_filled(blocks, false, wave_alloc);
     let mut claimed_preheaders = super::scratch_filled(blocks, false, wave_alloc);
     let mut kernels = super::scratch_vec::<GemmKernel<'_>>(0, wave_alloc);

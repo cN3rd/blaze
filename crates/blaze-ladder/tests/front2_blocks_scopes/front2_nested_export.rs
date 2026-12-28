@@ -74,7 +74,7 @@ fn second() -> i32 {
 fn an_exported_fn_declared_in_a_body_is_the_entry() {
     let text = [HEAD, DEEP].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let status = run(&files, "src/main.rs", None, NEW, std::alloc::Global).unwrap_or_else(|e| panic!("NESTED ENTRY: refused: {e}"));
+    let status = run(&files, "src/main.rs", None, NEW).unwrap_or_else(|e| panic!("NESTED ENTRY: refused: {e}"));
     println!("NESTED ENTRY: status {status}");
     assert_eq!(status, 42);
 }
@@ -92,7 +92,7 @@ fn an_exported_fn_declared_in_a_body_is_the_entry() {
 fn two_nested_exports_of_one_entry_are_refused_naming_both() {
     let text = [HEAD, TWO].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let refused = match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
+    let refused = match run(&files, "src/main.rs", None, NEW) {
         Err(e) => format!("{e}"),
         Ok(status) => panic!("TWO NESTED: ran to status {status}; two exports of `main` must be refused"),
     };

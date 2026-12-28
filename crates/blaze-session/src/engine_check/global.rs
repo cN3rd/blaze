@@ -515,7 +515,9 @@ fn payload_hash(bytes: &[u8]) -> u128 {
 }
 
 impl Globals {
-    pub(crate) fn new(target: &str, tool: Tool, heap: std::alloc::Global) -> Self {
+    pub(crate) fn new(target: &str, tool: Tool) -> Self {
+    let heap = std::alloc::Global;
+
         Self {
             target: ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, target.as_bytes()), tool, heap,
             triple: target.into(), std_cache: None,
@@ -652,7 +654,6 @@ impl Globals {
     /// (e.g. successive waves using one HeadsOnce) do not reseal a crate.
     pub(crate) fn seal(&mut self, pending: &[(Key, Key, &[u8])]) -> Result<(), CliError> {
         let alloc = std::alloc::Global;
-        let scratch = std::alloc::Global;
         let mut batches = BTreeMap::new();
         for &(key, names, raw) in pending {
             if let Some(old) = self.get(names, key) {
@@ -920,7 +921,7 @@ fn fixture_crate(id: &[u8], toolchain: bool) -> CrateAt {
 
 #[cfg(test)]
 fn fixture_globals() -> Globals {
-    Globals::new("aarch64-apple-darwin", Tool(ContentId([43; 32])), std::alloc::Global)
+    Globals::new("aarch64-apple-darwin", Tool(ContentId([43; 32])))
 }
 
 #[cfg(test)]
@@ -1002,7 +1003,7 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
     let fresh = fixture_seal(&first);
     let dir = tempfile::TempDir::new_in(std::env::current_dir().expect("working directory")).expect("isolated store");
     let lent = fixture_store(&dir);
-    let mut command = CommandStore::new(&lent, false, 0, std::alloc::Global)
+    let mut command = CommandStore::new(&lent, false, 0)
         .expect("command store");
     let staged = Key(ContentId::of("global shard test", b"previous phase"));
     command.put_local(staged, b"previous phase").expect("put");
@@ -1062,7 +1063,7 @@ fn rule_21_batch_extents_survive_workspace_changes_and_reject_swapped_slots() {
     // commit path. Both existing extent addresses must survive unchanged.
     let extra = fixture_crate(b"registry/new-1", false);
     drop(command);
-    let mut command = CommandStore::new(&lent, false, 0, std::alloc::Global)
+    let mut command = CommandStore::new(&lent, false, 0)
         .expect("command store");
     let added = fixture_seal(&[extra]);
     assert_eq!(added.commit(&mut command).expect("commit registry"), 1);
@@ -1110,7 +1111,7 @@ fn portable_std_maps_once_and_only_mounts_verified_generations() {
     source.open_std(paths).unwrap();
     assert!(source.std_cache.as_ref().unwrap().image.is_none());
     let lent = fixture_store(&dir);
-    let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).unwrap();
+    let mut store = CommandStore::new(&lent, false, 0).unwrap();
     assert_eq!(source.commit(&mut store).unwrap(), 2);
     let paths = StdPaths::new(Some(dir.path()), &source.triple, source.tool.0).unwrap();
     // A second writer with a different demand set must preserve the first image.

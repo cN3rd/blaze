@@ -322,7 +322,9 @@ impl<T: Copy, A: Allocator> Drop for StableColumn<T, A> {
 
 /// A type table over [`StableColumn`]s in `alloc` (blaze-typeck `PortableTys::new_stable`):
 /// interned through `&self` too, its columns in `alloc` (the module docs say whose).
-pub fn stable_tys(alloc: std::alloc::Global) -> Result<blaze_typeck::PortableTys<'static>, blaze_typeck::CheckError> {
+pub fn stable_tys() -> Result<blaze_typeck::PortableTys<'static>, blaze_typeck::CheckError> {
+    let alloc = std::alloc::Global;
+
     let nodes: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PNode>> = std::boxed::Box::new(StableColumn::new_in(alloc));
     let lists: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PTy>> = std::boxed::Box::new(StableColumn::new_in(alloc));
     let record_schemas: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::RecordSchema, blaze_typeck::List)>> =
@@ -371,8 +373,7 @@ mod tests {
     /// `Vec` moves its nodes when it grows.
     #[test]
     fn a_stable_type_table_interns_alike_through_a_shared_borrow() {
-        let g = std::alloc::Global;
-        let stable = crate::must_ok(stable_tys(g), "the stable table");
+        let stable = crate::must_ok(stable_tys(), "the stable table");
         let mut owned = PortableTys::new_in();
         let unit = PNode::Tuple(blaze_typeck::List::EMPTY);
         let first = crate::must_ok(stable.intern_shared(unit), "interned");
@@ -406,8 +407,7 @@ mod tests {
     /// late id by type of error (`Malformed::TypeOrder`; a late list: `Malformed::List`).
     #[test]
     fn a_view_taken_before_an_import_reads_it() {
-        let g = std::alloc::Global;
-        let stable = crate::must_ok(stable_tys(g), "the stable table");
+        let stable = crate::must_ok(stable_tys(), "the stable table");
         let mut owned = PortableTys::new_in();
         let unit = PNode::Tuple(List::EMPTY);
         let first = crate::must_ok(stable.intern_shared(unit), "interned");
@@ -480,18 +480,18 @@ mod tests {
     fn a_row_never_moves() {
         let g = std::alloc::Global;
         let rows = Rows::new();
-        { let alloc = g;
+        {
             crate::must_ok(rows.insert(1u64, <[_]>::to_vec(&[7u64, 8, 9])), "file row");
         }
         let held = crate::must_some(rows.get(&1), "filed");
         let at = core::ptr::from_ref(held);
         let data = held.as_ptr();
         for k in 2..100_000u64 {
-            { let alloc = g;
+            {
                 crate::must_ok(rows.insert(k, <[_]>::to_vec(&[k])), "file row");
             }
         }
-        let replaced = { let alloc = g;
+        let replaced = {
             rows.insert(1, <[_]>::to_vec(&[1u64]))
         };
         let replaced = crate::must_some(crate::must_ok(replaced, "replace row"), "the old row");
@@ -510,7 +510,7 @@ mod tests {
         assert_eq!(&keys[..], &[2, 3, 4]);
         assert_eq!(rows.iter().count(), 99_998);
         // Control: a `Vec` grows, but the allocator may extend it in place.
-        { let alloc = g;
+        {
             let mut v = Vec::with_capacity(1);
             v.push(0u64);
             let before = v.capacity();

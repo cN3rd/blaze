@@ -45,14 +45,14 @@ fn model() -> std::vec::Vec<Line> {
 
 /// `lines` as a list under [`TODAY`], row by row (the planted writer, `encode_lines`): it
 /// writes malformed groups too, for the reader's refusals.
-fn bytes_of(lines: &[Line], alloc: std::alloc::Global) -> std::vec::Vec<u8> {
+fn bytes_of(lines: &[Line]) -> std::vec::Vec<u8> {
     let mut bytes = { Vec::new() };
     ({ encode_lines(&TODAY, HEAD_OF, lines, &mut bytes) }).expect("the model fits");
     bytes.as_slice().to_vec()
 }
 
 /// The model's groups as the run writes them ([`encode`] over [`Group`]s): whole by type.
-fn groups_bytes(alloc: std::alloc::Global) -> std::vec::Vec<u8> {
+fn groups_bytes() -> std::vec::Vec<u8> {
     let (one, six) = (Symbol([0x51; 32]), Symbol([0x61; 32]));
     let (two_data, three_data) = ([datum(0x51)], [datum(0x61)]);
     let (two_named, three_named) = ([one], [one, six]);
@@ -73,16 +73,15 @@ fn groups_bytes(alloc: std::alloc::Global) -> std::vec::Vec<u8> {
 /// Prints "start list v4: 9 rows (4 code, 2 data, 3 names) round trip, equal bytes; another certificate yields 4 symbols".
 #[test]
 fn groups_round_trip_and_another_certificate_yields_code_symbols_only() {
-    let alloc = std::alloc::Global;
     let model = model();
-    let bytes = bytes_of(&model, alloc);
+    let bytes = bytes_of(&model);
     assert_eq!(bytes.len(), HEAD + model.len() * 97, "a row is not its kind byte and three words");
-    let view = read(&bytes, alloc).expect("the model reads");
+    let view = read(&bytes).expect("the model reads");
     let lines: std::vec::Vec<Line> = view.lines().collect();
     assert_eq!(lines, model, "the rows read are not the rows written");
-    assert_eq!(bytes_of(&lines, alloc), bytes, "a rewrite of the rows read is other bytes");
+    assert_eq!(bytes_of(&lines), bytes, "a rewrite of the rows read is other bytes");
     // Finding 10: the groups' writer and the row-by-row writer lay equal bytes.
-    assert_eq!(groups_bytes(alloc), bytes, "encoding the groups is other bytes than encoding their rows");
+    assert_eq!(groups_bytes(), bytes, "encoding the groups is other bytes than encoding their rows");
     let codes: std::vec::Vec<Row> = view.iter().collect();
     assert_eq!(codes, [code(1), code(2), code(3), code(4)]);
     let read_groups: std::vec::Vec<std::vec::Vec<Line>> = view.groups().map(|group| group.lines().collect()).collect();
@@ -111,8 +110,7 @@ fn groups_round_trip_and_another_certificate_yields_code_symbols_only() {
 /// Prints "start list v4: a group past the cap refused whole by its row's symbol".
 #[test]
 fn a_group_past_the_cap_is_refused_whole() {
-    let alloc = std::alloc::Global;
-    let mut rows = Rows::new_in(alloc);
+    let mut rows = Rows::new_in();
     for n in 0..u32::try_from(MOST_ROWS - 3).expect("row limit") {
         let mut symbol = [0u8; 32];
         symbol[..4].copy_from_slice(&n.to_le_bytes());
@@ -136,10 +134,9 @@ fn a_group_past_the_cap_is_refused_whole() {
 /// Prints "start list v4: cuts, the cap, an unknown kind, padding, order, a dangling group and a datum twice each refused by name".
 #[test]
 fn a_malformed_group_is_a_typed_error() {
-    let alloc = std::alloc::Global;
-    let whole = bytes_of(&model(), alloc);
+    let whole = bytes_of(&model());
     for cut in 0..whole.len() {
-        match read(&whole[..cut], alloc) {
+        match read(&whole[..cut]) {
             Err(ReadError::Short { len }) => assert!(cut < HEAD && len == cut),
             Err(ReadError::Length { len, want }) => assert!(cut >= HEAD && len == cut && want == whole.len()),
             other => panic!("a list cut at {cut} of {} read as {other:?}", whole.len()),
@@ -148,22 +145,22 @@ fn a_malformed_group_is_a_typed_error() {
     let mut count = whole.clone();
     let too_many = u32::try_from(MOST_ROWS + 1).expect("oversized row count");
     count[12..16].copy_from_slice(&too_many.to_le_bytes());
-    assert_eq!(read(&count, alloc).map(|_| ()), Err(ReadError::TooMany { rows: too_many }));
+    assert_eq!(read(&count).map(|_| ()), Err(ReadError::TooMany { rows: too_many }));
     let mut kind = whole.clone();
     kind[HEAD + ROW] = 7;
-    assert_eq!(read(&kind, alloc).map(|_| ()), Err(ReadError::Kind { row: 1, found: 7 }), "a row of no kind was read");
+    assert_eq!(read(&kind).map(|_| ()), Err(ReadError::Kind { row: 1, found: 7 }), "a row of no kind was read");
     let mut padding = whole.clone();
     // Row 2 is a named row: its key word must be zero.
     padding[HEAD + 2 * ROW + 40] = 1;
-    assert_eq!(read(&padding, alloc).map(|_| ()), Err(ReadError::Padding { row: 2 }), "a named row with stray bytes was read");
+    assert_eq!(read(&padding).map(|_| ()), Err(ReadError::Padding { row: 2 }), "a named row with stray bytes was read");
     let late = [Line::Named(Symbol([0x51; 32])), Line::Datum(datum(0x51)), Line::Code(code(1))];
-    assert_eq!(read(&bytes_of(&late, alloc), alloc).map(|_| ()), Err(ReadError::Order { row: 1 }), "a datum after a name was read");
+    assert_eq!(read(&bytes_of(&late)).map(|_| ()), Err(ReadError::Order { row: 1 }), "a datum after a name was read");
     let unsorted = [Line::Datum(datum(0x51)), Line::Datum(datum(0x61)), Line::Named(Symbol([0x61; 32])), Line::Named(Symbol([0x51; 32])), Line::Code(code(1))];
-    assert_eq!(read(&bytes_of(&unsorted, alloc), alloc).map(|_| ()), Err(ReadError::Order { row: 3 }), "names not ascending were read");
+    assert_eq!(read(&bytes_of(&unsorted)).map(|_| ()), Err(ReadError::Order { row: 3 }), "names not ascending were read");
     let dangling = [Line::Code(code(1)), Line::Datum(datum(0x51))];
-    assert_eq!(read(&bytes_of(&dangling, alloc), alloc).map(|_| ()), Err(ReadError::Dangling { rows: 1 }), "a datum with no code row after it was read");
+    assert_eq!(read(&bytes_of(&dangling)).map(|_| ()), Err(ReadError::Dangling { rows: 1 }), "a datum with no code row after it was read");
     let twice = [Line::Datum(datum(0x51)), Line::Code(code(1)), Line::Datum(datum(0x51)), Line::Code(code(2))];
-    assert_eq!(read(&bytes_of(&twice, alloc), alloc).map(|_| ()), Err(ReadError::DatumTwice { symbol: Symbol([0x51; 32]) }), "a static's datum in two rows was read");
+    assert_eq!(read(&bytes_of(&twice)).map(|_| ()), Err(ReadError::DatumTwice { symbol: Symbol([0x51; 32]) }), "a static's datum in two rows was read");
     std::println!("start list v4: cuts, the cap, an unknown kind, padding, order, a dangling group and a datum twice each refused by name");
 }
 
@@ -173,21 +170,20 @@ fn a_malformed_group_is_a_typed_error() {
 /// Prints "start list v4: a version 3 list reported as an older form, not read".
 #[test]
 fn a_version_3_list_is_an_older_form_and_not_read() {
-    let alloc = std::alloc::Global;
     // A version 3 list of one row as that form wrote it: the head, then symbol, key, record.
-    let mut three = bytes_of(&[] as &[Line], alloc);
+    let mut three = bytes_of(&[] as &[Line]);
     three[8..12].copy_from_slice(&3u32.to_le_bytes());
     three[12..16].copy_from_slice(&1u32.to_le_bytes());
     let row = code(1);
     three.extend_from_slice(&row.symbol.0);
     three.extend_from_slice(&row.key.0.0);
     three.extend_from_slice(&row.record.0);
-    let refused = read(&three, alloc).map(|_| ());
+    let refused = read(&three).map(|_| ());
     assert_eq!(refused, Err(ReadError::Old { found: 3 }), "a version 3 list was read, or refused as something else");
     let said = std::format!("{}", ReadError::Old { found: 3 });
     assert!(said.contains("version 3, an older form") && said.contains(&std::format!("writes version {VERSION}")), "{said}");
-    let mut newer = bytes_of(&model(), alloc);
+    let mut newer = bytes_of(&model());
     newer[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
-    assert_eq!(read(&newer, alloc).map(|_| ()), Err(ReadError::Version { found: VERSION + 1 }));
+    assert_eq!(read(&newer).map(|_| ()), Err(ReadError::Version { found: VERSION + 1 }));
     std::println!("start list v4: a version 3 list reported as an older form, not read");
 }

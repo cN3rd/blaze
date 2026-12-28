@@ -244,8 +244,8 @@ fn deref_and_try_through_front2() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let root = names.root(0);
     let lib = |name: &'static str| {
         names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
@@ -256,8 +256,7 @@ fn deref_and_try_through_front2() {
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
-    let mut consts = Consts::new_in(std::alloc::Global);
-    let test_alloc = std::alloc::Global;
+    let mut consts = Consts::new_in();
     let mut failed = CapVec::new();
     let mut report = CapVec::new();
     let cases = CLEAN.iter().map(|&(n, p)| (n, p, None)).chain(REFUSED.iter().map(|&(n, w)| (n, "must be refused", Some(w))));

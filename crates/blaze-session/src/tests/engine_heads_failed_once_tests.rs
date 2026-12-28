@@ -131,7 +131,7 @@ fn heap() -> std::alloc::Global {
 /// or a frozen put of a failed cell: typed refusals; a failed cell is answered by its words.
 #[test]
 fn two_failures_of_one_cell_leave_one_entry() {
-    let table: HeadsOnce = HeadsOnce::new(heap(), OncePlant::Rule, Sources::Job);
+    let table: HeadsOnce = HeadsOnce::new(OncePlant::Rule, Sources::Job);
     assert_eq!(table.put_failed(failed("its own reason", None)), Ok(Put::Kept));
     assert_eq!(table.put_failed(failed("its own reason", None)), Ok(Put::Twice));
     assert_eq!(table.put_failed(failed("other words", None)), Err(OnceError::UnequalFailure { cell: cell() }));
@@ -144,7 +144,7 @@ fn two_failures_of_one_cell_leave_one_entry() {
     assert_eq!(table.look_failed(cell()).map(|e| e.cause.words), Some("its own reason"));
     assert!(matches!(table.known(cell()), Known::Refused(NotTheirs::Failed { said }) if said.as_ref() == "its own reason"), "a failed cell is not answered by its words");
     // And the other way: a frozen cell is never put failed.
-    let other: HeadsOnce = HeadsOnce::new(heap(), OncePlant::Rule, Sources::Job);
+    let other: HeadsOnce = HeadsOnce::new(OncePlant::Rule, Sources::Job);
     assert_eq!(other.put(frozen), Ok(Put::Kept));
     assert_eq!(other.put_failed(failed("its own reason", None)), Err(OnceError::FrozenAndFailed { cell: cell(), direction: Conflict::PutFailed, cause, needs: None }));
 }

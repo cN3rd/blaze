@@ -42,10 +42,9 @@ fn run(records: Src, frame: &'static crate::front2::locals::LocalSources, covera
     let recorder = Recorder::new(RecorderOpts { alloc: a() });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
     let body = BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-    let shared = std::alloc::Global;
     match coverage {
-        Coverage::WithLocals => check_body(tables, &task, &body, &Unchanged, shared),
-        Coverage::RootOnly => check_body_in(tables, &task, &body, &Unchanged, shared, Coverage::RootOnly),
+        Coverage::WithLocals => check_body(tables, &task, &body, &Unchanged),
+        Coverage::RootOnly => check_body_in(tables, &task, &body, &Unchanged, Coverage::RootOnly),
     }
     .unwrap_or_else(|e| panic!("checking outer: {e}"))
 }
@@ -79,8 +78,8 @@ fn a_local_return_type_changes_the_enclosing_verdict() {
 #[test]
 fn a_root_without_local_fns_keeps_its_bytes() {
     let (records, _, frame) = world_of(PLAIN);
-    let mut world = crate::must_ok(ProjectWorld::from_records(records, frame, &[CORE_AT], a()), "outer's world");
-    let (verdict, borrows) = world.check_borrows(BodyRef::Free(function(records, "outer").key()), a());
+    let mut world = crate::must_ok(ProjectWorld::from_records(records, frame, &[CORE_AT]), "outer's world");
+    let (verdict, borrows) = world.check_borrows(BodyRef::Free(function(records, "outer").key()));
     // The stored single-body format and hash domain, independent of the task's encoder.
     let old = std::format!("diagnostics {:?}\nfindings {:?}\ngaps {:?}\nrefused {:?}\nborrows {:?}\nreads {:?}\n", verdict.diagnostics, verdict.findings, verdict.gaps, verdict.refused, borrows, verdict.reads);
     let now = run(records, frame, Coverage::WithLocals);

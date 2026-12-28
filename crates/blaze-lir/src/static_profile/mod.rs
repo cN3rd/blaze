@@ -559,8 +559,9 @@ impl FusedIterator for VerifiedBranchIter<'_> {}
 /// BLAKE3 integrity trailer.
 pub fn encode_blzpgo(
     pgo: &PortablePgo<'_>,
-    alloc: alloc::alloc::Global,
 ) -> Result<Vec<u8>, PortablePgoError> {
+    let alloc = alloc::alloc::Global;
+
     let body_count = pgo.bodies.len();
     let call_count = pgo.calls.len();
     let indirect_count = pgo.indirects.len();
@@ -1795,9 +1796,8 @@ mod tests {
     fn encoded<'a>(
         pgo: &PortablePgo<'_>,
         label: &str,
-        alloc: alloc::alloc::Global,
     ) -> alloc::vec::Vec<u8> {
-        let bytes = { must_ok(encode_blzpgo(pgo, alloc), label) };
+        let bytes = { must_ok(encode_blzpgo(pgo), label) };
         bytes
     }
 
@@ -1943,7 +1943,6 @@ mod tests {
         let outcome = {
             let allocator = &counting;
             (|alloc| {
-                let bytes_alloc = alloc::alloc::Global;
 
                 let a = draw_profile(tape);
                 let b = draw_profile(tape);
@@ -1961,15 +1960,15 @@ mod tests {
                     ),
                     "a_rev",
                 );
-                let a_bytes = encoded(&a, "enc a", bytes_alloc);
-                let a_rev_bytes = encoded(&a_rev, "enc a_rev", bytes_alloc);
+                let a_bytes = encoded(&a, "enc a");
+                let a_rev_bytes = encoded(&a_rev, "enc a_rev");
                 if a_bytes.as_slice() != a_rev_bytes.as_slice() {
                     return Err(Broken::Oracle(LatticeBroken::PermutationDiverged));
                 }
 
                 // 2. Idempotence: a ⊔ a == a (catches SumInsteadOfMax).
                 let aa = must_ok(a.join(&a), "a ⊔ a");
-                let aa_bytes = encoded(&aa, "enc aa", bytes_alloc);
+                let aa_bytes = encoded(&aa, "enc aa");
                 if aa_bytes.as_slice() != a_bytes.as_slice() {
                     return Err(Broken::Oracle(LatticeBroken::NotIdempotent));
                 }
@@ -1977,8 +1976,8 @@ mod tests {
                 // 3. Commutativity: a ⊔ b == b ⊔ a.
                 let ab = must_ok(a.join(&b), "a ⊔ b");
                 let ba = must_ok(b.join(&a), "b ⊔ a");
-                let ab_bytes = encoded(&ab, "enc ab", bytes_alloc);
-                let ba_bytes = encoded(&ba, "enc ba", bytes_alloc);
+                let ab_bytes = encoded(&ab, "enc ab");
+                let ba_bytes = encoded(&ba, "enc ba");
                 if ab_bytes.as_slice() != ba_bytes.as_slice() {
                     return Err(Broken::Oracle(LatticeBroken::NotCommutative));
                 }
@@ -1987,8 +1986,8 @@ mod tests {
                 let ab_c = must_ok(ab.join(&c), "(a⊔b)⊔c");
                 let bc = must_ok(b.join(&c), "b⊔c");
                 let a_bc = must_ok(a.join(&bc), "a⊔(b⊔c)");
-                let ab_c_bytes = encoded(&ab_c, "enc ab_c", bytes_alloc);
-                let a_bc_bytes = encoded(&a_bc, "enc a_bc", bytes_alloc);
+                let ab_c_bytes = encoded(&ab_c, "enc ab_c");
+                let a_bc_bytes = encoded(&a_bc, "enc a_bc");
                 if ab_c_bytes.as_slice() != a_bc_bytes.as_slice() {
                     return Err(Broken::Oracle(LatticeBroken::NotAssociative));
                 }
@@ -1999,7 +1998,7 @@ mod tests {
                     Err(_) => return Err(Broken::Oracle(LatticeBroken::RoundTripMismatch)),
                 };
                 let rt = must_ok(verified.to_portable(), "to_portable");
-                let rt_bytes = encoded(&rt, "enc rt", bytes_alloc);
+                let rt_bytes = encoded(&rt, "enc rt");
                 if rt_bytes.as_slice() != ab_c_bytes.as_slice() {
                     return Err(Broken::Oracle(LatticeBroken::RoundTripMismatch));
                 }
@@ -2084,7 +2083,6 @@ mod tests {
         {
             let allocator = &counting;
             (|alloc| {
-                let bytes_alloc = alloc::alloc::Global;
                 let k_hot = body_key(1, 1);
                 let k_warm = body_key(2, 1);
                 let k_callee = body_key(3, 1);
@@ -2167,7 +2165,7 @@ mod tests {
                 // Merge once in order (ci ⊔ local ⊔ release).
                 let m1 = must_ok(ci_shard_0.join(&local_run), "m1");
                 let baseline = must_ok(m1.join(&release), "baseline");
-                let base_bytes = encoded(&baseline, "encode baseline", bytes_alloc);
+                let base_bytes = encoded(&baseline, "encode baseline");
 
                 // Re-import ci_shard_0 10 times in a row: MUST stay bit-identical (zero double-counting).
                 let empty = PortablePgo::empty();
@@ -2179,7 +2177,7 @@ mod tests {
                     acc = next;
                 }
                 let acc = acc;
-                let reimport_bytes = encoded(&acc, "encode reimport", bytes_alloc);
+                let reimport_bytes = encoded(&acc, "encode reimport");
                 assert!(base_bytes.as_slice() == reimport_bytes.as_slice());
 
                 // Verify projection sums across distinct buckets with SourceBucketWeights::DEFAULT (1, 2, 4):
@@ -2316,10 +2314,9 @@ mod tests {
         {
             let allocator = &counting;
             (|alloc| {
-                let bytes_alloc = alloc::alloc::Global;
                 let empty = PortablePgo::empty();
                 {
-                    let bytes = encoded(&empty, "enc empty", bytes_alloc);
+                    let bytes = encoded(&empty, "enc empty");
                     let verified = must_ok(decode_blzpgo(bytes.as_slice()), "decode empty");
                     assert!(verified.is_empty());
                 }

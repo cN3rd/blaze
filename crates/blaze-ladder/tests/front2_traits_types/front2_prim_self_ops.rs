@@ -271,9 +271,9 @@ fn records() -> &'static Records<'static> {
         keys.push(c.key);
     }
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names), g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 #[test]
@@ -281,8 +281,8 @@ fn primitive_self_operator_impls_answer_their_goals() {
     let records = records();
     let g = a();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut world = ProjectWorld::from_records(records, frame, &[BIG_AT, CORE_AT], g).unwrap_or_else(|e| panic!("the world did not start: {e}"));
-    let bodies: Vec<_> = world.bodies(g).iter().map(|(b, _)| *b).collect();
+    let mut world = ProjectWorld::from_records(records, frame, &[BIG_AT, CORE_AT]).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let bodies: Vec<_> = world.bodies().iter().map(|(b, _)| *b).collect();
     let mut wrong: Vec<String> = Vec::new();
     let mut checked: Vec<String> = Vec::new();
     let mut control: Option<String> = None;
@@ -291,7 +291,7 @@ fn primitive_self_operator_impls_answer_their_goals() {
             BodyRef::Free(k) => NamesSource::name_of(records, k).unwrap_or("?").to_string(),
             BodyRef::Member { container, name, .. } => format!("{name} of impl {container:x}"),
         };
-        let v = world.check(body, g);
+        let v = world.check(body);
         let line = if v.is_clean() {
             "clean".to_string()
         } else {
@@ -379,7 +379,7 @@ fn primitive_self_operator_impls_answer_their_goals_in_a_dependency() {
         roots.push(found.whole(1).unwrap_or_else(|| panic!("`app::{name}` names no fn")).key);
     }
     let mut left_out = Vec::new();
-    let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None, a()).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<(String, String)> = left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     for (f, class) in left.iter() {
         println!("LEFT {f}: {class}");

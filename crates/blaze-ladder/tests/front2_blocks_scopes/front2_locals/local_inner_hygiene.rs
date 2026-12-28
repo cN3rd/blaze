@@ -358,8 +358,8 @@ fn build_records() -> (&'static Names<'static>, &'static Records<'static>) {
     let crate_names: &'static [&'static str] = &*std::vec::Vec::leak((&crate_names).to_vec());
     let keys: &'static [CrateItemKey] = &*std::vec::Vec::leak((&keys).to_vec());
     let kept: &'static Kept = &*std::boxed::Box::leak(std::boxed::Box::new(Kept(Vec::leak(kept))));
-    let log: &'static Log<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(crate_names, g)));
-    let records: &'static Records<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(keys, kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
+    let log: &'static Log<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(crate_names)));
+    let records: &'static Records<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(keys, kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     (names, records)
 }
 
@@ -394,11 +394,11 @@ fn run_body(records: &'static Records<'static>, key: ItemKey) -> BodyOut {
         planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) },
         key: Key(ABSENT),
     };
-    check_body(tables, &task, &body, &NoEdit, std::alloc::Global).unwrap_or_else(|e| panic!("body task {key:x}: {e}"))
+    check_body(tables, &task, &body, &NoEdit).unwrap_or_else(|e| panic!("body task {key:x}: {e}"))
 }
 
 fn fn_key(names: &'static Names<'static>, records: &'static Records<'static>, name: &str) -> ItemKey {
-    for listed in list_with(records, Listing::FnsAndInitializers, a()).iter() {
+    for listed in list_with(records, Listing::FnsAndInitializers).iter() {
         if let BodyRef::Free(k) = listed.body {
             if names.item_text(k).is_some_and(|item| item.name == Some(name)) {
                 return k;

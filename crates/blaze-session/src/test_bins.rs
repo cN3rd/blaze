@@ -253,11 +253,11 @@ impl fmt::Display for BinServeError {
     }
 }
 
-fn owned_text(s: &str, _alloc: std::alloc::Global) -> String {
+fn owned_text(s: &str) -> String {
     str::to_owned(s)
 }
 
-fn owned_boot_err(why: crate::boot_image::BootImageError, alloc: std::alloc::Global) -> String {
+fn owned_boot_err(why: crate::boot_image::BootImageError) -> String {
     let s = std::fmt::format(format_args!("{why}"));
     drop(why);
     s
@@ -319,8 +319,8 @@ struct PrivateSocketDir {
 impl Drop for PrivateSocketDir {
     fn drop(&mut self) {
 
-        remove_in_cleanup(self.socket.as_str(), rustix::fs::AtFlags::empty(), self.tables);
-        remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR, self.tables);
+        remove_in_cleanup(self.socket.as_str(), rustix::fs::AtFlags::empty());
+        remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR);
     }
 }
 
@@ -328,10 +328,10 @@ impl Drop for PrivateSocketDir {
 /// as a drop has no caller to give a failure to. The kernel's refusal is lost the same way: a
 /// stale `/tmp/bzb-<nonce>` entry is named by its nonce and harms no later run.
 #[cfg(unix)]
-fn remove_in_cleanup(path: &str, how: rustix::fs::AtFlags, tables: std::alloc::Global) {
+fn remove_in_cleanup(path: &str, how: rustix::fs::AtFlags) {
     use rustix::fs::CWD;
     use rustix::fs::unlinkat;
-    let removed = with_cstr(path, tables, |c| {
+    let removed = with_cstr(path, |c| {
         let _ = unlinkat(CWD, c, how);
         Ok(())
     });
@@ -361,12 +361,12 @@ impl Drop for PrivateBinsDir {
     fn drop(&mut self) {
 
         for file in self.files.iter().rev() {
-            remove_in_cleanup(file.as_str(), rustix::fs::AtFlags::empty(), self.tables);
+            remove_in_cleanup(file.as_str(), rustix::fs::AtFlags::empty());
         }
         for pkg in self.pkg_dirs.iter().rev() {
-            remove_in_cleanup(pkg.as_str(), rustix::fs::AtFlags::REMOVEDIR, self.tables);
+            remove_in_cleanup(pkg.as_str(), rustix::fs::AtFlags::REMOVEDIR);
         }
-        remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR, self.tables);
+        remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR);
     }
 }
 
@@ -384,9 +384,9 @@ impl Drop for PrivateSharedStubsDir {
     fn drop(&mut self) {
 
         for file in self.files.iter().rev() {
-            remove_in_cleanup(file.as_str(), rustix::fs::AtFlags::empty(), self.tables);
+            remove_in_cleanup(file.as_str(), rustix::fs::AtFlags::empty());
         }
-        remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR, self.tables);
+        remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR);
     }
 }
 
@@ -401,7 +401,7 @@ struct SharedStubsPool {
 
 #[cfg(unix)]
 impl<'a> SharedStubsPool {
-    fn new(bin_count: usize, alloc: std::alloc::Global) -> Self {
+    fn new(bin_count: usize) -> Self {
         let mut stubs = { Vec::with_capacity(bin_count) };
         for _ in 0..bin_count {
             stubs.push(None);
@@ -671,9 +671,10 @@ impl<'a, S, T> BinProtocol<S, T> {
         max_conns: usize,
         max_inbox: usize,
         max_outbox: usize,
-        tables: std::alloc::Global,
-        alloc: std::alloc::Global,
     ) -> Self {
+    let tables = std::alloc::Global;
+    let alloc = std::alloc::Global;
+
         BinProtocol {
             next_id: 1,
             max_conns,
@@ -854,8 +855,8 @@ impl<'a, S, T> BinProtocol<S, T> {
                     let (pkg, bin) = backend.bin_names(id);
                     return Err(BinServeError {
                         owner: conn.owner,
-                        package: owned_text(pkg, tables),
-                        bin: owned_text(bin, tables),
+                        package: owned_text(pkg),
+                        bin: owned_text(bin),
                         why: BinServeWhy::Unservable,
                     });
                 }
@@ -885,8 +886,8 @@ impl<'a, S, T> BinProtocol<S, T> {
                     let (pkg, bin) = backend.bin_names(id);
                     return Err(BinServeError {
                         owner: conn.owner,
-                        package: owned_text(pkg, tables),
-                        bin: owned_text(bin, tables),
+                        package: owned_text(pkg),
+                        bin: owned_text(bin),
                         why: BinServeWhy::Protocol("peer outbox exceeded MAX_OUTBOX"),
                     });
                 }
@@ -903,8 +904,8 @@ impl<'a, S, T> BinProtocol<S, T> {
                     .map_or(("<unknown>", "<unknown>"), |id| backend.bin_names(id));
                 return Err(BinServeError {
                     owner: conn.owner,
-                    package: owned_text(pkg, tables),
-                    bin: owned_text(bin, tables),
+                    package: owned_text(pkg),
+                    bin: owned_text(bin),
                     why: BinServeWhy::Protocol("peer inbox exceeded MAX_INBOX"),
                 });
             }
@@ -921,8 +922,8 @@ impl<'a, S, T> BinProtocol<S, T> {
                 let (pkg, bin) = backend.bin_names(bin_id);
                 return Err(BinServeError {
                     owner: conn.owner,
-                    package: owned_text(pkg, tables),
-                    bin: owned_text(bin, tables),
+                    package: owned_text(pkg),
+                    bin: owned_text(bin),
                     why: BinServeWhy::Unservable,
                 });
             }
@@ -946,8 +947,8 @@ impl<'a, S, T> BinProtocol<S, T> {
                             let (pkg, bin) = backend.bin_names(bin_id);
                             return Err(BinServeError {
                                 owner: conn.owner,
-                                package: owned_text(pkg, tables),
-                                bin: owned_text(bin, tables),
+                                package: owned_text(pkg),
+                                bin: owned_text(bin),
                                 why: BinServeWhy::Protocol("peer consumed more bytes than its inbox held"),
                             });
                         };
@@ -959,8 +960,8 @@ impl<'a, S, T> BinProtocol<S, T> {
                             let (pkg, bin) = backend.bin_names(bin_id);
                             return Err(BinServeError {
                                 owner: conn.owner,
-                                package: owned_text(pkg, tables),
-                                bin: owned_text(bin, tables),
+                                package: owned_text(pkg),
+                                bin: owned_text(bin),
                                 why: BinServeWhy::Protocol("peer outbox exceeded MAX_OUTBOX"),
                             });
                         }
@@ -1041,8 +1042,8 @@ impl<'a, S, T> BinProtocol<S, T> {
             ListenerPoll::Err(errno) => {
                 return Err(BinServeError {
                     owner: Some((suite, row)),
-                    package: owned_text("<listener>", self.tables),
-                    bin: owned_text("<listener>", self.tables),
+                    package: owned_text("<listener>"),
+                    bin: owned_text("<listener>"),
                     why: BinServeWhy::ListenerPoll(errno),
                 });
             }
@@ -1063,13 +1064,13 @@ impl<'a, S, T> BinProtocol<S, T> {
                     if keep.is_ok() {
                         *keep = Err(conn.keep.err().unwrap_or(NotKept::Untraced));
                         if let Some(detail) = conn.keep_detail.as_ref() {
-                            *keep_detail = Some(owned_text(detail.as_str(), self.tables));
+                            *keep_detail = Some(owned_text(detail.as_str()));
                         }
                     }
                 } else if let (Err(why), true) = (conn.keep, keep.is_ok()) {
                     *keep = Err(why);
                     if let Some(detail) = conn.keep_detail.as_ref() {
-                        *keep_detail = Some(owned_text(detail.as_str(), self.tables));
+                        *keep_detail = Some(owned_text(detail.as_str()));
                     }
                 }
                 while let Some(entry) = conn.entered_fns.pop() {
@@ -1157,24 +1158,24 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
         let Some(bin) = self.bins.get(bin_id) else {
             return Err(BinServeError {
                 owner,
-                package: owned_text("<unknown>", self.tables),
-                bin: owned_text("<unknown>", self.tables),
+                package: owned_text("<unknown>"),
+                bin: owned_text("<unknown>"),
                 why: BinServeWhy::Protocol("invalid binary id"),
             });
         };
         let asker = match self.pool {
             Some(bp) => Some(bp.pool.asker(bp.child_of(slot)).map_err(|err| BinServeError {
                 owner,
-                package: owned_text(bin.package, self.tables),
-                bin: owned_text(bin.bin_name, self.tables),
+                package: owned_text(bin.package),
+                bin: owned_text(bin.bin_name),
                 why: BinServeWhy::Pool(err),
             })?),
             None => None,
         };
         let mut session = RealSession {
             slot,
-            needs: Needs::new(self.alloc),
-            child_sent: ChildSent::new(self.alloc),
+            needs: Needs::new(),
+            child_sent: ChildSent::new(),
             tally: Tally::default(),
             parked: None,
             _asker: asker,
@@ -1189,8 +1190,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
         let head = bin.roots.head();
         let make_err = |why| BinServeError {
             owner,
-            package: owned_text(bin.package, self.tables),
-            bin: owned_text(bin.bin_name, self.tables),
+            package: owned_text(bin.package),
+            bin: owned_text(bin.bin_name),
             why: BinServeWhy::Parent(why),
         };
         if image_gen > 0 {
@@ -1204,26 +1205,25 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
             let Some((rec_key, warm_count)) = boot_info else {
                 return Err(BinServeError {
                     owner,
-                    package: owned_text(bin.package, self.tables),
-                    bin: owned_text(bin.bin_name, self.tables),
+                    package: owned_text(bin.package),
+                    bin: owned_text(bin.bin_name),
                     why: BinServeWhy::Protocol("unknown BZEX01 boot image generation"),
                 });
             };
             let image_error = |why| BinServeError {
                 owner,
-                package: owned_text(bin.package, self.tables),
-                bin: owned_text(bin.bin_name, self.tables),
-                why: BinServeWhy::BootImage(owned_boot_err(why, self.tables)),
+                package: owned_text(bin.package),
+                bin: owned_text(bin.bin_name),
+                why: BinServeWhy::BootImage(owned_boot_err(why)),
             };
             let held = self.lent.get(&rec_key)
                 .map_err(|why| image_error(crate::boot_image::BootImageError::Cas(why)))?
                 .ok_or_else(|| BinServeError {
                     owner,
-                    package: owned_text(bin.package, self.tables),
-                    bin: owned_text(bin.bin_name, self.tables),
+                    package: owned_text(bin.package),
+                    bin: owned_text(bin.bin_name),
                     why: BinServeWhy::BootImage(owned_text(
                         "BZEX01 record disappeared from CAS during run",
-                        self.tables,
                     )),
                 })?;
             if held.tag != blaze_keyed::kind::ReservedTag::Image.tag() {
@@ -1271,7 +1271,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
                     outbox,
                     &mut session.tally,
                     cap,
-                    self.alloc,
                 )
                 .map_err(make_err)?;
         }
@@ -1299,8 +1298,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
         };
         let make_err = |why| BinServeError {
             owner,
-            package: owned_text(bin.package, self.tables),
-            bin: owned_text(bin.bin_name, self.tables),
+            package: owned_text(bin.package),
+            bin: owned_text(bin.bin_name),
             why: BinServeWhy::Parent(why),
         };
         let code_mode = if self.pool.is_some() { Codes::Pooled } else { Codes::Serial };
@@ -1320,8 +1319,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
                 keep,
                 keep_detail,
                 entered_fns,
-                self.alloc,
-                self.alloc,
             );
             let served = session.needs.serve(&mut resolver, inbox, outbox);
             let answer = resolver.requested.take();
@@ -1346,13 +1343,13 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
                         match need {
                             NeedCode::Ask(ask) => {
                                 let suite_id = bin_pool.suite_id(bin_id);
-                                let job = bin.suite_cache.borrow().job_for(suite_id, &ask, bin_pool.shared_alloc);
+                                let job = bin.suite_cache.borrow().job_for(suite_id, &ask);
                                 if let Err(err) = bin_pool.pool.ask(bin_pool.child_of(session.slot), ask.key, job) {
                                     bin.suite_cache.borrow_mut().release_in_flight(ask.row, ask.epoch, false);
                                     return Err(BinServeError {
                                         owner,
-                                        package: owned_text(bin.package, self.tables),
-                                        bin: owned_text(bin.bin_name, self.tables),
+                                        package: owned_text(bin.package),
+                                        bin: owned_text(bin.bin_name),
                                         why: BinServeWhy::Pool(err),
                                     });
                                 }
@@ -1401,7 +1398,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
                             outbox,
                             &mut session.tally,
                             cap,
-                            self.alloc,
                         )
                         .map_err(make_err)?;
                 }
@@ -1470,25 +1466,25 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         lent: &'m CommandLent,
         certificate: &crate::start_list::Certificate,
         typed: crate::engine_body_record::TypedFrom<'h>,
-        tables: std::alloc::Global,
         make_watch: MakeWatch<'static>,
         backing_heads: Option<&blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
-        shared_alloc: std::alloc::Global,
-        alloc: std::alloc::Global,
     ) -> Result<BinServer<'a, 'h, 'm, 'p, 's, 'n>, BinStubError> {
+    let tables = std::alloc::Global;
+    let alloc = std::alloc::Global;
+
         let records_dir = home_root
             .open_subpath(blaze_paths::home::EXTENTS)
             .map_err(BinStubError::Home)?;
         let extent_dir = records_dir.to_str().ok_or_else(|| BinStubError::PathInvalid {
-            path: owned_text("home extents", tables),
+            path: owned_text("home extents"),
         })?.to_owned();
-        let sock_dir_guard = create_private_socket_dir(sock_nonce, tables)?;
+        let sock_dir_guard = create_private_socket_dir(sock_nonce)?;
         let listener = listen_socket(sock_dir_guard.socket.as_bytes()).map_err(|errno| {
-            BinStubError::Socket { path: owned_text(sock_dir_guard.socket.as_str(), tables), errno }
+            BinStubError::Socket { path: owned_text(sock_dir_guard.socket.as_str()), errno }
         })?;
         // Lock the socket node itself to owner read/write only (`0o600`) inside the `0o700` dir:
         // a refused chmod stops the suite, named, never serves on a wider socket.
-        chmod_path(sock_dir_guard.socket.as_str(), 0o600, tables).map_err(|err| match err {
+        chmod_path(sock_dir_guard.socket.as_str(), 0o600).map_err(|err| match err {
             BinStubError::Stub { path, errno } => BinStubError::Socket { path, errno },
             other => other,
         })?;
@@ -1498,8 +1494,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
         let boot_geom = if cfg!(target_arch = "aarch64") {
             Some(crate::boot_image::Geometry::for_host().map_err(|why| BinStubError::BootImage {
-                package: owned_text("<host>", tables),
-                bin: owned_text("<host>", tables),
+                package: owned_text("<host>"),
+                bin: owned_text("<host>"),
                 why,
             })?)
         } else {
@@ -1519,12 +1515,10 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 bin.builder.settings.panic,
                 exports,
                 bin.names.frame,
-                tables,
-                tables,
             )
             .map_err(|why| BinStubError::Roots {
-                package: owned_text(bin.package, tables),
-                bin: owned_text(bin.bin_name, tables),
+                package: owned_text(bin.package),
+                bin: owned_text(bin.bin_name),
                 why,
             })?;
             let head = roots.head();
@@ -1532,20 +1526,20 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             let bin_front = share_front.then(|| {
                 bin_fronts.get(idx).map(SuiteFront::handle).unwrap_or_else(|| {
                     std::sync::Arc::new(
-                        blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(shared_alloc)
+                        blaze_ladder::front2::program::lazy::SharedLazyFront::new_in()
                             .with_backing_heads(backing_heads.cloned())
                     )
                 })
             });
-            let mut sc = SuiteCache::new(bin.names, bin.builder, typed, tables, make_watch, bin_front);
+            let mut sc = SuiteCache::new(bin.names, bin.builder, typed, make_watch, bin_front);
             let (closed_set, ws_set) = sc.verified_sets_mut();
             crate::test_cache::load_verified_by_id(lent, cache_id, certificate, closed_set, ws_set)
-                .map_err(|why| { let alloc = tables;
+                .map_err(|why| {
                     BinStubError::Cache(Box::new(why))
                 })?;
             let entry_sym = sc.root_test(&roots).map_err(|why| BinStubError::Parent {
-                package: owned_text(bin.package, tables),
-                bin: owned_text(bin.bin_name, tables),
+                package: owned_text(bin.package),
+                bin: owned_text(bin.bin_name),
                 why,
             })?;
 
@@ -1572,18 +1566,17 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                     head,
                     geom,
                     extent_dir.as_str(),
-                    alloc,
                 ) {
                     Ok(Some((img, root, frontier))) => {
-                        let seeded = sc.seed_boot_frontier(frontier, alloc).map_err(|why| BinStubError::Parent {
-                            package: owned_text(bin.package, tables),
-                            bin: owned_text(bin.bin_name, tables),
+                        let seeded = sc.seed_boot_frontier(frontier).map_err(|why| BinStubError::Parent {
+                            package: owned_text(bin.package),
+                            bin: owned_text(bin.bin_name),
                             why,
                         })?;
                         if !seeded {
                             return Err(BinStubError::BootImage {
-                                package: owned_text(bin.package, tables),
-                                bin: owned_text(bin.bin_name, tables),
+                                package: owned_text(bin.package),
+                                bin: owned_text(bin.bin_name),
                                 why: crate::boot_image::BootImageError::BadSection { what: "invalid BZBF01 binary frontier" },
                             });
                         }
@@ -1596,8 +1589,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                     Ok(None) => {}
                     Err(why) => {
                         return Err(BinStubError::BootImage {
-                            package: owned_text(bin.package, tables),
-                            bin: owned_text(bin.bin_name, tables),
+                            package: owned_text(bin.package),
+                            bin: owned_text(bin.bin_name),
                             why,
                         });
                     }
@@ -1643,14 +1636,14 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             store_dir: extent_dir,
             store_hex,
             cached_launcher: RefCell::new(None),
-            shared_stubs: RefCell::new(SharedStubsPool::new(bin_count, alloc)),
+            shared_stubs: RefCell::new(SharedStubsPool::new(bin_count)),
             sock_dir_guard,
             listener,
             bins: runtimes,
             pool,
             #[cfg(target_os = "macos")]
             natives,
-            proto: BinProtocol::new(MAX_CONNS, max_inbox(), MAX_OUTBOX, tables, alloc),
+            proto: BinProtocol::new(MAX_CONNS, max_inbox(), MAX_OUTBOX, ),
             pollfds: { Vec::new() },
             not_served: Vec::new(),
             lent,
@@ -1700,7 +1693,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                     sc.verified_closed_pairs(),
                     sc.verified_workspace_pairs(),
                     sc.reached_code_keys(),
-                    self.alloc,
                 )?;
                 toolchain_id = Some(sc.toolchain());
                 for key in sc.toolchain_code_keys() {
@@ -1763,7 +1755,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             return Ok(None);
         }
         let rel_name = std::fmt::format(core::format_args!("bzb-{:016x}-r{suite}-{row}", self.sock_nonce));
-        let mut guard = create_private_bins_dir(rel_name.as_str(), self.tables)?;
+        let mut guard = create_private_bins_dir(rel_name.as_str())?;
         let mut env_pairs = Vec::new();
         let mut boot_images = Vec::new();
         #[cfg(not(target_os = "linux"))]
@@ -1809,8 +1801,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 &mut cached_launcher,
                 &mut shared_stubs,
                 &mut guard,
-                self.tables,
-                self.alloc,
             )?;
 
             let env_k = bin.env_name.clone();
@@ -1859,14 +1849,14 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         let mut frontier_buf = { let alloc = self.alloc; Vec::new() };
         let make_err = |why: crate::boot_image::BootImageError| BinServeError {
             owner: None,
-            package: owned_text(bin.package, self.tables),
-            bin: owned_text(bin.bin_name, self.tables),
-            why: BinServeWhy::BootImage(owned_boot_err(why, self.tables)),
+            package: owned_text(bin.package),
+            bin: owned_text(bin.bin_name),
+            why: BinServeWhy::BootImage(owned_boot_err(why)),
         };
         let bound_count = bin
             .suite_cache
             .borrow()
-            .build_warm_boot_image(head, geom, None, self.alloc, &mut img_buf, &mut frontier_buf)
+            .build_warm_boot_image(head, geom, None, &mut img_buf, &mut frontier_buf)
             .map_err(make_err)?;
         if bound_count == 0 {
             return Ok(());
@@ -1938,8 +1928,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         };
         let mut progress = bin_pool.pool.pump().map_err(|err| BinServeError {
             owner: None,
-            package: owned_text("<code_pool>", self.tables),
-            bin: owned_text("<code_pool>", self.tables),
+            package: owned_text("<code_pool>"),
+            bin: owned_text("<code_pool>"),
             why: BinServeWhy::Pool(err),
         })?;
 
@@ -1994,8 +1984,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                         if serve_err.is_none() {
                             *serve_err = Some(BinServeError {
                                 owner,
-                                package: owned_text(bin.package, self.tables),
-                                bin: owned_text(bin.bin_name, self.tables),
+                                package: owned_text(bin.package),
+                                bin: owned_text(bin.bin_name),
                                 why: BinServeWhy::CodeLate { waited },
                             });
                         }
@@ -2010,7 +2000,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             let entry = made.entry.as_slice();
                             let mut sc = bin.suite_cache.borrow_mut();
                             if cross_suite {
-                                match sc.verify_cross_suite_in_flight(park.row, park.epoch, entry, ids, self.alloc) {
+                                match sc.verify_cross_suite_in_flight(park.row, park.epoch, entry, ids) {
                                     Ok(CrossSuiteVerdict::AlreadyDone) => return BinCame::Made,
                                     Ok(CrossSuiteVerdict::Retry) => return BinCame::RetrySuitePrivate,
                                     Ok(CrossSuiteVerdict::Holds) => {}
@@ -2057,8 +2047,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             .release_in_flight(park.row, park.epoch, park.private_retry);
                         return Err(BinServeError {
                             owner,
-                            package: owned_text(bin.package, self.tables),
-                            bin: owned_text(bin.bin_name, self.tables),
+                            package: owned_text(bin.package),
+                            bin: owned_text(bin.bin_name),
                             why: BinServeWhy::Pool(err),
                         });
                     }
@@ -2076,7 +2066,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             suite_id,
                             park.row,
                             park.epoch,
-                            bin_pool.shared_alloc,
                         );
                         match decision {
                             RetryDecision::AlreadyDone => {
@@ -2103,8 +2092,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                                     if serve_err.is_none() {
                                         *serve_err = Some(BinServeError {
                                             owner,
-                                            package: owned_text(bin.package, self.tables),
-                                            bin: owned_text(bin.bin_name, self.tables),
+                                            package: owned_text(bin.package),
+                                            bin: owned_text(bin.bin_name),
                                             why: BinServeWhy::Pool(err),
                                         });
                                     }
@@ -2129,8 +2118,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                         bin.suite_cache.borrow_mut().release_in_flight(park.row, park.epoch, park.private_retry);
                         let err = BinServeError {
                             owner,
-                            package: owned_text(bin.package, self.tables),
-                            bin: owned_text(bin.bin_name, self.tables),
+                            package: owned_text(bin.package),
+                            bin: owned_text(bin.bin_name),
                             why: BinServeWhy::Parent(cause),
                         };
                         if let Some(conn) = self.proto.conn_mut(idx) {
@@ -2157,8 +2146,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                         if serve_err.is_none() {
                             *serve_err = Some(BinServeError {
                                 owner,
-                                package: owned_text(bin.package, self.tables),
-                                bin: owned_text(bin.bin_name, self.tables),
+                                package: owned_text(bin.package),
+                                bin: owned_text(bin.bin_name),
                                 why: BinServeWhy::CodeLate { waited },
                             });
                         }
@@ -2236,8 +2225,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 Err(errno) => {
                     return Err(BinServeError {
                         owner: None,
-                        package: owned_text("<listener>", self.tables),
-                        bin: owned_text("<listener>", self.tables),
+                        package: owned_text("<listener>"),
+                        bin: owned_text("<listener>"),
                         why: BinServeWhy::ListenerPoll(errno),
                     });
                 }
@@ -2263,8 +2252,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 if found.contains(PollEvents::ERR) || found.contains(PollEvents::NVAL) {
                     return Err(BinServeError {
                         owner: None,
-                        package: owned_text("<listener>", self.tables),
-                        bin: owned_text("<listener>", self.tables),
+                        package: owned_text("<listener>"),
+                        bin: owned_text("<listener>"),
                         why: BinServeWhy::ListenerPoll(Errno::BADF),
                     });
                 }
@@ -2278,8 +2267,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                                         drop(fd);
                                         return Err(BinServeError {
                                             owner: None,
-                                            package: owned_text("<listener>", self.tables),
-                                            bin: owned_text("<listener>", self.tables),
+                                            package: owned_text("<listener>"),
+                                            bin: owned_text("<listener>"),
                                             why: BinServeWhy::ListenerPoll(errno),
                                         });
                                     }
@@ -2292,8 +2281,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             Err(errno) => {
                                 return Err(BinServeError {
                                     owner: None,
-                                    package: owned_text("<listener>", self.tables),
-                                    bin: owned_text("<listener>", self.tables),
+                                    package: owned_text("<listener>"),
+                                    bin: owned_text("<listener>"),
                                     why: BinServeWhy::ListenerPoll(errno),
                                 });
                             }
@@ -2428,12 +2417,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         _lent: &'m CommandLent,
         _certificate: &crate::start_list::Certificate,
         _typed: crate::engine_body_record::TypedFrom<'h>,
-        tables: std::alloc::Global,
         _make_watch: MakeWatch<'static>,
         _backing_heads: Option<&blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
-        _shared_alloc: std::alloc::Global,
-        _alloc: std::alloc::Global,
     ) -> Result<BinServer<'a, 'h, 'm, 'p, 's, 'n>, BinStubError> {
+    let tables = std::alloc::Global;
+
         Err(BinStubError::StubSlot {
             path: owned_text(launcher, tables),
             why: "CARGO_BIN_EXE binary server requires Unix AF_UNIX sockets (not yet implemented on this OS, issue #1389)",
@@ -2504,7 +2492,6 @@ fn load_cached_bin_boot_image<'a, 'm>(
     head: blaze_ladder::run::special::StartHead,
     geom: crate::boot_image::Geometry,
     store: &str,
-    alloc: std::alloc::Global,
 ) -> Result<Option<(BinBootImage, crate::boot_image::WarmRoot, &'m [u8])>, crate::boot_image::BootImageError> {
     let Some(image) = crate::boot_image::load_warm_image(records_dir, lent, boot_key, head, geom)? else {
         return Ok(None);
@@ -2558,32 +2545,36 @@ fn flush_peer<S>(proto: &mut BinProtocol<S, std::os::fd::OwnedFd>, idx: usize) -
 }
 
 #[cfg(unix)]
-fn create_private_bins_dir(rel_name: &str, tables: std::alloc::Global) -> Result<PrivateBinsDir, BinStubError> {
+fn create_private_bins_dir(rel_name: &str) -> Result<PrivateBinsDir, BinStubError> {
+    let tables = std::alloc::Global;
+
     let dir = std::fmt::format(format_args!("/tmp/{rel_name}"));
-    with_cstr(dir.as_str(), tables, |cdir| {
+    with_cstr(dir.as_str(), |cdir| {
         rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700))
-            .map_err(|errno| BinStubError::Stub { path: owned_text(dir.as_str(), tables), errno })
+            .map_err(|errno| BinStubError::Stub { path: owned_text(dir.as_str()), errno })
     })?;
     let guard = PrivateBinsDir {
         dir,
-        pkg_dirs: { let alloc = tables; Vec::new() },
-        files: { let alloc = tables; Vec::new() },
+        pkg_dirs: {  Vec::new() },
+        files: {  Vec::new() },
         tables,
     };
-    chmod_path(guard.dir.as_str(), 0o700, tables)?;
+    chmod_path(guard.dir.as_str(), 0o700)?;
     Ok(guard)
 }
 
 #[cfg(unix)]
-fn create_private_socket_dir(nonce: u64, tables: std::alloc::Global) -> Result<PrivateSocketDir, BinStubError> {
+fn create_private_socket_dir(nonce: u64) -> Result<PrivateSocketDir, BinStubError> {
+    let tables = std::alloc::Global;
+
     let dir = std::fmt::format(format_args!("/tmp/bzb-{nonce:016x}"));
     let socket = std::fmt::format(format_args!("{}/s", dir.as_str()));
-    with_cstr(dir.as_str(), tables, |cdir| {
+    with_cstr(dir.as_str(), |cdir| {
         rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700))
-            .map_err(|errno| BinStubError::Socket { path: owned_text(dir.as_str(), tables), errno })
+            .map_err(|errno| BinStubError::Socket { path: owned_text(dir.as_str()), errno })
     })?;
     let guard = PrivateSocketDir { dir, socket, tables };
-    chmod_path(guard.dir.as_str(), 0o700, tables).map_err(|err| match err {
+    chmod_path(guard.dir.as_str(), 0o700).map_err(|err| match err {
         BinStubError::Stub { path, errno } => BinStubError::Socket { path, errno },
         other => other,
     })?;
@@ -2591,40 +2582,42 @@ fn create_private_socket_dir(nonce: u64, tables: std::alloc::Global) -> Result<P
 }
 
 #[cfg(unix)]
-fn create_private_shared_stubs_dir(nonce: u64, tables: std::alloc::Global) -> Result<PrivateSharedStubsDir, BinStubError> {
+fn create_private_shared_stubs_dir(nonce: u64) -> Result<PrivateSharedStubsDir, BinStubError> {
+    let tables = std::alloc::Global;
+
     let dir = std::fmt::format(format_args!("/tmp/bzb-{nonce:016x}-s"));
-    with_cstr(dir.as_str(), tables, |cdir| {
+    with_cstr(dir.as_str(), |cdir| {
         rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700))
-            .map_err(|errno| BinStubError::Stub { path: owned_text(dir.as_str(), tables), errno })
+            .map_err(|errno| BinStubError::Stub { path: owned_text(dir.as_str()), errno })
     })?;
     let guard = PrivateSharedStubsDir {
         dir,
-        files: { let alloc = tables; Vec::new() },
+        files: {  Vec::new() },
         tables,
     };
-    chmod_path(guard.dir.as_str(), 0o700, tables)?;
+    chmod_path(guard.dir.as_str(), 0o700)?;
     Ok(guard)
 }
 
 #[cfg(unix)]
-fn ensure_dir_posix(path: &str, tables: std::alloc::Global) -> Result<(), BinStubError> {
-    with_cstr(path, tables, |cdir| {
+fn ensure_dir_posix(path: &str) -> Result<(), BinStubError> {
+    with_cstr(path, |cdir| {
         match rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700)) {
             Ok(()) | Err(Errno::EXIST) => Ok(()),
-            Err(errno) => Err(BinStubError::Stub { path: owned_text(path, tables), errno }),
+            Err(errno) => Err(BinStubError::Stub { path: owned_text(path), errno }),
         }
     })
 }
 
 #[cfg(unix)]
-fn link_path(from: &str, to: &str, tables: std::alloc::Global) -> Result<(), BinStubError> {
+fn link_path(from: &str, to: &str) -> Result<(), BinStubError> {
     use rustix::fs::CWD;
     use rustix::fs::linkat;
 
-    with_cstr(from, tables, |cfrom| {
-        with_cstr(to, tables, |cto| {
+    with_cstr(from, |cfrom| {
+        with_cstr(to, |cto| {
             linkat(CWD, cfrom, CWD, cto, rustix::fs::AtFlags::empty())
-                .map_err(|errno| BinStubError::Stub { path: owned_text(to, tables), errno })
+                .map_err(|errno| BinStubError::Stub { path: owned_text(to), errno })
         })
     })
 }
@@ -2634,30 +2627,29 @@ fn write_small_file_posix(
     path: &str,
     bytes: &[u8],
     mode: u32,
-    tables: std::alloc::Global,
 ) -> Result<(), BinStubError> {
     use rustix::fs::{CWD, Mode, OFlags, openat};
 
-    let fd = with_cstr(path, tables, |cpath| {
+    let fd = with_cstr(path, |cpath| {
         let flags = OFlags::WRONLY
              | OFlags::CREATE
              | OFlags::EXCL
              | OFlags::CLOEXEC;
         openat(CWD, cpath, flags, Mode::from_bits_retain(mode))
-            .map_err(|errno| BinStubError::Stub { path: owned_text(path, tables), errno })
+            .map_err(|errno| BinStubError::Stub { path: owned_text(path), errno })
     })?;
     let mut rest = bytes;
     while !rest.is_empty() {
         match rustix::io::write(&fd, rest) {
             Ok(0) => {
-                return Err(BinStubError::Stub { path: owned_text(path, tables), errno: Errno::IO });
+                return Err(BinStubError::Stub { path: owned_text(path), errno: Errno::IO });
             }
             Ok(n) => {
                 rest = rest.get(n..).unwrap_or(&[]);
             }
             Err(Errno::INTR) => continue,
             Err(errno) => {
-                return Err(BinStubError::Stub { path: owned_text(path, tables), errno });
+                return Err(BinStubError::Stub { path: owned_text(path), errno });
             }
         }
     }
@@ -2683,14 +2675,12 @@ fn prepare_shared_row_stub_files(
     cached_launcher: &mut Option<LauncherTemplate>,
     shared_stubs: &mut SharedStubsPool,
     guard: &mut PrivateBinsDir,
-    tables: std::alloc::Global,
-    alloc: std::alloc::Global,
 ) -> Result<String, BinStubError> {
     // 1. Lazily create + patch + Mach-O sign ONE shared binary for `bin_id` across all rows.
     let shared_path_existing = shared_stubs.stubs.get(bin_id).and_then(|opt| opt.as_ref()).is_some();
     if !shared_path_existing {
         if shared_stubs.dir_guard.is_none() {
-            let sguard = create_private_shared_stubs_dir(sock_nonce, tables)?;
+            let sguard = create_private_shared_stubs_dir(sock_nonce)?;
             shared_stubs.dir_guard = Some(sguard);
         }
         let shared_name = std::fmt::format(core::format_args!("b{bin_id}"));
@@ -2698,13 +2688,13 @@ fn prepare_shared_row_stub_files(
             Some(sguard) => {
                 let abs = std::fmt::format(format_args!("{}/{}", sguard.dir.as_str(), shared_name.as_str()));
                 {
-                    sguard.files.push(owned_text(abs.as_str(), tables));
+                    sguard.files.push(owned_text(abs.as_str()));
                 }
                 abs
             }
             None => {
                 return Err(BinStubError::StubSlot {
-                    path: owned_text(launcher_abs, tables),
+                    path: owned_text(launcher_abs),
                     why: "shared stub directory uninitialized",
                 });
             }
@@ -2714,8 +2704,6 @@ fn prepare_shared_row_stub_files(
             shared_abs.as_str(),
             base_config,
             cached_launcher,
-            tables,
-            alloc,
         )?;
         shared_stubs.signed_count = shared_stubs.signed_count.saturating_add(1);
         if let Some(slot) = shared_stubs.stubs.get_mut(bin_id) {
@@ -2728,14 +2716,14 @@ fn prepare_shared_row_stub_files(
         .and_then(|opt| opt.as_ref())
         .map(|path| path.as_str())
         .ok_or_else(|| BinStubError::StubSlot {
-            path: owned_text(launcher_abs, tables),
+            path: owned_text(launcher_abs),
             why: "shared stub missing after creation",
         })?;
 
     // 2. Create per-row `<package>` subdir, hardlink the single signed inode (0 copies, 0 signs),
     //    and write the tiny per-row `.blaze-program` sidecar.
     let pkg_abs = std::fmt::format(format_args!("{}/{}", guard.dir.as_str(), package));
-    ensure_dir_posix(pkg_abs.as_str(), tables)?;
+    ensure_dir_posix(pkg_abs.as_str())?;
     if !guard.pkg_dirs.iter().any(|p| p.as_str() == pkg_abs.as_str()) {
         {
             guard.pkg_dirs.push(pkg_abs);
@@ -2743,13 +2731,13 @@ fn prepare_shared_row_stub_files(
     }
     let host_path = std::fmt::format(format_args!("{}/{}/{}", guard.dir.as_str(), package, bin_name));
     {
-        guard.files.push(owned_text(host_path.as_str(), tables));
+        guard.files.push(owned_text(host_path.as_str()));
     }
-    link_path(shared_path, host_path.as_str(), tables)?;
+    link_path(shared_path, host_path.as_str())?;
 
     let sidecar_path = std::fmt::format(core::format_args!("{}.blaze-program", host_path.as_str()));
     {
-        guard.files.push(owned_text(sidecar_path.as_str(), tables));
+        guard.files.push(owned_text(sidecar_path.as_str()));
     }
     let mut sidecar = String::new();
     std::fmt::write(&mut sidecar, format_args!("owner={suite}:{row}\n")).expect("formatting into a String");
@@ -2758,29 +2746,28 @@ fn prepare_shared_row_stub_files(
         std::fmt::write(&mut sidecar, format_args!("image_digest={image_digest}\n")).expect("formatting into a String");
         std::fmt::write(&mut sidecar, format_args!("image_gen={image_gen}\n")).expect("formatting into a String");
     }
-    write_small_file_posix(sidecar_path.as_str(), sidecar.as_bytes(), 0o600, tables)?;
+    write_small_file_posix(sidecar_path.as_str(), sidecar.as_bytes(), 0o600)?;
     Ok(host_path)
 }
 
 #[cfg(unix)]
 fn with_cstr<T>(
     path: &str,
-    tables: std::alloc::Global,
     f: impl FnOnce(&CStr) -> Result<T, BinStubError>,
 ) -> Result<T, BinStubError> {
     let bytes = path.as_bytes();
     let mut buf = [0u8; 4096];
     if bytes.len() >= buf.len() || bytes.contains(&0) {
-        return Err(BinStubError::PathInvalid { path: owned_text(path, tables) });
+        return Err(BinStubError::PathInvalid { path: owned_text(path) });
     }
     if let Some(dst) = buf.get_mut(..bytes.len()) {
         dst.copy_from_slice(bytes);
     }
     let Some(with_nul) = buf.get(..=bytes.len()) else {
-        return Err(BinStubError::PathInvalid { path: owned_text(path, tables) });
+        return Err(BinStubError::PathInvalid { path: owned_text(path) });
     };
     let Ok(cstr) = CStr::from_bytes_with_nul(with_nul) else {
-        return Err(BinStubError::PathInvalid { path: owned_text(path, tables) });
+        return Err(BinStubError::PathInvalid { path: owned_text(path) });
     };
     f(cstr)
 }
@@ -2792,50 +2779,51 @@ fn place_self_describing_stub<'a>(
     stub_abs: &str,
     config: &[u8],
     cached_template: &mut Option<LauncherTemplate>,
-    tables: std::alloc::Global,
-    alloc: std::alloc::Global,
 ) -> Result<(), BinStubError> {
+    let tables = std::alloc::Global;
+    let alloc = std::alloc::Global;
+
     let template = match cached_template.as_mut() {
         Some(t) => t,
         None => {
-            let bytes = read_file_posix(launcher_abs, tables, alloc)?;
+            let bytes = read_file_posix(launcher_abs, )?;
             let slot_offset = find_stub_slot(bytes.as_slice()).map_err(|why| BinStubError::StubSlot {
-                path: owned_text(launcher_abs, tables),
+                path: owned_text(launcher_abs),
                 why,
             })?;
             cached_template.insert(LauncherTemplate { bytes, slot_offset })
         }
     };
     patch_stub_slot(template.bytes.as_mut_slice(), template.slot_offset, config).map_err(|why| {
-        BinStubError::StubSlot { path: owned_text(stub_abs, tables), why }
+        BinStubError::StubSlot { path: owned_text(stub_abs), why }
     })?;
     #[cfg(target_os = "macos")]
     { resign_macho_after_patch(&mut template.bytes, template.slot_offset, STUB_SLOT_SIZE, alloc) }.map_err(|why| {
         BinStubError::MachoSignature { path: owned_text(stub_abs, tables), why }
     })?;
     std::fs::write(stub_abs, template.bytes.as_slice()).map_err(BinStubError::Fs)?;
-    chmod_path(stub_abs, 0o755, tables)?;
+    chmod_path(stub_abs, 0o755)?;
     Ok(())
 }
 
 #[cfg(unix)]
-fn read_file_posix<'a>(path: &str, tables: std::alloc::Global, alloc: std::alloc::Global) -> Result<Vec<u8>, BinStubError> {
+fn read_file_posix<'a>(path: &str, ) -> Result<Vec<u8>, BinStubError> {
     read_file_bytes(path).map_err(|why| match why {
-        ReadFileError::InvalidPath => BinStubError::PathInvalid { path: owned_text(path, tables) },
+        ReadFileError::InvalidPath => BinStubError::PathInvalid { path: owned_text(path) },
         ReadFileError::Os(errno) => match i32::try_from(errno.raw_os_error()) {
-            Ok(raw) => BinStubError::Stub { path: owned_text(path, tables), errno: Errno::from_raw_os_error(raw as i32) },
-            Err(_) => BinStubError::StubUnlisted { path: owned_text(path, tables), errno: errno.raw_os_error() },
+            Ok(raw) => BinStubError::Stub { path: owned_text(path), errno: Errno::from_raw_os_error(raw as i32) },
+            Err(_) => BinStubError::StubUnlisted { path: owned_text(path), errno: errno.raw_os_error() },
         },
     })
 }
 
 #[cfg(unix)]
-fn chmod_path(path: &str, mode: libc::mode_t, tables: std::alloc::Global) -> Result<(), BinStubError> {
+fn chmod_path(path: &str, mode: libc::mode_t) -> Result<(), BinStubError> {
     use rustix::fs::{chmod, Mode};
 
-    with_cstr(path, tables, |cstr| {
+    with_cstr(path, |cstr| {
         chmod(cstr, Mode::from_bits_retain(mode))
-            .map_err(|errno| BinStubError::Stub { path: owned_text(path, tables), errno })
+            .map_err(|errno| BinStubError::Stub { path: owned_text(path), errno })
     })
 }
 
@@ -2929,7 +2917,10 @@ mod dst_tests {
     }
 
     impl SimBackend {
-        fn new(bin_count: usize, bug: PlantedBug, tables: std::alloc::Global, alloc: std::alloc::Global) -> Self {
+        fn new(bin_count: usize, bug: PlantedBug, ) -> Self {
+    let tables = std::alloc::Global;
+    let alloc = std::alloc::Global;
+
             let mut verified = { Vec::with_capacity(bin_count) };
             let mut warm_counts = { Vec::with_capacity(bin_count) };
             for _ in 0..bin_count {
@@ -2980,8 +2971,8 @@ mod dst_tests {
             *keep = if bin_id == 1 { Err(NotKept::Foreign) } else { Ok(()) };
             Down::Personality { slot: Slot(0) }.encode(1, outbox).map_err(|why| BinServeError {
                 owner,
-                package: owned_text(self.bin_names(bin_id).0, self.tables),
-                bin: owned_text(self.bin_names(bin_id).1, self.tables),
+                package: owned_text(self.bin_names(bin_id).0),
+                bin: owned_text(self.bin_names(bin_id).1),
                 why: BinServeWhy::Parent(ParentError::Wire(why)),
             })?;
             Ok(SimSession { served: 0 })
@@ -3002,16 +2993,16 @@ mod dst_tests {
         ) -> Result<(usize, bool), BinServeError> {
             let Some((item, taken)) = split(inbox).map_err(|why| BinServeError {
                 owner,
-                package: owned_text(self.bin_names(bin_id).0, self.tables),
-                bin: owned_text(self.bin_names(bin_id).1, self.tables),
+                package: owned_text(self.bin_names(bin_id).0),
+                bin: owned_text(self.bin_names(bin_id).1),
                 why: BinServeWhy::Parent(ParentError::Wire(why)),
             })? else {
                 return Ok((0, true));
             };
             let (req_id, up) = Up::decode(item).map_err(|why| BinServeError {
                 owner,
-                package: owned_text(self.bin_names(bin_id).0, self.tables),
-                bin: owned_text(self.bin_names(bin_id).1, self.tables),
+                package: owned_text(self.bin_names(bin_id).0),
+                bin: owned_text(self.bin_names(bin_id).1),
                 why: BinServeWhy::Parent(ParentError::Wire(why)),
             })?;
             if self.inject_parent_err {
@@ -3019,8 +3010,8 @@ mod dst_tests {
                 let err_owner = if self.bug == PlantedBug::WrongErrorOwner { Some((999, 999)) } else { owner };
                 return Err(BinServeError {
                     owner: err_owner,
-                    package: owned_text(self.bin_names(bin_id).0, self.tables),
-                    bin: owned_text(self.bin_names(bin_id).1, self.tables),
+                    package: owned_text(self.bin_names(bin_id).0),
+                    bin: owned_text(self.bin_names(bin_id).1),
                     why: BinServeWhy::Parent(ParentError::Full),
                 });
             }
@@ -3076,8 +3067,8 @@ mod dst_tests {
                     .encode(req_id, outbox)
                     .map_err(|why| BinServeError {
                         owner,
-                        package: owned_text(self.bin_names(bin_id).0, self.tables),
-                        bin: owned_text(self.bin_names(bin_id).1, self.tables),
+                        package: owned_text(self.bin_names(bin_id).0),
+                        bin: owned_text(self.bin_names(bin_id).1),
                         why: BinServeWhy::Parent(ParentError::Wire(why)),
                     })?;
             }
@@ -3123,11 +3114,10 @@ mod dst_tests {
         const MAX_SIM_OUTBOX: usize = 2048;
         const BIN_COUNT: usize = 2;
 
-        let alloc = std::alloc::Global;
         let mut rng = Rng::new(seed);
         let mut proto: BinProtocol<SimSession, ()> =
-            BinProtocol::new(MAX_SIM_CONNS, MAX_SIM_INBOX, MAX_SIM_OUTBOX, alloc, alloc);
-        let mut backend = SimBackend::new(BIN_COUNT, bug, alloc, alloc);
+            BinProtocol::new(MAX_SIM_CONNS, MAX_SIM_INBOX, MAX_SIM_OUTBOX, );
+        let mut backend = SimBackend::new(BIN_COUNT, bug, );
         let mut peers: Vec<SimPeer> = { Vec::new() };
         // Simulated kernel accept queue on the listening socket (`same_uid` for each queued peer).
         let mut listen_queue: Vec<bool> = { Vec::new() };
@@ -3406,8 +3396,8 @@ mod dst_tests {
                     match listener {
                         ListenerPoll::Err(errno) => Err(BinServeError {
                             owner: Some((suite, row)),
-                            package: owned_text("<listener>", alloc),
-                            bin: owned_text("<listener>", alloc),
+                            package: owned_text("<listener>"),
+                            bin: owned_text("<listener>"),
                             why: BinServeWhy::ListenerPoll(errno),
                         }),
                         ListenerPoll::Queued | ListenerPoll::Idle => {
@@ -3454,8 +3444,8 @@ mod dst_tests {
                     match listener {
                         ListenerPoll::Err(errno) => Err(BinServeError {
                             owner: Some((suite, row)),
-                            package: owned_text("<listener>", alloc),
-                            bin: owned_text("<listener>", alloc),
+                            package: owned_text("<listener>"),
+                            bin: owned_text("<listener>"),
                             why: BinServeWhy::ListenerPoll(errno),
                         }),
                         ListenerPoll::Queued | ListenerPoll::Idle => {
@@ -3757,8 +3747,8 @@ mod dst_tests {
                 self.made += 1;
                 Err(BinServeError {
                     owner,
-                    package: owned_text("bgit", self.tables),
-                    bin: owned_text("bgit", self.tables),
+                    package: owned_text("bgit"),
+                    bin: owned_text("bgit"),
                     why: BinServeWhy::Parent(ParentError::NoPersonality { function: None, path: None, symbol: [7; 32] }),
                 })
             }
@@ -3781,7 +3771,7 @@ mod dst_tests {
         }
 
         let alloc = std::alloc::Global;
-        let mut proto: BinProtocol<(), ()> = BinProtocol::new(4, 512, 2048, alloc, alloc);
+        let mut proto: BinProtocol<(), ()> = BinProtocol::new(4, 512, 2048, );
         let mut backend = Refusing { made: 0, tables: alloc };
         let mut causes = { Vec::new() };
         for row in 0..3u32 {
@@ -3801,7 +3791,6 @@ mod dst_tests {
 
     #[test]
     fn stub_slot_find_and_patch_roundtrips_and_rejects_duplicates() {
-        let alloc = std::alloc::Global;
         let mut fake = { Vec::new() };
         fake.resize(STUB_SLOT_SIZE + 8192, 0u8);
         let off = 4096usize;
@@ -3836,7 +3825,6 @@ mod dst_tests {
 
     #[test]
     fn resign_macho_after_patch_updates_adhoc_and_multi_blob_signatures() {
-        let alloc = std::alloc::Global;
         // Build a synthetic thin 64-bit Mach-O with __TEXT, __LINKEDIT, and LC_CODE_SIGNATURE.
         let text_len: usize = 32 * 1024;
         let slot_off: usize = 8 * 1024;
@@ -3936,26 +3924,25 @@ mod dst_tests {
 
     #[test]
     fn chmod_path_succeeds_on_unix_domain_socket() {
-        let alloc = std::alloc::Global;
         let mut nonce_bytes = [0u8; 8];
         fill_nonce(&mut nonce_bytes);
         let nonce = u64::from_le_bytes(nonce_bytes);
-        let sock_dir_guard = ok_stub(create_private_socket_dir(nonce, alloc), "create private socket dir");
+        let sock_dir_guard = ok_stub(create_private_socket_dir(nonce), "create private socket dir");
         let listener = listen_socket(sock_dir_guard.socket.as_bytes())
             .expect("listen on unix domain socket");
         ok_stub(
-            chmod_path(sock_dir_guard.socket.as_str(), 0o600, alloc),
+            chmod_path(sock_dir_guard.socket.as_str(), 0o600),
             "chmod_path must succeed on a Unix domain socket without openat (EOPNOTSUPP/ENXIO)",
         );
         let mode = ok_stub(
-            with_cstr(sock_dir_guard.socket.as_str(), alloc, |cstr| {
+            with_cstr(sock_dir_guard.socket.as_str(), |cstr| {
                 let st = rustix::fs::statat(
                     rustix::fs::CWD,
                     cstr,
                     rustix::fs::AtFlags::empty(),
                 )
                 .map_err(|errno| BinStubError::Socket {
-                    path: owned_text(sock_dir_guard.socket.as_str(), alloc),
+                    path: owned_text(sock_dir_guard.socket.as_str()),
                     errno,
                 })?;
                 Ok(st.st_mode)
@@ -4026,8 +4013,8 @@ mod dst_tests {
                     .reopen(Time(self.now), Child(CHILD_BASE + slot))
                     .map_err(|err| BinServeError {
                         owner,
-                        package: owned_text("ripgrep", self.tables),
-                        bin: owned_text("rg", self.tables),
+                        package: owned_text("ripgrep"),
+                        bin: owned_text("rg"),
                         why: BinServeWhy::Pool(MultiSuiteError::Relay(err)),
                     })?;
                 Ok(RelaySession { slot, asked: false })
@@ -4055,8 +4042,8 @@ mod dst_tests {
                     .ask(Time(self.now), Child(CHILD_BASE + session.slot), key, Affinity(0), u32::from(tag))
                     .map_err(|err| BinServeError {
                         owner,
-                        package: owned_text("ripgrep", self.tables),
-                        bin: owned_text("rg", self.tables),
+                        package: owned_text("ripgrep"),
+                        bin: owned_text("rg"),
                         why: BinServeWhy::Pool(MultiSuiteError::Relay(err)),
                     })?;
                 session.asked = true;
@@ -4065,7 +4052,7 @@ mod dst_tests {
         }
 
         let mut proto: BinProtocol<RelaySession, ()> =
-            BinProtocol::new(SLOTS, 256, 256, alloc, alloc);
+            BinProtocol::new(SLOTS, 256, 256, );
         let mut backend = RelayBackend { relay: &mut relay, now: 1, tables: alloc };
         let mut inflight: Vec<(blaze_engine::code_pool::Worker, u32)> = { Vec::new() };
 
@@ -4189,8 +4176,7 @@ mod dst_tests {
 
     #[test]
     fn drain_owner_evidence_propagates_foreign_symbol_detail() {
-        let alloc = std::alloc::Global;
-        let mut proto: BinProtocol<(), ()> = BinProtocol::new(4, 1024, 4096, alloc, alloc);
+        let mut proto: BinProtocol<(), ()> = BinProtocol::new(4, 1024, 4096, );
         assert!(proto.accept(true, ()).is_some());
         let conn = proto.conn_mut(0).expect("accepted peer");
         conn.owner = Some((2, 7));
@@ -4216,7 +4202,6 @@ mod dst_tests {
     /// and cleaning up every hardlink, sidecar, and shared stub directory on drop.
     #[test]
     fn prepare_shared_row_stubs_signs_once_across_many_rows_with_distinct_sidecars() {
-        let alloc = std::alloc::Global;
 
         // 1. Build a synthetic validly signed thin 64-bit Mach-O `blaze-launcher` binary on disk.
         let text_len: usize = 32 * 1024;
@@ -4256,10 +4241,10 @@ mod dst_tests {
         fill_nonce(&mut nonce_bytes);
         let nonce = u64::from_le_bytes(nonce_bytes);
         let tpl_dir_name = std::fmt::format(core::format_args!("bzb-{nonce:016x}-tpl"));
-        let mut tpl_guard = ok_stub(create_private_bins_dir(tpl_dir_name.as_str(), alloc), "tpl dir");
+        let mut tpl_guard = ok_stub(create_private_bins_dir(tpl_dir_name.as_str()), "tpl dir");
         let launcher_path = std::fmt::format(core::format_args!("{}/blaze-launcher", tpl_guard.dir.as_str()));
-        tpl_guard.files.push(owned_text(launcher_path.as_str(), alloc));
-        ok_stub(write_small_file_posix(launcher_path.as_str(), macho.as_slice(), 0o755, alloc), "write fake launcher");
+        tpl_guard.files.push(owned_text(launcher_path.as_str()));
+        ok_stub(write_small_file_posix(launcher_path.as_str(), macho.as_slice(), 0o755), "write fake launcher");
 
         let base_config = b"mode=run\nsocket=/tmp/bzb-test/s\nbin=0\nstore_hex=2f746d70\nentry=c-main:11\n";
         let boot_path = "/tmp/fake-store/0123456789abcdef";
@@ -4267,14 +4252,14 @@ mod dst_tests {
         let boot_digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
         let mut cached_launcher: Option<LauncherTemplate> = None;
-        let mut shared_stubs = SharedStubsPool::new(1, alloc);
+        let mut shared_stubs = SharedStubsPool::new(1);
         let mut first_ino: Option<u64> = None;
 
         // 2. Prepare 16 rows (first 4 cold without BZEX01, next 12 warm with BZEX01 gen=1).
         for row in 0..16u32 {
             let suite = row / 8;
             let rel_name = std::fmt::format(core::format_args!("bzb-{nonce:016x}-r{suite}-{row}"));
-            let mut row_guard = ok_stub(create_private_bins_dir(rel_name.as_str(), alloc), "row dir");
+            let mut row_guard = ok_stub(create_private_bins_dir(rel_name.as_str()), "row dir");
             let boot_arg = (row >= 4).then_some((boot_hex.as_str(), boot_digest, 1u32));
             let host_path = ok_stub(
                 prepare_shared_row_stub_files(
@@ -4290,17 +4275,15 @@ mod dst_tests {
                     &mut cached_launcher,
                     &mut shared_stubs,
                     &mut row_guard,
-                    alloc,
-                    alloc,
                 ),
                 "prepare row stub",
             );
 
             // Every row shares ONE single signed inode (0 copies, 0 Mach-O re-signs after row 0!).
             let st = ok_stub(
-                with_cstr(host_path.as_str(), alloc, |cstr| {
+                with_cstr(host_path.as_str(), |cstr| {
                     rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty())
-                        .map_err(|errno| BinStubError::Stub { path: owned_text(host_path.as_str(), alloc), errno })
+                        .map_err(|errno| BinStubError::Stub { path: owned_text(host_path.as_str()), errno })
                 }),
                 "stat row stub",
             );
@@ -4313,7 +4296,7 @@ mod dst_tests {
 
             // Verify per-row `.blaze-program` sidecar has exact `owner=<suite>:<row>` and boot coords.
             let sidecar_path = std::fmt::format(core::format_args!("{}.blaze-program", host_path.as_str()));
-            let sidecar_bytes = ok_stub(read_file_posix(sidecar_path.as_str(), alloc, alloc), "read sidecar");
+            let sidecar_bytes = ok_stub(read_file_posix(sidecar_path.as_str(), ), "read sidecar");
             let sidecar_text = core::str::from_utf8(sidecar_bytes.as_slice()).expect("utf8 sidecar");
             let expected_owner = std::fmt::format(core::format_args!("owner={suite}:{row}\n"));
             assert!(
@@ -4338,10 +4321,10 @@ mod dst_tests {
             }
 
             // Dropping the row guard removes the row dir cleanly while keeping the shared signed stub intact.
-            let row_dir_copy = owned_text(row_guard.dir.as_str(), alloc);
+            let row_dir_copy = owned_text(row_guard.dir.as_str());
             drop(row_guard);
             let exists_after = ok_stub(
-                with_cstr(row_dir_copy.as_str(), alloc, |cstr| {
+                with_cstr(row_dir_copy.as_str(), |cstr| {
                     Ok(rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty()).is_ok())
                 }),
                 "stat after drop",
@@ -4354,16 +4337,16 @@ mod dst_tests {
 
         // Verify the shared binary itself is self-describing (`EMBEDDED_STUB_SLOT` patched with base config).
         let shared_path = shared_stubs.stubs[0].as_ref().expect("shared stub path");
-        let shared_bytes = ok_stub(read_file_posix(shared_path.as_str(), alloc, alloc), "read shared stub");
+        let shared_bytes = ok_stub(read_file_posix(shared_path.as_str(), ), "read shared stub");
         let embedded = crate::launcher_stub::read_patched_slot(shared_bytes.as_slice()).expect("patched embedded slot");
         assert_eq!(embedded, base_config, "shared stub stays self-describing if copied without sidecar");
 
         // Dropping `shared_stubs` cleans up `/tmp/bzb-<nonce>-s`.
-        let shared_dir = owned_text(shared_stubs.dir_guard.as_ref().expect("shared dir").dir.as_str(), alloc);
+        let shared_dir = owned_text(shared_stubs.dir_guard.as_ref().expect("shared dir").dir.as_str());
         drop(shared_stubs);
         drop(tpl_guard);
         let shared_exists = ok_stub(
-            with_cstr(shared_dir.as_str(), alloc, |cstr| {
+            with_cstr(shared_dir.as_str(), |cstr| {
                 Ok(rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty()).is_ok())
             }),
             "stat shared dir after drop",
@@ -4389,24 +4372,23 @@ mod dst_tests {
         child_sent: &mut ChildSent,
         warm_cursor: usize,
         owner: Option<(u32, u32)>,
-        tables: std::alloc::Global,
     ) -> Result<(), BinServeError> {
         let view = match crate::boot_image::ImageView::verify(img_bytes) {
             Ok(v) => v,
             Err(why) => {
                 return Err(BinServeError {
                     owner,
-                    package: owned_text("ripgrep", tables),
-                    bin: owned_text("rg", tables),
-                    why: BinServeWhy::BootImage(owned_boot_err(why, tables)),
+                    package: owned_text("ripgrep"),
+                    bin: owned_text("rg"),
+                    why: BinServeWhy::BootImage(owned_boot_err(why)),
                 });
             }
         };
         if let Err(why) = needs.load_boot_image_head(&view) {
             return Err(BinServeError {
                 owner,
-                package: owned_text("ripgrep", tables),
-                bin: owned_text("rg", tables),
+                package: owned_text("ripgrep"),
+                bin: owned_text("rg"),
                 why: BinServeWhy::Parent(why),
             });
         }
@@ -4433,8 +4415,8 @@ mod dst_tests {
             {
                 self.seen_gens.push(image_gen);
             }
-            let mut needs = Needs::new(self.alloc);
-            let mut child_sent = ChildSent::new(self.alloc);
+            let mut needs = Needs::new();
+            let mut child_sent = ChildSent::new();
             if image_gen == 0 {
                 // Cold peer receives initial wire frames (here a Personality/Declare).
                 *keep = Ok(());
@@ -4442,19 +4424,19 @@ mod dst_tests {
                 if let Err(why) = encoded {
                     return Err(BinServeError {
                         owner,
-                        package: owned_text("ripgrep", self.tables),
-                        bin: owned_text("rg", self.tables),
+                        package: owned_text("ripgrep"),
+                        bin: owned_text("rg"),
                         why: BinServeWhy::Parent(ParentError::Wire(why)),
                     });
                 }
             } else if image_gen == 1 {
-                sync_warm_slab_bytes(self.img_bytes, &mut needs, &mut child_sent, 2, owner, self.tables)?;
+                sync_warm_slab_bytes(self.img_bytes, &mut needs, &mut child_sent, 2, owner)?;
                 *keep = Err(NotKept::Untraced);
             } else {
                 return Err(BinServeError {
                     owner,
-                    package: owned_text("ripgrep", self.tables),
-                    bin: owned_text("rg", self.tables),
+                    package: owned_text("ripgrep"),
+                    bin: owned_text("rg"),
                     why: BinServeWhy::Protocol("unknown BZEX01 boot image generation"),
                 });
             }
@@ -4478,7 +4460,6 @@ mod dst_tests {
     }
 
     fn make_test_bin_fn<'a>(
-        alloc: std::alloc::Global,
         callee: [u8; 32],
         load_static: Option<[u8; 32]>,
     ) -> blaze_tier::record::RecordBytes {
@@ -4528,7 +4509,6 @@ mod dst_tests {
         warm_callee: [u8; 32],
         cold_callee: [u8; 32],
         static_sym: [u8; 32],
-        alloc: std::alloc::Global,
     ) -> (blaze_ladder::run::special::StartHead, crate::boot_image::Geometry, Vec<u8>) {
         use blaze_code::datum::{Datum as CodeDatum, Place as DatumPlace};
         use blaze_code::record::Symbol as CodeSymbol;
@@ -4536,8 +4516,8 @@ mod dst_tests {
 
         use crate::boot_image::{DatumInput, Geometry, GroupInput, build_image};
 
-        let entry_bytes = make_test_bin_fn(alloc, warm_callee, Some(static_sym));
-        let warm_bytes = make_test_bin_fn(alloc, cold_callee, None);
+        let entry_bytes = make_test_bin_fn(warm_callee, Some(static_sym));
+        let warm_bytes = make_test_bin_fn(cold_callee, None);
         let mut d = CodeDatum::new(DatumPlace::ReadOnly, 3);
         d.bytes.extend_from_slice(&99u64.to_le_bytes());
         let mut datum_bytes = { Vec::new() };
@@ -4572,7 +4552,7 @@ mod dst_tests {
         };
         let geom = ok_boot(Geometry::for_page_size(16_384), "16K geom");
         let mut img_bytes = { Vec::new() };
-        ok_boot(build_image(head, &groups, geom, false, alloc, &mut img_bytes), "build BZEX01");
+        ok_boot(build_image(head, &groups, geom, false, &mut img_bytes), "build BZEX01");
         (head, geom, img_bytes)
     }
 
@@ -4592,7 +4572,6 @@ mod dst_tests {
 
         use crate::boot_image::{Geometry, ImageKey};
 
-        let alloc = std::alloc::Global;
         let entry_sym = [0x11u8; 32];
         let head = StartHead {
             line: EntryLine { form: EntryForm::CMain, symbol: CodeSymbol(entry_sym) },
@@ -4654,7 +4633,7 @@ mod dst_tests {
         let cold_callee = [0x33u8; 32];
         let static_sym = [0x44u8; 32];
 
-        let (head, geom, img_bytes) = build_test_bzex01(entry_sym, warm_callee, cold_callee, static_sym, alloc);
+        let (head, geom, img_bytes) = build_test_bzex01(entry_sym, warm_callee, cold_callee, static_sym);
 
         // 1. Verify `ImageKey::for_bin` determinism and input sensitivity (Rule 21).
         let cert_a = Certificate::for_tests([0xA1; 32]);
@@ -4679,7 +4658,7 @@ mod dst_tests {
         // 3. Drive `BinProtocol` with `WarmSlabBackend` loading `view` via `load_boot_image_head`
         //    when `image_gen == 1`, verifying ZERO wire bytes emitted at handshake and exact slot sync.
         let mut proto: BinProtocol<WarmSession<'static>, ()> =
-            BinProtocol::new(4, 512, 4096, alloc, alloc);
+            BinProtocol::new(4, 512, 4096, );
         let mut backend = WarmSlabBackend {
             img_bytes: &img_bytes,
             seen_gens: { Vec::new() },

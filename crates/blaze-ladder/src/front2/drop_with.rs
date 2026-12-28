@@ -380,12 +380,11 @@ pub(crate) fn resolve_all_needs<'p, F>(
     body_tys: &mut tc::PortableTys<'_>,
     self_ty: tc::PTy,
     out: &mut Vec<MatchedNeed>,
-    alloc: std::alloc::Global,
 ) -> Result<(), tc::CheckError>
 where
     F: Fn(tc::Shape) -> &'p [ImplPattern],
 {
-    resolve_all_needs_depth(lookup_impls, store_tys, body_tys, self_ty, out, 0, alloc)
+    resolve_all_needs_depth(lookup_impls, store_tys, body_tys, self_ty, out, 0)
 }
 
 fn push_unique(
@@ -406,11 +405,11 @@ fn resolve_all_needs_depth<'p, F>(
     self_ty: tc::PTy,
     out: &mut Vec<MatchedNeed>,
     depth: u32,
-    alloc: std::alloc::Global,
 ) -> Result<(), tc::CheckError>
 where
     F: Fn(tc::Shape) -> &'p [ImplPattern],
 {
+
     if depth > MAX_DELEGATE_DEPTH {
         return Err(tc::CheckError::Limit(tc::Limit::Solver));
     }
@@ -467,7 +466,7 @@ where
                 body_tys.copy_from(store_tys, del_pat, Some(&args))?
             };
             let mut inner = Vec::new();
-            resolve_all_needs_depth(lookup_impls, store_tys, body_tys, inner_ty, &mut inner, depth + 1, alloc)?;
+            resolve_all_needs_depth(lookup_impls, store_tys, body_tys, inner_ty, &mut inner, depth + 1)?;
             if common.is_empty() {
                 common = inner;
             } else {
@@ -604,9 +603,9 @@ pub(crate) fn copy_ty_into_portable<'a>(
     ty: tc::PTy,
     subst_args: &[tc::PTy],
     dst: &mut tc::PortableTys<'a>,
-    alloc: std::alloc::Global,
     depth: u32,
 ) -> Option<tc::PTy> {
+
     if depth > MAX_TY_DEPTH {
         return None;
     }
@@ -614,7 +613,7 @@ pub(crate) fn copy_ty_into_portable<'a>(
     let copy_list = |list: tc::List, dst: &mut tc::PortableTys<'a>| -> Option<tc::List> {
         let mut items = Vec::new();
         for &t in src_tys.list(list).ok()? {
-            items.push(copy_ty_into_portable(src_tys, t, subst_args, dst, alloc, depth + 1)?);
+            items.push(copy_ty_into_portable(src_tys, t, subst_args, dst, depth + 1)?);
         }
         dst.intern_list(items.as_slice()).ok()
     };
@@ -637,33 +636,33 @@ pub(crate) fn copy_ty_into_portable<'a>(
         | tc::PNode::ExAuto(_)
         | tc::PNode::Foreign(_) => node,
         tc::PNode::Ref(m, inner) => {
-            tc::PNode::Ref(m, copy_ty_into_portable(src_tys, inner, subst_args, dst, alloc, depth + 1)?)
+            tc::PNode::Ref(m, copy_ty_into_portable(src_tys, inner, subst_args, dst, depth + 1)?)
         }
         tc::PNode::OutRef(inner) => {
-            tc::PNode::OutRef(copy_ty_into_portable(src_tys, inner, subst_args, dst, alloc, depth + 1)?)
+            tc::PNode::OutRef(copy_ty_into_portable(src_tys, inner, subst_args, dst, depth + 1)?)
         }
         tc::PNode::Ptr(m, inner) => {
-            tc::PNode::Ptr(m, copy_ty_into_portable(src_tys, inner, subst_args, dst, alloc, depth + 1)?)
+            tc::PNode::Ptr(m, copy_ty_into_portable(src_tys, inner, subst_args, dst, depth + 1)?)
         }
         tc::PNode::Slice(inner) => {
-            tc::PNode::Slice(copy_ty_into_portable(src_tys, inner, subst_args, dst, alloc, depth + 1)?)
+            tc::PNode::Slice(copy_ty_into_portable(src_tys, inner, subst_args, dst, depth + 1)?)
         }
         tc::PNode::Array(elem, len) => {
-            let elem = copy_ty_into_portable(src_tys, elem, subst_args, dst, alloc, depth + 1)?;
-            let len = copy_ty_into_portable(src_tys, len, subst_args, dst, alloc, depth + 1)?;
+            let elem = copy_ty_into_portable(src_tys, elem, subst_args, dst, depth + 1)?;
+            let len = copy_ty_into_portable(src_tys, len, subst_args, dst, depth + 1)?;
             tc::PNode::Array(elem, len)
         }
         tc::PNode::ConstValue { ty: ct, bits } => {
-            let ct = copy_ty_into_portable(src_tys, ct, subst_args, dst, alloc, depth + 1)?;
+            let ct = copy_ty_into_portable(src_tys, ct, subst_args, dst, depth + 1)?;
             tc::PNode::ConstValue { ty: ct, bits }
         }
         tc::PNode::Future(e, a, b) => {
-            let a = copy_ty_into_portable(src_tys, a, subst_args, dst, alloc, depth + 1)?;
-            let b = copy_ty_into_portable(src_tys, b, subst_args, dst, alloc, depth + 1)?;
+            let a = copy_ty_into_portable(src_tys, a, subst_args, dst, depth + 1)?;
+            let b = copy_ty_into_portable(src_tys, b, subst_args, dst, depth + 1)?;
             tc::PNode::Future(e, a, b)
         }
         tc::PNode::Pat(base, list) => {
-            let base = copy_ty_into_portable(src_tys, base, subst_args, dst, alloc, depth + 1)?;
+            let base = copy_ty_into_portable(src_tys, base, subst_args, dst, depth + 1)?;
             let list = copy_list(list, dst)?;
             tc::PNode::Pat(base, list)
         }
@@ -693,7 +692,7 @@ pub(crate) fn copy_ty_into_portable<'a>(
         tc::PNode::ExTrait(k, list) => tc::PNode::ExTrait(k, copy_list(list, dst)?),
         tc::PNode::ExProj { trait_, name, args, term } => {
             let args = copy_list(args, dst)?;
-            let term = copy_ty_into_portable(src_tys, term, subst_args, dst, alloc, depth + 1)?;
+            let term = copy_ty_into_portable(src_tys, term, subst_args, dst, depth + 1)?;
             tc::PNode::ExProj { trait_, name, args, term }
         }
     };
@@ -729,7 +728,6 @@ mod tests {
 
     #[test]
     fn g3_multi_impl_resolve_all_needs_and_select_for_candidates() {
-        let alloc = std::alloc::Global;
 
         let mut store = tc::PortableTys::new_in();
         let dual_buf = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xD001), tc::List::EMPTY)), "intern dual_buf");
@@ -763,7 +761,7 @@ mod tests {
         let mut needs = Vec::new();
         {
             let mut body = crate::must_ok(tc::PortableTys::over(&store), "body types");
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, dual_buf, &mut needs, alloc), "dual buffer");
+            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, dual_buf, &mut needs), "dual buffer");
         }
         assert_eq!(needs.len(), 2, "must collect ALL matching DropWith<C> impls, not stop at first");
 
@@ -802,7 +800,6 @@ mod tests {
 
     #[test]
     fn g4_extract_pattern_supports_four_delegates() {
-        let alloc = std::alloc::Global;
 
         let dw_tr = tc::ItemKey(0xD777);
         let mut store = tc::PortableTys::new_in();
@@ -875,7 +872,6 @@ mod tests {
     #[test]
     fn pair_delegates_must_agree_on_the_instantiated_context() {
         use tc::{ItemKey, List, PNode, PTy, PTys, Shape};
-        let alloc = std::alloc::Global;
         let leaf = ItemKey(17);
         let one = List { start: 0, len: 1 };
         let store_nodes = [
@@ -907,9 +903,9 @@ mod tests {
             let mut work = tc::PortableTys::new_in();
             let mixed = crate::must_ok(work.copy_from(body, PTy(5), None), "mixed pair");
             let same = crate::must_ok(work.copy_from(body, PTy(4), None), "same pair");
-            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, mixed, &mut needs, alloc), "mixed pair");
+            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, mixed, &mut needs), "mixed pair");
             assert!(needs.is_empty());
-            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, same, &mut needs, alloc), "same pair");
+            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, same, &mut needs), "same pair");
             assert_eq!(needs.len(), 1);
 
             // impl<T, C> DropWith<&C> for Leaf<T>. Each leaf has its own C.
@@ -920,7 +916,7 @@ mod tests {
                 if shape == Shape::Adt(leaf) { &generic } else { lookup(shape) }
             };
             needs.clear();
-            crate::must_ok(resolve_all_needs(&generic_lookup, store, &mut work, mixed, &mut needs, alloc), "generic pair");
+            crate::must_ok(resolve_all_needs(&generic_lookup, store, &mut work, mixed, &mut needs), "generic pair");
             assert_eq!(needs.len(), 1);
             for need in needs.iter() {
                 assert_eq!(need.kind, super::NeedKind::Shared);
@@ -932,7 +928,6 @@ mod tests {
     #[test]
     fn nested_free_context_survives_delegation_until_binding() -> Result<(), tc::CheckError> {
         use tc::{ItemKey, List, Mutbl, PNode, PTy, PTys, Shape};
-        let alloc = std::alloc::Global;
         let (leaf, wrap, ctx) = (ItemKey(20), ItemKey(21), ItemKey(22));
         // impl<A> DropWith<&Ctx<A>> for Leaf
         // impl<T: DropWith<&Ctx<A>>, A> DropWith<&Ctx<A>> for Wrap<T>
@@ -967,7 +962,7 @@ mod tests {
         };
         let mut needs = Vec::new();
         let mut scratch = Vec::new();
-        resolve_all_needs(&lookup, store, &mut body, root, &mut needs, alloc)?;
+        resolve_all_needs(&lookup, store, &mut body, root, &mut needs)?;
         assert_eq!(needs.len(), 1);
         assert_eq!(
             select_need_for_candidates(&needs, &[candidate], store, body.view(), &mut scratch),
@@ -979,7 +974,6 @@ mod tests {
     #[test]
     fn self_bound_context_intersects_compound_delegate() -> Result<(), tc::CheckError> {
         use tc::{ItemKey, List, Mutbl, PNode, PTy, PTys, Shape};
-        let alloc = std::alloc::Global;
         let option = ItemKey(19);
         // impl<T, C> DropWith<C> for (T, C) where Option<T>: DropWith<C>
         // impl<T> DropWith<&T> for Option<T>
@@ -1008,7 +1002,7 @@ mod tests {
             let ctx = work.intern(PNode::Ref(Mutbl::Not, base))?;
             let args = work.intern_list(&[t, ctx])?;
             let root = work.intern(PNode::Tuple(args))?;
-            ({ resolve_all_needs(&lookup, store, &mut work, root, &mut needs, alloc) })?;
+            ({ resolve_all_needs(&lookup, store, &mut work, root, &mut needs) })?;
             assert_eq!(needs.len(), usize::from(base == t));
         }
         for need in needs.iter() {
@@ -1021,7 +1015,6 @@ mod tests {
 
     #[test]
     fn g4_parametric_concrete_ctx_delegates_resolve_vec_buf_and_nested_vec_vec_buf() {
-        let alloc = std::alloc::Global;
 
         let dw_tr = tc::ItemKey(0xD778);
         let vec_k = tc::ItemKey(0xE001);
@@ -1078,15 +1071,15 @@ mod tests {
         let mut needs = Vec::new();
         {
             let mut body = crate::must_ok(tc::PortableTys::over(&store), "body types");
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_buf, &mut needs, alloc), "Vec<Buf>");
+            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_buf, &mut needs), "Vec<Buf>");
             assert_eq!(needs.len(), 1, "Vec<Buf> must resolve DropWith<&Ctx>");
 
             needs.clear();
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_vec_buf, &mut needs, alloc), "Vec<Vec<Buf>>");
+            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_vec_buf, &mut needs), "Vec<Vec<Buf>>");
             assert_eq!(needs.len(), 1, "nested Vec<Vec<Buf>> must resolve DropWith<&Ctx>");
 
             needs.clear();
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_txn, &mut needs, alloc), "Vec<Txn>");
+            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_txn, &mut needs), "Vec<Txn>");
             assert!(needs.is_empty(), "Vec<Txn> (no DropWith on Txn) must NOT match");
         }
     }

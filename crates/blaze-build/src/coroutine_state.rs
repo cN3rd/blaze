@@ -174,10 +174,9 @@ pub fn lay_state<A: Allocator + Copy>(
     saved: &[(u64, u8)],
     needs_flag: &[bool],
     points: u32,
-    scratch: alloc::alloc::Global,
     alloc: A,
 ) -> Result<Laid<A>, BuildError> {
-    lay_state_with_upvar_flags(env, saved, needs_flag, 0, points, scratch, alloc)
+    lay_state_with_upvar_flags(env, saved, needs_flag, 0, points, alloc)
 }
 
 /// [`lay_state`] with `upvar_flags` extra 1-byte drop-flag slots in the state's saved region
@@ -190,7 +189,6 @@ pub fn lay_state_with_upvar_flags<A: Allocator + Copy>(
     needs_flag: &[bool],
     upvar_flags: usize,
     points: u32,
-    scratch: alloc::alloc::Global,
     alloc: A,
 ) -> Result<Laid<A>, BuildError> {
     // Check the prefix plus flags before allocating both flag tables. The
@@ -206,7 +204,7 @@ pub fn lay_state_with_upvar_flags<A: Allocator + Copy>(
     ({  upvar_has_rest.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
     {  upvar_has_flag.resize(upvar_flags, true); }
     {  upvar_has_rest.resize(upvar_flags, false); }
-    lay_state_with_flags(env, saved, needs_flag, &needs_rest, &upvar_has_flag, &upvar_has_rest, points, scratch, alloc)
+    lay_state_with_flags(env, saved, needs_flag, &needs_rest, &upvar_has_flag, &upvar_has_rest, points, alloc)
 }
 
 /// [`lay_state`] with drop flags (`needs_flag`, 1 byte each) and [`REST_BYTES`]-byte partial-move
@@ -221,10 +219,9 @@ pub fn lay_state_with_flags<A: Allocator + Copy>(
     upvar_has_flag: &[bool],
     upvar_has_rest: &[bool],
     points: u32,
-    scratch: alloc::alloc::Global,
     alloc: A,
 ) -> Result<Laid<A>, BuildError> {
-    lay_state_with_conflicts(env, saved, None, needs_flag, needs_rest, upvar_has_flag, upvar_has_rest, points, scratch, alloc)
+    lay_state_with_conflicts(env, saved, None, needs_flag, needs_rest, upvar_has_flag, upvar_has_rest, points, alloc)
 }
 
 /// [`lay_state_with_flags`] with an optional pairwise storage-conflict bit matrix (`conflicts`,
@@ -241,7 +238,6 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
     upvar_has_flag: &[bool],
     upvar_has_rest: &[bool],
     points: u32,
-    scratch: alloc::alloc::Global,
     alloc: A,
 ) -> Result<Laid<A>, BuildError> {
     // Built at each use: `BuildError` is not `Clone`.
@@ -404,7 +400,7 @@ pub fn lay_state_with_conflicts<A: Allocator + Copy>(
 /// whenever the walk (`Walk::scan_flags`) may allocate an 8-byte partial-move field-flags word
 /// (`rest` / `KeptFlags`) for that binding (field/tuple-field/deref place move, struct update base,
 /// match/let destructuring scrutinee, or non-whole closure/async capture).
-pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked: &blaze_typeck::Checked<'_>, alloc: alloc::alloc::Global) -> Vec<bool> {
+pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked: &blaze_typeck::Checked<'_>) -> Vec<bool> {
     use blaze_typeck::{Expr, ExprId, Stmt, UnOp};
 
     let mut out = Vec::with_capacity(body.pats.len());
@@ -471,7 +467,7 @@ pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked:
 /// the walk (`own_scrutinee`, `move_temp_field`, `move_temp_box`, `take_temp_field`) may allocate
 /// an 8-byte partial-move field-flags word (`rest` / `Held::Moved`) for a temporary value of that
 /// expression.
-pub fn may_partial_move_temps<'a>(body: &blaze_typeck::BodyView<'_>, alloc: alloc::alloc::Global) -> Vec<bool> {
+pub fn may_partial_move_temps<'a>(body: &blaze_typeck::BodyView<'_>) -> Vec<bool> {
     use blaze_typeck::{Expr, ExprId, Pat, Stmt, UnOp};
 
     let mut out = Vec::with_capacity(body.exprs.len());
@@ -544,7 +540,7 @@ mod overlap_tests {
     fn tag_count_uses_the_unsigned_lir_switch_range() {
         let a = alloc::alloc::Global;
         let last = u32::MAX - super::FIRST_POINT;
-        let plan = |points| lay_state((0, 0), &[], &[], points, a, a);
+        let plan = |points| lay_state((0, 0), &[], &[], points, a);
         assert!(matches!(plan(last), Ok(laid) if laid.state.shape.tag_ty == super::Ty::I32
             && laid.state.niche.valid_end == u32::MAX - 1));
         assert!(matches!(plan(last + 1), Err(BuildError::UnsupportedSig { .. })));
@@ -554,23 +550,23 @@ mod overlap_tests {
     fn state_must_have_room_for_the_tag_before_rounding() {
         let a = alloc::alloc::Global;
         for size in [u64::MAX, u64::from(u32::MAX)] {
-            assert!(matches!(lay_state((size, 0), &[], &[], 0, a, a), Err(BuildError::UnsupportedSig { .. })));
-            assert!(matches!(lay_state((0, 0), &[(size, 0)], &[false], 0, a, a), Err(BuildError::UnsupportedSig { .. })));
+            assert!(matches!(lay_state((size, 0), &[], &[], 0, a), Err(BuildError::UnsupportedSig { .. })));
+            assert!(matches!(lay_state((0, 0), &[(size, 0)], &[false], 0, a), Err(BuildError::UnsupportedSig { .. })));
         }
-        let last = match lay_state((u64::from(u32::MAX) - 1, 0), &[], &[], 0, a, a) {
+        let last = match lay_state((u64::from(u32::MAX) - 1, 0), &[], &[], 0, a) {
             Ok(last) => last,
             Err(err) => panic!("last legal tag: {err:?}"),
         };
         assert_eq!(last.state.shape.size, u32::MAX);
-        assert!(lay_state_with_upvar_flags((0, 0), &[], &[], usize::MAX, 0, a, a).is_err());
-        assert!(lay_state_with_upvar_flags((1, 0), &[], &[], crate::u32_to_usize(u32::MAX) - 1, 0, a, a).is_err());
+        assert!(lay_state_with_upvar_flags((0, 0), &[], &[], usize::MAX, 0, a).is_err());
+        assert!(lay_state_with_upvar_flags((1, 0), &[], &[], crate::u32_to_usize(u32::MAX) - 1, 0, a).is_err());
     }
 
     #[test]
     fn state_conflicts_are_undirected_and_dimension_checked() {
         let a = alloc::alloc::Global;
         let plan = |matrix: &[u64]| lay_state_with_conflicts(
-            (0, 0), &[(8, 3), (4, 2)], Some(matrix), &[false; 2], &[false; 2], &[], &[], 0, a, a,
+            (0, 0), &[(8, 3), (4, 2)], Some(matrix), &[false; 2], &[false; 2], &[], &[], 0, a,
         );
         assert!(matches!(plan(&[2]), Err(BuildError::Malformed { .. })));
         for matrix in [[2, 0], [0, 1]] {
@@ -596,7 +592,7 @@ mod overlap_tests {
         let flags = [true, true, true];
         let rests = [false, false, false];
         let laid = match lay_state_with_conflicts(
-            (8, 3), &saved, Some(&conflicts), &flags, &rests, &[], &[], 2, alloc, alloc,
+            (8, 3), &saved, Some(&conflicts), &flags, &rests, &[], &[], 2, alloc,
         ) {
             Ok(laid) => laid,
             Err(err) => panic!("lay_state_with_conflicts: {err:?}"),

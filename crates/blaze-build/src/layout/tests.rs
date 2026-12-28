@@ -1516,7 +1516,7 @@ fn random_types(tape: &Tape) -> Result<(), Broke> {
                 let adt = w.adt(k).ok_or_else(|| oracle(format!("missing ADT {k:?}")))?;
                 let mut ps = Vec::new();
                 for f in adt.fields {
-                    let ty = crate::ground(adt.types, f.ty, &args, &mut g.t, alloc::alloc::Global, &w)
+                    let ty = crate::ground(adt.types, f.ty, &args, &mut g.t, &w)
                         .map_err(|e| oracle(format!("type {t:?}: {e:?}")))?;
                     ps.push(ty);
                 }
@@ -1773,7 +1773,6 @@ fn a_repr_asked_before_its_head_caches_nothing() {
     let pt = g.adt(packed, &[]);
     let holder = w.strukt(1, &[F::P(0)], ReprAttrs::RUST);
     let ht = g.adt(holder, &[pt]);
-    let heap = alloc::alloc::Global;
 
     // Asked first, before the head: refused by name, nothing kept.
     let mut ls = Layouts::new_in(alloc::alloc::Global);
@@ -1847,7 +1846,6 @@ fn record_and_union_layouts() {
 
     let w = World::default();
     let mut g = G::new();
-    let h = alloc::alloc::Global;
     let mut ls = Layouts::new_in(alloc::alloc::Global);
     let u64_t = g.n(PNode::Uint(UintTy::U64));
     let u8_t = g.n(U8);
@@ -1990,7 +1988,6 @@ fn record_and_union_layouts() {
 fn unsizable_generic_tail_preserves_prefix_offsets_when_instantiated_with_high_align_sized_type() {
     let mut w = World::default();
     let mut g = G::new();
-    let h = alloc::alloc::Global;
     let mut ls = Layouts::new_in(alloc::alloc::Global);
 
     // `struct Poly<DATA: ?Sized> { start: u64, end: u64, data: DATA }`
@@ -2174,7 +2171,6 @@ fn bit_packed_header_and_arbitrary_bit_width_layouts() {
 fn union_layout_is_canonical_and_order_independent() {
     let w = World::default();
     let mut g = G::new();
-    let h = alloc::alloc::Global;
     let mut ls = Layouts::new_in(alloc::alloc::Global);
 
     let unit_t = g.tuple(&[]);

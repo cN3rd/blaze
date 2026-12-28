@@ -296,7 +296,7 @@ fn text_cell_of<'n>(
 /// `krate::m::<impl>::f`), kept for the request in `g`. A head of no path is named by where it
 /// is written (front2 item_shown.rs `ItemShown`), or as an item declared in a body; never by a
 /// bare key (rule 19: the clap and serde projects printed `the item of key e459..`).
-pub(crate) fn head_label<'n>(records: &'n Records<'n>, want: Want, g: std::alloc::Global) -> &'static str {
+pub(crate) fn head_label<'n>(records: &'n Records<'n>, want: Want) -> &'static str {
     let key = want.key();
     let module = NamesSource::home_of(records, key).and_then(|m| NamesSource::module_path(records, m));
     let name = NamesSource::name_of(records, key);

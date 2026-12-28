@@ -62,7 +62,7 @@ fn member(io: &TestWorld, base_returns: &str) {
 
 /// The fixture's shelf with [`wide_std`] as its std, written on the home `/h` beside the plain
 /// one (main.rs `shelf`), in `alloc`: its id.
-fn wide_shelf(io: &TestWorld, alloc: std::alloc::Global) -> blaze_toolchain::ToolchainId {
+fn wide_shelf(io: &TestWorld) -> blaze_toolchain::ToolchainId {
     let mut std_text = String::new();
     wide_std(&mut std_text);
     install_shelf(io.home(), blaze_world::fixture::shelf(graph::TRIPLE, std_text.as_str(), SHELF_CFG))
@@ -91,7 +91,7 @@ impl Answer {
 fn answer(io: &TestWorld, fresh: bool) -> Answer {
     let before = stdout(io).len();
     let mut o = opts(io, 2, fresh);
-    o.toolchain = wide_shelf(io, o.heap);
+    o.toolchain = wide_shelf(io);
     let (ids, checked) = engine_opts(io, o);
     let said = stdout(io).split_off(before);
     Answer { ids, said, checked }
@@ -380,7 +380,6 @@ fn a_changed_archive_checksum_enters_the_body_through_the_graph() {
 
 /// `name` 1.0.0's `.crate` archive with `source` as its lib.rs, and its SHA-256.
 fn crate_archive(name: &str, source: &str) -> ([u8; 32], std::vec::Vec<u8>) {
-    let alloc = std::alloc::Global;
     let mut writer = tar::Builder::new(std::vec::Vec::new());
     let mut append = |path: &str, bytes: &[u8]| {
         let mut header = tar::Header::new_ustar();

@@ -78,7 +78,7 @@ fn a_constant_body_reads_the_same_in_any_order() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &'static str| {
@@ -102,12 +102,12 @@ fn a_constant_body_reads_the_same_in_any_order() {
     let orders: [[usize; 3]; 3] = [[0, 1, 2], [2, 1, 0], [1, 2, 0]];
     let mut failed = Vec::new();
     for order in orders {
-        let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         let mut buckets = None;
         for at in order {
             let (name, key) = keys[at];
             let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-            let mut consts = Consts::new_in(std::alloc::Global);
+            let mut consts = Consts::new_in();
             let got = consts.value(&mut records, prepared, key).map(|r| int_of(r));
             println!("order {order:?}: {name}: {got:?}");
             match got {

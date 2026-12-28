@@ -17,13 +17,14 @@ pub(super) enum PendingType {
 }
 
 impl<A: Allocator + Copy> Lower<'_, '_, '_, '_, '_, '_, A> {
-    pub(super) fn air_type(&mut self, ground: PTy, alloc: alloc::alloc::Global) -> Result<AirTy, BuildError>
+    pub(super) fn air_type(&mut self, ground: PTy) -> Result<AirTy, BuildError>
     {
-        self.convert_type(ground, 0, alloc)
+        self.convert_type(ground, 0)
     }
 
-    fn convert_type(&mut self, ground: PTy, depth: u32, alloc: alloc::alloc::Global) -> Result<AirTy, BuildError>
+    fn convert_type(&mut self, ground: PTy, depth: u32) -> Result<AirTy, BuildError>
 {
+
         if let Some(air) = self.air_types.get(ground) {
             return Ok(air);
         }
@@ -63,74 +64,74 @@ impl<A: Allocator + Copy> Lower<'_, '_, '_, '_, '_, '_, A> {
                 FloatTy::F128 => PortableTy::F128,
             },
             PNode::Tuple(list) => {
-                let fields = self.type_list(list, depth, alloc)?;
+                let fields = self.type_list(list, depth)?;
                 if fields.is_empty() { PortableTy::Unit } else { PortableTy::Tuple(fields) }
             }
             PNode::Record(schema, list) => {
-                PortableTy::Record { schema: schema.0, fields: self.type_list(list, depth, alloc)? }
+                PortableTy::Record { schema: schema.0, fields: self.type_list(list, depth)? }
             }
-            PNode::Union(list) => PortableTy::Union(self.type_list(list, depth, alloc)?),
+            PNode::Union(list) => PortableTy::Union(self.type_list(list, depth)?),
             PNode::Ref(mutbl, ty) => {
-                let pointee = self.convert_type(ty, depth, alloc)?;
+                let pointee = self.convert_type(ty, depth)?;
                 match mutbl {
                     Mutbl::Not => PortableTy::SharedRef(pointee),
                     Mutbl::Mut => PortableTy::MutRef(pointee),
                 }
             }
             PNode::Ptr(mutbl, ty) => {
-                let pointee = self.convert_type(ty, depth, alloc)?;
+                let pointee = self.convert_type(ty, depth)?;
                 match mutbl {
                     Mutbl::Not => PortableTy::RawConst(pointee),
                     Mutbl::Mut => PortableTy::RawMut(pointee),
                 }
             }
-            PNode::OutRef(ty) => PortableTy::OutRef(self.convert_type(ty, depth, alloc)?),
-            PNode::Slice(ty) => PortableTy::Slice(self.convert_type(ty, depth, alloc)?),
+            PNode::OutRef(ty) => PortableTy::OutRef(self.convert_type(ty, depth)?),
+            PNode::Slice(ty) => PortableTy::Slice(self.convert_type(ty, depth)?),
             PNode::Array(ty, len) => {
-                let elem = self.convert_type(ty, depth, alloc)?;
+                let elem = self.convert_type(ty, depth)?;
                 let tys = self.subst.ground.view();
                 if let Some(length) = crate::drop_facts::array_length(tys, len).map_err(BuildError::Erasure)? {
                     PortableTy::Array(elem, length)
                 } else if matches!(tys.node(len).map_err(BuildError::Erasure)?, PNode::ConstParam(_)) {
-                    PortableTy::ArrayGeneric(elem, self.convert_type(len, depth, alloc)?)
+                    PortableTy::ArrayGeneric(elem, self.convert_type(len, depth)?)
                 } else {
                     return Err(malformed("an AIR array length without a usize value or parameter"));
                 }
             }
             PNode::Pat(ty, list) => PortableTy::Pattern {
-                base: self.convert_type(ty, depth, alloc)?,
-                members: self.type_list(list, depth, alloc)?,
+                base: self.convert_type(ty, depth)?,
+                members: self.type_list(list, depth)?,
             },
             PNode::Adt(item, args) => PortableTy::Adt {
                 item: self.item(item, ref_kind::ADT)?,
-                args: self.type_list(args, depth, alloc)?,
+                args: self.type_list(args, depth)?,
             },
             PNode::FnDef(item, args) => PortableTy::FnDef {
                 item: self.item(item, ref_kind::FN)?,
-                args: self.type_list(args, depth, alloc)?,
+                args: self.type_list(args, depth)?,
             },
             PNode::FnPtr(list, header) => {
-                PortableTy::FnPtr { sig: self.type_list(list, depth, alloc)?, header: header.bits() }
+                PortableTy::FnPtr { sig: self.type_list(list, depth)?, header: header.bits() }
             }
             PNode::Closure { owner, ordinal, args } => PortableTy::Closure {
                 item: self.item(owner, ref_kind::CLOSURE_OWNER)?,
                 ordinal,
-                args: self.type_list(args, depth, alloc)?,
+                args: self.type_list(args, depth)?,
             },
             PNode::Coroutine { owner, ordinal, args } => PortableTy::Coroutine {
                 item: self.item(owner, ref_kind::COROUTINE_OWNER)?,
                 ordinal,
-                args: self.type_list(args, depth, alloc)?,
+                args: self.type_list(args, depth)?,
             },
             PNode::Future(expr, output, interior) => PortableTy::Future {
                 ordinal: expr.0,
-                env: self.convert_type(interior, depth, alloc)?,
-                output: self.convert_type(output, depth, alloc)?,
+                env: self.convert_type(interior, depth)?,
+                output: self.convert_type(output, depth)?,
             },
             PNode::Param(index) => PortableTy::Param(index),
             PNode::ConstParam(index) => PortableTy::ConstParam(index),
             PNode::ConstValue { ty, bits } => {
-                let ty = self.convert_type(ty, depth, alloc)?;
+                let ty = self.convert_type(ty, depth)?;
                 let id = if self.work.pending_types.is_empty() {
                     self.air.tys.push_const(ty, bits)
                 } else {
@@ -141,25 +142,25 @@ impl<A: Allocator + Copy> Lower<'_, '_, '_, '_, '_, '_, A> {
                 self.air_types.set(ground, id);
                 return Ok(id);
             }
-            PNode::Dynamic(list) => PortableTy::DynTrait(self.type_list(list, depth, alloc)?),
+            PNode::Dynamic(list) => PortableTy::DynTrait(self.type_list(list, depth)?),
             PNode::ExTrait(item, args) => PortableTy::ExTrait {
                 item: self.item(item, ref_kind::TRAIT)?,
-                args: self.type_list(args, depth, alloc)?,
+                args: self.type_list(args, depth)?,
             },
             PNode::ExProj { trait_, name, args, term } => PortableTy::ExProjection {
                 item: self.item(ItemKey(assoc_def(trait_, name)), ref_kind::TRAIT)?,
-                args: self.type_list(args, depth, alloc)?,
-                term: self.convert_type(term, depth, alloc)?,
+                args: self.type_list(args, depth)?,
+                term: self.convert_type(term, depth)?,
             },
             PNode::ExAuto(item) => PortableTy::ExAuto(self.item(item, ref_kind::TRAIT)?),
             PNode::Alias { trait_, name, args } => PortableTy::Alias {
                 item: self.item(trait_, ref_kind::TRAIT)?,
                 member: self.item(ItemKey(assoc_def(trait_, name)), ref_kind::TRAIT)?,
-                args: self.type_list(args, depth, alloc)?,
+                args: self.type_list(args, depth)?,
             },
             PNode::Opaque(item, args) => PortableTy::Opaque {
                 item: self.item(item, ref_kind::OPAQUE)?,
-                args: self.type_list(args, depth, alloc)?,
+                args: self.type_list(args, depth)?,
             },
             PNode::Foreign(item) => PortableTy::Foreign(self.item(item, ref_kind::FOREIGN)?),
             PNode::Infer | PNode::Error => {
@@ -180,14 +181,14 @@ impl<A: Allocator + Copy> Lower<'_, '_, '_, '_, '_, '_, A> {
         Ok(air)
     }
 
-    pub(super) fn type_list(&mut self, list: List, depth: u32, alloc: alloc::alloc::Global) -> Result<Range, BuildError>
+    pub(super) fn type_list(&mut self, list: List, depth: u32) -> Result<Range, BuildError>
 {
         // Recursive conversions can append their own lists before this range starts.
         // Read one ground handle at a time so no borrow crosses the conversion.
         let mark = self.work.type_children.len();
         for index in 0..self.ground_list(list)?.len() {
             let ty = *self.ground_list(list)?.get(index).ok_or(malformed("a ground AIR type list element"))?;
-            let child = self.convert_type(ty, depth, alloc)?;
+            let child = self.convert_type(ty, depth)?;
             self.work.type_children.push(child);
         }
         let children = self.work.type_children.get(mark..).ok_or(malformed("a nested AIR type list"))?;
@@ -229,10 +230,10 @@ impl<A: Allocator + Copy> Lower<'_, '_, '_, '_, '_, '_, A> {
         Ok(id)
     }
 
-    pub(super) fn finish_refs(&mut self, alloc: alloc::alloc::Global) -> Result<(), BuildError>
+    pub(super) fn finish_refs(&mut self) -> Result<(), BuildError>
     {
         if !self.refs.windows(2).all(|pair| matches!(pair, [a, b] if a.0 < b.0)) {
-            self.canonicalize_refs(alloc)?;
+            self.canonicalize_refs()?;
         }
         // Append in discovery order so both type handles and const payload indices
         // agree with the already encoded prefix and the final type lists.
@@ -253,7 +254,7 @@ impl<A: Allocator + Copy> Lower<'_, '_, '_, '_, '_, '_, A> {
         Ok(())
     }
 
-    fn canonicalize_refs(&mut self, alloc: alloc::alloc::Global) -> Result<(), BuildError> {
+    fn canonicalize_refs(&mut self) -> Result<(), BuildError> {
         self.air.refs.sort_unstable_by_key(|row| row.fingerprint().0);
         let mut remap = Vec::new();
         remap.resize(self.refs.len(), ItemId(0));

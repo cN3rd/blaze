@@ -30,14 +30,14 @@ fn wrapper(text: &'static str) -> (ContentId, CoherenceMarks) {
         }
     });
     let lib = crate::must_some(key, "fixture Wrapper");
-    let built = crate::must_ok(freeze(names, sized, Pointers::NOT_LOOKED_UP, Want::Adt(lib), frame, a(), a()), "freeze Wrapper");
+    let built = crate::must_ok(freeze(names, sized, Pointers::NOT_LOOKED_UP, Want::Adt(lib), frame, ), "freeze Wrapper");
     let frozen = crate::must_ok(FrozenHead::read(&built.bytes), "read frozen Wrapper");
-    let store = Store::new(sized, frame, a());
-    let keys = Keys::new_in(a());
+    let store = Store::new(sized, frame);
+    let keys = Keys::new_in();
     let wrong = Want::Fn(lib);
-    let error = crate::must_err(file_frozen(names, wrong, frozen, &store, &keys, a()), "a body can only import the requested cell");
+    let error = crate::must_err(file_frozen(names, wrong, frozen, &store, &keys), "a body can only import the requested cell");
     assert!(matches!(error.failure(), Some(FreezeFailure::Read { want, error: FrozenError::WrongCell { found } }) if *want == wrong && *found == Want::Adt(lib)));
-    crate::must_ok(file_frozen(names, Want::Adt(lib), frozen, &store, &keys, a()), "import the completed Wrapper record");
+    crate::must_ok(file_frozen(names, Want::Adt(lib), frozen, &store, &keys), "import the completed Wrapper record");
     let row = crate::must_some(store.adts.get(&checker_of(lib)), "imported Wrapper");
     assert_eq!(row.lifetimes, 2);
     assert_eq!(row.field_regions.at[..], [(0, 2), (2, 1), (3, 1), (4, 0), (4, 2)]);

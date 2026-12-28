@@ -132,8 +132,8 @@ fn inline_const_blocks_are_checked_as_their_own_bodies() {
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -155,7 +155,7 @@ fn inline_const_blocks_are_checked_as_their_own_bodies() {
     let mut verdicts = Vec::new();
     for n in clean.iter().copied().chain(finding.iter().map(|f| f.0)) {
         let b = find(n);
-        let (types, v) = world.check_borrows(b, std::alloc::Global);
+        let (types, v) = world.check_borrows(b);
         let line = shown(text_of(b), &v);
         println!("borrows {n}: types clean {} {line}", types.is_clean());
         let codes: Vec<&'static str> = v.findings.iter().map(|d| d.code).collect();

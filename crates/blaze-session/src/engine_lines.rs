@@ -220,7 +220,9 @@ impl<'a> Lines<'a, ()> {
 }
 
 impl<'a> Lines<'a> {
-    pub(crate) fn builder_in(alloc: std::alloc::Global) -> Self {
+    pub(crate) fn builder_in() -> Self {
+    let alloc = std::alloc::Global;
+
         Lines { blocks: SMap::new(), alloc, written: Ok(()) }
     }
 
@@ -909,10 +911,9 @@ pub(crate) fn print_all_each_row<'f, 'b, O: print::RenderOutput>(
     root: &Path,
     blocks: impl Iterator<Item = (Name, &'b [u8])>,
     shown: &mut print::Shown<'f>,
-    alloc: std::alloc::Global,
     out: &O,
 ) -> Result<Tally, CliError> {
-    print_with(root, blocks, shown, alloc, out, &mut Whole, EachRow)
+    print_with(root, blocks, shown, out, &mut Whole, EachRow)
 }
 
 /// Every block printed as `check` prints (main.rs `draw`): each note as it comes, then the
@@ -925,10 +926,9 @@ pub(crate) fn print_all<'f, 'b, O: print::RenderOutput>(
     root: &Path,
     blocks: impl Iterator<Item = (Name, &'b [u8])>,
     shown: &mut print::Shown<'f>,
-    alloc: std::alloc::Global,
     out: &O,
 ) -> Result<Tally, CliError> {
-    print_with(root, blocks, shown, alloc, out, &mut Whole, FoldViews)
+    print_with(root, blocks, shown, out, &mut Whole, FoldViews)
 }
 
 /// The findings of a request's files, by file: `runs` are (path, first print, past the last),
@@ -980,7 +980,6 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
     root: &Path,
     blocks: impl Iterator<Item = (Name, &'b [u8])>,
     shown: &mut print::Shown<'f>,
-    _alloc: std::alloc::Global,
     out: &O,
     files: &mut F,
     _fold: VF,
@@ -1217,7 +1216,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
             continue;
         }
         let unit_count = usize::try_from(view.units).map_err(|_| CliError::Text { what: "oversized view unit count" })?;
-        let mut held = { let alloc = std::alloc::Global;
+        let mut held = {
             let mut held = std::vec::Vec::new();
             held.resize(unit_count, false);
             held
@@ -1258,7 +1257,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
 /// place, cycle by cycle (no second list of the project's findings).
 fn by_file<'f>(prints: &mut [Print], wanted: &mut [print::Wanted<'f>], runs: &mut Vec<(Option<&'f str>, usize, usize)>) {
     let n = prints.len();
-    let mut order = { let alloc = std::alloc::Global;
+    let mut order = {
         let mut order = std::vec::Vec::with_capacity(n);
         order.extend(0..n);
         order
@@ -1266,7 +1265,7 @@ fn by_file<'f>(prints: &mut [Print], wanted: &mut [print::Wanted<'f>], runs: &mu
     // Unique keys: in place, no buffer (the stable sort's is the ambient heap's).
     order.sort_unstable_by_key(|&i| (wanted[i].path, i));
     // Position `k` takes the finding at `order[k]`: each cycle of the permutation by swaps.
-    let mut moved = { let alloc = std::alloc::Global;
+    let mut moved = {
         let mut moved = std::vec::Vec::new();
         moved.resize(n, false);
         moved
@@ -1647,7 +1646,7 @@ struct Previous<'m> {
 }
 
 impl<'m, 'a> Previous<'m> {
-    fn none(alloc: std::alloc::Global) -> Self {
+    fn none() -> Self {
         Previous { blocks: SMap::new(), files: SMap::new(), ids: SVec::new() }
     }
 }
@@ -1721,8 +1720,8 @@ impl<'m> Rendered<'m> {
 
     /// The rows by key, every length, flag and id checked here once (an edit's read; the
     /// certificate never parses the index).
-    fn previous<'a>(&self, alloc: std::alloc::Global) -> Result<Previous<'m>, LinesError> {
-        let mut previous = Previous::none(alloc);
+    fn previous<'a>(&self) -> Result<Previous<'m>, LinesError> {
+        let mut previous = Previous::none();
         let mut index = Reader { bytes: self.index, at: 0 };
         let mut stream = Reader { bytes: self.stream, at: 0 };
         let mut rows = 0usize;
@@ -2387,14 +2386,14 @@ impl<'m> ViewSlot<'m> {
     /// ordinary named Unreadable path before any bytes have been transferred.
     pub(crate) fn standing<D: blaze_core::Driver, S: crate::store::Sharing>(
         &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, D, S>,
-        lines: Key, shown: &mut print::Shown<'_>, alloc: std::alloc::Global, out: &Out<'_>,
+        lines: Key, shown: &mut print::Shown<'_>, out: &Out<'_>,
     ) -> Result<Result<Tally, crate::engine_answer::Unreadable>, CliError> {
         if let Some(tally) = self.certified(lines, shown, out)? {
             return Ok(Ok(tally));
         }
         let storage = LineStorage::new();
         match crate::engine_answer::load_lines(store, lines, &storage)? {
-            Ok(last) => Ok(Ok(self.new_view(root, store, lines, &last, shown, alloc, out)?)),
+            Ok(last) => Ok(Ok(self.new_view(root, store, lines, &last, shown, out)?)),
             Err(why) => Ok(Err(why)),
         }
     }
@@ -2403,15 +2402,15 @@ impl<'m> ViewSlot<'m> {
     /// from semantics without planning a task. A BEF3 key alone cannot certify placement.
     pub(crate) fn new_view<D: blaze_core::Driver, S: crate::store::Sharing>(
         &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, D, S>,
-        lines: Key, last: &Last<'_>, shown: &mut print::Shown<'_>, alloc: std::alloc::Global, out: &Out<'_>,
+        lines: Key, last: &Last<'_>, shown: &mut print::Shown<'_>, out: &Out<'_>,
     ) -> Result<Tally, CliError> {
         let Some(placement) = last.placement.filter(|_| shown.ready_to_replay()) else {
-            let tally = print_all(root, last.blocks(), shown, alloc, out)?;
+            let tally = print_all(root, last.blocks(), shown, out)?;
             crate::engine_head_notes::print_grouped(last.blocks(), shown, out)?;
             return Ok(tally);
         };
         let sources = Sources::default();
-        let (tally, pending) = self.draw(root, last.blocks(), &sources, shown, alloc)?;
+        let (tally, pending) = self.draw(root, last.blocks(), &sources, shown)?;
         self.publish(store, PlacedLines { key: lines, placement }, pending, out)?;
         Ok(tally)
     }
@@ -2428,7 +2427,7 @@ impl<'m> ViewSlot<'m> {
             let mut tally = Tally::default();
             if !lines.is_empty() {
                 let sink = ListingOutput { sources: &sources, out };
-                tally = print_all(root, lines.blocks(), shown, lines.alloc, &sink)?;
+                tally = print_all(root, lines.blocks(), shown, &sink)?;
                 crate::engine_head_notes::print_grouped(lines.blocks(), shown, out)?;
                 sources.cover(rows)?;
             }
@@ -2444,7 +2443,7 @@ impl<'m> ViewSlot<'m> {
         if texts.is_none() && (!lines.is_empty() || rows.rows.len() > MOST_BLOCKS) {
             texts = Some(texts_of(rows)?);
         }
-        let (tally, pending) = self.draw_with(root, lines.blocks(), &sources, shown, lines.alloc, texts.as_ref())?;
+        let (tally, pending) = self.draw_with(root, lines.blocks(), &sources, shown, texts.as_ref())?;
         sources.cover(rows)?;
         let (binding, bytes) = lines.record_for(pending.placement);
         self.publish(store, binding, pending, out)?;
@@ -2512,9 +2511,9 @@ impl<'m> ViewSlot<'m> {
     /// owns ordering, grouping, fix-id widths and counts, including when a drawing stands.
     fn draw<'a, 'b>(
         &self, root: &Path, blocks: impl Iterator<Item = (Name, &'b [u8])> + Clone,
-        sources: &Sources, shown: &mut print::Shown<'_>, alloc: std::alloc::Global,
+        sources: &Sources, shown: &mut print::Shown<'_>
     ) -> Result<(Tally, PendingRender), CliError> {
-        self.draw_with(root, blocks, sources, shown, alloc, None)
+        self.draw_with(root, blocks, sources, shown, None)
     }
 
     /// [`ViewSlot::draw`] with each file's text digest (`texts`, [`texts_of`]): a stored file
@@ -2522,15 +2521,17 @@ impl<'m> ViewSlot<'m> {
     #[expect(clippy::too_many_arguments, reason = "draw's inputs and the sweep's digests")]
     fn draw_with<'a, 'b>(
         &self, root: &Path, blocks: impl Iterator<Item = (Name, &'b [u8])> + Clone,
-        sources: &Sources, shown: &mut print::Shown<'_>, alloc: std::alloc::Global,
+        sources: &Sources, shown: &mut print::Shown<'_>,
         texts: Option<&Texts>,
     ) -> Result<(Tally, PendingRender), CliError> {
+    let alloc = std::alloc::Global;
+
         let presentation = shown.presentation(&self.tools);
         let old_form = self.previous.map_or(false, |old| old.old_form);
         // Validate the previous index even when the last diagnostic disappeared.
         let previous = match self.previous.filter(|old| !old.old_form && old.presentation == presentation) {
-            Some(old) => old.previous(alloc).map_err(malformed)?,
-            None => Previous::none(alloc),
+            Some(old) => old.previous().map_err(malformed)?,
+            None => Previous::none(),
         };
         let (mut tally, drawn) = if blocks.clone().next().is_none() {
             (Tally::default(), Drawn::new())
@@ -2538,7 +2539,7 @@ impl<'m> ViewSlot<'m> {
             let Previous { blocks: drawings, files, ids } = previous;
             let sink = Capture { previous: drawings, sources, drawn: RefCell::new(Drawn::new()), section: RefCell::new(None), alloc };
             let mut sections = Sectioned { files: &files, ids: ids.as_slice(), texts, presentation, alloc, replayed: 0 };
-            let tally = print_with(root, blocks.clone(), shown, alloc, &sink, &mut sections, FoldViews)?;
+            let tally = print_with(root, blocks.clone(), shown, &sink, &mut sections, FoldViews)?;
             crate::engine_head_notes::print_grouped(blocks, shown, &sink)?;
             (tally, sink.drawn.into_inner())
         };
@@ -2697,13 +2698,12 @@ mod section_tests {
     /// standing bodies hold them), in the agent's view, through the edit path's renderer
     /// (`ViewSlot::render`'s `draw_with` with the sweep's digests), the last view `previous`.
     fn pass(root: &Path, now: &[(&str, &str)], previous: Option<&[u8]>) -> Pass {
-        let alloc = std::alloc::Global;
         let mut rows = crate::sweep::Rows::new();
         for &(path, text) in now {
             std::fs::write(root.join(path), text).expect("source");
             rows.push(crate::sweep::LeafKind::Slot, 0, path, None, ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()));
         }
-        let mut lines = Lines::builder_in(alloc);
+        let mut lines = Lines::builder_in();
         for (n, (path, made_in, needle)) in [("a.rs", A_RS, "true"), ("b.rs", B_RS, "'c'")].into_iter().enumerate() {
             let (at, chain) = place_of(made_in, needle);
             lines.placed_tokens(Name::new(Kind::BodyCheck, ContentId([u8::try_from(n).expect("fixture number fits u8") + 1; 32])), crate::work::SYNTAX, at, path.as_bytes(), chain, EDITION, b"expected an expression");
@@ -2715,7 +2715,7 @@ mod section_tests {
         let sources = Sources::default();
         let texts = texts_of(&rows).unwrap();
         let Ok(lines) = lines.validated() else { panic!("invalid placement fixture") };
-        let (tally, pending) = slot.draw_with(root, lines.blocks(), &sources, &mut shown, alloc, Some(&texts)).unwrap();
+        let (tally, pending) = slot.draw_with(root, lines.blocks(), &sources, &mut shown, Some(&texts)).unwrap();
         sources.cover(&mut rows).unwrap();
         let (binding, _) = lines.record_for(pending.placement);
         let mut record = Bytes::new();
@@ -2820,10 +2820,9 @@ mod section_tests {
         let root = folder.path();
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(root.to_str().expect("UTF-8 root")))).expect("home");
         let mut stdout = Bytes::new();
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 37 }, std::alloc::Global).expect("store");
-        let mut store = crate::store::CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = crate::store::CommandStore::new(&lent, false, 0).expect("command store");
         let answer_name = "engine.zero_rewrite.test";
 
         let make_rows = |files: &[(&str, &str)]| {
@@ -2835,7 +2834,7 @@ mod section_tests {
             rows
         };
         let make_lines = |include_b: bool, note: Option<&[u8]>| {
-            let mut lines = Lines::builder_in(alloc);
+            let mut lines = Lines::builder_in();
             let (at_a, chain_a) = place_of(A_RS, "true");
             lines.placed_tokens(Name::new(Kind::BodyCheck, ContentId([1; 32])), crate::work::SYNTAX, at_a, b"a.rs", chain_a, EDITION, b"expected an expression");
             if include_b {
@@ -2944,7 +2943,7 @@ mod section_tests {
         lent.commit().unwrap();
 
         // 6. Removing all diagnostics publishes exactly the ordinary zero-block record.
-        let empty = Lines::builder_in(alloc);
+        let empty = Lines::builder_in();
         let render_storage = crate::print::RenderStorage::default();
         let mut shown6 = print::Shown::new(Caps::LINES, View::Agent, "/ws", &render_storage);
         shown6.output_only = true;
@@ -2995,7 +2994,7 @@ mod section_tests {
         assert_eq!(stdout.len(), out_at6);
 
         // A refused entry invalidates the entire request, even if a later entry fits.
-        let mut refused = Lines::builder_in(std::alloc::Global);
+        let mut refused = Lines::builder_in();
         let name = Name::new(Kind::BodyCheck, ContentId([7; 32]));
         let error = super::SizeError { what: "oversized finding path", len: usize::try_from(u32::MAX).unwrap_or(usize::MAX) };
         refused.append(name, |_| Err(error));
@@ -3016,9 +3015,8 @@ mod section_tests {
 
     #[test]
     fn empty_answer_matches_validated_empty_builder() -> Result<(), crate::CliError> {
-        let alloc = std::alloc::Global;
         let (key, bytes) = Lines::new().record();
-        let (built_key, built_bytes) = Lines::builder_in(alloc).validated()?.record();
+        let (built_key, built_bytes) = Lines::builder_in().validated()?.record();
         assert_eq!(key, built_key);
         assert_eq!(bytes.as_slice(), built_bytes.as_slice());
         Ok(())
@@ -3031,10 +3029,9 @@ mod section_tests {
     #[test]
     fn lines_bzr1_selective_compression_round_trips_and_refuses_bit_flips() -> Result<(), crate::CliError> {
         let storage = super::LineStorage::new();
-        let alloc = std::alloc::Global;
 
         // 1. Small record (< 4 KiB): stays raw BEFB/BEFC with zero envelope overhead.
-        let mut small = Lines::builder_in(alloc);
+        let mut small = Lines::builder_in();
         let one = Name::new(Kind::BodyCheck, ContentId::of("bzr1 small", b"one"));
         small.note(one, Class::Told, b"small body note");
         let small = small.validated()?;
@@ -3048,7 +3045,7 @@ mod section_tests {
         assert!(raw_range.contains(&small_last.block(one).unwrap().as_ptr()));
 
         // 2. Large compressible record (>= 4 KiB): compresses into BZR1 for both BEFB and BEFC.
-        let mut big = Lines::builder_in(alloc);
+        let mut big = Lines::builder_in();
         for i in 0u32..160 {
             let name = Name::new(Kind::BodyCheck, ContentId::of("bzr1 big", &i.to_le_bytes()));
             big.note(name, Class::Unchecked, b"body not checked: repeated diagnostic payload for zstd compression verification");
@@ -3103,7 +3100,7 @@ mod section_tests {
 
         // Build a valid BEFC Lines record whose uncompressed size exceeds 64 MiB (~65 MiB) using
         // repetitive UTF-8 note text so Level::Fast compresses and decompresses it in milliseconds.
-        let mut lines = Lines::builder_in(alloc);
+        let mut lines = Lines::builder_in();
         let mut chunk = blaze_run::guarded::GuardedVec::new();
         chunk.resize(1 << 20, b'a');
         for i in 0u32..65 {

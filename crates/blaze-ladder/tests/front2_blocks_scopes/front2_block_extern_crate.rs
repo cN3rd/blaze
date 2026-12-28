@@ -253,14 +253,14 @@ fn kept_of(crates: &[CrateInput<'static>]) -> &'static Kept {
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
     let g = a();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()), g)));
-    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
+    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 /// The app's bodies as the command lists them (fns and initializers), by their item keys.
 fn bodies(records: &'static Records<'static>) -> Vec<(ItemKey, BodyRef<'static>)> {
     let mut out = Vec::new();
-    for listed in list_with(records, Listing::FnsAndInitializers, a()).iter() {
+    for listed in list_with(records, Listing::FnsAndInitializers).iter() {
         let key = match listed.body {
             BodyRef::Free(k) => k,
             BodyRef::Member { container, name, .. } => {
@@ -294,7 +294,7 @@ fn run(records: &'static Records<'static>, key: ItemKey) -> BodyOut {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let body = BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
     let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
-    check_body(tables, &task, &body, &NoEdit, std::alloc::Global).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
+    check_body(tables, &task, &body, &NoEdit).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
 }
 
 /// Every body of the app, the two constants' initializers and the two impls' fns, is checked
@@ -305,12 +305,12 @@ fn a_call_through_a_blocks_extern_crate_is_checked() {
     let records = reader(kept);
     let list = bodies(records);
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG, a()).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mut lines = Vec::new();
     let (mut refused, mut e0308, mut fns, mut consts) = (0, 0, 0, 0);
     for (key, body) in list.iter() {
-        let (verdict, borrows) = today.check_borrows(*body, a());
-        let want = crate::must_ok(verdict_bytes(&verdict, &borrows, Facts::Digest, a()), "today's bytes");
+        let (verdict, borrows) = today.check_borrows(*body);
+        let want = crate::must_ok(verdict_bytes(&verdict, &borrows, Facts::Digest), "today's bytes");
         let got = run(records, *key);
         match body {
             BodyRef::Member { .. } => fns += 1,
@@ -359,13 +359,13 @@ fn a_body_reads_the_textual_scope_of_its_module_first() {
     let records = reader(kept);
     let list = bodies(records);
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG, a()).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mut lines = Vec::new();
     let mut refused: Vec<String> = Vec::new();
     let mut e0308 = 0;
     for (key, body) in list.iter() {
-        let (verdict, borrows) = today.check_borrows(*body, a());
-        let want = crate::must_ok(verdict_bytes(&verdict, &borrows, Facts::Digest, a()), "today's bytes");
+        let (verdict, borrows) = today.check_borrows(*body);
+        let want = crate::must_ok(verdict_bytes(&verdict, &borrows, Facts::Digest), "today's bytes");
         let got = run(records, *key);
         for said in got.said.iter() {
             match &said.what {

@@ -57,7 +57,7 @@ pub extern \"C\" fn main() -> i32 {
 #[test]
 fn one_refused_fn_is_counted_and_the_survey_goes_on() {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -66,11 +66,11 @@ fn one_refused_fn_is_counted_and_the_survey_goes_on() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, std::alloc::Global).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, std::alloc::Global).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     println!("BUILDS: {} of {} instances ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
     assert_eq!(rows.len(), 1, "one refused instance: {rows:?}");

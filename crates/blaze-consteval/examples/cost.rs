@@ -63,7 +63,9 @@ struct Unit {
 }
 
 impl Unit {
-    fn new(alloc: std::alloc::Global) -> Unit {
+    fn new() -> Unit {
+    let alloc = std::alloc::Global;
+
         Unit {
             ground: PortableTys::new_in(),
             layout: Layouts::new_in(alloc),
@@ -80,7 +82,7 @@ fn since(from: Instant) -> Duration {
 /// One evaluation with the unit's reused machine storage.
 fn eval(w: &World, unit: &mut Unit, item: ItemKey, limits: Limits) -> bool {
     let Unit { ground, layout, codes } = unit;
-    matches!(value_of(w, layout, codes, item, List::EMPTY, ground, limits, std::alloc::Global), Ok(Answer::Done(_)))
+    matches!(value_of(w, layout, codes, item, List::EMPTY, ground, limits), Ok(Answer::Done(_)))
 }
 
 /// The exact step count: the smallest step bound the evaluation passes.
@@ -94,7 +96,6 @@ fn steps(w: &World, unit: &mut Unit, item: ItemKey) -> u64 {
 }
 
 fn main() -> Result<(), Error> {
-    let alloc = std::alloc::Global;
     let mut out = std::io::stdout().lock();
     let mut w = world()?;
     for name in ["MAX", "MASK", "LEN", "DEFAULT", "POW", "LVL", "CRC", "Level_Off_DISC"] {
@@ -107,7 +108,7 @@ fn main() -> Result<(), Error> {
     let t = Instant::now();
     let mut sink = 0u8;
     for _ in 0..n {
-        let k = instance_key(code, List::EMPTY, PTys::EMPTY, alloc).expect("key");
+        let k = instance_key(code, List::EMPTY, PTys::EMPTY).expect("key");
         sink ^= RecordKey::of(k).0.0[0];
     }
     let key_ns = since(t).as_nanos() as f64 / f64::from(n);
@@ -115,7 +116,7 @@ fn main() -> Result<(), Error> {
     writeln!(out, "{:<10} {:>8} {:>12} {:>10} {:>10} {:>8}", "constant", "steps", "evals/s", "ns/eval", "floor ns", "ratio")?;
     let mut total = 0.0;
     let mut count = 0;
-    let mut unit = Unit::new(alloc);
+    let mut unit = Unit::new();
     let only = std::env::var("COST_ONLY").ok();
     for name in ["MAX", "MASK", "LEN", "DEFAULT", "POW", "LVL", "CRC"] {
         if only.as_deref().is_some_and(|o| o != name) {

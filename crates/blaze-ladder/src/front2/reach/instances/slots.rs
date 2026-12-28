@@ -70,7 +70,6 @@ pub(super) struct Tables {
 
 impl Default for Tables {
     fn default() -> Self {
-        let _alloc = std::alloc::Global;
         Self { slots: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), shapes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 }
@@ -87,7 +86,6 @@ impl Tables {
         let open_all = coerced.iter().any(|c| c.open_all);
         // (principal, the shape coerced to it, or `None` for a coercion from a type the site
         // does not know), sorted so each principal's entries are together.
-        let alloc = std::alloc::Global;
         let mut made = CapVec::new();
         for c in coerced {
             made.extend(c.tables.iter().map(|&(p, s)| (p, Some(s))));
@@ -101,7 +99,7 @@ impl Tables {
         let mut last: Option<ItemKey> = None;
         for &(p, at) in made.iter() {
             if !self.slots.contains_key(&p) {
-                let list = slots_of(r, p, alloc);
+                let list = slots_of(r, p);
                 self.slots.insert(p, list);
             }
             let Some(list) = self.slots.get(&p) else { continue };
@@ -155,13 +153,13 @@ pub(super) fn name_principals(t: tc::PTys<'_>, named: &mut HashMap<ItemKey, (), 
 /// The slots of `principal`'s tables: each dispatchable method of the principal and of every
 /// trait its supertrait clauses name, transitively. Order is the closure's; it is a set to its
 /// readers.
-fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: std::alloc::Global) -> CapVec<Slot> {
+fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey) -> CapVec<Slot> {
     let mut out = CapVec::new();
     let mut traits = CapVec::new();
     // A closure that is not whole stopped at a trait whose head was not made (or past the
     // bound): that trait's table is refused by name where it is made (the module's doc); the
     // traits read before it still give their slots.
-    let _whole = { supertrait_closure(r, &[principal], &mut traits, alloc) };
+    let _whole = { supertrait_closure(r, &[principal], &mut traits) };
     for &t in traits.iter() {
         // Each `continue` below is a trait or member the table's maker refuses by name
         // (program.rs `object_tables`): "no library key", "its head", "its members", "made, but

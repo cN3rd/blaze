@@ -120,13 +120,12 @@ impl<'a> CallBoundsTable {
         regions: &dyn RegionFacts,
         future: Option<blaze_id::ItemKey>,
         extra_outlives: &[(u32, Region)],
-        alloc: std::alloc::Global,
     ) {
         let made = match (head, clauses) {
             (None, _) => Err(CallBoundsRefusal::NoHead),
             (_, None) => Err(CallBoundsRefusal::NoClauses),
             (Some(h), Some(c)) => {
-                make(tc::ItemKey(k), &h.bounds, c, tys, regions, future, extra_outlives, alloc)
+                make(tc::ItemKey(k), &h.bounds, c, tys, regions, future, extra_outlives)
             },
         };
         { 
@@ -167,7 +166,6 @@ fn make<'a>(
     regions: &dyn RegionFacts,
     future: Option<blaze_id::ItemKey>,
     extra_outlives: &[(u32, Region)],
-    _alloc: std::alloc::Global,
 ) -> Result<CallBoundsBuf, CallBoundsRefusal> {
     let future = future.map(super::keys::checker_of);
     let declared = regions.outlives(item).map_err(|u| CallBoundsRefusal::Regions(u.why))?;
@@ -341,7 +339,7 @@ mod tests {
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];
         { let alloc = a();
-            make(tc::ItemKey(G), &[], &clauses, tys.view(), facts, None, &[], alloc)
+            make(tc::ItemKey(G), &[], &clauses, tys.view(), facts, None, &[])
         }
     }
 
@@ -380,7 +378,7 @@ mod tests {
         let r = crate::must_ok(tys.intern(tc::PNode::Ref(tc::Mutbl::Not, u)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: r, region: Region::Static }];
         let b = crate::must_ok({ let alloc = a();
-            make(tc::ItemKey(G), &[], &clauses, tys.view(), &Facts { outlives: Ok(&[]) }, None, &[], alloc)
+            make(tc::ItemKey(G), &[], &clauses, tys.view(), &Facts { outlives: Ok(&[]) }, None, &[])
         }, "filed");
         assert_eq!(b.unread_below, u32::MAX);
         assert!(b.outlives.is_empty());

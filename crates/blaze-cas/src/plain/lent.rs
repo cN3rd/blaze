@@ -1626,7 +1626,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
             // A slab with only superseded pointers can have pending puts but no run entries.
             inner.buffers.shared_pending.fill(0);
             inner.sealed = inner.buffers.order.len();
-            ArenaView::of_slabs(&inner.buffers.shared, shared)
+            ArenaView::of_slabs(&inner.buffers.shared)
         }
     }
 

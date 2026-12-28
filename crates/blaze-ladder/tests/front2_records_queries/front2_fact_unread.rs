@@ -143,7 +143,6 @@ fn main() {}
 /// `moved_twice`). Prints one line per body: its refusal and findings.
 #[test]
 fn correct_bodies_read_every_fact() {
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -155,9 +154,9 @@ fn correct_bodies_read_every_fact() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
 
-    let bodies = world.bodies(alloc);
+    let bodies = world.bodies();
     let find = |name: &str| {
         bodies
             .iter()
@@ -169,7 +168,7 @@ fn correct_bodies_read_every_fact() {
     };
     let mut unread = Vec::new();
     for name in ["copy_twice", "wrap_copy_twice", "moved_twice", "drop_guard", "holds_drop", "param_copy", "made_bytes", "split_words"] {
-        let (types, verdict) = world.check_borrows(find(name), alloc);
+        let (types, verdict) = world.check_borrows(find(name));
         println!("{name}: refused={:?} findings={:?}", verdict.refused, verdict.findings.iter().map(|d| d.code).collect::<Vec<_>>());
         assert!(types.is_clean(), "{name} types: {types:?}");
         if let Some(BorrowRefused::FactUnread(why)) = verdict.refused {

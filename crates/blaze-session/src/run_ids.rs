@@ -348,7 +348,7 @@ pub(crate) struct BodyScratch {
 }
 
 impl<'a> BodyScratch {
-    pub(crate) fn new(alloc: std::alloc::Global) -> BodyScratch {
+    pub(crate) fn new() -> BodyScratch {
         BodyScratch { covers: CapVec::new() }
     }
 
@@ -725,7 +725,7 @@ pub(crate) trait Answer: Today {
     /// The content digest of a non-member checkout crate's inputs (`CrateScope` out plus the
     /// `WHOLE`/`DATA` digests of every file and observation its `CrateScope` row recorded), for
     /// [`Place::CheckoutDep`]. `Ok(None)`: the command does not know `scope` today.
-    fn checkout_dep_digest(&self, _scope: Name, _alloc: std::alloc::Global) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
+    fn checkout_dep_digest(&self, _scope: Name) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
         Ok(None)
     }
 }
@@ -948,7 +948,7 @@ impl PartialOrd for UnitRoot {
 /// list's order, in `alloc`. When `scoped` is `Some`, only active member units in that closure
 /// are returned. A member whose root is not a checkout path (`/0/...`) is refused by name
 /// ([`RunIdsError::UnitRootOutside`]), never given another file.
-pub(crate) fn unit_roots_scoped<'n, 'a>(list: &CrateList<'n>, scoped: Option<&crate::engine_check::ScopedUnits>, alloc: std::alloc::Global) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
+pub(crate) fn unit_roots_scoped<'n, 'a>(list: &CrateList<'n>, scoped: Option<&crate::engine_check::ScopedUnits>) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
     let mut units: Vec<UnitRoot> = { Vec::new() };
     for at in 0..CrateGraph::len(list) {
         if !list.member(at) || scoped.map_or(false, |s| !s.allows(at)) {
@@ -969,13 +969,13 @@ pub(crate) fn unit_roots_scoped<'n, 'a>(list: &CrateList<'n>, scoped: Option<&cr
 
 #[cfg(test)]
 /// Every member unit of `list` (whole workspace).
-pub(crate) fn unit_roots<'n, 'a>(list: &CrateList<'n>, alloc: std::alloc::Global) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
-    unit_roots_scoped(list, None, alloc)
+pub(crate) fn unit_roots<'n, 'a>(list: &CrateList<'n>) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
+    unit_roots_scoped(list, None)
 }
 
 /// Index the active units once instead of scanning all units per covered item.
 /// The workspace walk accepts every prefix and needs no allocation.
-fn scoped_prefixes<'a>(from: WalkFrom, units: &[UnitRoot], alloc: std::alloc::Global) -> Set<[u8; 8], foldhash::fast::FixedState> {
+fn scoped_prefixes<'a>(from: WalkFrom, units: &[UnitRoot]) -> Set<[u8; 8], foldhash::fast::FixedState> {
     if from == WalkFrom::Workspace {
         return Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     }
@@ -994,7 +994,6 @@ fn prepare_frontier(
     frontier: &mut CapVec<Name>,
     visited: &mut Set<Name, BuildKeyHasher>,
     skipped: impl Fn(Name) -> bool,
-    alloc: std::alloc::Global,
 ) {
     frontier.sort_unstable();
     dedup_sorted(frontier);
@@ -1038,7 +1037,7 @@ fn parts_of(edges: &[Edge], parent: Name) -> impl Iterator<Item = Name> + '_ {
 /// out-of-scope unit in the standing answer may hold rank 0 for a shared file.
 ///
 /// Sorted, one each, in `alloc`.
-fn views_of_for<'a>(edges: &[Edge], units: &[UnitRoot], from: WalkFrom, alloc: std::alloc::Global) -> Vec<(Name, [u8; 8])> {
+fn views_of_for<'a>(edges: &[Edge], units: &[UnitRoot], from: WalkFrom) -> Vec<(Name, [u8; 8])> {
     {
         let mut asks = Vec::new();
         if units.is_empty() {
@@ -1120,7 +1119,9 @@ struct FileCutInfo {
 }
 
 impl CutCache {
-    fn new(edges: &[Edge], alloc: std::alloc::Global) -> Self {
+    fn new(edges: &[Edge]) -> Self {
+    let alloc = std::alloc::Global;
+
         let mut parents: Vec<(Name, Name)> = { Vec::new() };
         for edge in edges.iter().copied() {
             if let Edge::Part { parent, child } = edge {
@@ -1407,11 +1408,11 @@ pub(crate) enum WalkFrom {
 }
 
 #[cfg(test)]
-pub(crate) fn workspace_of<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], previous: Option<&RunIds<'_>>, alloc: std::alloc::Global) -> Result<Walked, RunIdsError<'static>> {
-    workspace_of_scoped(answer, tool, units, WalkFrom::Workspace, previous, alloc)
+pub(crate) fn workspace_of<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], previous: Option<&RunIds<'_>>) -> Result<Walked, RunIdsError<'static>> {
+    workspace_of_scoped(answer, tool, units, WalkFrom::Workspace, previous)
 }
 
-pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], from: WalkFrom, previous: Option<&RunIds<'_>>, alloc: std::alloc::Global) -> Result<Walked, RunIdsError<'static>> {
+pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], from: WalkFrom, previous: Option<&RunIds<'_>>) -> Result<Walked, RunIdsError<'static>> {
     let mut edges: Vec<Edge> = { Vec::new() };
     let mut visited = Set::with_hasher(BuildKeyHasher::default());
     let mut frontier: Vec<Name> = { Vec::new() };
@@ -1422,7 +1423,7 @@ pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units
         WalkFrom::UnitRoots => frontier.extend(units.iter().map(|unit| unit.root)),
     }
     while !frontier.is_empty() {
-        prepare_frontier(&mut frontier, &mut visited, |name| answer.skipped(name), alloc);
+        prepare_frontier(&mut frontier, &mut visited, |name| answer.skipped(name));
         if visited.len() > MOST_WALKED {
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });
         }
@@ -1469,12 +1470,12 @@ pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units
     dedup_sorted(&mut checks);
 
     // Each check's rows: its payload's keys, or `previous`'s rows of it.
-    let prefixes = scoped_prefixes(from, units, alloc);
+    let prefixes = scoped_prefixes(from, units);
     let mut bodies: Vec<WorkspaceBody> = { Vec::new() };
     let mut facts: Vec<(ContentId, Checked)> = { Vec::new() };
     let mut carried: Option<Vec<BodyRow>> = None;
     let mut cut_cache: Option<CutCache> = None;
-    let mut scratch = BodyScratch::new(alloc);
+    let mut scratch = BodyScratch::new();
     for check in checks.iter().copied() {
         if let Some(held) = answer.body(check, tool, None, &mut scratch)? {
             for item in scratch.covers.iter().copied() {
@@ -1499,7 +1500,7 @@ pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units
             continue;
         }
         if check.kind == Kind::BodyCheck
-            && cut_cache.get_or_insert_with(|| CutCache::new(&edges, alloc)).is_body_cut_by_all_reachers(answer, units, check)?
+            && cut_cache.get_or_insert_with(|| CutCache::new(&edges)).is_body_cut_by_all_reachers(answer, units, check)?
         {
             // Whole-workspace cfg-aware planning (D191 `plan_views`) also plans zero rows for a
             // body cut at plan time by every unit reaching its file (e.g. `#[cfg(test)]` inside an
@@ -1511,7 +1512,7 @@ pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units
         let Some(previous) = previous else { return Err(RunIdsError::NotWalked { name: check }) };
         // `previous`'s rows by check, made once, on the first check this walk did not reach.
         let by_check = carried.get_or_insert_with(|| {
-            let mut rows = previous.body_rows(alloc);
+            let mut rows = previous.body_rows();
             rows.sort_unstable_by_key(|row| (row.check, row.item));
             rows
         });
@@ -1526,7 +1527,7 @@ pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units
     }
 
     // Each unit's rows at its view (D191; the doc's second half).
-    for (view, prefix) in views_of_for(&edges, units, from, alloc).iter().copied() {
+    for (view, prefix) in views_of_for(&edges, units, from).iter().copied() {
         if let Some(held) = answer.body(view, tool, None, &mut scratch)? {
             for item in scratch.covers.iter().copied() {
                 let covered = prefix_of(item);
@@ -1543,7 +1544,7 @@ pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units
         // Not known today: the last table's rows under this view's name stand, if it has any.
         let Some(previous) = previous else { continue };
         let by_check = carried.get_or_insert_with(|| {
-            let mut rows = previous.body_rows(alloc);
+            let mut rows = previous.body_rows();
             rows.sort_unstable_by_key(|row| (row.check, row.item));
             rows
         });
@@ -1565,7 +1566,6 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
     tool: Tool,
     units: &[UnitRoot],
     from: WalkFrom,
-    alloc: std::alloc::Global,
 ) -> Result<Walked, RunIdsError<'static>> {
     let mut edges: Vec<Edge> = { Vec::new() };
     let mut visited = Set::with_hasher(BuildKeyHasher::default());
@@ -1578,7 +1578,7 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
     }
 
     while !frontier.is_empty() {
-        prepare_frontier(&mut frontier, &mut visited, |name| answer.skipped(name), alloc);
+        prepare_frontier(&mut frontier, &mut visited, |name| answer.skipped(name));
         if visited.len() > MOST_WALKED {
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });
         }
@@ -1618,7 +1618,7 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
     checks.sort_unstable();
     dedup_sorted(&mut checks);
 
-    let prefixes = scoped_prefixes(from, units, alloc);
+    let prefixes = scoped_prefixes(from, units);
     let active = &prefixes;
     let mut bodies: Vec<WorkspaceBody> = { Vec::with_capacity(checks.len()) };
     let mut facts: Vec<(ContentId, Checked)> = { Vec::with_capacity(checks.len()) };
@@ -1647,14 +1647,14 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
             }
             if check.kind == Kind::BodyCheck
                 && cut_cache
-                    .get_or_insert_with(|| CutCache::new(&edges, alloc))
+                    .get_or_insert_with(|| CutCache::new(&edges))
                     .is_body_cut_by_all_reachers_sync(answer, units, check)?
             {
                 continue;
             }
             return Err(RunIdsError::NotWalked { name: check });
     }
-    let views = views_of_for(&edges, units, from, alloc);
+    let views = views_of_for(&edges, units, from);
     for (view, prefix) in views.iter().copied() {
             covers.clear();
             if let Some(held) = answer
@@ -1697,7 +1697,6 @@ pub(crate) fn workspace_of_delta<'a>(
     from: WalkFrom,
     previous: &RunIds<'_>,
     reuse: &dyn ReuseOracle,
-    alloc: std::alloc::Global,
 ) -> Result<Walked, RunIdsError<'static>> {
     let mut edges: Vec<Edge> = { Vec::new() };
     let mut visited = Set::with_hasher(BuildKeyHasher::default());
@@ -1709,7 +1708,7 @@ pub(crate) fn workspace_of_delta<'a>(
         WalkFrom::UnitRoots => frontier.extend(units.iter().map(|unit| unit.root)),
     }
     while !frontier.is_empty() {
-        prepare_frontier(&mut frontier, &mut visited, |name| answer.skipped(name), alloc);
+        prepare_frontier(&mut frontier, &mut visited, |name| answer.skipped(name));
         if visited.len() > MOST_WALKED {
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });
         }
@@ -1756,13 +1755,13 @@ pub(crate) fn workspace_of_delta<'a>(
     checks.sort_unstable();
     dedup_sorted(&mut checks);
 
-    let views = views_of_for(&edges, units, from, alloc);
+    let views = views_of_for(&edges, units, from);
     let same_edges = previous.edges_equal(edges.as_slice());
-    let prefixes = scoped_prefixes(from, units, alloc);
+    let prefixes = scoped_prefixes(from, units);
     let mut bodies: Vec<WorkspaceBody> = { Vec::with_capacity((previous.rows() as usize).min(4096)) };
     let mut facts: Vec<(ContentId, Checked)> = { Vec::with_capacity((previous.rows() as usize).min(4096)) };
     let mut cut_cache: Option<CutCache> = None;
-    let mut scratch = BodyScratch::new(alloc);
+    let mut scratch = BodyScratch::new();
 
     if same_edges {
         // Common 1-line body edit: module/item tree is identical to `previous`, so every plain
@@ -1788,7 +1787,7 @@ pub(crate) fn workspace_of_delta<'a>(
                 continue;
             }
             if check.kind == Kind::BodyCheck
-                && cut_cache.get_or_insert_with(|| CutCache::new(&edges, alloc)).is_body_cut_by_all_reachers(answer, units, check)?
+                && cut_cache.get_or_insert_with(|| CutCache::new(&edges)).is_body_cut_by_all_reachers(answer, units, check)?
             {
                 continue;
             }
@@ -1823,7 +1822,7 @@ pub(crate) fn workspace_of_delta<'a>(
         // Tree changed (item or module added/removed, or `PLACE_SKIPPED` toggled): reuse a check
         // only when BOTH `reuse.unchanged(check)` AND `previous` actually walked that exact check
         // or `(view, prefix)`.
-        let prev_edges = previous.all_edges(alloc);
+        let prev_edges = previous.all_edges();
         let mut prev_plain_checks: Vec<Name> = { Vec::new() };
         for edge in prev_edges.iter().copied() {
             if let Edge::Part { child, .. } = edge {
@@ -1834,7 +1833,7 @@ pub(crate) fn workspace_of_delta<'a>(
         }
         prev_plain_checks.sort_unstable();
         dedup_sorted(&mut prev_plain_checks);
-        let prev_views = views_of_for(prev_edges.as_slice(), units, from, alloc);
+        let prev_views = views_of_for(prev_edges.as_slice(), units, from);
         let mut reused_checks: Vec<Name> = { Vec::new() };
 
         for check in checks.iter().copied() {
@@ -1858,7 +1857,7 @@ pub(crate) fn workspace_of_delta<'a>(
                 continue;
             }
             if check.kind == Kind::BodyCheck
-                && cut_cache.get_or_insert_with(|| CutCache::new(&edges, alloc)).is_body_cut_by_all_reachers(answer, units, check)?
+                && cut_cache.get_or_insert_with(|| CutCache::new(&edges)).is_body_cut_by_all_reachers(answer, units, check)?
             {
                 continue;
             }
@@ -3796,7 +3795,6 @@ impl<'a> RunIds<'a> {
         most: Most,
         storage: &'a RunIdsStorage<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        let alloc = std::alloc::Global;
         let mask_info = reuse.changed_page_mask();
         let target_page_bits = mask_info.map_or(previous.page_bits, |(bits, _)| bits);
 
@@ -3946,7 +3944,7 @@ impl<'a> RunIds<'a> {
                     dedup_sorted(&mut pure_views);
 
                     let body_tool = tools[Kind::BodyCheck.index()];
-                    let mut scratch = BodyScratch::new(alloc);
+                    let mut scratch = BodyScratch::new();
                     let mut cut_cache: Option<CutCache> = None;
                     let mut new_rows_by_bucket = { CapVec::<CapVec<BodyRow>>::with_capacity(SHARD_COUNT) };
                     for _ in 0..SHARD_COUNT {
@@ -3979,8 +3977,8 @@ impl<'a> RunIds<'a> {
                         }
                         if chk.kind == Kind::BodyCheck {
                             let cache = cut_cache.get_or_insert_with(|| {
-                                let all_e = previous.all_edges(alloc);
-                                CutCache::new(all_e.as_slice(), alloc)
+                                let all_e = previous.all_edges();
+                                CutCache::new(all_e.as_slice())
                             });
                             if cache.is_body_cut_by_all_reachers(answer, units, chk)? {
                                 continue;
@@ -4188,7 +4186,7 @@ impl<'a> RunIds<'a> {
         // Structural edit / changed workspace crate set / no page_bits: walk changed edges via
         // `workspace_of_delta` and still diff shard keys so ONLY changed shards are marked dirty!
         let body_tool = tools[Kind::BodyCheck.index()];
-        let walk = workspace_of_delta(answer, body_tool, units, from, previous, reuse, alloc)?;
+        let walk = workspace_of_delta(answer, body_tool, units, from, previous, reuse)?;
         RunIds::from_walked_with_page_bits(toolchain, crates, scoped, tools, &walk, answer, Some((previous, reuse)), target_page_bits, most, storage)
     }
 
@@ -4208,7 +4206,6 @@ impl<'a> RunIds<'a> {
         most: Most,
         storage: &'a RunIdsStorage<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        let alloc = std::alloc::Global;
         let (rows, facts, producers, toolchain_read, locked_reads_checkout) =
             build_crate_rows(crates, toolchain, scoped, tools, answer, previous, reuse)?;
 
@@ -4245,7 +4242,7 @@ impl<'a> RunIds<'a> {
                 { bodies.push(BodyRow { item, key, checked, check: body.check, text: body.text, file: body.file }); }
             }
         } else {
-            let mut scratch = BodyScratch::new(alloc);
+            let mut scratch = BodyScratch::new();
             for body in workspace {
                 let item = body.item;
                 let crate_row = rows.binary_search_by_key(&prefix_of(item), |row| row.prefix).ok().and_then(|at| rows.get(at).copied());
@@ -4446,11 +4443,11 @@ impl<'a> RunIds<'a> {
     }
 
     /// Writes the thin `BZRM` v6 manifest (`flags = 0`, referencing external CAS `BZRC` shards).
-    pub(crate) fn write_manifest<'b>(&self, alloc: std::alloc::Global) -> Vec<u8> {
-        self.encode_manifest_with_flags(MANIFEST_FLAG_EXTERNAL, alloc)
+    pub(crate) fn write_manifest<'b>(&self) -> Vec<u8> {
+        self.encode_manifest_with_flags(MANIFEST_FLAG_EXTERNAL)
     }
 
-    fn encode_manifest_with_flags<'b>(&self, flags: u8, alloc: std::alloc::Global) -> Vec<u8> {
+    fn encode_manifest_with_flags<'b>(&self, flags: u8) -> Vec<u8> {
         let cap = if (flags & MANIFEST_FLAG_BUNDLED) != 0 {
             self.table_bytes()
         } else {
@@ -4500,8 +4497,8 @@ impl<'a> RunIds<'a> {
     /// Note: [`RunIds::put`] writes the thin external manifest (`flags = 0`) + ONLY dirty `BZRC`
     /// shards to CAS!
     #[cfg(test)]
-    pub(crate) fn write<'b>(&self, alloc: std::alloc::Global) -> Vec<u8> {
-        let mut out = self.encode_manifest_with_flags(MANIFEST_FLAG_BUNDLED, alloc);
+    pub(crate) fn write<'b>(&self) -> Vec<u8> {
+        let mut out = self.encode_manifest_with_flags(MANIFEST_FLAG_BUNDLED);
         for slot_idx in 0..self.shards.dir().len() {
             let shard = self
                 .shards
@@ -4666,7 +4663,7 @@ impl<'a> RunIds<'a> {
     }
 
     /// Materializes every walked-tree edge across all shards, sorted ascending.
-    fn all_edges<'b>(&self, alloc: std::alloc::Global) -> Vec<Edge> {
+    fn all_edges<'b>(&self) -> Vec<Edge> {
         let mut out: Vec<Edge> = { Vec::with_capacity((self.total_edges as usize).min(4096)) };
         self.shards.for_each_edge(&mut |e| { out.push(e) });
         out.sort_unstable();
@@ -4684,7 +4681,7 @@ impl<'a> RunIds<'a> {
 
     /// Every workspace body row as the [`WorkspaceBody`] it was made from, sorted by `item`, in `alloc`.
     #[cfg(test)]
-    pub(crate) fn workspace_rows<'b>(&self, alloc: std::alloc::Global) -> Vec<WorkspaceBody> {
+    pub(crate) fn workspace_rows<'b>(&self) -> Vec<WorkspaceBody> {
         let mut rows: Vec<WorkspaceBody> = { Vec::with_capacity(self.total_bodies as usize) };
         self.for_each_body_row(|row| {
             rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
@@ -4698,7 +4695,6 @@ impl<'a> RunIds<'a> {
         &self,
         other: &RunIds<'_>,
         oracle: &dyn ReuseOracle,
-        alloc: std::alloc::Global,
     ) -> Result<Vec<WorkspaceBody>, TableError> {
         let changed = oracle.changed_page_mask().filter(|(bits, _)| self.page_bits == *bits && other.page_bits == *bits);
         let mut rows = { Vec::new() };
@@ -4723,7 +4719,7 @@ impl<'a> RunIds<'a> {
     }
 
     /// Every workspace body row with its key and verdict, sorted by `item`, in `alloc`.
-    fn body_rows<'b>(&self, alloc: std::alloc::Global) -> Vec<BodyRow> {
+    fn body_rows<'b>(&self) -> Vec<BodyRow> {
         let mut rows: Vec<BodyRow> = { Vec::with_capacity((self.total_bodies as usize).min(4096)) };
         self.for_each_body_row(|row| { rows.push(row) });
         rows.sort_unstable_by_key(|r| r.item);
@@ -4733,9 +4729,11 @@ impl<'a> RunIds<'a> {
     /// Writes ONLY dirty `BZRC` v1 radix shards, then the thin external `BZRM` v6 manifest at
     /// `table_key(cert, self.toolchain, tools)`, then `store.index_beside(manifest_key, &all_shard_keys)`
     /// so every shard (both freshly written and reused!) survives `Liveness::Reached` GC.
-    pub(crate) fn put(&self, store: &mut dyn Store<'_>, cert: Key, tools: &[Tool; blaze_drive::key::KINDS], scratch: std::alloc::Global) -> Result<(), RunIdsError<'static>> {
+    pub(crate) fn put(&self, store: &mut dyn Store<'_>, cert: Key, tools: &[Tool; blaze_drive::key::KINDS]) -> Result<(), RunIdsError<'static>> {
+    let scratch = std::alloc::Global;
+
         let dir_rows = self.shards.dir();
-        let mut shard_keys: Vec<Key> = { let alloc = scratch; Vec::with_capacity(dir_rows.len()) };
+        let mut shard_keys: Vec<Key> = {  Vec::with_capacity(dir_rows.len()) };
         for (slot_idx, dir) in dir_rows.iter().enumerate() {
             {  shard_keys.push(dir.key); }
             if bucket_bit_set(self.dirty_mask, dir.bucket) {
@@ -4744,7 +4742,7 @@ impl<'a> RunIds<'a> {
             }
         }
         let manifest_key = table_key(cert, self.toolchain, tools);
-        let manifest = self.write_manifest(scratch);
+        let manifest = self.write_manifest();
         store.put(manifest_key, &manifest).map_err(|why| RunIdsError::TableStore { cert, why })?;
         if !shard_keys.is_empty() {
             store.index_beside(manifest_key, shard_keys.as_slice()).map_err(|why| RunIdsError::TableStore { cert, why })?;
@@ -4966,7 +4964,6 @@ fn build_crate_rows<'n, C: CrateTable<'n> + ?Sized>(
     previous: Option<&RunIds<'_>>,
     reuse: Option<&dyn ReuseOracle>,
 ) -> Result<(Vec<CrateRow>, Vec<Read>, ContentId, Read, bool), RunIdsError<'n>> {
-    let alloc = std::alloc::Global;
     let producers = producers_of(tools);
     let toolchain_read = Read { fact: toolchain_fact(), digest: toolchain.0 };
     let mut facts: Vec<Read> = Vec::new();
@@ -4992,7 +4989,7 @@ fn build_crate_rows<'n, C: CrateTable<'n> + ?Sized>(
     let (digests, locked_reads_checkout) = if reuse_locked {
         ({ Vec::new() }, false)
     } else {
-        locked_digests(crates, toolchain, scoped, answer, alloc)?
+        locked_digests(crates, toolchain, scoped, answer)?
     };
     let mut rows: Vec<CrateRow> = { Vec::with_capacity(n) };
     for at in 0..n {
@@ -5100,7 +5097,6 @@ fn locked_digests<'n, 'a, C: CrateTable<'n> + ?Sized>(
     toolchain: ToolchainId,
     scoped: Option<&crate::engine_check::ScopedUnits>,
     answer: &dyn Answer,
-    alloc: std::alloc::Global,
 ) -> Result<(Vec<[u8; 32]>, bool), RunIdsError<'n>> {
     const UNSEEN: u8 = 0;
     const OPEN: u8 = 1;
@@ -5146,7 +5142,7 @@ fn locked_digests<'n, 'a, C: CrateTable<'n> + ?Sized>(
                 if matches!(place, Place::CheckoutDep | Place::Checkout) {
                     reads_checkout = true;
                     let scope = blaze_drive::key::crate_scope_name(&crates.key(at));
-                    let own_digest = match answer.checkout_dep_digest(scope, alloc)? {
+                    let own_digest = match answer.checkout_dep_digest(scope)? {
                         Some(digest) => digest,
                         None if place == Place::Checkout => {
                             return Err(RunIdsError::LockedReadsWorkspace {
@@ -5399,7 +5395,7 @@ use super::{
     }
 
     impl<'a> SpyAnswer {
-        fn new(alloc: std::alloc::Global) -> Self {
+        fn new() -> Self {
             Self {
                 trees: CapVec::new(),
                 checks: CapVec::new(),
@@ -5417,7 +5413,7 @@ use super::{
             self.out_reads.set(0);
         }
 
-        fn set_tree(&mut self, name: Name, parts: &[blaze_drive::Part], alloc: std::alloc::Global) {
+        fn set_tree(&mut self, name: Name, parts: &[blaze_drive::Part]) {
             let mut list = { Vec::with_capacity(parts.len()) };
             list.extend_from_slice(parts);
             if let Some(entry) = self.trees.iter_mut().find(|entry| entry.name == name) {
@@ -5427,7 +5423,7 @@ use super::{
             }
         }
 
-        fn set_check(&mut self, name: Name, facts: BodyFacts, covers: &[ItemKey], alloc: std::alloc::Global) {
+        fn set_check(&mut self, name: Name, facts: BodyFacts, covers: &[ItemKey]) {
             let mut list = { Vec::with_capacity(covers.len()) };
             list.extend_from_slice(covers);
             if let Some(entry) = self.checks.iter_mut().find(|entry| entry.name == name) {
@@ -5515,7 +5511,6 @@ use super::{
     #[test]
     fn incremental_run_ids_delta_is_byte_identical_and_skips_unchanged_records() {
         let storage = RunIdsStorage::default();
-        let alloc = std::alloc::Global;
         let tools = test_tools();
         let body_tool = tools[Kind::BodyCheck.index()];
         let toolchain = ToolchainId([0x77; 32]);
@@ -5545,29 +5540,29 @@ use super::{
         let scope_a_test = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32])));
         let scope_b = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32])));
 
-        let mut ans = SpyAnswer::new(alloc);
-        ans.set_tree(Name::units(), &[part(pkg_a, src), part(pkg_b, src)], alloc);
-        ans.set_tree(pkg_a, &[part(a_lib, rust)], alloc);
-        ans.set_tree(pkg_b, &[part(b_lib, rust)], alloc);
-        ans.set_tree(a_lib, &[part(chk_a1, src), part(sig_a_fn, src), part(sig_a_ctor, src)], alloc);
-        ans.set_tree(b_lib, &[part(chk_b1, src), part(chk_b_fail, src)], alloc);
+        let mut ans = SpyAnswer::new();
+        ans.set_tree(Name::units(), &[part(pkg_a, src), part(pkg_b, src)]);
+        ans.set_tree(pkg_a, &[part(a_lib, rust)]);
+        ans.set_tree(pkg_b, &[part(b_lib, rust)]);
+        ans.set_tree(a_lib, &[part(chk_a1, src), part(sig_a_fn, src), part(sig_a_ctor, src)]);
+        ans.set_tree(b_lib, &[part(chk_b1, src), part(chk_b_fail, src)]);
         // `b_extra` exists in store already, NOT linked by `b_lib` yet.
-        ans.set_tree(b_extra, &[part(chk_extra, src)], alloc);
+        ans.set_tree(b_extra, &[part(chk_extra, src)]);
 
-        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xa1; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A, 1), item_key(CRATE_A, 2)], alloc);
-        ans.set_check(chk_a1_test, BodyFacts { key: ContentId([0xa2; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A_TEST, 1)], alloc);
-        ans.set_check(sig_a_fn, BodyFacts { key: ContentId([0xa3; 32]), checked: Checked::Clean, text: ContentId([0xb2; 32]), file: a_lib }, &[], alloc);
-        ans.set_check(sig_a_ctor, BodyFacts { key: ContentId([0xa4; 32]), checked: Checked::Clean, text: ContentId([0xb3; 32]), file: a_lib }, &[item_key(CRATE_A, 9), item_key(CRATE_A_TEST, 9)], alloc);
-        ans.set_check(chk_b1, BodyFacts { key: ContentId([0xa5; 32]), checked: Checked::Clean, text: ContentId([0xb4; 32]), file: b_lib }, &[item_key(CRATE_B, 1)], alloc);
-        ans.set_check(chk_b_fail, BodyFacts { key: ContentId([0xa6; 32]), checked: Checked::Errors { errors: NonZeroU32::MIN, first: 12 }, text: ContentId([0xb5; 32]), file: b_lib }, &[], alloc);
-        ans.set_check(chk_extra, BodyFacts { key: ContentId([0xa7; 32]), checked: Checked::Clean, text: ContentId([0xb6; 32]), file: b_extra }, &[item_key(CRATE_B, 2)], alloc);
+        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xa1; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A, 1), item_key(CRATE_A, 2)]);
+        ans.set_check(chk_a1_test, BodyFacts { key: ContentId([0xa2; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A_TEST, 1)]);
+        ans.set_check(sig_a_fn, BodyFacts { key: ContentId([0xa3; 32]), checked: Checked::Clean, text: ContentId([0xb2; 32]), file: a_lib }, &[]);
+        ans.set_check(sig_a_ctor, BodyFacts { key: ContentId([0xa4; 32]), checked: Checked::Clean, text: ContentId([0xb3; 32]), file: a_lib }, &[item_key(CRATE_A, 9), item_key(CRATE_A_TEST, 9)]);
+        ans.set_check(chk_b1, BodyFacts { key: ContentId([0xa5; 32]), checked: Checked::Clean, text: ContentId([0xb4; 32]), file: b_lib }, &[item_key(CRATE_B, 1)]);
+        ans.set_check(chk_b_fail, BodyFacts { key: ContentId([0xa6; 32]), checked: Checked::Errors { errors: NonZeroU32::MIN, first: 12 }, text: ContentId([0xb5; 32]), file: b_lib }, &[]);
+        ans.set_check(chk_extra, BodyFacts { key: ContentId([0xa7; 32]), checked: Checked::Clean, text: ContentId([0xb6; 32]), file: b_extra }, &[item_key(CRATE_B, 2)]);
 
         ans.set_out(scope_a, ContentId([0xc1; 32]));
         ans.set_out(scope_a_test, ContentId([0xc2; 32]));
         ans.set_out(scope_b, ContentId([0xc3; 32]));
 
         // Initial baseline build.
-        let Ok(base_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("base walk") };
+        let Ok(base_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("base walk") };
         let Ok(prev_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &base_walk.bodies, &base_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("base RunIds") };
         assert!(prev_ids.matches_build(toolchain, &tools));
 
@@ -5577,35 +5572,34 @@ use super::{
             chk_a1,
             BodyFacts { key: ContentId([0xd1; 32]), checked: Checked::Incomplete { rule: 99 }, text: ContentId([0xe1; 32]), file: a_lib },
             &[item_key(CRATE_A, 1)],
-            alloc,
         );
         ans.set_out(scope_a, ContentId([0xf1; 32]));
 
         let changed = [chk_a1, scope_a];
         let oracle = ChangedList(&changed);
         ans.reset_counts();
-        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle, alloc) else { panic!("delta walk 1") };
+        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle) else { panic!("delta walk 1") };
         let Ok(delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&prev_ids, &oracle)), Most::USUAL, &storage) else { panic!("delta RunIds 1") };
         assert_eq!(ans.opens.get(), 0, "1-line body edit with unchanged files must open 0 tree records");
         assert_eq!(ans.body_reads.get(), 1, "only the 1 changed check is read, once (no duplicate read in from_walked)");
         assert_eq!(ans.out_reads.get(), 1, "only the 1 changed CrateScope out is read");
 
-        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk 1") };
+        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("fresh walk 1") };
         let Ok(fresh_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk.bodies, &fresh_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("fresh RunIds 1") };
-        assert_eq!(delta_ids.write(alloc).as_slice(), fresh_ids.write(alloc).as_slice(), "1-line body edit delta must be 100% byte-identical to fresh RunIds");
+        assert_eq!(delta_ids.write().as_slice(), fresh_ids.write().as_slice(), "1-line body edit delta must be 100% byte-identical to fresh RunIds");
 
         // 2. Structural edit (`same_edges == false`):
         // - `a_lib` adds `chk_a_added` and removes `sig_a_fn`.
         // - `b_lib` adds `mod extra;` pointing to `b_extra` whose own page is UNCHANGED (tests
         //   that newly reached unchanged files/checks are still opened and queried fresh!).
-        ans.set_tree(a_lib, &[part(chk_a1, src), part(sig_a_ctor, src), part(chk_a_added, src)], alloc);
-        ans.set_tree(b_lib, &[part(chk_b1, src), part(chk_b_fail, src), part(b_extra, rust)], alloc);
-        ans.set_check(chk_a_added, BodyFacts { key: ContentId([0xd2; 32]), checked: Checked::Clean, text: ContentId([0xe2; 32]), file: a_lib }, &[item_key(CRATE_A, 42)], alloc);
+        ans.set_tree(a_lib, &[part(chk_a1, src), part(sig_a_ctor, src), part(chk_a_added, src)]);
+        ans.set_tree(b_lib, &[part(chk_b1, src), part(chk_b_fail, src), part(b_extra, rust)]);
+        ans.set_check(chk_a_added, BodyFacts { key: ContentId([0xd2; 32]), checked: Checked::Clean, text: ContentId([0xe2; 32]), file: a_lib }, &[item_key(CRATE_A, 42)]);
 
         let changed2 = [a_lib, b_lib, chk_a_added];
         let oracle2 = ChangedList(&changed2);
         ans.reset_counts();
-        let Ok(delta_walk2) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids, &oracle2, alloc) else { panic!("delta walk 2") };
+        let Ok(delta_walk2) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids, &oracle2) else { panic!("delta walk 2") };
         let Ok(delta_ids2) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk2, &mut ans, Some((&delta_ids, &oracle2)), Most::USUAL, &storage) else { panic!("delta RunIds 2") };
         // Opened: `a_lib`, `b_lib`, and newly reached `b_extra` (3); `Units`, `pkg_a`, `pkg_b` skipped!
         assert_eq!(ans.opens.get(), 3, "only changed files + newly reached file opened");
@@ -5615,33 +5609,33 @@ use super::{
         assert_eq!(ans.body_reads.get(), 3, "unchanged checks and redundant base/single-unit views skipped");
         assert_eq!(ans.out_reads.get(), 0, "all CrateScopes unchanged");
 
-        let Ok(fresh_walk2) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk 2") };
+        let Ok(fresh_walk2) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("fresh walk 2") };
         let Ok(fresh_ids2) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk2.bodies, &fresh_walk2.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("fresh RunIds 2") };
-        assert_eq!(delta_ids2.write(alloc).as_slice(), fresh_ids2.write(alloc).as_slice(), "structural edit delta must be 100% byte-identical to fresh RunIds");
+        assert_eq!(delta_ids2.write().as_slice(), fresh_ids2.write().as_slice(), "structural edit delta must be 100% byte-identical to fresh RunIds");
 
         // 3. `PLACE_SKIPPED` toggle on `b_extra`: `b_extra`'s body must disappear from delta too.
         {  ans.skipped.push(b_extra); }
         let changed3 = [b_extra];
         let oracle3 = ChangedList(&changed3);
-        let Ok(delta_walk3) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids2, &oracle3, alloc) else { panic!("delta walk 3") };
+        let Ok(delta_walk3) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids2, &oracle3) else { panic!("delta walk 3") };
         let Ok(delta_ids3) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk3, &mut ans, Some((&delta_ids2, &oracle3)), Most::USUAL, &storage) else { panic!("delta RunIds 3") };
-        let Ok(fresh_walk3) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk 3") };
+        let Ok(fresh_walk3) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("fresh walk 3") };
         let Ok(fresh_ids3) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk3.bodies, &fresh_walk3.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("fresh RunIds 3") };
-        assert_eq!(delta_ids3.write(alloc).as_slice(), fresh_ids3.write(alloc).as_slice(), "PLACE_SKIPPED toggle delta must be 100% byte-identical to fresh RunIds");
+        assert_eq!(delta_ids3.write().as_slice(), fresh_ids3.write().as_slice(), "PLACE_SKIPPED toggle delta must be 100% byte-identical to fresh RunIds");
 
         // 4. Scoped `WalkFrom::UnitRoots`: a changed `BodyCheck` that becomes `#[cfg(false)]`-cut
         // (`Answer::body` returns `Ok(None)`) drops its old row instead of carrying stale bytes.
         let scoped_units = [unit_a];
-        let Ok(sc_base_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped base walk") };
+        let Ok(sc_base_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None) else { panic!("scoped base walk") };
         let Ok(sc_prev_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &sc_base_walk.bodies, &sc_base_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("scoped base RunIds") };
         ans.remove_check(chk_a_added);
         let changed4 = [chk_a_added];
         let oracle4 = ChangedList(&changed4);
-        let Ok(sc_delta_walk) = workspace_of_delta(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &sc_prev_ids, &oracle4, alloc) else { panic!("scoped delta walk") };
+        let Ok(sc_delta_walk) = workspace_of_delta(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &sc_prev_ids, &oracle4) else { panic!("scoped delta walk") };
         let Ok(sc_delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &sc_delta_walk, &mut ans, Some((&sc_prev_ids, &oracle4)), Most::USUAL, &storage) else { panic!("scoped delta RunIds") };
-        let Ok(sc_fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped fresh walk") };
+        let Ok(sc_fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None) else { panic!("scoped fresh walk") };
         let Ok(sc_fresh_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &sc_fresh_walk.bodies, &sc_fresh_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("scoped fresh RunIds") };
-        assert_eq!(sc_delta_ids.write(alloc).as_slice(), sc_fresh_ids.write(alloc).as_slice(), "scoped cfg-cut delta must drop stale row and match fresh RunIds");
+        assert_eq!(sc_delta_ids.write().as_slice(), sc_fresh_ids.write().as_slice(), "scoped cfg-cut delta must drop stale row and match fresh RunIds");
     }
 
     #[test]
@@ -5678,7 +5672,6 @@ use super::{
             }
         }
 
-        let alloc = std::alloc::Global;
         let tools = test_tools();
         let body_tool = tools[Kind::BodyCheck.index()];
         let toolchain = ToolchainId([0x77; 32]);
@@ -5694,37 +5687,37 @@ use super::{
         let chk_b1 = Name::new(Kind::BodyCheck, ContentId([0x62; 32]));
         let units = [unit_root(CRATE_A, a_lib, false), unit_root(CRATE_B, b_lib, false)];
 
-        let mut ans = SpyAnswer::new(alloc);
-        ans.set_tree(Name::units(), &[part(pkg_a, src), part(pkg_b, src)], alloc);
-        ans.set_tree(pkg_a, &[part(a_lib, rust)], alloc);
-        ans.set_tree(pkg_b, &[part(b_lib, rust)], alloc);
-        ans.set_tree(a_lib, &[part(chk_a1, src)], alloc);
-        ans.set_tree(b_lib, &[part(chk_b1, src)], alloc);
-        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xa1; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A, 1)], alloc);
-        ans.set_check(chk_b1, BodyFacts { key: ContentId([0xa2; 32]), checked: Checked::Clean, text: ContentId([0xb2; 32]), file: b_lib }, &[item_key(CRATE_B, 1)], alloc);
+        let mut ans = SpyAnswer::new();
+        ans.set_tree(Name::units(), &[part(pkg_a, src), part(pkg_b, src)]);
+        ans.set_tree(pkg_a, &[part(a_lib, rust)]);
+        ans.set_tree(pkg_b, &[part(b_lib, rust)]);
+        ans.set_tree(a_lib, &[part(chk_a1, src)]);
+        ans.set_tree(b_lib, &[part(chk_b1, src)]);
+        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xa1; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A, 1)]);
+        ans.set_check(chk_b1, BodyFacts { key: ContentId([0xa2; 32]), checked: Checked::Clean, text: ContentId([0xb2; 32]), file: b_lib }, &[item_key(CRATE_B, 1)]);
         ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32]))), ContentId([0xc1; 32]));
         ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32]))), ContentId([0xc2; 32]));
 
-        let Ok(base_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("base walk") };
+        let Ok(base_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("base walk") };
         let Ok(base_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &base_walk.bodies, &base_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("base RunIds") };
         assert!(crates.dep_calls.get() > 0, "cold build computes locked dep closure");
         assert_eq!(base_ids.slots.checked_count(), 0, "new_scoped must not eagerly hash body_fact slots");
         assert!(!base_ids.slots.all_materialized(), "new_scoped must not eagerly build all slots");
 
         // Round-trip `RunIds::read` (delta anchor load) builds 0 proof slots.
-        let base_bytes = base_ids.write(alloc);
+        let base_bytes = base_ids.write();
         let read_storage = RunIdsStorage::default();
         let Ok(prev_ids) = RunIds::read(base_bytes.as_slice(), &read_storage) else { panic!("read prev") };
         assert_eq!(prev_ids.slots.checked_count(), 0, "RunIds::read must not eagerly build proof slots");
         assert!(!prev_ids.slots.all_materialized());
 
         // Delta build on 1-body edit reuses fetched locked dep closure (0 `each_dep` calls) and builds 0 slots.
-        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xd1; 32]), checked: Checked::Clean, text: ContentId([0xe1; 32]), file: a_lib }, &[item_key(CRATE_A, 1)], alloc);
+        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xd1; 32]), checked: Checked::Clean, text: ContentId([0xe1; 32]), file: a_lib }, &[item_key(CRATE_A, 1)]);
         let changed = [chk_a1];
         let oracle = ChangedList(&changed);
         crates.dep_calls.set(0);
         ans.reset_counts();
-        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle, alloc) else { panic!("delta walk") };
+        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle) else { panic!("delta walk") };
         let Ok(delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&prev_ids, &oracle)), Most::USUAL, &storage) else { panic!("delta RunIds") };
         assert_eq!(crates.dep_calls.get(), 0, "delta build must reuse locked dependency digests without re-walking deps");
         assert_eq!(ans.opens.get(), 0);
@@ -5733,9 +5726,9 @@ use super::{
         assert!(!delta_ids.slots.all_materialized());
 
         // Byte-identical to fresh build.
-        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("fresh walk") };
+        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("fresh walk") };
         let Ok(fresh_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk.bodies, &fresh_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("fresh RunIds") };
-        assert_eq!(delta_ids.write(alloc).as_slice(), fresh_ids.write(alloc).as_slice());
+        assert_eq!(delta_ids.write().as_slice(), fresh_ids.write().as_slice());
 
         // Stepping 1 body settles only 1 slot without materializing `all`, and cold `today`
         // for the untouched check lazily builds `all` without double-counting the first check.
@@ -5762,7 +5755,6 @@ use super::{
     #[test]
     fn dep_typed_key_is_deterministic_input_complete_and_excludes_workspace_and_locals() {
         let storage = RunIdsStorage::default();
-        let alloc = std::alloc::Global;
         let dep2_byte = 0x22u8;
         let make_crates = |dep_files: [u8; 32], dep2_files: [u8; 32]| {
             [
@@ -5773,7 +5765,7 @@ use super::{
             ]
         };
         let build_ids = |toolchain: ToolchainId, tools: &[Tool; blaze_drive::key::KINDS], crates: &[CrateDef]| {
-            let mut ans = SpyAnswer::new(alloc);
+            let mut ans = SpyAnswer::new();
             let table = MemCrates(crates);
             RunIds::new_scoped(toolchain, &table, None, tools, &[], &[], &mut ans, None, Most::USUAL, &storage)
                 .unwrap_or_else(|e| panic!("RunIds::new_scoped failed: {e}"))
@@ -5867,7 +5859,6 @@ use super::{
 
     #[test]
     fn views_of_prunes_single_unit_and_unambiguous_base_holder_only_for_whole_workspace() {
-        let alloc = std::alloc::Global;
         let a_lib = Name::file(b"a/src/lib.rs");
         let b_lib = Name::file(b"b/src/lib.rs");
         let shared = Name::file(b"shared.rs");
@@ -5897,7 +5888,7 @@ use super::{
 
         // Whole-workspace: `b_lib` (1 holder `u_b`) produces 0 views; `a_lib` skips rank-0 `u_a`
         // (keeps `u_a_test`); `shared` skips rank-0 `u_a` (keeps `u_b` and `u_a_test`).
-        let whole_views = views_of_for(edges.as_slice(), &units, WalkFrom::Workspace, alloc);
+        let whole_views = views_of_for(edges.as_slice(), &units, WalkFrom::Workspace);
         assert_eq!(whole_views.len(), 3, "expected 3 non-base views, got {:?}", whole_views.as_slice());
         assert!(whole_views.contains(&(at_view(chk_a, UnitView::At(u_a_test.view)), u_a_test.prefix)));
         assert!(whole_views.contains(&(at_view(chk_s, UnitView::At(u_a_test.view)), u_a_test.prefix)));
@@ -5905,7 +5896,7 @@ use super::{
 
         // Colliding ViewKey on rank-0 must NOT prune rank-0 so `ViewOfAnotherUnit` still fires.
         let u_a_dup = UnitRoot { view: u_a.view, ..u_a_test };
-        let colliding = views_of_for(edges.as_slice(), &[u_a, u_a_dup], WalkFrom::Workspace, alloc);
+        let colliding = views_of_for(edges.as_slice(), &[u_a, u_a_dup], WalkFrom::Workspace);
         assert!(
             colliding.contains(&(at_view(chk_a, UnitView::At(u_a.view)), u_a.prefix)),
             "colliding rank-0 view must be preserved"
@@ -5913,7 +5904,7 @@ use super::{
 
         // Scoped `WalkFrom::UnitRoots`: never prunes even 1-unit files (another out-of-scope unit
         // may hold rank 0 in the standing answer).
-        let scoped_views = views_of_for(edges.as_slice(), &[u_a_test], WalkFrom::UnitRoots, alloc);
+        let scoped_views = views_of_for(edges.as_slice(), &[u_a_test], WalkFrom::UnitRoots);
         assert_eq!(scoped_views.len(), 2, "scoped walk must retain all unit views: {:?}", scoped_views.as_slice());
     }
 
@@ -5966,7 +5957,6 @@ use super::{
             }
         }
 
-        let alloc = std::alloc::Global;
         let tools = test_tools();
         let body_tool = tools[Kind::BodyCheck.index()];
         let toolchain = ToolchainId([0x77; 32]);
@@ -5983,20 +5973,20 @@ use super::{
         let unit_b = unit_root(CRATE_B, b_lib, false);
         let units = [unit_a, unit_a_test, unit_b];
 
-        let mut serial_ans = SpyAnswer::new(alloc);
+        let mut serial_ans = SpyAnswer::new();
         let mut sync_ans = SyncSpy {
             trees: Vec::new(),
             checks: Vec::new(),
             skipped: Vec::new(),
         };
         let add_tree = |serial: &mut SpyAnswer, sync: &mut SyncSpy, name: Name, parts: &[blaze_drive::Part]| {
-            serial.set_tree(name, parts, alloc);
+            serial.set_tree(name, parts);
             let mut v = Vec::with_capacity(parts.len());
             v.extend_from_slice(parts);
             sync.trees.push(SyncTreeEntry { name, parts: v });
         };
         let add_check = |serial: &mut SpyAnswer, sync: &mut SyncSpy, name: Name, facts: BodyFacts, covers: &[ItemKey]| {
-            serial.set_check(name, facts, covers, alloc);
+            serial.set_check(name, facts, covers);
             let mut v = Vec::with_capacity(covers.len());
             v.extend_from_slice(covers);
             sync.checks.push(SyncCheckEntry { name, facts, covers: v });
@@ -6047,25 +6037,25 @@ use super::{
         serial_ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32]))), ContentId([0xc2; 32]));
         serial_ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32]))), ContentId([0xc3; 32]));
 
-        let Ok(serial_walk) = workspace_of_scoped(&mut serial_ans, body_tool, &units, WalkFrom::Workspace, None, alloc) else { panic!("serial walk") };
-        let Ok(sync_walk) = workspace_of_scoped_sync(&sync_ans, body_tool, &units, WalkFrom::Workspace, alloc) else { panic!("sync walk") };
+        let Ok(serial_walk) = workspace_of_scoped(&mut serial_ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("serial walk") };
+        let Ok(sync_walk) = workspace_of_scoped_sync(&sync_ans, body_tool, &units, WalkFrom::Workspace) else { panic!("sync walk") };
         let Ok(serial_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &serial_walk, &mut serial_ans, None, 8, Most::USUAL, &storage) else { panic!("serial ids") };
         let Ok(sync_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &sync_walk, &mut serial_ans, None, 8, Most::USUAL, &storage) else { panic!("sync ids") };
         assert_eq!(
-            sync_ids.write(alloc).as_slice(),
-            serial_ids.write(alloc).as_slice(),
+            sync_ids.write().as_slice(),
+            serial_ids.write().as_slice(),
             "parallel SyncAnswer cold walk + sharding must be 100% byte-identical to serial",
         );
 
         // Scoped `WalkFrom::UnitRoots` parity too.
         let scoped_units = [unit_a_test];
-        let Ok(sc_serial_walk) = workspace_of_scoped(&mut serial_ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped serial") };
-        let Ok(sc_sync_walk) = workspace_of_scoped_sync(&sync_ans, body_tool, &scoped_units, WalkFrom::UnitRoots, alloc) else { panic!("scoped sync") };
+        let Ok(sc_serial_walk) = workspace_of_scoped(&mut serial_ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None) else { panic!("scoped serial") };
+        let Ok(sc_sync_walk) = workspace_of_scoped_sync(&sync_ans, body_tool, &scoped_units, WalkFrom::UnitRoots) else { panic!("scoped sync") };
         let Ok(sc_serial_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &sc_serial_walk, &mut serial_ans, None, 8, Most::USUAL, &storage) else { panic!("sc serial ids") };
         let Ok(sc_sync_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &sc_sync_walk, &mut serial_ans, None, 8, Most::USUAL, &storage) else { panic!("sc sync ids") };
         assert_eq!(
-            sc_sync_ids.write(alloc).as_slice(),
-            sc_serial_ids.write(alloc).as_slice(),
+            sc_sync_ids.write().as_slice(),
+            sc_serial_ids.write().as_slice(),
             "scoped SyncAnswer walk must match serial byte-for-byte",
         );
     }
@@ -6073,7 +6063,6 @@ use super::{
     #[test]
     fn scoped_delta_from_whole_workspace_previous_filters_out_of_scope_units() {
         let storage = RunIdsStorage::default();
-        let alloc = std::alloc::Global;
         let tools = test_tools();
         let body_tool = tools[Kind::BodyCheck.index()];
         let toolchain = ToolchainId([0x77; 32]);
@@ -6090,18 +6079,18 @@ use super::{
         let all_units = [unit_a, unit_a_test];
         let chk_a1_test = at_view(chk_a1, UnitView::At(unit_a_test.view));
 
-        let mut ans = SpyAnswer::new(alloc);
-        ans.set_tree(Name::units(), &[part(pkg_a, src)], alloc);
-        ans.set_tree(pkg_a, &[part(a_lib, rust)], alloc);
-        ans.set_tree(a_lib, &[part(chk_a1, src), part(sig_ctor, src)], alloc);
-        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xa1; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A, 1)], alloc);
-        ans.set_check(chk_a1_test, BodyFacts { key: ContentId([0xa2; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A_TEST, 1)], alloc);
-        ans.set_check(sig_ctor, BodyFacts { key: ContentId([0xa3; 32]), checked: Checked::Clean, text: ContentId([0xb2; 32]), file: a_lib }, &[item_key(CRATE_A, 9), item_key(CRATE_A_TEST, 9)], alloc);
+        let mut ans = SpyAnswer::new();
+        ans.set_tree(Name::units(), &[part(pkg_a, src)]);
+        ans.set_tree(pkg_a, &[part(a_lib, rust)]);
+        ans.set_tree(a_lib, &[part(chk_a1, src), part(sig_ctor, src)]);
+        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xa1; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A, 1)]);
+        ans.set_check(chk_a1_test, BodyFacts { key: ContentId([0xa2; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A_TEST, 1)]);
+        ans.set_check(sig_ctor, BodyFacts { key: ContentId([0xa3; 32]), checked: Checked::Clean, text: ContentId([0xb2; 32]), file: a_lib }, &[item_key(CRATE_A, 9), item_key(CRATE_A_TEST, 9)]);
         ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32]))), ContentId([0xc1; 32]));
         ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32]))), ContentId([0xc2; 32]));
 
         // Whole-workspace baseline `previous`.
-        let Ok(whole_walk) = workspace_of_scoped(&mut ans, body_tool, &all_units, WalkFrom::Workspace, None, alloc) else { panic!("whole walk") };
+        let Ok(whole_walk) = workspace_of_scoped(&mut ans, body_tool, &all_units, WalkFrom::Workspace, None) else { panic!("whole walk") };
         let Ok(whole_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &whole_walk, &mut ans, None, Most::USUAL, &storage) else { panic!("whole ids") };
 
         // Scoped delta for `[unit_a_test]` alone reusing `whole_ids` (Phase 1A whole-workspace delta anchor):
@@ -6109,13 +6098,13 @@ use super::{
         let changed: [Name; 0] = [];
         let oracle = ChangedList(&changed);
         let scoped_units = [unit_a_test];
-        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &whole_ids, &oracle, alloc) else { panic!("scoped delta walk") };
-        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None, alloc) else { panic!("scoped fresh walk") };
+        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &whole_ids, &oracle) else { panic!("scoped delta walk") };
+        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None) else { panic!("scoped fresh walk") };
         let Ok(delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&whole_ids, &oracle)), Most::USUAL, &storage) else { panic!("scoped delta ids") };
         let Ok(fresh_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &fresh_walk, &mut ans, None, Most::USUAL, &storage) else { panic!("scoped fresh ids") };
         assert_eq!(
-            delta_ids.write(alloc).as_slice(),
-            fresh_ids.write(alloc).as_slice(),
+            delta_ids.write().as_slice(),
+            fresh_ids.write().as_slice(),
             "scoped delta reusing whole-workspace previous must filter out-of-scope units and match fresh scoped RunIds",
         );
     }
@@ -6165,7 +6154,6 @@ use super::{
             fn checkout_dep_digest(
                 &self,
                 scope: Name,
-                _alloc: std::alloc::Global,
             ) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
                 Ok(self.digests.iter().find_map(|&(n, d)| (n == scope).then_some(d)))
             }
@@ -6245,7 +6233,6 @@ use super::{
         let d_only_after = [(ed_scope, [0x22; 32])];
         let mut ans_d0 = CoarseAnswer { digests: &d_only_before };
         let mut ans_d1 = CoarseAnswer { digests: &d_only_after };
-        let alloc = std::alloc::Global;
         let empty_walk = Walked {
             bodies: { Vec::new() },
             edges: { Vec::new() },
@@ -6254,7 +6241,7 @@ use super::{
         let Ok(prev_ids) = RunIds::from_walked(toolchain, &direct_crates, None, &tools, &empty_walk, &mut ans_d0, None, Most::USUAL, &storage) else {
             panic!("direct baseline");
         };
-        let prev_bytes = prev_ids.write(alloc);
+        let prev_bytes = prev_ids.write();
         let read_storage = RunIdsStorage::default();
         let Ok(prev_reloaded) = RunIds::read(prev_bytes.as_slice(), &read_storage) else {
             panic!("reload prev_ids must preserve locked_reads_checkout flag");

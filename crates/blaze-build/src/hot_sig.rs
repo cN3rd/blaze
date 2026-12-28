@@ -548,7 +548,6 @@ fn hash_pass(h: &mut Hasher, pass: ParamAbiClass) {
 /// [`HotSigError::DuplicateUsingParam`].
 pub fn fn_sig_hash_typed(
     desc: &FnSigDesc<'_>,
-    alloc: alloc::alloc::Global,
 ) -> Result<FnSigHash, HotSigError> {
     if desc.using_params.len() > MAX_USING_PARAMS {
         return Err(HotSigError::TooManyUsingParams {
@@ -628,16 +627,14 @@ pub fn hash_abi_type<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: alloc::alloc::Global,
 ) -> Result<[u8; 32], HotSigError> {
-    hash_abi_type_inner(facts, tys, root, alloc)
+    hash_abi_type_inner(facts, tys, root)
 }
 
 fn hash_abi_type_inner<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-    alloc: alloc::alloc::Global,
 ) -> Result<[u8; 32], HotSigError> {
     let mut h = Hasher::new(HOT_ABI_TY_DOMAIN);
     let mut work = Vec::new();
@@ -735,7 +732,7 @@ fn hash_abi_type_inner<F: SchemaFacts>(
             | PNode::ExProj { .. } | PNode::ExAuto(..) | PNode::Param(..) | PNode::Alias { .. }
             | PNode::Opaque(..) | PNode::Dynamic(..) | PNode::Closure { .. } | PNode::ConstValue { .. }
             | PNode::ConstParam(..) | PNode::Infer | PNode::Error => {
-                let digest = hash_type_schema(facts, tys, ty, alloc)?;
+                let digest = hash_type_schema(facts, tys, ty)?;
                 h.update(&[ABI_TY_SCHEMA]);
                 h.update(&digest);
             }
@@ -758,18 +755,17 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     ret: PTy,
     using_params: &[(PTy, ContextAbiMut, bool)],
     layout_of: &dyn Fn(PTy) -> Result<(u64, u64, ParamAbiClass), HotSigError>,
-    alloc: alloc::alloc::Global,
 ) -> Result<FnSigHash, HotSigError> {
     let mut typed_params = {
         crate::reserve::exact(params.len()).map_err(HotSigError::Alloc)?
     };
     for &p in params {
-        let type_hash = hash_abi_type(facts, tys, p, alloc)?;
+        let type_hash = hash_abi_type(facts, tys, p)?;
         let (size, align, pass) = layout_of(p)?;
         typed_params.push(TypedParamAbi { type_hash, size, align, pass });
     }
 
-    let ret_hash = hash_abi_type(facts, tys, ret, alloc)?;
+    let ret_hash = hash_abi_type(facts, tys, ret)?;
     let (ret_size, ret_align, ret_pass) = layout_of(ret)?;
     let typed_ret = TypedParamAbi { type_hash: ret_hash, size: ret_size, align: ret_align, pass: ret_pass };
 
@@ -777,7 +773,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
         crate::reserve::exact(using_params.len()).map_err(HotSigError::Alloc)?
     };
     for &(u_ty, mutability, non_escaping) in using_params {
-        let type_hash = hash_abi_type(facts, tys, u_ty, alloc)?;
+        let type_hash = hash_abi_type(facts, tys, u_ty)?;
         let (size, align, pass) = layout_of(u_ty)?;
         typed_using.push(UsingParamAbi { type_hash, mutability, non_escaping, size, align, pass });
     }
@@ -790,7 +786,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
         ret: typed_ret,
         using_params: typed_using.as_slice(),
     };
-    fn_sig_hash_typed(&desc, alloc)
+    fn_sig_hash_typed(&desc)
 }
 
 #[inline]
@@ -845,7 +841,9 @@ mod tests {
         }
     }
 
-    fn build_fn_body_v1(alloc: alloc::alloc::Global, conv: Conv, attrs: FnAttrs) -> Func<alloc::alloc::Global> {
+    fn build_fn_body_v1(conv: Conv, attrs: FnAttrs) -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(conv, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
         b.set_signature(sig);
@@ -862,7 +860,9 @@ mod tests {
         }
     }
 
-    fn build_fn_body_v2_edited(alloc: alloc::alloc::Global, conv: Conv, attrs: FnAttrs) -> Func<alloc::alloc::Global> {
+    fn build_fn_body_v2_edited(conv: Conv, attrs: FnAttrs) -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
         let mut b = Builder::<_, Full>::new_in(64, alloc);
         let sig = b.sig(conv, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
         b.set_signature(sig);
@@ -884,12 +884,10 @@ mod tests {
 
     #[test]
     fn body_edits_and_opt_hints_preserve_fn_sig_hash_identically() {
-        let h = alloc::alloc::Global;
         let a = alloc::alloc::Global;
 
-        let f1 = build_fn_body_v1(a, Conv::C, FnAttrs::default());
+        let f1 = build_fn_body_v1(Conv::C, FnAttrs::default());
         let f2 = build_fn_body_v2_edited(
-            a,
             Conv::C,
             FnAttrs(FnAttrs::COLD | FnAttrs::OPT_SIZE).with_inline(blaze_lir::func::Inline::Always),
         );
@@ -917,7 +915,6 @@ mod tests {
 
     #[test]
     fn param_return_conv_and_abi_attr_changes_mutate_fn_sig_hash() {
-        let h = alloc::alloc::Global;
         let a = alloc::alloc::Global;
 
         let sig_hash = |view: blaze_lir::View<'_>| {
@@ -930,17 +927,17 @@ mod tests {
                 Err(err) => panic!("hash LIR signature: {err:?}"),
             }
         };
-        let base = build_fn_body_v1(a, Conv::C, FnAttrs::default());
+        let base = build_fn_body_v1(Conv::C, FnAttrs::default());
         let base_h = sig_hash(base.view());
 
         // 1. Different calling convention
-        let sysv = build_fn_body_v1(a, Conv::SysV64, FnAttrs::default());
+        let sysv = build_fn_body_v1(Conv::SysV64, FnAttrs::default());
         let sysv_h = sig_hash(sysv.view());
         assert_ne!(base_h, sysv_h);
         assert!(matches!(check_hot_swap(base_h, sysv_h), HotSwapDecision::AbiMismatch { .. }));
 
         // 2. Different ABI-significant attribute (`NOUNWIND`)
-        let nounwind = build_fn_body_v1(a, Conv::C, FnAttrs(FnAttrs::NOUNWIND));
+        let nounwind = build_fn_body_v1(Conv::C, FnAttrs(FnAttrs::NOUNWIND));
         let nounwind_h = sig_hash(nounwind.view());
         assert_ne!(base_h, nounwind_h);
 
@@ -997,8 +994,6 @@ mod tests {
 
     #[test]
     fn abi_tuple_reserves_budget_for_pending_siblings() {
-        let h = alloc::alloc::Global;
-        let a = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let Ok(ty) = g.intern(PNode::Bool) else {
             panic!("failed to intern ty");
@@ -1009,7 +1004,7 @@ mod tests {
         let Ok(inner) = g.intern(PNode::Tuple(wide)) else {
             panic!("failed to intern inner");
         };
-        assert!(hash_abi_type(&EmptyFacts, g.view(), inner, a).is_ok());
+        assert!(hash_abi_type(&EmptyFacts, g.view(), inner).is_ok());
         // The sibling makes this branch too wide. Reject before visiting
         // even its first (deliberately unsupported) element.
         let Ok(error) = g.intern(PNode::Error) else {
@@ -1028,15 +1023,13 @@ mod tests {
             panic!("failed to intern outer");
         };
         assert_eq!(
-            hash_abi_type(&EmptyFacts, g.view(), outer, a),
+            hash_abi_type(&EmptyFacts, g.view(), outer),
             Err(HotSigError::WalkLimitExceeded { limit: super::MAX_SIG_WALK }),
         );
     }
 
     #[test]
     fn using_params_are_order_invariant_and_sensitive_to_type_or_mutability() {
-        let h = alloc::alloc::Global;
-        let a = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let Ok(u32_t) = g.intern(PNode::Uint(UintTy::U32)) else {
             panic!("failed to intern u32_t");
@@ -1077,7 +1070,6 @@ mod tests {
             i64_t,
             &[(ref_cx, ContextAbiMut::Shared, true), (alloc_adt, ContextAbiMut::Shared, true)],
             &layout,
-            a,
         ) {
             Ok(hash) => hash,
             Err(err) => panic!("hash signature h_ab: {err:?}"),
@@ -1094,7 +1086,6 @@ mod tests {
             i64_t,
             &[(alloc_adt, ContextAbiMut::Shared, true), (ref_cx, ContextAbiMut::Shared, true)],
             &layout,
-            a,
         ) {
             Ok(hash) => hash,
             Err(err) => panic!("hash signature h_ba: {err:?}"),
@@ -1112,7 +1103,6 @@ mod tests {
             i64_t,
             &[(ref_mut_cx, ContextAbiMut::Exclusive, true), (alloc_adt, ContextAbiMut::Shared, true)],
             &layout,
-            a,
         ) {
             Ok(hash) => hash,
             Err(err) => panic!("hash signature h_mut: {err:?}"),
@@ -1130,7 +1120,6 @@ mod tests {
             i64_t,
             &[],
             &layout,
-            a,
         ) {
             Ok(hash) => hash,
             Err(err) => panic!("hash signature h_none: {err:?}"),
@@ -1138,7 +1127,7 @@ mod tests {
         assert_ne!(h_ab, h_none, "removing a `using` param must change FnSigHash");
 
         // Duplicate `using` param type is refused loudly.
-        let dup_hash = match hash_abi_type(&EmptyFacts, g.view(), alloc_adt, a) {
+        let dup_hash = match hash_abi_type(&EmptyFacts, g.view(), alloc_adt) {
             Ok(hash) => hash,
             Err(err) => panic!("hash allocator type: {err:?}"),
         };
@@ -1151,7 +1140,7 @@ mod tests {
             pass: ParamAbiClass::Scalar { ty: LirTy::PTR, ext: Ext::None, agg: false },
         };
         let p = TypedParamAbi {
-            type_hash: match hash_abi_type(&EmptyFacts, g.view(), u32_t, a) {
+            type_hash: match hash_abi_type(&EmptyFacts, g.view(), u32_t) {
                 Ok(hash) => hash,
                 Err(err) => panic!("hash u32 type: {err:?}"),
             },
@@ -1168,7 +1157,6 @@ mod tests {
                 ret: p,
                 using_params: &[u, u],
             },
-            a,
         );
         assert_eq!(result, Err(HotSigError::DuplicateUsingParam));
         let _ = Op::Add; // keep lir import exercised

@@ -237,7 +237,7 @@ struct StdWorld {
 impl Program for StdWorld {
     fn reader(&self) -> NamesRecords<'static> {
         // Matched, not `unwrap_or_else`: that discards the must-handle error by its kind.
-        let over = match front_over_records(&self.shelf, self.user, alloc()) {
+        let over = match front_over_records(&self.shelf, self.user) {
             Ok(over) => over,
             Err(e) => panic!("the std world: {e}"),
         };
@@ -271,9 +271,9 @@ impl Program for Alone {
     fn reader(&self) -> NamesRecords<'static> {
         let a = alloc();
         let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-        let log: &'static blaze_ladder::front2::source::Log<'static> = Box::leak(Box::new(blaze_ladder::front2::source::Log::new(self.crate_names, a)));
+        let log: &'static blaze_ladder::front2::source::Log<'static> = Box::leak(Box::new(blaze_ladder::front2::source::Log::new(self.crate_names)));
         let load: &'static Kept = Box::leak(Box::new(self.kept.clone()));
-        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(self.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(self.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
         NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
     }
 
@@ -343,7 +343,7 @@ fn alone(files: &[(String, String)]) -> Alone {
     let a = alloc();
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "make_order", dir: DIR, root: ROOT, files, edition, panic: blaze_build::Panic::Abort };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [blaze_id::CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
@@ -392,8 +392,8 @@ fn walk(p: &dyn Program, ids: &dyn BodyIds, store: &mut MemoryStore) -> (Counts,
     let names = p.reader();
     let entry = fn_named(names.records, "main");
     let b = builder(p.panic());
-    let mut rec = Recording { inner: Maker::new(names, Some(entry), &b, alloc()), made: Vec::new(), grant: None };
-    let (_, counts) = walk_records(entry, ids, store, &b, &producer(), &mut rec, alloc()).unwrap_or_else(|e| {
+    let mut rec = Recording { inner: Maker::new(names, Some(entry), &b), made: Vec::new(), grant: None };
+    let (_, counts) = walk_records(entry, ids, store, &b, &producer(), &mut rec).unwrap_or_else(|e| {
         println!("the record walk: {e}; the records filed {:?}", logged(names.records));
         panic!("the record walk: {e}")
     });
@@ -405,7 +405,7 @@ fn walk(p: &dyn Program, ids: &dyn BodyIds, store: &mut MemoryStore) -> (Counts,
 fn fresh(p: &dyn Program) -> (Maker<'static, Grant>, NamesRecords<'static>) {
     let names = p.reader();
     let entry = fn_named(names.records, "main");
-    (Maker::new(names, Some(entry), &builder(p.panic()), alloc()), names)
+    (Maker::new(names, Some(entry), &builder(p.panic())), names)
 }
 
 /// `m` made again by `maker`: its bytes, or the refusal's words.
@@ -446,7 +446,7 @@ fn check_order(case: &str, order: &str, walked: &[Made], got: &[(usize, Result<V
 
 /// The claim of the module doc for `p`; `left_out`: the callee the warm walk makes.
 fn same_bytes_in_every_order(case: &str, p: &dyn Program, left_out: &str) {
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let (counts, walked, grant, walk_checks) = walk(p, &EveryItemBut { left_out: None }, &mut store);
     let grant = grant.unwrap_or_else(|| panic!("{case}: the walk made nothing: {counts}"));
     assert!(walked.len() > 1 && counts.found == 0, "{case}: a cold walk makes every entry it reaches: {counts}, {} kept", walked.len());
@@ -496,7 +496,7 @@ fn same_bytes_in_every_order(case: &str, p: &dyn Program, left_out: &str) {
     // The warm run: callers found in the store, one callee made, on a fresh maker.
     let (_, first) = fresh(p);
     let callee = fn_named(first.records, left_out);
-    let mut warm_store = MemoryStore::new_in(alloc());
+    let mut warm_store = MemoryStore::new_in();
     let ids = EveryItemBut { left_out: Some(callee) };
     walk(p, &ids, &mut warm_store);
     let (warm, warm_made, _, _) = walk(p, &ids, &mut warm_store);
@@ -586,11 +586,11 @@ fn test_b() -> u32 {
     let b = builder(prog.panic());
 
     let walk_one_test = |maker: Maker<'static, Grant>, test_key: ItemKey| {
-        let mut store = MemoryStore::new_in(alloc());
+        let mut store = MemoryStore::new_in();
         let ids = EveryItemBut { left_out: None };
         let prod = producer();
         let mut rec = Recording { inner: maker, made: Default::default(), grant: None };
-        let (_, counts) = walk_records(test_key, &ids, &mut store, &b, &prod, &mut rec, alloc()).must("walk direct test");
+        let (_, counts) = walk_records(test_key, &ids, &mut store, &b, &prod, &mut rec).must("walk direct test");
         assert!(counts.made > 0 && counts.found == 0, "cold walk builds every reached instance: {counts}");
         (rec.inner, rec.made)
     };
@@ -599,20 +599,20 @@ fn test_b() -> u32 {
     let names_a = prog.reader();
     let lib_a = lib_fn_named(names_a.records, "test_a");
     let key_a = checker_of(lib_a);
-    let fresh_a = Maker::of_start(names_a, Some(key_a), MakerStart::Direct(lib_a), SecondCheck, &b, None, alloc());
+    let fresh_a = Maker::of_start(names_a, Some(key_a), MakerStart::Direct(lib_a), SecondCheck, &b, None);
     let (fresh_a, fresh_entries_a) = walk_one_test(fresh_a, key_a);
 
     let names_b = prog.reader();
     let lib_b = lib_fn_named(names_b.records, "test_b");
     let key_b = checker_of(lib_b);
-    let fresh_b = Maker::of_start(names_b, Some(key_b), MakerStart::Direct(lib_b), SecondCheck, &b, None, alloc());
+    let fresh_b = Maker::of_start(names_b, Some(key_b), MakerStart::Direct(lib_b), SecondCheck, &b, None);
     let (fresh_b, fresh_entries_b) = walk_one_test(fresh_b, key_b);
     assert_eq!(fresh_a.checks().check_one, 3, "fresh test_a checks test_a + shared_helper + leaf");
     assert_eq!(fresh_b.checks().check_one, 3, "fresh test_b re-checks test_b + shared_helper + leaf");
 
     // Shared suite Maker: ONE maker started at `Direct(lib_a)`, then retargeted to `Direct(lib_b)`.
     let names_shared = prog.reader();
-    let shared = Maker::of_start(names_shared, Some(key_a), MakerStart::Direct(lib_a), SecondCheck, &b, None, alloc());
+    let shared = Maker::of_start(names_shared, Some(key_a), MakerStart::Direct(lib_a), SecondCheck, &b, None);
     assert_eq!(shared.made_for(), MakerKind::Direct);
 
     let (mut shared, shared_entries_a) = walk_one_test(shared, key_a);
@@ -642,7 +642,7 @@ fn test_b() -> u32 {
 
     // Control: a `ByRule` maker must report `MakerKind::ByRule` and refuse `set_direct_entry`.
     let names_rule = prog.reader();
-    let mut by_rule: Maker<'static, Grant> = Maker::of_start(names_rule, Some(key_a), MakerStart::ByRule, SecondCheck, &b, None, alloc());
+    let mut by_rule: Maker<'static, Grant> = Maker::of_start(names_rule, Some(key_a), MakerStart::ByRule, SecondCheck, &b, None);
     assert_eq!(by_rule.made_for(), MakerKind::ByRule(Some(key_a)));
     assert!(!by_rule.set_direct_entry(Some(key_b), MakerStart::Direct(lib_b)), "ByRule maker must refuse direct retarget");
 }

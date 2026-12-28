@@ -135,7 +135,6 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 /// the library crate `w3dep` of text `dep` when given.
 fn check_bodies(user: &'static str, dep: Option<&'static str>, bodies: &[&str]) -> Vec<Got> {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/w3/src/main.rs";
@@ -174,11 +173,11 @@ fn check_bodies(user: &'static str, dep: Option<&'static str>, bodies: &[&str]) 
     };
     let sources = [SourceFile { path: "src/main.rs", text: user }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
     let mut out = Vec::new();
     for &name in bodies {
-        let v = world.check(BodyRef::Free(key_of(name)), alloc);
+        let v = world.check(BodyRef::Free(key_of(name)));
         let shown = format!("{v:?}");
         let diags = v.diagnostics.iter().map(|d| (d.code, d.text.as_str().to_owned())).collect();
         out.push(Got { clean: v.is_clean(), reads: v.reads.map(|c| c.0), diags, shown });

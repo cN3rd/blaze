@@ -1191,7 +1191,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok_msg(b.finish_verified(), "valid func").into_func();
 
-        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default(), alloc), "apply_rules");
+        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default()), "apply_rules");
         assert!(out.changed, "verified rules must fire");
         assert!(
             out.stats.verified_rules_applied >= 4,
@@ -1241,7 +1241,7 @@ mod tests {
         b.ret(&[checked_cmp]);
         let func = must_ok_msg(b.finish_verified(), "valid assume func").into_func();
 
-        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default(), alloc), "apply_rules");
+        let out = must_ok_msg(apply_rules(func.view(), RuleFuel::default()), "apply_rules");
         assert!(out.changed);
         assert!(out.stats.verified_rules_applied >= 1);
         let args = [LirVal::Int(3), LirVal::Int(10)];

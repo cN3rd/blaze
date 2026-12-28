@@ -403,7 +403,7 @@ mod tests {
 
     fn check_fn(app: &'static str, name: &str) -> Result<std::vec::Vec<&'static str>, String> {
         let (names, _, frame) = world_of(app);
-        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1], a()), "project world");
+        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
         let mut target = None;
         NamesSource::each_item(names, 0, &mut |key, _| {
             if NamesSource::name_of(names, key) == Some(name) {
@@ -411,7 +411,7 @@ mod tests {
             }
         });
         let lib = target.unwrap_or_else(|| panic!("fn `{name}` not found"));
-        let verdict = world.check(BodyRef::Free(lib), a());
+        let verdict = world.check(BodyRef::Free(lib));
         if let Some(refused) = verdict.refused {
             return Err(format!("{refused:?}"));
         }

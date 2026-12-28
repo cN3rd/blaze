@@ -42,11 +42,11 @@ const INSTANCE_DOMAIN: &str = "blaze-build instance key 3";
 
 /// The key of the instance `args` of the item whose code identity is `code`. `args` is a list
 /// of `ground`, which holds no parameter, hole or error ([`ground`] made it).
-pub fn instance_key(code: ContentId, args: List, ground: PTys<'_>, scratch: alloc::alloc::Global) -> Result<InstanceKey, BuildError> {
+pub fn instance_key(code: ContentId, args: List, ground: PTys<'_>) -> Result<InstanceKey, BuildError> {
     let mut h = Hasher::new(INSTANCE_DOMAIN);
     h.id(&code);
     let top = ground.list(args).map_err(BuildError::Erasure)?;
-    write_trees(&mut h, top, ground, scratch)?;
+    write_trees(&mut h, top, ground)?;
     Ok(InstanceKey(h.finish()))
 }
 
@@ -71,9 +71,9 @@ const TYPE_ID_DOMAIN: &str = "blaze-build type_id 2";
 /// A known gap, stated: a higher-ranked `for<'a> fn(&'a ())` and `fn(&'static ())` are two
 /// types to rustc (core's `any.rs` example), but a ground fn pointer holds no binder, so they
 /// hash alike here.
-pub fn type_id_hash(t: PTy, ground: PTys<'_>, scratch: alloc::alloc::Global) -> Result<u128, BuildError> {
+pub fn type_id_hash(t: PTy, ground: PTys<'_>) -> Result<u128, BuildError> {
     let mut h = Hasher::new(TYPE_ID_DOMAIN);
-    write_trees(&mut h, &[t], ground, scratch)?;
+    write_trees(&mut h, &[t], ground)?;
     Ok(h.finish().fingerprint().0)
 }
 
@@ -85,7 +85,7 @@ pub fn type_id_hash(t: PTy, ground: PTys<'_>, scratch: alloc::alloc::Global) -> 
 /// times is 2^41 nodes; blaze-ladder symbols.rs, "WHY A FOREST"), and hashing it was the next
 /// stop after the instance names. Never a table index: two tables give one digest for one
 /// structure (rule 25). The one identity form of [`instance_key`] and [`type_id_hash`].
-fn write_trees(h: &mut Hasher, top: &[PTy], ground: PTys<'_>, scratch: alloc::alloc::Global) -> Result<(), BuildError> {
+fn write_trees(h: &mut Hasher, top: &[PTy], ground: PTys<'_>) -> Result<(), BuildError> {
     let count = u64::try_from(top.len()).map_err(|_| BuildError::Malformed { what: "too many ground types" })?;
     h.update(&count.to_le_bytes());
     let mut digests = Digests::new();
@@ -286,9 +286,8 @@ pub fn instance_key_normalized(
     from: PTys<'_>,
     ground: &mut PortableTys<'_>,
     facts: &dyn LayoutFacts,
-    scratch: alloc::alloc::Global,
 ) -> Result<InstanceKey, BuildError> {
-    instance_key_normalized_own(code, args, from, None, ground, facts, scratch)
+    instance_key_normalized_own(code, args, from, None, ground, facts)
 }
 
 /// Like [`instance_key_normalized`], rewriting any `PNode::Future` of `own`'s body inside a
@@ -300,7 +299,6 @@ pub fn instance_key_normalized_own(
     own: Option<&BodyView<'_>>,
     ground: &mut PortableTys<'_>,
     facts: &dyn LayoutFacts,
-    scratch: alloc::alloc::Global,
 ) -> Result<InstanceKey, BuildError> {
     { 
         let mut all = CapVec::new();
@@ -311,17 +309,17 @@ pub fn instance_key_normalized_own(
                 let given_args = all.get(..given).ok_or(BuildError::Malformed { what: "an instance's arguments past the ground table" })?;
                 let ty = PTy(u32::try_from(at).map_err(|_| BuildError::Malformed { what: "a type index past u32" })?);
                 let normalized = match own {
-                    Some(body) => crate::instance::ground_own(from, ty, given_args, body, ground, scratch, facts)?,
-                    None => crate::instance::ground(from, ty, given_args, ground, scratch, facts)?,
+                    Some(body) => crate::instance::ground_own(from, ty, given_args, body, ground, facts)?,
+                    None => crate::instance::ground(from, ty, given_args, ground, facts)?,
                 };
                 all.push(normalized);
             }
         }
         if all.len() == given {
-            return instance_key(code, args, ground.view(), scratch);
+            return instance_key(code, args, ground.view());
         }
         let list = ground.intern_list(&all).map_err(BuildError::Erasure)?;
-        instance_key(code, list, ground.view(), scratch)
+        instance_key(code, list, ground.view())
     }
 }
 
@@ -331,7 +329,6 @@ pub(crate) fn closure_method_instance(
     which: FnTrait,
     ground: &mut PortableTys<'_>,
     adts: &dyn Adts,
-    scratch: alloc::alloc::Global,
 ) -> Result<Instance, BuildError> {
     let malformed = |what| BuildError::Malformed { what };
     let PNode::Closure { owner, ordinal, args } = ground.view().node(closure)
@@ -361,7 +358,7 @@ pub(crate) fn closure_method_instance(
             .map_err(BuildError::Erasure)?);
         let mut arguments = CapVec::new();
         for &input in inputs {
-            arguments.push(crate::ground(facts.types, input, &substitutions, ground, scratch, adts.facts())?);
+            arguments.push(crate::ground(facts.types, input, &substitutions, ground, adts.facts())?);
         }
         let arguments = ground.intern_list(&arguments)
             .map_err(BuildError::Erasure)?;
@@ -380,7 +377,7 @@ pub(crate) fn closure_method_instance(
 /// form (rule 30) of the run's instance keys (blaze-ladder run.rs) and of the constant
 /// evaluator's fn pointers (blaze-consteval's `ClosureFnPointer`), so a record's fn word names
 /// the slot the run builds.
-pub fn closure_method_key_args(instance: Instance, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global) -> Result<List, BuildError> {
+pub fn closure_method_key_args(instance: Instance, ground: &mut PortableTys<'_>) -> Result<List, BuildError> {
     { 
         let mut own = CapVec::new();
         own.extend_from_slice(ground.view().list(instance.args).map_err(BuildError::Erasure)?);
@@ -427,7 +424,7 @@ pub fn reify_shim_of(instance: Instance, ground: PTys<'_>) -> Option<Instance> {
 /// arguments first (so any projection in `target`'s checked types normalizes at them), then
 /// `REIFY_SHIM_ITEM` as a `FnDef`. Never equal to `target`'s own list: it is one longer, and the
 /// count is hashed.
-pub fn reify_shim_key_args(target: Instance, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global) -> Result<List, BuildError> {
+pub fn reify_shim_key_args(target: Instance, ground: &mut PortableTys<'_>) -> Result<List, BuildError> {
     { 
         let mut all = CapVec::new();
         all.extend_from_slice(ground.view().list(target.args).map_err(BuildError::Erasure)?);
@@ -467,7 +464,7 @@ pub fn vtable_shim_of(instance: Instance, ground: PTys<'_>) -> Option<Instance> 
 /// The list a `VTableShim` for `target` is keyed by over its tabled owner's code identity:
 /// `VTABLE_SHIM_ITEM` as a `FnDef`, `target.item` as a `FnDef`, then `target.args`. Distinct
 /// from the owner's own list, any `FnShim`, any `ReifyShim`, and any closure method list.
-pub fn vtable_shim_key_args(target: Instance, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global) -> Result<List, BuildError> {
+pub fn vtable_shim_key_args(target: Instance, ground: &mut PortableTys<'_>) -> Result<List, BuildError> {
     { 
         let mut all = CapVec::new();
         all.push(ground.intern(PNode::FnDef(VTABLE_SHIM_ITEM, List::EMPTY)).map_err(BuildError::Erasure)?);
@@ -722,9 +719,10 @@ const RPITIT_PAST: &str = "its return type names a type past the heads' type tab
 fn walk_rpitit(
     types: PTys<'_>,
     root: PTy,
-    scratch: alloc::alloc::Global,
     mut visit: impl FnMut(ItemKey, PTy, List),
 ) -> Result<(), &'static str> {
+    let scratch = alloc::alloc::Global;
+
     { 
         let mut work = CapVec::new();
         let mut arguments = CapVec::new();
@@ -778,15 +776,16 @@ pub fn rpitit_opaques(
     types: PTys<'_>,
     output: PTy,
     out: &mut Vec<(ItemKey, PTy, List)>,
-    scratch: alloc::alloc::Global,
 ) -> Result<(), &'static str> {
+    let scratch = alloc::alloc::Global;
+
     let mut keys = IndexSlots::new_in(scratch);
     let hash = |row: &(ItemKey, PTy, List)| hash_item_key(row.0);
     // The first insertion indexes the entire existing slice when above the linear limit.
     if let Some(row) = out.last() {
         keys.record_push(out, out.len() - 1, hash(row), hash);
     }
-    walk_rpitit(types, output, scratch, |k, t, args| {
+    walk_rpitit(types, output, |k, t, args| {
         let h = hash_item_key(k);
         if keys.find_by(out, h, |row| row.0 == k).is_none() {
             let i = out.len();
@@ -800,7 +799,9 @@ pub fn rpitit_opaques(
 /// the trait method's return `tr`. Descend only through matching constructors and arities.
 /// The result belongs to `iv` and still uses the impl method's generic parameters.
 /// Both synthetic associated types and instance layout use this correspondence.
-pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey, alloc: alloc::alloc::Global) -> Result<PTy, &'static str> {
+pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey) -> Result<PTy, &'static str> {
+    let alloc = alloc::alloc::Global;
+
     const PAST: &str = "its return type or its trait fn's names a type past the heads' type table";
     {
         let mut work = CapVec::new();
@@ -825,8 +826,8 @@ pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey, a
             let (nt, ni) = (tv.node(t).map_err(|_| PAST)?, iv.node(i).map_err(|_| PAST)?);
             if let PNode::Opaque(k, _) = nt {
                 if k == o {
-                    walk_rpitit(tv, t, alloc, |_, _, _| {})?;
-                    walk_rpitit(iv, i, alloc, |_, _, _| {})?;
+                    walk_rpitit(tv, t, |_, _, _| {})?;
+                    walk_rpitit(iv, i, |_, _, _| {})?;
                     return Ok(i);
                 }
                 continue;
@@ -892,10 +893,9 @@ pub fn ground(
     ty: PTy,
     args: &[PTy],
     ground: &mut PortableTys<'_>,
-    scratch: alloc::alloc::Global,
     facts: &dyn LayoutFacts,
 ) -> Result<PTy, BuildError> {
-    map_tree(from, ty, args, ground, scratch, Settle::Instance { facts, own: None })
+    map_tree(from, ty, args, ground, Settle::Instance { facts, own: None })
 }
 
 /// [`ground`] of a type of `body`'s OWN record at its instance (`args`, the walk's): the same
@@ -910,10 +910,9 @@ pub fn ground_own(
     args: &[PTy],
     body: &BodyView<'_>,
     ground: &mut PortableTys<'_>,
-    scratch: alloc::alloc::Global,
     facts: &dyn LayoutFacts,
 ) -> Result<PTy, BuildError> {
-    map_tree(from, ty, args, ground, scratch, Settle::Instance { facts, own: Some(body) })
+    map_tree(from, ty, args, ground, Settle::Instance { facts, own: Some(body) })
 }
 
 /// Record type `ty` of `body`'s check (table `from`) copied AS WRITTEN into `out`, a facts
@@ -932,9 +931,8 @@ pub fn copy_written(
     params: &[PTy],
     body: &BodyView<'_>,
     out: &mut PortableTys<'_>,
-    scratch: alloc::alloc::Global,
 ) -> Result<PTy, BuildError> {
-    map_tree(from, ty, params, out, scratch, Settle::Written(body))
+    map_tree(from, ty, params, out, Settle::Written(body))
 }
 
 /// What [`map_tree`] does with the forms only an instance can settle: the one difference
@@ -1288,7 +1286,6 @@ fn map_tree(
     ty: PTy,
     args: &[PTy],
     ground: &mut PortableTys<'_>,
-    scratch: alloc::alloc::Global,
     settle: Settle<'_, '_>,
 ) -> Result<PTy, BuildError> {
     { 
@@ -1384,7 +1381,7 @@ fn map_tree(
                         // `fn call<T>(..) -> impl FnMut((), T)` at `T = <I as Iterator>::Item`).
                         if projections {
                             for t in list.iter_mut() {
-                                *t = crate::normalize::normalize_ground(ground, *t, facts, scratch)?;
+                                *t = crate::normalize::normalize_ground(ground, *t, facts)?;
                             }
                         }
                         mapped.push(facts.opaque_hidden(key, &list, ground)?);
@@ -1420,7 +1417,7 @@ fn map_tree(
         }
         let top_mapped = *mapped.last().ok_or(BuildError::Malformed { what: "a type index past its table" })?;
         if let (true, Settle::Instance { facts, .. }) = (projections, settle) {
-            return crate::normalize::normalize_ground(ground, top_mapped, facts, scratch);
+            return crate::normalize::normalize_ground(ground, top_mapped, facts);
         }
         Ok(top_mapped)
     }
@@ -1505,17 +1502,15 @@ mod digest_tests {
 
     #[test]
     fn digest_rejects_self_edges_and_forward_edges() {
-        let alloc = alloc::alloc::Global;
         for child in [PTy(0), PTy(1)] {
             let nodes = [PNode::Slice(child), PNode::Bool];
-            let result = type_id_hash(PTy(0), PTys::flat(&nodes, &[]), alloc);
+            let result = type_id_hash(PTy(0), PTys::flat(&nodes, &[]));
             assert!(matches!(result, Err(BuildError::Malformed { what: "a child after its parent" })));
         }
     }
 
     #[test]
     fn projection_identity_preserves_both_the_trait_and_the_name() {
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let Ok(term) = g.intern(PNode::Bool) else { panic!("expected bool") };
         let mut projection = |key, name| {
@@ -1523,7 +1518,7 @@ mod digest_tests {
             else { panic!("expected projection") };
             let Ok(list) = g.intern_list(&[p]) else { panic!("expected projection list") };
             let Ok(ty) = g.intern(PNode::Dynamic(list)) else { panic!("expected dynamic type") };
-            match type_id_hash(ty, g.view(), alloc) {
+            match type_id_hash(ty, g.view()) {
                 Ok(hash) => hash,
                 Err(err) => panic!("projection hash: {err:?}"),
             }
@@ -1556,7 +1551,6 @@ mod digest_tests {
 
     #[test]
     fn opaque_walks_reject_self_edges_and_forward_edges_on_either_side() {
-        let alloc = alloc::alloc::Global;
         let key = ItemKey(91);
         let valid = [PNode::Opaque(key, List::EMPTY), PNode::Slice(PTy(0))];
         let good = PTys::flat(&valid, &[]);
@@ -1564,16 +1558,15 @@ mod digest_tests {
             let nodes = [PNode::Slice(child), PNode::Opaque(key, List::EMPTY)];
             let bad = PTys::flat(&nodes, &[]);
             let mut out = Vec::new();
-            assert_eq!(rpitit_opaques(bad, PTy(0), &mut out, alloc), Err(RPITIT_BAD_EDGE));
-            assert_eq!(rpitit_place(bad, PTy(0), good, PTy(1), key, alloc), Err(RPITIT_BAD_EDGE));
-            assert_eq!(rpitit_place(good, PTy(1), bad, PTy(0), key, alloc), Err(RPITIT_BAD_EDGE));
-            assert_eq!(rpitit_place(good, PTy(0), bad, PTy(0), key, alloc), Err(RPITIT_BAD_EDGE));
+            assert_eq!(rpitit_opaques(bad, PTy(0), &mut out), Err(RPITIT_BAD_EDGE));
+            assert_eq!(rpitit_place(bad, PTy(0), good, PTy(1), key), Err(RPITIT_BAD_EDGE));
+            assert_eq!(rpitit_place(good, PTy(1), bad, PTy(0), key), Err(RPITIT_BAD_EDGE));
+            assert_eq!(rpitit_place(good, PTy(0), bad, PTy(0), key), Err(RPITIT_BAD_EDGE));
         }
     }
 
     #[test]
     fn opaque_arguments_are_validated_without_collecting_nested_opaques() {
-        let alloc = alloc::alloc::Global;
         let key = ItemKey(91);
         let args = List { start: 0, len: 1 };
         let outer = PNode::Opaque(key, args);
@@ -1583,16 +1576,15 @@ mod digest_tests {
         let valid = [PNode::Opaque(ItemKey(92), List::EMPTY), outer];
         let good = PTys::flat(&valid, &entries);
         let mut out = Vec::new();
-        assert_eq!(rpitit_opaques(bad, PTy(1), &mut out, alloc), Err(RPITIT_BAD_EDGE));
-        assert_eq!(rpitit_place(bad, PTy(1), good, PTy(0), key, alloc), Err(RPITIT_BAD_EDGE));
+        assert_eq!(rpitit_opaques(bad, PTy(1), &mut out), Err(RPITIT_BAD_EDGE));
+        assert_eq!(rpitit_place(bad, PTy(1), good, PTy(0), key), Err(RPITIT_BAD_EDGE));
         out.clear();
-        assert_eq!(rpitit_opaques(good, PTy(1), &mut out, alloc), Ok(()));
+        assert_eq!(rpitit_opaques(good, PTy(1), &mut out), Ok(()));
         assert_eq!(&out[..], &[(key, PTy(1), args)]);
     }
 
     #[test]
     fn opaque_walks_charge_shared_nodes_once_and_follow_out_refs() {
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let dag = doubling(&mut g, 40, 0);
         let key = ItemKey(91);
@@ -1610,14 +1602,14 @@ mod digest_tests {
         let imp = root(concrete);
         let mut out = Vec::new();
         for _ in 0..2 {
-            assert_eq!(rpitit_opaques(g.view(), tr, &mut out, alloc), Ok(()));
+            assert_eq!(rpitit_opaques(g.view(), tr, &mut out), Ok(()));
             assert_eq!(&out[..], &[(key, opaque, List::EMPTY)]);
         }
-        assert_eq!(rpitit_place(g.view(), tr, g.view(), imp, key, alloc), Ok(concrete));
+        assert_eq!(rpitit_place(g.view(), tr, g.view(), imp, key), Ok(concrete));
     }
 
     /// The control: the nodes a tree walk visits (the old `write_trees`, pre-order, no memo).
-    fn tree_walk_visits(ground: PTys<'_>, top: PTy, scratch: alloc::alloc::Global) -> u64 {
+    fn tree_walk_visits(ground: PTys<'_>, top: PTy) -> u64 {
         let mut left = CapVec::new();
         {  left.push(top); }
         let mut kids = CapVec::new();
@@ -1642,7 +1634,6 @@ mod digest_tests {
     /// 40 it would visit 2^41 - 1, which is why it is not run).
     #[test]
     fn a_doubling_chain_hashes_each_distinct_type_once() {
-        let alloc = alloc::alloc::Global;
         let mut a = PortableTys::new_in();
         let t = doubling(&mut a, 40, 0);
         let mut digests = Digests::new();
@@ -1657,20 +1648,20 @@ mod digest_tests {
         assert_eq!(other, d, "content only (rule 25)");
         let code = ContentId([3; 32]);
         let Ok(args_a) = a.intern_list(&[t]) else { panic!("args") };
-        let Ok(key_a) = instance_key(code, args_a, a.view(), alloc) else { panic!("a key") };
+        let Ok(key_a) = instance_key(code, args_a, a.view()) else { panic!("a key") };
         let Ok(args_b) = b.intern_list(&[u]) else { panic!("args") };
-        let Ok(key_b) = instance_key(code, args_b, b.view(), alloc) else { panic!("a key") };
+        let Ok(key_b) = instance_key(code, args_b, b.view()) else { panic!("a key") };
         assert_eq!(key_a, key_b);
         let shallower = doubling(&mut a, 39, 0);
         let Ok(args_c) = a.intern_list(&[shallower]) else { panic!("args") };
-        let Ok(key_c) = instance_key(code, args_c, a.view(), alloc) else { panic!("a key") };
+        let Ok(key_c) = instance_key(code, args_c, a.view()) else { panic!("a key") };
         assert_ne!(key_a, key_c, "another type, another key");
-        let Ok(id_a) = type_id_hash(t, a.view(), alloc) else { panic!("a type id") };
-        let Ok(id_b) = type_id_hash(u, b.view(), alloc) else { panic!("a type id") };
+        let Ok(id_a) = type_id_hash(t, a.view()) else { panic!("a type id") };
+        let Ok(id_b) = type_id_hash(u, b.view()) else { panic!("a type id") };
         assert_eq!(id_a, id_b);
         // Control: the tree walk it replaced.
         let small = doubling(&mut a, 10, 0);
-        assert_eq!(tree_walk_visits(a.view(), small, alloc), (1 << 11) - 1, "control: the tree is exponential");
+        assert_eq!(tree_walk_visits(a.view(), small), (1 << 11) - 1, "control: the tree is exponential");
         let mut small_digests = Digests::new();
         if let Err(err) = small_digests.of(small, a.view()) {
             panic!("a digest: {err:?}");
@@ -1708,7 +1699,6 @@ mod digest_tests {
     /// bump arena must succeed without OOM (previously 100 * 500 KB = 50 MB).
     #[test]
     fn ground_high_index_in_bounded_bump_arena_is_sparse() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let mut from = PortableTys::new_in();
         fill_dummy_types(&mut from, 100_000);
@@ -1727,14 +1717,13 @@ mod digest_tests {
         let Ok(g_u32) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("u32") };
         let facts = sparse_facts(ItemKey(1), Name(1));
 
-        let scratch = alloc::alloc::Global;
 
-        let expected = match ground(from.view(), compound, &[g_u8, g_u32], &mut g, scratch, &facts) {
+        let expected = match ground(from.view(), compound, &[g_u8, g_u32], &mut g, &facts) {
             Ok(ty) => ty,
             Err(err) => panic!("initial ground: {err:?}"),
         };
         for _ in 0..100 {
-            let got = match ground(from.view(), compound, &[g_u8, g_u32], &mut g, scratch, &facts) {
+            let got = match ground(from.view(), compound, &[g_u8, g_u32], &mut g, &facts) {
                 Ok(ty) => ty,
                 Err(err) => panic!("sparse ground: {err:?}"),
             };
@@ -1755,7 +1744,6 @@ mod digest_tests {
     /// on types at index `>= 100_000` inside a `< 1 MiB` bounded bump arena.
     #[test]
     fn normalize_layout_and_validity_high_index_in_bounded_arena_are_sparse() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         fill_dummy_types(&mut g, 100_000);
@@ -1775,7 +1763,7 @@ mod digest_tests {
         // 1) `normalize_ground` 100 times on a high-index projection tuple.
         let mut normalized = proj_tuple;
         for _ in 0..100 {
-            normalized = match crate::normalize::normalize_ground(&mut g, proj_tuple, &facts, scratch) {
+            normalized = match crate::normalize::normalize_ground(&mut g, proj_tuple, &facts) {
                 Ok(ty) => ty,
                 Err(err) => panic!("sparse normalize: {err:?}"),
             };
@@ -1803,24 +1791,22 @@ mod digest_tests {
     /// linear in distinct nodes (deduplicating during DFS) and fit inside a tiny `64 KiB` arena.
     #[test]
     fn ground_doubling_dag_stays_linear_and_checks_dag_order() {
-        let heap = alloc::alloc::Global;
         let alloc = alloc::alloc::Global;
         let mut from = PortableTys::new_in();
         let dag = doubling(&mut from, 40, 3);
         let mut g = PortableTys::new_in();
         let facts = sparse_facts(ItemKey(1), Name(1));
 
-        let scratch = alloc::alloc::Global;
 
-        let Ok(grounded) = ground(from.view(), dag, &[], &mut g, scratch, &facts) else { panic!("linear DAG ground") };
-        let Ok(original) = type_id_hash(dag, from.view(), scratch) else { panic!("expected DAG hash") };
-        let Ok(grounded_hash) = type_id_hash(grounded, g.view(), scratch) else { panic!("expected grounded hash") };
+        let Ok(grounded) = ground(from.view(), dag, &[], &mut g, &facts) else { panic!("linear DAG ground") };
+        let Ok(original) = type_id_hash(dag, from.view()) else { panic!("expected DAG hash") };
+        let Ok(grounded_hash) = type_id_hash(grounded, g.view()) else { panic!("expected grounded hash") };
         assert_eq!(grounded_hash, original);
 
         // Malformed table where a parent references a child at a higher index: refused by name.
         let bad_nodes = [PNode::Ref(blaze_typeck::Mutbl::Not, PTy(1)), PNode::Bool];
         let bad_view = PTys::flat(&bad_nodes, &[]);
-        let err = match ground(bad_view, PTy(0), &[], &mut g, scratch, &facts) {
+        let err = match ground(bad_view, PTy(0), &[], &mut g, &facts) {
             Err(err) => err,
             Ok(ty) => panic!("expected Err, got Ok({ty:?})"),
         };

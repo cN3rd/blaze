@@ -49,18 +49,17 @@ pub(super) fn audit_jit_runnability(
     names: NamesRecords<'_>,
     found: &crate::run_names::Found<'_>,
     ids: ReadableRunIds<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<JitAuditReport, CliError> {
     let mut report = JitAuditReport::default();
     let program = found.program().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
     let records = names.records;
-    for (krate, unit) in program.closure_in(alloc).iter().enumerate() {
+    for (krate, unit) in program.closure_in().iter().enumerate() {
         if !unit.member || unit.toolchain {
             continue;
         }
         // Listing::Fns excludes declarations without a body, including
         // required trait methods, just as the whole-program walk does.
-        let listed = list_crate_with(records, krate, Listing::Fns, alloc);
+        let listed = list_crate_with(records, krate, Listing::Fns);
         for entry in listed.iter() {
             crate::check_cancelled()?;
             let Some(key) = crate::body_types::covered::body_key(records, entry.body) else {
@@ -161,7 +160,6 @@ impl<'a> Drain<'a> {
     where
         'a: 'c,
     {
-        let alloc = std::alloc::Global;
         let seen = TreesSeen::default();
         let names_storage = crate::run_names::NamesStorage::default();
         let names = match names_in(self.root, self.crates, procs, &seen, self.impl_shelf, &names_storage) {
@@ -183,7 +181,6 @@ impl<'a> Drain<'a> {
             target_crates.as_slice(),
             self.shared,
             self.err,
-            alloc,
         )?;
         let errors = names.records.errors();
         if !errors.is_empty() {
@@ -205,10 +202,9 @@ fn drain_records<'n>(
     target_crates: &[usize],
     shared: &SharedLazyFront,
     err: &mut dyn std::io::Write,
-    alloc: std::alloc::Global,
 ) -> Result<Stats, ErrorText> {
     let mut stats = Stats::default();
-    let mut world = match ProjectWorld::from_records(records, local_sources, lang_crates, alloc) {
+    let mut world = match ProjectWorld::from_records(records, local_sources, lang_crates) {
         Ok(world) => world,
         Err(why) => {
             return Err(ErrorText(format!("opening the body world: {why}")));
@@ -218,19 +214,18 @@ fn drain_records<'n>(
         world.set_body_sources(sources);
     }
     for &krate in target_crates {
-        let roots = list_crate_with(records, krate, Listing::FnsAndInitializers, alloc);
+        let roots = list_crate_with(records, krate, Listing::FnsAndInitializers);
         for root in roots.iter() {
             if let Err(why) = crate::check_cancelled() {
                 return Err(ErrorText(why.to_string()));
             }
-            let reached = world.each_from(core::slice::from_ref(root), alloc, |world, body| {
-                check_one_body(world, body, shared, alloc, &mut stats)
+            let reached = world.each_from(core::slice::from_ref(root), |world, body| {
+                check_one_body(world, body, shared, &mut stats)
             });
             for one in reached.iter() {
                 let (types, borrows) = one.got.as_ref().map_err(|(key, why)| {
                     ErrorText::format(
                         format_args!("decoding shared typed body {key:?}: {why}"),
-                        alloc,
                     )
                 })?;
                 report_verdicts(err, one.listed, types, borrows, &mut stats)?;
@@ -244,7 +239,6 @@ fn check_one_body<'n>(
     world: &mut ProjectWorld<'n, &'n blaze_ladder::front2::source::Records<'n>>,
     body: blaze_ladder::front2::project::BodyRef<'n>,
     shared: &SharedLazyFront,
-    alloc: std::alloc::Global,
     stats: &mut Stats,
 ) -> Result<
     (
@@ -261,7 +255,7 @@ fn check_one_body<'n>(
                 let checked = blaze_typeck::checked_record::decode(bytes.as_slice())
                     .map_err(|why| (key, why))?;
                 // A valid record can still require fresh type-driven lowering.
-                if let Some(pair) = world.check_borrows_from_checked(body, &checked, alloc) {
+                if let Some(pair) = world.check_borrows_from_checked(body, &checked) {
                     stats.reused += 1;
                     return Ok(pair);
                 }
@@ -272,7 +266,7 @@ fn check_one_body<'n>(
             SingleflightClaim::TimedOut => stats.timed_out += 1,
         }
     }
-    let pair = world.check_borrows(body, alloc);
+    let pair = world.check_borrows(body);
     if let Some(claim) = claim {
         if pair.0.is_clean() && pair.0.undecided.is_empty() && pair.1.is_clean() {
             if let Some(Ok(bytes)) = &pair.0.typed {

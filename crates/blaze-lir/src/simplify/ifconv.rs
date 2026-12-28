@@ -576,7 +576,7 @@ fn find_if_pattern<A: Allocator + Copy>(
 
     let wave_allocator = alloc;
     let wave_alloc = alloc::alloc::Global;
-    let inst_block = super::dce::scratch_owners(view, wave_alloc);
+    let inst_block = super::dce::scratch_owners(view);
     let mut escapes = super::scratch_filled(blocks, false, wave_alloc);
     let mut first_pred = super::scratch_filled(blocks, NONE, wave_alloc);
     let mut multiple_preds = super::scratch_filled(blocks, false, wave_alloc);
@@ -617,7 +617,7 @@ fn find_if_pattern<A: Allocator + Copy>(
     }
 
     let defined =
-        known_defined(view, |b| first_pred.get(b).copied().unwrap_or(NONE) != NONE, wave_alloc);
+        known_defined(view, |b| first_pred.get(b).copied().unwrap_or(NONE) != NONE);
     let arm_ok = |head: u32,
                   arm: u32,
                   expected_argc: usize,
@@ -1014,8 +1014,9 @@ fn remap_taken_for_cleanup<'a>(
     view: &View<'_>,
     taken: &[u16],
     fold_trivial: bool,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<crate::GuardedVec<u16>, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
     let mut jump = super::scratch_filled(len, NONE, wave_alloc);
@@ -1028,8 +1029,8 @@ fn remap_taken_for_cleanup<'a>(
             }
         }
     }
-    let reached = reachable(view, &jump, wave_alloc);
-    let into = incoming(view, &reached, &jump, wave_alloc)?;
+    let reached = reachable(view, &jump);
+    let into = incoming(view, &reached, &jump)?;
     let mut merge_next = super::scratch_filled(blocks, NONE, wave_alloc);
     let mut merged_into_pred = super::scratch_filled(blocks, false, wave_alloc);
     for a in 0..blocks {
@@ -1085,8 +1086,9 @@ fn apply_if_pattern<'a, A: Allocator + Copy>(
     freeze_control: bool,
     taken_by_block: &[u16],
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<AppliedPattern<A>, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
     let mut func = view.to_func_in(alloc);
@@ -1355,13 +1357,13 @@ fn apply_if_pattern<'a, A: Allocator + Copy>(
                 func_taken.push(bias)
             };
         }
-        let remapped = remap_taken_for_cleanup(&func.view(), &func_taken, true, wave_alloc)?;
+        let remapped = remap_taken_for_cleanup(&func.view(), &func_taken, true)?;
         (dead(func.view(), alloc)?, remapped)
     };
     let (c, c_taken) = if d_taken.is_empty() {
         (coalesce_cfg(d.view(), alloc)?, super::scratch_vec(0, wave_alloc))
     } else {
-        let remapped = remap_taken_for_cleanup(&d.view(), &d_taken, false, wave_alloc)?;
+        let remapped = remap_taken_for_cleanup(&d.view(), &d_taken, false)?;
         (coalesce_cfg(d.view(), alloc)?, remapped)
     };
     Ok(AppliedPattern { func: c, reductions_canonicalized: canonicalized, taken_by_block: c_taken })
@@ -1882,7 +1884,7 @@ pub fn if_convert_with_opts<A: Allocator + Copy>(
             }
         };
         let applied =
-            apply_if_pattern(&cur.view(), pat, freeze_control, &tracked_taken, alloc, wave_alloc)?;
+            apply_if_pattern(&cur.view(), pat, freeze_control, &tracked_taken, alloc)?;
         cur = applied.func;
         tracked_taken = applied.taken_by_block;
         stats.branches_converted += 1;

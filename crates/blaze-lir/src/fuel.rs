@@ -268,8 +268,9 @@ fn compute_superblock_weights<'s, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &CfgAnalysis<A>,
     backedges: &[(u32, u32)],
-    scratch: alloc::alloc::Global,
 ) -> Result<GuardedVec<u64>, FuelError> {
+    let scratch = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let mut own_cost = crate::scratch_vec(blocks, scratch);
     for b in 0..blocks {
@@ -592,8 +593,8 @@ pub fn instrument_fuel_view<A: Allocator + Copy>(
         if !cfg.dom_settled {
             return Err(FuelError::TooLarge);
         }
-        let edges = find_dfs_backedges(&cfg, scratch)?;
-        let weights = compute_superblock_weights(&view, &cfg, &edges, scratch)?;
+        let edges = find_dfs_backedges(&cfg)?;
+        let weights = compute_superblock_weights(&view, &cfg, &edges)?;
         (edges, weights)
     };
 
@@ -1014,8 +1015,9 @@ fn to_u32(v: usize) -> Result<u32, FuelError> {
 /// Deterministic, zero recursion, bounded to `O(V + E)` work (rule 18 `bounded-progress`).
 fn find_dfs_backedges<'s, A: Allocator + Copy>(
     cfg: &CfgAnalysis<A>,
-    scratch: alloc::alloc::Global,
 ) -> Result<GuardedVec<(u32, u32)>, FuelError> {
+    let scratch = alloc::alloc::Global;
+
     #[derive(Clone, Copy)]
     enum Color {
         White,
@@ -1455,7 +1457,9 @@ mod tests {
     };
 
     /// Builds an acyclic function `f(fuel_ptr: ptr, x: i64) -> i64 { return x + 7 }`.
-    fn build_acyclic(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
+    fn build_acyclic() -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
         let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -1475,7 +1479,9 @@ mod tests {
     }
 
     /// Builds a counted loop `sum_to(fuel_ptr: ptr, n: i64) -> i64 { sum = 0..n }`.
-    fn build_counted_loop(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
+    fn build_counted_loop() -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
         let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -1514,7 +1520,9 @@ mod tests {
     }
 
     /// Builds an infinite loop `spin(fuel_ptr: ptr) -> i64 { loop {} }`.
-    fn build_infinite_loop(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
+    fn build_infinite_loop() -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
         let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -1532,7 +1540,9 @@ mod tests {
     }
 
     /// Builds an irreducible two-entry loop (`entry -> br -> A | B`, `A -> B`, `B -> A`).
-    fn build_irreducible_loop(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
+    fn build_irreducible_loop() -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
         let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -1564,8 +1574,9 @@ mod tests {
     /// and returns `(callee_result, remaining_fuel)`.
     fn build_eval_harness(
         has_extra_arg: bool,
-        alloc: alloc::alloc::Global,
     ) -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
         let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let callee_ref = b.reference(RefKind::Func, 0);
         let (harness_params, callee_params) = if has_extra_arg {
@@ -1613,8 +1624,7 @@ mod tests {
 
     #[test]
     fn disabled_policy_is_bit_for_bit_noop() {
-        let alloc = alloc::alloc::Global;
-        let mut func = build_counted_loop(alloc);
+        let mut func = build_counted_loop();
         let before = func.clone();
 
         let report =
@@ -1630,7 +1640,7 @@ mod tests {
     #[test]
     fn acyclic_fn_gets_single_entry_check_and_charges_exact_fuel() {
         let alloc = alloc::alloc::Global;
-        let mut func = build_acyclic(alloc);
+        let mut func = build_acyclic();
         let cfg = FuelConfig {
             source: FuelSource::Param(0),
             on_exhausted: FuelExhaustedAction::Trap { code: FUEL_EXHAUSTED_TRAP },
@@ -1647,7 +1657,7 @@ mod tests {
         must_ok_msg(verify::verify_in(func.view(), alloc), "verified acyclic");
 
         // Execute with sufficient fuel (12 -> 7 remaining, result 42 + 7 = 49).
-        let harness = build_eval_harness(true, alloc);
+        let harness = build_eval_harness(true);
         let bodies = OneCallee { target_id: BodyId([1; 32]), target: func.view() };
         let out = must_ok_msg(
             eval::run_calls_in(
@@ -1688,7 +1698,7 @@ mod tests {
     #[test]
     fn counted_loop_instruments_backedge_and_enforces_exact_budget() {
         let alloc = alloc::alloc::Global;
-        let mut func = build_counted_loop(alloc);
+        let mut func = build_counted_loop();
         let cfg = FuelConfig {
             source: FuelSource::Param(0),
             on_exhausted: FuelExhaustedAction::Trap { code: FUEL_EXHAUSTED_TRAP },
@@ -1700,7 +1710,7 @@ mod tests {
         assert_eq!(report.backedge_checks, 1);
         must_ok_msg(verify::verify_in(func.view(), alloc), "verified loop");
 
-        let harness = build_eval_harness(true, alloc);
+        let harness = build_eval_harness(true);
         let bodies = OneCallee { target_id: BodyId([2; 32]), target: func.view() };
 
         // n = 10 requires 1 (entry) + 10 (backedges) = 11 fuel; sum(0..10) = 45.
@@ -1743,7 +1753,7 @@ mod tests {
     #[test]
     fn infinite_loop_is_statically_guaranteed_to_trap_on_fuel_exhaustion() {
         let alloc = alloc::alloc::Global;
-        let mut func = build_infinite_loop(alloc);
+        let mut func = build_infinite_loop();
         let cfg = FuelConfig {
             source: FuelSource::Param(0),
             on_exhausted: FuelExhaustedAction::Trap { code: FUEL_EXHAUSTED_TRAP },
@@ -1757,7 +1767,7 @@ mod tests {
         assert_eq!(report.backedge_checks, 1);
         must_ok_msg(verify::verify_in(func.view(), alloc), "verified infinite loop");
 
-        let harness = build_eval_harness(false, alloc);
+        let harness = build_eval_harness(false);
         let bodies = OneCallee { target_id: BodyId([3; 32]), target: func.view() };
 
         // Even with 100_000 evaluator steps, tenant fuel = 5 halts the infinite loop with FuelTrap.
@@ -1781,7 +1791,7 @@ mod tests {
     #[test]
     fn irreducible_loop_is_caught_by_dfs_backedge_and_traps() {
         let alloc = alloc::alloc::Global;
-        let mut func = build_irreducible_loop(alloc);
+        let mut func = build_irreducible_loop();
         let cfg = FuelConfig {
             source: FuelSource::Param(0),
             on_exhausted: FuelExhaustedAction::Trap { code: FUEL_EXHAUSTED_TRAP },
@@ -1987,7 +1997,7 @@ mod tests {
         must_ok_msg(verify::verify_in(func.view(), alloc), "verified weighted superblock");
 
         // Evaluate via harness: initial fuel 20 -> 4 remaining (exact 16 debited), result 6*6 = 36.
-        let harness = build_eval_harness(true, alloc);
+        let harness = build_eval_harness(true);
         let bodies = OneCallee { target_id: BodyId([5; 32]), target: func.view() };
         let ok = must_ok_msg(
             eval::run_calls_in(

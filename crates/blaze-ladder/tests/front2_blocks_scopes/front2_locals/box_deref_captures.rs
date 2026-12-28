@@ -143,7 +143,6 @@ struct Verdict {
 }
 
 fn check_borrow_cases(wanted: &[&'static str]) -> Vec<Verdict> {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/boxcap/src/main.rs";
@@ -161,14 +160,14 @@ fn check_borrow_cases(wanted: &[&'static str]) -> Vec<Verdict> {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: BORROW_SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for &name in wanted {
         let key = crate::must_some(
             names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
             name,
         );
-        let (v, b) = world.check_borrows(BodyRef::Free(key), alloc);
+        let (v, b) = world.check_borrows(BodyRef::Free(key));
         let mut borrow_codes = Vec::new();
         borrow_codes.extend(b.findings.iter().map(|d| d.code));
         let verdict = Verdict {
@@ -327,14 +326,13 @@ fn poll_once<F: future::Future>(mut f: F) -> F::Output {
 "#;
 
 fn run(body: &str) -> Result<u8, String> {
-    let alloc = std::alloc::Global;
     let text = std::fmt::format(format_args!("{RUN_HEAD}{body}"));
     let files = [
         SourceFile { path: "src/main.rs", text: &text },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
         SourceFile { path: "src/future.rs", text: FUTURE },
     ];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
         .map_err(|e| std::fmt::format(format_args!("{e}")))
 }
 

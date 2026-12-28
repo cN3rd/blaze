@@ -10,15 +10,13 @@ fn observed(subject: &str, digest: ContentId) -> Read {
 }
 
 fn admit(observed: &[Read], setting: &SpawnSetting) -> Result<ReadList, NoCell> {
-    let heap = std::alloc::Global;
     let mut cells = ReadList::new_in(std::alloc::Global);
-    admit_reads(observed, RanAs::Native, setting, None, ReadsPlant::None, None, &mut cells, std::alloc::Global)?;
+    admit_reads(observed, RanAs::Native, setting, None, ReadsPlant::None, None, &mut cells)?;
     Ok(cells)
 }
 
 #[test]
 fn executor_receipts_require_the_same_request_and_current_tool_grant() {
-    let alloc = std::alloc::Global;
     let tool = |name: &str, bytes: &[u8]| PinnedTool {
         name: name.to_owned(),
         guest_path: format!("/tools/{name}"),

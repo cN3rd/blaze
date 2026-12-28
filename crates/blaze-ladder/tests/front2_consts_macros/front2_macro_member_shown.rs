@@ -52,7 +52,7 @@ pub extern \"C\" fn main() -> i32 {
 fn run(impl_: &str) -> Result<u8, String> {
     let text = [HEAD, impl_, MAIN].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}").replace('\n', " "))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// What both tests assert of a refusal of the cycle `A` -> `B` -> `A`.

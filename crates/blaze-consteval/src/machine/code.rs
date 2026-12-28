@@ -1466,7 +1466,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             }
         }
         // Missing owner facts and unanswered projections can be retried (machine/late.rs).
-        let out = blaze_build::ground(cc.typed.types, t, cc.args, self.ground, self.alloc, self.world).map_err(|e| {
+        let out = blaze_build::ground(cc.typed.types, t, cc.args, self.ground, self.world).map_err(|e| {
             Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported {
                 what: "a type with no ground form (an alias, an opaque type, a closure)",
             }))
@@ -1535,10 +1535,10 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         };
         let no_ground = "a qualified constant path `<T as Trait>::NAME` whose type has no ground form (a hole `_`, an alias, an opaque type)";
         let mut all = alloc::vec::Vec::<PTy>::new();
-        {  all.push(blaze_build::ground(body.types, anchor.ty, cc.args, self.ground, self.alloc, self.world)
+        {  all.push(blaze_build::ground(body.types, anchor.ty, cc.args, self.ground, self.world)
             .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?); }
         for &t in written {
-            {  all.push(blaze_build::ground(body.types, t, cc.args, self.ground, self.alloc, self.world)
+            {  all.push(blaze_build::ground(body.types, t, cc.args, self.ground, self.world)
                 .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?); }
         }
         self.ground.intern_list(&all).map_err(|error| Stop::Refused(super::ground_failure(error)))
@@ -1558,7 +1558,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             let no_ground = "a constant path's recorded arguments with no ground form (a hole `_`, an alias, an opaque type)";
             let mut all = alloc::vec::Vec::<PTy>::new();
             for &arg in recorded {
-                {  all.push(blaze_build::ground(types, arg, cc.args, self.ground, self.alloc, self.world)
+                {  all.push(blaze_build::ground(types, arg, cc.args, self.ground, self.world)
                     .map_err(|e| Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported { what: no_ground })))?); }
             }
             self.ground.intern_list(&all).map_err(super::ground_failure)?
@@ -2129,14 +2129,14 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                     FloatTy::F32 if src.len() <= lit::FLOAT_BUF_LEN => u128::from(lit::float(src, false).map_err(Refusal::Literal)?),
                     FloatTy::F64 if src.len() <= lit::FLOAT_BUF_LEN => u128::from(lit::float(src, true).map_err(Refusal::Literal)?),
                     // The host parser's token buffer has a fixed capacity.
-                    FloatTy::F16 | FloatTy::F32 | FloatTy::F64 | FloatTy::F128 => fm.parse(src, self.alloc)?,
+                    FloatTy::F16 | FloatTy::F32 | FloatTy::F64 | FloatTy::F128 => fm.parse(src)?,
                 };
                 let sign = if neg { fm.sign() } else { 0 };
                 bits ^ sign
             }
             Lit::Char => u128::from(lit::char(src).map_err(Refusal::Literal)?),
             Lit::Str | Lit::ByteStr(_) | Lit::CStr => {
-                let bytes = lit::bytes(src, self.alloc, matches!(l, Lit::CStr))?;
+                let bytes = lit::bytes(src, matches!(l, Lit::CStr))?;
                 let kind = if matches!(l, Lit::Str | Lit::CStr) {
                     StrKind::Wide
                 } else if let PNode::Ref(_, inner) = node {
@@ -2389,7 +2389,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                 let bt = self.final_ty_c(cc, base)?;
                 let off = self.field_offset(bt, variant, field)?;
                 let ft = self.field_ty(bt, variant, field)?;
-                let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
+                let tail = layout::is_unsized(self.world, self.ground, ft)?;
                 let dst = self.reg(cc, Kind::P)?;
                 self.emit_field(code, cc, dst, src, off, tail)?;
                 {  cc.rs.push(dst); }
@@ -3229,7 +3229,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         // record's table `cc.typed.types` that [`Self::cg`] grounds: an index read in the wrong
         // table is another type (here one with no ground form). Grounded at this instance's
         // arguments as blaze-build walk/strs.rs `offset_of` does at run time.
-        let mut t = blaze_build::ground(body.types, ty, cc.args, self.ground, self.alloc, self.world).map_err(|e| {
+        let mut t = blaze_build::ground(body.types, ty, cc.args, self.ground, self.world).map_err(|e| {
             Stop::Refused(layout::ground_refusal(&e, None, Refusal::Unsupported {
                 what: "an `offset_of!` type with no ground form at the instance (an alias, an opaque type, a closure)",
             }))
@@ -3357,7 +3357,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         let ret_ref_ty = self.ground.intern(PNode::Ref(mutbl, next)).map_err(super::ground_failure)?;
         let place = self.as_place(cc, code, out, ty)?;
         let unsized_ = matches!(self.node(ty)?, PNode::Str | PNode::Slice(_));
-        let thin = !layout::is_unsized(self.world, self.ground, ty, self.alloc)?;
+        let thin = !layout::is_unsized(self.world, self.ground, ty)?;
         let meta = if thin {
             Meta::Drop
         } else if unsized_ {
@@ -3435,7 +3435,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                     let (PNode::Ref(mutbl, pointee) | PNode::Ptr(mutbl, pointee)) = self.node(next)? else {
                         return Err(malformed("a borrow adjustment without a pointer type"));
                     };
-                    let thin = !layout::is_unsized(self.world, self.ground, pointee, self.alloc)?;
+                    let thin = !layout::is_unsized(self.world, self.ground, pointee)?;
                     let meta = if thin {
                         Meta::Drop
                     } else if unsized_ {
@@ -3482,7 +3482,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                     // the image's fill finds the slot the run built.
                     let own = self.ground.intern_list(&[ty, tuple]).map_err(super::ground_failure)?;
                     let method = blaze_build::Instance { item: call_once, args: own };
-                    let args = blaze_build::closure_method_key_args(method, self.ground, self.alloc)
+                    let args = blaze_build::closure_method_key_args(method, self.ground)
                         .map_err(super::key_failure)?;
                     let key = self.instance(owner, args)?;
                     // The record names the method instance the build calls, under the key the
@@ -3708,7 +3708,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                 for k in 0..parts.len {
                     let ft = self.field_ty(tt, 0, k)?;
                     let off = self.field_offset(tt, 0, k)?;
-                    let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
+                    let tail = layout::is_unsized(self.world, self.ground, ft)?;
                     let fp = self.reg(cc, Kind::P)?;
                     self.emit_field(code, cc, fp, place, off, tail)?;
                     {  inner.push((fp, ft)); }
@@ -3960,7 +3960,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                         let idx = code_index(idx)?;
                         let ft = self.field_ty(t, variant, idx)?;
                         let off = self.field_offset(t, variant, idx)?;
-                        let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
+                        let tail = layout::is_unsized(self.world, self.ground, ft)?;
                         let fpl = self.reg(cc, Kind::P)?;
                         self.emit_field(code, cc, fpl, pl, off, tail)?;
                         {  work.push(P::Pat { p: fp.pat, place: fpl, ty: ft, fail }); }
@@ -3975,7 +3975,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                         let idx = self.record_field_index_c(cc, schema, fp.name)?;
                         let ft = self.field_ty(t, 0, idx)?;
                         let off = self.field_offset(t, 0, idx)?;
-                        let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
+                        let tail = layout::is_unsized(self.world, self.ground, ft)?;
                         let fpl = self.reg(cc, Kind::P)?;
                         self.emit_field(code, cc, fpl, pl, off, tail)?;
                         {  work.push(P::Pat { p: fp.pat, place: fpl, ty: ft, fail }); }
@@ -4139,7 +4139,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                     super::discriminants_planted(self.world, self.target, adt, n, |d| {
                         {  code.discrs.push(d); }
                         Ok(())
-                    }, &mut reads, self.alloc, self.plant)?;
+                    }, &mut reads, self.plant)?;
                     {  { let source = &reads; code.reads.try_reserve_exact(source.len()).map(|()| code.reads.extend_from_slice(source)) }?; }
                     n
                 } else {
@@ -4191,7 +4191,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             };
             let ft = self.field_ty(t, variant, field)?;
             let off = self.field_offset(t, variant, field)?;
-            let tail = layout::is_unsized(self.world, self.ground, ft, self.alloc)?;
+            let tail = layout::is_unsized(self.world, self.ground, ft)?;
             let q = self.reg(cc, Kind::P)?;
             self.emit_field(code, cc, q, pl, off, tail)?;
             {  work.push(P::Pat { p: sp, place: q, ty: ft, fail }); }

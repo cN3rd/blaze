@@ -268,7 +268,7 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
 
     /// The definition the macro path `segments` written in `module` names, as the names
     /// library holds it (`None`: a definition with no source record).
-    pub fn macro_body(&self, module: ItemKey, abs: bool, segments: &[&str], _alloc: std::alloc::Global) -> Result<Option<blaze_scope::task::MacroBody<'n>>, ResolveError> {
+    pub fn macro_body(&self, module: ItemKey, abs: bool, segments: &[&str]) -> Result<Option<blaze_scope::task::MacroBody<'n>>, ResolveError> {
         let krate = self.krate_key(module)?;
         let (kind, skip) = to_path_head(abs, segments, None, krate);
         let rest = segments.get(skip..).ok_or(ResolveError::Path(PathError { module, at: skip, why: Why::Unbounded }))?;

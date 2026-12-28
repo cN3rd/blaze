@@ -105,7 +105,6 @@ impl Initializers {
     where
         B: core::ops::Deref<Target = [(Body<'n>, Checked<'static>)]> + Extend<(Body<'n>, Checked<'static>)>,
     {
-        let _alloc = std::alloc::Global;
         let mut todo = CapVec::new();
         let todo = &mut todo;
         if !self.firsts_read {

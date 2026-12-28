@@ -89,7 +89,7 @@ pub(crate) struct StoredShelf<'p, 'a> {
 }
 
 impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
-    pub(crate) fn new(stored: &'p Stored<'a>, _heap: std::alloc::Global) -> StoredShelf<'p, 'a> {
+    pub(crate) fn new(stored: &'p Stored<'a>) -> StoredShelf<'p, 'a> {
         StoredShelf {
             stored,
             found: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),

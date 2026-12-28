@@ -31,7 +31,6 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     owner: ItemKey,
     callee_keys: &[u128],
     out: &mut Vec<(u128, u16, FieldView)>,
-    alloc: std::alloc::Global,
 ) -> Result<(), super::FactUnread> {
     // 1. Copy every explicit `FnHead::param_views` entry.
     let mut work = Vec::new();

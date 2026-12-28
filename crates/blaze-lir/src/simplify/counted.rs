@@ -26,8 +26,9 @@ pub(super) fn edge_args_in<'a>(
     view: &View<'_>,
     start: usize,
     count: usize,
-    alloc: alloc::alloc::Global,
 ) -> Option<GuardedVec<u32>> {
+    let alloc = alloc::alloc::Global;
+
     let args = view.extra.get(start..start.checked_add(count)?)?;
     Some(guard_vec({ <[_]>::to_vec(args) }, alloc))
 }
@@ -60,8 +61,8 @@ pub(super) struct CfgInfo<A: Allocator> {
 }
 
 impl<'a, A: Allocator + Copy> CfgInfo<A> {
-    pub(super) fn build(view: &View<'_>, alloc: A, scratch: alloc::alloc::Global) -> Self {
-        Self { inst_block: scratch_owners(view, scratch), graph: CfgAnalysis::build(view, alloc) }
+    pub(super) fn build(view: &View<'_>, alloc: A) -> Self {
+        Self { inst_block: scratch_owners(view), graph: CfgAnalysis::build(view, alloc) }
     }
 
     #[inline]
@@ -91,8 +92,9 @@ impl<'a, A: Allocator + Copy> CfgInfo<A> {
         &self,
         header: u32,
         latches: &[u32],
-        alloc: alloc::alloc::Global,
     ) -> Option<(GuardedVec<bool>, GuardedVec<u32>)> {
+    let alloc = alloc::alloc::Global;
+
         let mut inside = super::scratch_filled(self.graph.blocks, false, alloc);
         let mut members = super::scratch_vec(0, alloc);
         set_at(&mut inside, to_idx(header), true);
@@ -129,7 +131,7 @@ struct BrInfo {
     e_args: GuardedVec<u32>,
 }
 
-fn read_br<'a>(view: &View<'_>, term: usize, alloc: alloc::alloc::Global) -> Option<BrInfo> {
+fn read_br<'a>(view: &View<'_>, term: usize) -> Option<BrInfo> {
     if view.op(term) != Op::Br {
         return None;
     }
@@ -137,15 +139,14 @@ fn read_br<'a>(view: &View<'_>, term: usize, alloc: alloc::alloc::Global) -> Opt
     let cond = at(view.extra, pos);
     let (t_blk, t_start, t_len) = br_arm_target(view, term, true, to_idx);
     let (e_blk, e_start, e_len) = br_arm_target(view, term, false, to_idx);
-    let t_args = edge_args_in(view, t_start, t_len, alloc)?;
-    let e_args = edge_args_in(view, e_start, e_len, alloc)?;
+    let t_args = edge_args_in(view, t_start, t_len)?;
+    let e_args = edge_args_in(view, e_start, e_len)?;
     Some(BrInfo { cond, t_blk, t_args, e_blk, e_args })
 }
 
 fn read_jump<'a>(
     view: &View<'_>,
     term: usize,
-    alloc: alloc::alloc::Global,
 ) -> Option<(u32, GuardedVec<u32>)> {
     if view.op(term) != Op::Jump {
         return None;
@@ -153,7 +154,7 @@ fn read_jump<'a>(
     let pos = to_idx(at(view.data, term));
     let target = at(view.extra, pos);
     let argc = to_idx(at(view.extra, pos + 1));
-    let args = edge_args_in(view, pos + 2, argc, alloc)?;
+    let args = edge_args_in(view, pos + 2, argc)?;
     Some((target, args))
 }
 
@@ -164,16 +165,15 @@ pub(super) fn read_header_edge<'a>(
     from: u32,
     header: u32,
     expected_argc: usize,
-    alloc: alloc::alloc::Global,
 ) -> Option<(GuardedVec<u32>, Option<(u32, bool, u32, GuardedVec<u32>)>)> {
     let term = view.terminator(Block(from));
-    if let Some((target, args)) = read_jump(view, term, alloc) {
+    if let Some((target, args)) = read_jump(view, term) {
         if target == header && args.len() == expected_argc {
             return Some((args, None));
         }
         return None;
     }
-    let br = read_br(view, term, alloc)?;
+    let br = read_br(view, term)?;
     if br.t_blk == header && br.e_blk != header && br.t_args.len() == expected_argc {
         Some((br.t_args, Some((br.cond, true, br.e_blk, br.e_args))))
     } else if br.e_blk == header && br.t_blk != header && br.e_args.len() == expected_argc {
@@ -190,12 +190,11 @@ pub(super) fn read_pretested_back_edge_to_header<'a>(
     header: u32,
     expected_argc: usize,
     in_loop: &[bool],
-    alloc: alloc::alloc::Global,
 ) -> Option<GuardedVec<u32>> {
     if latch == header {
         return None;
     }
-    let (args, other) = read_header_edge(view, latch, header, expected_argc, alloc)?;
+    let (args, other) = read_header_edge(view, latch, header, expected_argc)?;
     if let Some((_, _, target, _)) = other {
         if !at(in_loop, to_idx(target)) {
             return None;
@@ -218,9 +217,8 @@ pub(super) fn read_loop_exit<'a>(
     view: &View<'_>,
     block: u32,
     in_loop: &[bool],
-    alloc: alloc::alloc::Global,
 ) -> Option<LoopExit> {
-    let br = read_br(view, view.terminator(Block(block)), alloc)?;
+    let br = read_br(view, view.terminator(Block(block)))?;
     let stay_is_then = at(in_loop, to_idx(br.t_blk));
     if stay_is_then == at(in_loop, to_idx(br.e_blk)) {
         return None;

@@ -533,7 +533,7 @@ mod tests {
             },
             ..super::ExportProfile::default()
         });
-        let mut top = crate::compile_stats::CompileTopStats::new_in(std::alloc::Global);
+        let mut top = crate::compile_stats::CompileTopStats::new_in();
         top.record_key(&crate::compile_stats::FnCompileKey {
             name: "demo::hot_fn",
             lower_ns: 4_000_000,

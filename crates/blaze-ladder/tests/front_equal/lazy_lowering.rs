@@ -69,12 +69,12 @@ struct Side<'n> {
 }
 
 impl<'n> Side<'n> {
-    fn new(program: LazyProgram<'n>, entry: ItemKey, alloc: std::alloc::Global) -> Self {
-        let state = must_ok(MakerState::new(&program, entry, Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs }, OverflowChecks::Off, UbChecks::Off, Panic::Abort, alloc), "maker state");
+    fn new(program: LazyProgram<'n>, entry: ItemKey) -> Self {
+        let state = must_ok(MakerState::new(&program, entry, Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs }, OverflowChecks::Off, UbChecks::Off, Panic::Abort), "maker state");
         Self { program, state, checks: CheckCount::default() }
     }
 
-    fn make(&mut self, item: ItemKey, name: &[u8], _alloc: std::alloc::Global) -> EntryBuffer<'static> {
+    fn make(&mut self, item: ItemKey, name: &[u8]) -> EntryBuffer<'static> {
         let mut bytes = EntryBuffer::new();
         make_instance(&mut self.program, &mut SecondCheck, &mut self.state, &mut self.checks, item, name, &mut bytes)
             .unwrap_or_else(|e| panic!("make instance {item:?}: {e}"));
@@ -84,7 +84,7 @@ impl<'n> Side<'n> {
 
 fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Names<'n>, ItemKey, Side<'n>, Side<'n>, std::alloc::Global)) {
     let alloc = std::alloc::Global;
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let opts = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
     let texts = must_ok(ProgramTexts::new(files, "src/main.rs", opts, &tc, Panic::Abort), "fixture texts");
     let user = texts.user();
@@ -94,16 +94,16 @@ fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Name
     let names = must_ok(inputs.resolve(&crates), "fixture names");
     let entry = checker_of(must_ok(root_main(&names), "fixture entry"));
     let old_frame = LocalSources::default();
-    let program = must_ok(LazyProgram::new(&names, &frame, files, Some(entry), alloc), "lazy program");
-    let new = Side::new(program, entry, alloc);
-    let mut old_program = must_ok(LazyProgram::new(&names, &old_frame, files, Some(entry), alloc), "oracle program");
+    let program = must_ok(LazyProgram::new(&names, &frame, files, Some(entry)), "lazy program");
+    let new = Side::new(program, entry);
+    let mut old_program = must_ok(LazyProgram::new(&names, &old_frame, files, Some(entry)), "oracle program");
     old_program.use_refork_oracle();
-    compare(&names, entry, new, Side::new(old_program, entry, alloc), alloc);
+    compare(&names, entry, new, Side::new(old_program, entry), alloc);
 }
 
-fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usize, alloc: std::alloc::Global) -> HashSet<(ItemKey, Vec<u8>)> {
+fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usize) -> HashSet<(ItemKey, Vec<u8>)> {
     let mut main_name = EntryBuffer::new();
-    must_ok(encode_instance_into(entry, List::EMPTY, PTys::EMPTY, &mut main_name, alloc), "encode entry");
+    must_ok(encode_instance_into(entry, List::EMPTY, PTys::EMPTY, &mut main_name), "encode entry");
     let mut todo = vec![(entry, main_name.to_vec())];
     let mut seen = HashSet::new();
     while let Some((item, name)) = todo.pop() {
@@ -111,8 +111,8 @@ fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usi
             continue;
         }
         assert!(seen.len() <= limit, "unexpected declared instance {item:?}");
-        let bytes = new.make(item, &name, alloc);
-        let expected = old.make(item, &name, alloc);
+        let bytes = new.make(item, &name);
+        let expected = old.make(item, &name);
         assert_eq!(bytes.as_slice(), expected.as_slice(), "instance {item:?} at {name:?}");
         let view = must_ok(EntryView::read(&bytes), "read instance");
         must_ok(view.each_declared(|d| {
@@ -127,12 +127,12 @@ fn compare(shape: Shape, n: usize) {
     let text = source(shape, n);
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     with_programs(&files, |_, entry, mut new, mut old, alloc| {
-        compare_call_graph(shape, n, entry, &mut new, &mut old, alloc);
+        compare_call_graph(shape, n, entry, &mut new, &mut old);
     });
 }
 
-fn compare_call_graph(shape: Shape, n: usize, entry: ItemKey, new: &mut Side<'_>, old: &mut Side<'_>, alloc: std::alloc::Global) {
-    let seen = walk_equal(new, old, entry, n + 1, alloc);
+fn compare_call_graph(shape: Shape, n: usize, entry: ItemKey, new: &mut Side<'_>, old: &mut Side<'_>) {
+    let seen = walk_equal(new, old, entry, n + 1);
     assert_eq!(seen.len(), n + 1, "main and every helper must have a code record");
     // Rebuild the oldest body after every later head was made. Its written tuple still
     // has the same two elements, including their order in its original type list.
@@ -145,7 +145,7 @@ fn compare_call_graph(shape: Shape, n: usize, entry: ItemKey, new: &mut Side<'_>
     assert_eq!(must_ok(tys.node(*a), "first field"), PNode::Uint(UintTy::U8));
     assert_eq!(must_ok(tys.node(*b), "second field"), PNode::Uint(UintTy::U16));
     let (_, main_name) = must_some(seen.iter().find(|(item, _)| *item == entry), "entry record");
-    assert_eq!(new.make(entry, main_name, alloc).as_slice(), old.make(entry, main_name, alloc).as_slice());
+    assert_eq!(new.make(entry, main_name).as_slice(), old.make(entry, main_name).as_slice());
 
     let bodies = must_ok(u64::try_from(n + 1), "body count fits u64");
     let counts = new.program.lowering_counts();
@@ -273,14 +273,14 @@ pub extern "C" fn main() -> u32 {
             assert_ne!(pair_fields(heads, ty), Some(fields), "the reused head index must denote a different type");
         }
 
-        let seen = walk_equal(&mut new, &mut old, entry, 128, alloc);
+        let seen = walk_equal(&mut new, &mut old, entry, 128);
         let call_once = must_some(new.program.lang_trait_fn(LangItem::FnOnce, "call_once"), "FnOnce::call_once");
         let poll = must_some(must_ok(new.program.lang_item(LangItem::FuturePoll), "resolve poll"), "future poll");
         let mut ground = PortableTys::new_in();
         let mut args_seen = Vec::new();
         let mut functions = HashSet::new();
         for (owner, name) in seen {
-            let (item, args) = must_ok(decode_instance(&name, &mut ground, alloc), "decode instance");
+            let (item, args) = must_ok(decode_instance(&name, &mut ground), "decode instance");
             functions.insert((owner, item));
             if owner == project && item == project {
                 let view = ground.view();

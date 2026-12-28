@@ -155,9 +155,9 @@ impl Kept {
 /// A reader over `kept` alone (leaked: a `Records` borrows itself for its whole life).
 fn reader(keys: &'static [CrateItemKey], crate_names: &'static [&'static str], kept: Kept) -> (&'static Records<'static>, &'static blaze_ladder::front2::locals::LocalSources) {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, std::alloc::Global)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    (Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), std::alloc::Global))), frame)
+    (Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default()))))), frame)
 }
 
 /// A body's check: its outcome as text and how many diagnostics it reported (`None`: the check
@@ -169,9 +169,9 @@ struct Outcome {
 
 /// Each fn of `fns` lowered and checked over a fresh front end on `records`.
 fn check_all(records: &'static Records<'static>, frame: &'static blaze_ladder::front2::locals::LocalSources, lang_crates: &[usize], fns: &[ItemKey]) -> Vec<Outcome> {
-    let mut front = Front2::from_records(records, frame, lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut front = Front2::from_records(records, frame, lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let prepared = &Prepares::new();
-    let (mut store, mut buckets, mut consts) = (Store::new(front.index.lang("sized"), frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
+    let (mut store, mut buckets, mut consts) = (Store::new(front.index.lang("sized"), frame), None, Consts::new_in());
     let mut out = Vec::new();
     for key in fns.iter() {
         let body = match lower_fn(records, prepared, &mut front.keys, &mut store, *key) {
@@ -223,7 +223,6 @@ fn an_edited_body_is_checked_over_the_old_records() {
     let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
 
     // The solve and the records written from it; nothing of the solved names leaves the block.
-    let g = std::alloc::Global;
     let (kept, first, second) = {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let root = names.root(0);

@@ -69,7 +69,7 @@ fn drops_of(
     let seen = {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        { let alloc = alloc::alloc::Global;
+        {
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);

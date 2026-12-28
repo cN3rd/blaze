@@ -123,9 +123,9 @@ fn records(names: &'static Names<'static>) -> &'static Records<'static> {
         keys.push(c.key);
     }
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names), g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 /// `app`'s module `m` and its root module.
@@ -160,12 +160,12 @@ fn an_alias_through_a_module_s_extern_crate_checks_over_records() {
     let names = names();
     let records = records(names);
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut world = ProjectWorld::from_records(records, frame, &[0, 1], a()).unwrap_or_else(|e| panic!("app's world did not start: {e}"));
+    let mut world = ProjectWorld::from_records(records, frame, &[0, 1]).unwrap_or_else(|e| panic!("app's world did not start: {e}"));
     let g = a();
-    let bodies: Vec<_> = world.bodies(g).iter().map(|(b, _)| *b).collect();
+    let bodies: Vec<_> = world.bodies().iter().map(|(b, _)| *b).collect();
     assert!(!bodies.is_empty(), "`f` is a body");
     for body in bodies.iter() {
-        let v = world.check(*body, g);
+        let v = world.check(*body);
         println!("body {body:?}: diagnostics {:?}, refused {:?}", v.diagnostics, v.refused.as_ref().map(|r| r.text()));
         assert!(v.is_clean(), "body {body:?} is not clean: diagnostics {:?}, gaps {}, refused {:?}", v.diagnostics, v.gaps.len(), v.refused.as_ref().map(|r| r.text()));
         let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();

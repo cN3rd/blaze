@@ -96,8 +96,8 @@ fn all_fields_trivial<A: Allocator + Copy>(
     adt_is_copy: Option<&mut dyn FnMut(PTy) -> bool>,
     alloc: A,
 ) -> Result<bool, BuildError> {
-    { let alloc = alloc::alloc::Global;
-        trivial_fields(tys, ty, no_drop, adt_is_copy, alloc)
+    {
+        trivial_fields(tys, ty, no_drop, adt_is_copy)
     }
 }
 
@@ -106,8 +106,9 @@ fn trivial_fields(
     ty: PTy,
     no_drop: bool,
     mut adt_is_copy: Option<&mut dyn FnMut(PTy) -> bool>,
-    alloc: alloc::alloc::Global,
 ) -> Result<bool, BuildError> {
+    let alloc = alloc::alloc::Global;
+
     let mut work = Vec::new();
     let mut visited = PtyMap::new_in(alloc);
     let mut next = Some(ty);
@@ -227,39 +228,37 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
             return Ok(drop);
         }
         let provider = binding.map(|p| self.ground_row(self.place_row(p)?.ty)).transpose()?;
-        { let alloc = alloc::alloc::Global;
+        {
             let mut rows = Vec::new();
             let mut products = Products { heads: PtyMap::new_in(self.backing), rows: &mut rows };
-            self.product_shape(ty, provider, &mut products, 0, alloc)?;
+            self.product_shape(ty, provider, &mut products, 0)?;
             let mut remaining = crate::drop_facts::SEEN_CAP;
-            self.project_drop_fields(place, drop, scope, &products, 0, &mut remaining, alloc)
+            self.project_drop_fields(place, drop, scope, &products, 0, &mut remaining)
         }
     }
 
     pub(super) fn ty_is_contextual(&mut self, ty: PTy) -> Result<bool, BuildError> {
         let provider = self.active_alloc().map(|p| self.ground_row(self.place_row(p)?.ty)).transpose()?;
-        { let alloc = alloc::alloc::Global;
+        {
             let mut rows = Vec::new();
             let mut products = Products { heads: PtyMap::new_in(self.backing), rows: &mut rows };
-            self.contextual_field(ty, provider, &mut products, 0, alloc)
+            self.contextual_field(ty, provider, &mut products, 0)
         }
     }
 
     fn contextual_field(
         &mut self, field: PTy, provider: Option<PTy>, products: &mut Products<'_, A>, depth: u32,
-        alloc: alloc::alloc::Global,
     ) -> Result<bool, BuildError> {
         use crate::body_layout::{ContextualDrop, contextual_drop};
 
         let action = contextual_drop(self.adts, field, provider, self.subst.ground, &mut self.allocator)?;
-        Ok(action != ContextualDrop::None || self.product_shape(field, provider, products, depth + 1, alloc)?)
+        Ok(action != ContextualDrop::None || self.product_shape(field, provider, products, depth + 1)?)
     }
 
     // Memoize by ground type within this provider's scope. Only expand
     // products that have a contextual descendant and no whole destructor.
     fn product_shape(
         &mut self, ty: PTy, provider: Option<PTy>, products: &mut Products<'_, A>, depth: u32,
-        alloc: alloc::alloc::Global,
     ) -> Result<bool, BuildError> {
         use blaze_typeck::{AdtKind, LangItem};
 
@@ -286,7 +285,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
             // The field plan has no initialized-prefix or active-variant guard.
             // Ordinary glue cannot discharge a contextual obligation in either.
             if crate::drop_facts::array_length(self.subst.ground.view(), len).map_err(BuildError::Erasure)? != Some(0)
-                && self.contextual_field(elem, provider, products, depth, alloc)?
+                && self.contextual_field(elem, provider, products, depth)?
             {
                 shape = ProductShape::Unsupported("contextual drop of live array elements");
             }
@@ -306,7 +305,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
                         'variants: for (index, variant) in adt.variants.iter().enumerate() {
                             for i in 0..variant.fields.len {
                                 let field = self.field_ground_type(ty, ix(index)?, i)?;
-                                if self.contextual_field(field, provider, products, depth, alloc)? {
+                                if self.contextual_field(field, provider, products, depth)? {
                                     shape = ProductShape::Unsupported("contextual drop of live enum fields");
                                     break 'variants;
                                 }
@@ -357,7 +356,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
                 }
                 let field = self.field_ground_type(product, 0, i)?;
                 for &candidate in providers.iter() {
-                    if self.contextual_field(field, candidate, products, depth, alloc)? {
+                    if self.contextual_field(field, candidate, products, depth)? {
                         shape = ProductShape::Unsupported(
                             "closure teardown without a proven allocator binding for its owned capture",
                         );
@@ -368,7 +367,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         } else {
             for i in 0..count {
                 let field = self.field_ground_type(product, 0, i)?;
-                if self.contextual_field(field, provider, products, depth, alloc)? {
+                if self.contextual_field(field, provider, products, depth)? {
                     shape = ProductShape::Fields { count };
                 }
             }
@@ -384,8 +383,8 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
     fn project_drop_fields(
         &mut self, place: PlaceId, drop: DropAction, scope: Option<AllocScope>,
         products: &Products<'_, A>, depth: u32, remaining: &mut usize,
-        alloc: alloc::alloc::Global,
     ) -> Result<DropAction, BuildError> {
+
         let ty = self.place_row(place)?.ty;
         let provider = scope.map(|s| self.ground_row(self.place_row(s.place)?.ty)).transpose()?;
         if !matches!(drop, DropAction::None | DropAction::Ordinary) {
@@ -406,10 +405,10 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
             *remaining = remaining.checked_sub(1).ok_or(BuildError::UnsupportedSig {
                 what: "contextual drop field expansion exceeds its limit",
             })?;
-            let field_ty = self.field_type(ty, 0, i, alloc)?;
+            let field_ty = self.field_type(ty, 0, i)?;
             let child = self.intern_projection(place, Proj::Field(i), field_ty)?;
             let action = self.scheduled_drop_in_scope(child, scope)?;
-            let action = self.project_drop_fields(child, action, scope, products, depth + 1, remaining, alloc)?;
+            let action = self.project_drop_fields(child, action, scope, products, depth + 1, remaining)?;
             self.remember_drop(child, action)?;
             if !matches!(action, DropAction::None | DropAction::Fields { .. }) {
                 self.work.drop_fields.push((child, action));
@@ -507,12 +506,14 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
     }
 
     pub(super) fn contains_interior_mut(&self, ty: PTy) -> Result<bool, BuildError> {
-        { let alloc = alloc::alloc::Global;
-            self.check_interior_mut(ty, alloc)
+        {
+            self.check_interior_mut(ty)
         }
     }
 
-    fn check_interior_mut(&self, ty: PTy, alloc: alloc::alloc::Global) -> Result<bool, BuildError> {
+    fn check_interior_mut(&self, ty: PTy) -> Result<bool, BuildError> {
+    let alloc = alloc::alloc::Global;
+
         let scratch = self.subst.scratch;
         // Keep field instantiation local to this query. The overlay preserves the ground ids.
         let mut types = PortableTys::over(self.subst.ground)
@@ -555,7 +556,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
                     let owned_args = <[_]>::to_vec(args);
                     for (i, field) in adt.fields.iter().enumerate() {
                         let i = ix(i)?;
-                        work.push(ground(adt.types, field.ty, &owned_args, &mut types, scratch, facts)
+                        work.push(ground(adt.types, field.ty, &owned_args, &mut types, facts)
                             .map_err(|error| error.in_field(item, i))?);
                     }
                 }
@@ -563,7 +564,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
                     let closure = facts.closure(owner, ordinal).ok_or(malformed("AIR closure fields"))?;
                     let args = view.list(args).map_err(BuildError::Erasure)?;
                     let owned_args = <[_]>::to_vec(args);
-                    work.push(ground(closure.types, closure.env, &owned_args, &mut types, scratch, facts)?);
+                    work.push(ground(closure.types, closure.env, &owned_args, &mut types, facts)?);
                 }
                 PNode::Future(_, _, interior) => work.push(interior),
                 PNode::Coroutine { owner, ordinal, args } => {
@@ -571,7 +572,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
                         .ok_or(malformed("AIR coroutine captures"))?;
                     let args = view.list(args).map_err(BuildError::Erasure)?;
                     let owned_args = <[_]>::to_vec(args);
-                    work.push(ground(coroutine.types, coroutine.env, &owned_args, &mut types, scratch, facts)?);
+                    work.push(ground(coroutine.types, coroutine.env, &owned_args, &mut types, facts)?);
                 }
                 PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
                 | PNode::Str | PNode::Never | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
@@ -780,7 +781,7 @@ mod tests {
                 Ok(PNode::Adt(item, _)) if item == cell)
         }));
 
-        let mut lower = Lower::new(&body, &checked, &mut subst, &facts, alloc, alloc);
+        let mut lower = Lower::new(&body, &checked, &mut subst, &facts, alloc);
         let Ok(receiver_ty) = lower.raw_ty(receiver) else { panic!("missing receiver type") };
         let Ok(cell_ty) = lower.ground_type(receiver_ty) else { panic!("cannot ground receiver type") };
         let Ok(bool_ty) = lower.subst.ground.intern(PNode::Bool) else { panic!("cannot intern bool") };

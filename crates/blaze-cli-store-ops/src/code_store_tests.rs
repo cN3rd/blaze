@@ -32,7 +32,7 @@ use std::string::String;
 use blaze_keyed::kind::ReservedTag;
 
 /// Render an error into the simulation oracle's failure words.
-fn told<E: core::fmt::Display>(alloc: std::alloc::Global, what: &str,  e: E) -> String {
+fn told<E: core::fmt::Display>(what: &str,  e: E) -> String {
     let words = std::format!("{what}: {e}");
     drop(e);
     words
@@ -122,7 +122,7 @@ fn parts(n: u32) -> KeyParts {
 
 /// Instance `n`'s one entry (rule 21): 1 to 300 bytes.
 fn entry(n: u32) -> Vec<u8> {
-    { let alloc = std::alloc::Global;
+    {
         let mut out = Vec::new();
         out.extend((0..1 + ((n as usize) * 41) % 300).map(|i| (n as usize).wrapping_mul(151).wrapping_add(i).to_le_bytes()[0]));
         out
@@ -179,8 +179,8 @@ fn entries_reach_the_next_process_and_are_read_in_place() -> TestResult<()> {
 fn a_second_walk_over_the_home_store_emits_nothing() -> TestResult<()> {
     let walk = |store: &mut dyn CodeStore| -> TestResult<(usize, usize)> {
         let mut run = RecordRun::new(store, builder()).map_err(|error| error.to_string())?;
-        run.getter(std::alloc::Global)?;
-        run.ender(std::alloc::Global)?;
+        run.getter()?;
+        run.ender()?;
         Ok((run.made(), run.found()))
     };
     let lent = process(Sim::new(2, Faults::default()), 1)?;
@@ -189,10 +189,10 @@ fn a_second_walk_over_the_home_store_emits_nothing() -> TestResult<()> {
     let lent = process(back(lent), 2)?;
     let second = walk(&mut HomeCodeStore::new(&lent))?;
     let kept = HomeCodeStore::new(&lent);
-    let made = make_getter_entry(builder().isa, std::alloc::Global)?;
+    let made = make_getter_entry(builder().isa)?;
     assert_eq!(kept.get(code_key(&getter_parts(), &builder()))?, Some(&made[..]), "the kept getter entry is not the bytes a fresh emission writes");
-    let control_first = walk(&mut MemoryStore::new_in(std::alloc::Global))?;
-    let control = walk(&mut MemoryStore::new_in(std::alloc::Global))?;
+    let control_first = walk(&mut MemoryStore::new_in())?;
+    let control = walk(&mut MemoryStore::new_in())?;
     println!(
         "code store walk: first made {} found {}; second made {} found {}; control (memory store) second made {} found {}",
         first.0, first.1, second.0, second.1, control.0, control.1
@@ -319,12 +319,12 @@ fn a_key_without_an_input_is_caught_by_the_two_values_refusal() -> TestResult<()
 /// process crashes, power cuts, a full fresh-open oracle, and 3 planted-bug controls (Rule 23).
 #[test]
 fn dst_lease_rearm_manifest_adoption_and_gc_protocol() {
-    { let alloc = std::alloc::Global;
-        run_lease_rearm_manifest_adoption_and_gc_dst(alloc);
+    {
+        run_lease_rearm_manifest_adoption_and_gc_dst();
     }
 }
 
-fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
+fn run_lease_rearm_manifest_adoption_and_gc_dst() {
     use core::time::Duration;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS};
     use blaze_ladder::code_records::entry_of;
@@ -376,7 +376,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
         let mut boot_id = 1u64;
 
         let open_reached = |sim: &std::rc::Rc<core::cell::RefCell<Sim>>, nonce: u64, boot: u64, durable: bool| -> Result<Lent<SharedSim, StoreAlloc>, String> {
-            open(SharedSim(std::rc::Rc::clone(sim)), boot, nonce, durable).map_err(|e| told(alloc, "open failed", e))
+            open(SharedSim(std::rc::Rc::clone(sim)), boot, nonce, durable).map_err(|e| told("open failed", e))
         };
         let big_entry = |id: u32| -> Vec<u8> {
             {
@@ -396,9 +396,9 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
         {
             next_nonce += 1;
             let s = open_reached(&sim, next_nonce, boot_id, durable)?;
-            s.put(&base_key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"baseline-durable").map_err(|e| told(alloc, "seed base", e))?;
-            s.root_for("ans.base", &[base_key], ROOT_LIFE_NS).map_err(|e| told(alloc, "root base", e))?;
-            finish(&s).map_err(|e| told(alloc, "commit base", e))?;
+            s.put(&base_key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"baseline-durable").map_err(|e| told("seed base", e))?;
+            s.root_for("ans.base", &[base_key], ROOT_LIFE_NS).map_err(|e| told("root base", e))?;
+            finish(&s).map_err(|e| told("commit base", e))?;
         }
         {
             next_nonce += 1;
@@ -410,21 +410,21 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
                 codes.point(CodeClass::Program, ptr_key(id), content_key(id)).map_err(|e| std::format!("seed point {id}: {e}"))?;
             }
             drop(codes);
-            finish(&s).map_err(|e| told(alloc, "commit unrooted seed", e))?;
+            finish(&s).map_err(|e| told("commit unrooted seed", e))?;
         }
 
         // Process `build` opens, runs a check-phase commit (`finish_store_for_check`), and rearms its lease.
         next_nonce += 1;
         let lent_build = open_reached(&sim, next_nonce, boot_id, durable)?;
         let check_key = CasKey(ContentId::of("dst check rec", &seed.to_le_bytes()));
-        lent_build.put(&check_key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"checked-ok").map_err(|e| told(alloc, "put check", e))?;
-        lent_build.root_for("ans.check", &[check_key], ROOT_LIFE_NS).map_err(|e| told(alloc, "root check", e))?;
-        finish(&lent_build).map_err(|e| told(alloc, "check-phase after_answer", e))?;
+        lent_build.put(&check_key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"checked-ok").map_err(|e| told("put check", e))?;
+        lent_build.root_for("ans.check", &[check_key], ROOT_LIFE_NS).map_err(|e| told("root check", e))?;
+        finish(&lent_build).map_err(|e| told("check-phase after_answer", e))?;
         if plant != ProtocolPlant::SkipRearmLease {
             lent_build.rearm_lease();
         }
         // `export_program` builds/puts `RunIds` AFTER `finish_store_for_check` rearmed the lease.
-        lent_build.put(&ids_table, Namespace::LOCAL, ReservedTag::Drive.tag(), b"run-ids-bytes").map_err(|e| told(alloc, "put ids", e))?;
+        lent_build.put(&ids_table, Namespace::LOCAL, ReservedTag::Drive.tag(), b"run-ids-bytes").map_err(|e| told("put ids", e))?;
 
         let mut codes = HomeCodeStore::new(&lent_build);
 
@@ -461,7 +461,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
             if force_gc || (!force_commit && !force_second_commit && choice < 3) {
                 next_nonce += 1;
                 let lent_gc = open_reached(&sim, next_nonce, boot_id, durable)?;
-                let _ = lent_gc.compact_foreground(32).map_err(|e| told(alloc, std::format!("concurrent gc step {step}").as_str(), e))?;
+                let _ = lent_gc.compact_foreground(32).map_err(|e| told(std::format!("concurrent gc step {step}").as_str(), e))?;
                 gc_runs += 1;
             } else if force_commit || force_second_commit || choice < 6 {
                 let id = next_new_id;
@@ -471,7 +471,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
                 codes.put(class, content_key(id), &bytes).map_err(|e| std::format!("put new {id}: {e}"))?;
                 codes.point(class, ptr_key(id), content_key(id)).map_err(|e| std::format!("point new {id}: {e}"))?;
                 stepped.push((id, true));
-                lent_build.commit().map_err(|e| told(alloc, std::format!("mid-walk commit step {step}").as_str(), e))?;
+                lent_build.commit().map_err(|e| told(std::format!("mid-walk commit step {step}").as_str(), e))?;
                 mid_commits += 1;
                 if lent_build.leases_len() == 0 {
                     return Err(std::format!("seed {seed} step {step}: mid-walk commit acquired 0 leases (unprotected against concurrent GC)"));
@@ -491,7 +491,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
         {
             next_nonce += 1;
             let lent_gc = open_reached(&sim, next_nonce, boot_id, durable)?;
-            let _ = lent_gc.compact_foreground(32).map_err(|e| told(alloc, "post-loop gc", e))?;
+            let _ = lent_gc.compact_foreground(32).map_err(|e| told("post-loop gc", e))?;
         }
         {
             let id = next_new_id;
@@ -500,7 +500,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
             codes.put(CodeClass::Program, content_key(id), &bytes).map_err(|e| std::format!("put tail {id}: {e}"))?;
             codes.point(CodeClass::Program, ptr_key(id), content_key(id)).map_err(|e| std::format!("point tail {id}: {e}"))?;
             stepped.push((id, true));
-            lent_build.commit().map_err(|e| told(alloc, "tail mid-walk commit", e))?;
+            lent_build.commit().map_err(|e| told("tail mid-walk commit", e))?;
         }
 
         // Oracle Check A (in-build post-walk assembly): every stepped content key MUST be readable via `entry_of`.
@@ -522,11 +522,11 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
         walked.push(ids_table);
         for (name, keys) in [("prog.dst", walked.as_slice()), ("tool.dst", tool_made.as_slice())] {
             if !keys.is_empty() {
-                let index = lent_build.index(keys).map_err(|e| told(alloc, "index reached keys", e))?;
-                lent_build.root_through(name, &[index], ROOT_LIFE_NS).map_err(|e| told(alloc, name, e))?;
+                let index = lent_build.index(keys).map_err(|e| told("index reached keys", e))?;
+                lent_build.root_through(name, &[index], ROOT_LIFE_NS).map_err(|e| told(name, e))?;
             }
         }
-        finish(&lent_build).map_err(|e| told(alloc, "closing after_answer", e))?;
+        finish(&lent_build).map_err(|e| told("closing after_answer", e))?;
         drop(lent_build);
 
         // Inject a failed sync on durable seeds + power cut (new boot), or process death on non-durable seeds.
@@ -535,7 +535,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
             next_nonce += 1;
             let failing = open_reached(&sim, next_nonce, boot_id, true)?;
             let doomed = CasKey(ContentId::of("dst doomed sync", &seed.to_le_bytes()));
-            failing.put(&doomed, Namespace::LOCAL, ReservedTag::Code.tag(), b"sync-will-fail").map_err(|e| told(alloc, "put doomed", e))?;
+            failing.put(&doomed, Namespace::LOCAL, ReservedTag::Code.tag(), b"sync-will-fail").map_err(|e| told("put doomed", e))?;
             match failing.commit() {
                 Ok(_) => return Err(std::format!("seed {seed}: expected durable commit under fail_syncs to fail")),
                 Err(refused) => drop(refused),
@@ -546,7 +546,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
         } else {
             next_nonce += 1;
             let sealer = open_reached(&sim, next_nonce, boot_id, false)?;
-            let _ = sealer.seal_foreground().map_err(|e| told(alloc, "seal", e))?;
+            let _ = sealer.seal_foreground().map_err(|e| told("seal", e))?;
             drop(sealer);
             sim.borrow_mut().processes_died();
         }
@@ -556,7 +556,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
         next_nonce += 1;
         {
             let post_gc = open_reached(&sim, next_nonce, boot_id, durable)?;
-            let _ = post_gc.compact_foreground(32).map_err(|e| told(alloc, "post-recovery gc", e))?;
+            let _ = post_gc.compact_foreground(32).map_err(|e| told("post-recovery gc", e))?;
         }
 
         // Oracle Check B (freshly opened store after GC + crash/sync-fault recovery):
@@ -567,10 +567,10 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: std::alloc::Global) {
         if verify.leases_len() != 0 {
             return Err(std::format!("seed {seed}: leaked {} lease(s) after closing commit", verify.leases_len()));
         }
-        if verify.get(&base_key).map_err(|e| told(alloc, "verify base", e))?.map(|l| l.bytes) != Some(&b"baseline-durable"[..]) {
+        if verify.get(&base_key).map_err(|e| told("verify base", e))?.map(|l| l.bytes) != Some(&b"baseline-durable"[..]) {
             return Err(std::format!("seed {seed}: durable baseline missing after crash/sync-fault"));
         }
-        if verify.get(&ids_table).map_err(|e| told(alloc, "verify ids", e))?.map(|l| l.bytes) != Some(&b"run-ids-bytes"[..]) {
+        if verify.get(&ids_table).map_err(|e| told("verify ids", e))?.map(|l| l.bytes) != Some(&b"run-ids-bytes"[..]) {
             return Err(std::format!("seed {seed}: RunIds table missing after post-commit GC"));
         }
         let verify_codes = HomeCodeStore::new(&verify);

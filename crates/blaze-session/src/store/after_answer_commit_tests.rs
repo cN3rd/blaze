@@ -11,7 +11,6 @@ fn home() -> (tempfile::TempDir, Home) {
 #[test]
 fn after_answer_zero_slice_commits_without_seal_barrier_and_gc_lock_check_skips_active_gc() {
     let (_temp, home) = home();
-    let heap = std::alloc::Global;
     let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 83 }, std::alloc::Global).expect("open");
     let key = blaze_cas::Key(ContentId::of("after answer zero slice key", b"v1"));
     lent.put(&key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"hello").expect("put");
@@ -39,7 +38,6 @@ fn default_local_durability_uses_unsynced_when_off_and_barrier_when_durable() {
     assert_eq!(default_local_durability(&Settings::default()), CommitDurability::Unsynced);
     assert_eq!(default_local_durability(&durable), CommitDurability::Barrier);
     let (_temp, home) = home();
-    let heap = std::alloc::Global;
     let lent = home.open_store(&durable, Facts { boot: Some(1), nonce: 85 }, std::alloc::Global).expect("open");
     let key = blaze_cas::Key(ContentId::of("barrier default durability key", b"v1"));
     lent.put(&key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"barrier-payload").expect("put");
@@ -55,7 +53,6 @@ fn default_local_durability_uses_unsynced_when_off_and_barrier_when_durable() {
 #[test]
 fn forms_note_once_uses_has_root_and_single_small_commit_does_not_trigger_bg_gc() {
     let (_temp, home) = home();
-    let heap = std::alloc::Global;
     let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 87 }, std::alloc::Global).expect("open");
     assert!(!lent.has_root(plain_place::forms::OTHER_FORMS_LOOKED));
     let mut err = Vec::new();
@@ -97,10 +94,9 @@ fn cx_par_map_range_and_for_each_mut_chunks_match_serial_and_preserve_order() {
 fn store_snapshot_expansion_demands_is_cache_padded() {
     assert!(core::mem::align_of::<crossbeam_utils::CachePadded<core::sync::atomic::AtomicU64>>() >= 64);
     let (_temp, home) = home();
-    let heap = std::alloc::Global;
     let lent = home.open_store_par(&Settings::default(), Facts { boot: Some(1), nonce: 91 }, std::alloc::Global).expect("open");
     let key = Key(ContentId::of("snapshot demand key", b"v1"));
-    let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("store");
+    let mut store = CommandStore::new(&lent, false, 0).expect("store");
     store.put(key, b"payload").expect("put");
     store.commit_puts().expect("commit");
     let snap = store.snapshot().expect("snapshot").expect("available");
@@ -112,7 +108,6 @@ fn store_snapshot_expansion_demands_is_cache_padded() {
 #[test]
 fn certificate_skips_only_clean_replays() {
     let (_temp, home) = home();
-    let heap = std::alloc::Global;
     let seed = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 84 }, std::alloc::Global).expect("open");
     let key = blaze_cas::Key(ContentId::of("certificate renewal test", b"payload"));
     seed.put(&key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"payload").expect("put");
@@ -155,7 +150,6 @@ fn blaze_home_overrides_user_home_and_falls_back_when_unset_or_empty() {
     let selected = HomeRoot::resolve(Some(custom), Some(user)).expect("custom home");
     assert_eq!(selected, HomeRoot::BlazeHome(custom));
     let home = Home::of(Some(selected)).expect("open custom");
-    let heap = std::alloc::Global;
     let key = blaze_cas::Key(ContentId::of("home override key", b"v1"));
     let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 9701 }, std::alloc::Global).expect("custom store");
     lent.put(&key, Namespace::LOCAL, ReservedTag::Drive.tag(), b"from-custom").expect("put");

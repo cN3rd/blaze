@@ -99,7 +99,7 @@ fn drops(form: Form) -> Result<Vec<i32>, String> {
             let s_path = b.path("S");
             let (g1, g2) = (g_lit(&mut b, 1), g_lit(&mut b, 2));
             let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = alloc::alloc::Global;
+            {
                 b.field_inits.0.push(FieldInit { name: Name::of("p"), expr: g1 });
                 b.field_inits.0.push(FieldInit { name: Name::of("q"), expr: g2 });
             }
@@ -107,7 +107,7 @@ fn drops(form: Form) -> Result<Vec<i32>, String> {
             stmts.push(let_stmt(s, value));
             let (p, w0) = (b.bind("p"), b.pat(Pat::Wild));
             let Ok(fstart) = u32::try_from(b.field_pats.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = alloc::alloc::Global;
+            {
                 b.field_pats.0.push(FieldPat { name: Name::of("p"), pat: p });
                 b.field_pats.0.push(FieldPat { name: Name::of("q"), pat: w0 });
             }
@@ -192,7 +192,7 @@ fn param_drops(param: Param) -> Result<Vec<i32>, String> {
     let args: Vec<ExprId> = match param {
         Param::Wild => {
             let w0 = fb.pat(Pat::Wild);
-            { let alloc = alloc::alloc::Global;
+            {
                 fb.params.0.push(w0);
             }
             let mut a = Vec::new();
@@ -206,7 +206,7 @@ fn param_drops(param: Param) -> Result<Vec<i32>, String> {
             let (w1, y) = (fb.pat(Pat::Wild), fb.bind("y"));
             let second = fb.pats_list(&[w1, y]);
             let second = fb.pat(Pat::Tuple { elems: second, rest: None });
-            { let alloc = alloc::alloc::Global;
+            {
                 fb.params.0.extend_from_slice(&[first, second]);
             }
             let mut a = Vec::new();
@@ -220,7 +220,7 @@ fn param_drops(param: Param) -> Result<Vec<i32>, String> {
             let inner = fb.pat(Pat::Tuple { elems: inner, rest: None });
             let outer = fb.pats_list(&[inner, w1]);
             let outer = fb.pat(Pat::Tuple { elems: outer, rest: None });
-            { let alloc = alloc::alloc::Global;
+            {
                 fb.params.0.push(outer);
             }
             let inner_v = g_tuple(&mut mb, &[1, 2]);
@@ -250,7 +250,7 @@ fn param_drops(param: Param) -> Result<Vec<i32>, String> {
     {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        { let alloc = alloc::alloc::Global;
+        {
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
@@ -404,7 +404,7 @@ fn order_drops(order: Order) -> Result<Vec<i32>, String> {
                 Order::MatchTuple => {
                     let body = b.block(&[], None);
                     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-                    { let alloc = alloc::alloc::Global;
+                    {
                         b.arms.0.push(Arm { pat, guard: None, body });
                     }
                     let m = b.e(Expr::Match { scrutinee: value, arms: List { start, len: 1 } });
@@ -423,7 +423,7 @@ fn order_drops(order: Order) -> Result<Vec<i32>, String> {
             let path = b.path("Trio");
             let (g1, g2, g3) = (g_lit(&mut b, 1), g_lit(&mut b, 2), g_lit(&mut b, 3));
             let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = alloc::alloc::Global;
+            {
                 b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: g1 });
                 b.field_inits.0.push(FieldInit { name: Name::of("y"), expr: g2 });
                 b.field_inits.0.push(FieldInit { name: Name::of("z"), expr: g3 });
@@ -431,7 +431,7 @@ fn order_drops(order: Order) -> Result<Vec<i32>, String> {
             let value = b.e(Expr::Struct { path, fields: List { start, len: 3 }, base: blaze_typeck::StructBase::None });
             let (z, x, y) = (b.bind("z"), b.bind("x"), b.bind("y"));
             let Ok(fstart) = u32::try_from(b.field_pats.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = alloc::alloc::Global;
+            {
                 b.field_pats.0.push(FieldPat { name: Name::of("z"), pat: z });
                 b.field_pats.0.push(FieldPat { name: Name::of("x"), pat: x });
                 b.field_pats.0.push(FieldPat { name: Name::of("y"), pat: y });
@@ -440,7 +440,7 @@ fn order_drops(order: Order) -> Result<Vec<i32>, String> {
             let pat = b.pat(Pat::Struct { path: pat_path, fields: List { start: fstart, len: 3 }, rest: false });
             let body = b.block(&[], None);
             let Ok(astart) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-            { let alloc = alloc::alloc::Global;
+            {
                 b.arms.0.push(Arm { pat, guard: None, body });
             }
             let m = b.e(Expr::Match { scrutinee: value, arms: List { start: astart, len: 1 } });
@@ -878,7 +878,7 @@ fn missing_using_alloc_reports_the_source_binding() {
 fn dropping_an_unchanged_contextual_parameter_reports_missing_alloc() {
     let mut body = BodyBuf::new();
     let x = body.bind("x");
-    { let alloc = alloc::alloc::Global; body.params.0.push(x); }
+    {  body.params.0.push(x); }
     let root = body.block(&[], None);
     let result = region_drops(&body, root, &[], HEAP, RegionExit::DropParam);
     assert!(matches!(result,
@@ -911,7 +911,7 @@ fn region_params() -> (BodyBuf, PatId, PatId) {
     let mut body = BodyBuf::new();
     let arena = body.bind("arena");
     let param = body.bind("alloc");
-    { let alloc = alloc::alloc::Global;
+    {
         body.params.0.extend_from_slice(&[arena, param]);
     }
     (body, arena, param)
@@ -1439,7 +1439,7 @@ fn a_contextual_parameter_without_an_entry_allocator_cannot_adopt_a_local_provid
     let mut body = BodyBuf::new();
     let arena = body.bind("arena");
     let x = body.bind("x");
-    { let alloc = alloc::alloc::Global;
+    {
         body.params.0.extend_from_slice(&[arena, x]);
     }
     let binding = body.bind("alloc");
@@ -1546,7 +1546,7 @@ fn replacing_a_field_respects_the_whole_values_destructor() {
     let path = body.path("W");
     let value = g_lit(&mut body, 1);
     let start = fixture_ok(u32::try_from(body.field_inits.0.len()), "field index");
-    { let alloc = alloc::alloc::Global;
+    {
         body.field_inits.0.push(FieldInit { name: Name::of("f"), expr: value });
     }
     let init = body.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
@@ -2750,7 +2750,7 @@ fn fn_mut_can_write_a_capture_beside_its_allocator() {
         let path = body.path("Alloc");
         let handle = body.int(1, None);
         let start = fixture_ok(u32::try_from(body.field_inits.0.len()), "field index");
-        { let alloc = alloc::alloc::Global;
+        {
             body.field_inits.0.push(FieldInit { name: Name::of("handle"), expr: handle });
         }
         let rhs = body.e(Expr::Struct {

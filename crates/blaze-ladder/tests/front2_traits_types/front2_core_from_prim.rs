@@ -116,7 +116,6 @@ fn core_from_prim_alone_with_the_trace() {
     // into this one frame, and a frame of the default reserve refused a block part-way
     // (2026-11-17: "the allocator refused 86016 bytes .. for `OriginRow`").
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -128,10 +127,10 @@ fn core_from_prim_alone_with_the_trace() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let core = crates.iter().position(|c| c.name == "core").must("the toolchain's `core`");
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let mut front = Front2::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, a);
-    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let (mut buckets, mut consts) = (None, Consts::new_in());
     // `impl ErrorKind`, the inherent impl that holds `from_prim` (io/error.rs).
     let imp = names
         .items(core)

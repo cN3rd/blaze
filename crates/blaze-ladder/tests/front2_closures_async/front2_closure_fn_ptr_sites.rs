@@ -112,8 +112,8 @@ fn a_closure_expected_as_a_fn_pointer_through_blocks_and_branches_takes_its_sign
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -133,7 +133,7 @@ fn a_closure_expected_as_a_fn_pointer_through_blocks_and_branches_takes_its_sign
     let mut verdicts = Vec::new();
     for n in ["CACHE", "direct", "blocky", "branchy", "matchy", "leaks"] {
         let b = find(n);
-        let (types, v) = world.check_borrows(b, std::alloc::Global);
+        let (types, v) = world.check_borrows(b);
         let line = shown(text_of(b), &v);
         println!("borrows {n}: types clean {} {line}", types.is_clean());
         verdicts.push((n, types.is_clean(), v.refused.is_none(), v.findings.len(), line));

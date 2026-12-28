@@ -1605,7 +1605,7 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
         }
         // A cloned handle (same allocator) keeps `self` free for `self.fail` below.
         let owner = self.tables.allocator().clone();
-        let mut words = Words::new_in(alloc::alloc::Global);
+        let mut words = Words::new_in();
         write(&mut words);
         if let Some(error) = words.error {
             let Words { extra, fixups, .. } = words;
@@ -2486,7 +2486,9 @@ impl<const N: usize> WordBuf<N> {
     }
 
     #[inline]
-    fn push(&mut self, word: u32, alloc: alloc::alloc::Global) {
+    fn push(&mut self, word: u32) {
+    let alloc = alloc::alloc::Global;
+
         match self {
             Self::Inline(words) => {
                 if let Err(value) = words.try_push(word) {
@@ -2512,7 +2514,9 @@ struct Words {
 
 impl<'a> Words {
     #[inline]
-    fn new_in(alloc: alloc::alloc::Global) -> Self {
+    fn new_in() -> Self {
+    let alloc = alloc::alloc::Global;
+
         Self {
             extra: WordBuf::Inline(arrayvec::ArrayVec::new()),
             fixups: WordBuf::Inline(arrayvec::ArrayVec::new()),
@@ -2527,7 +2531,7 @@ impl<'a> Words {
             let _first_error = self.error.get_or_insert(BuildError::Full { table: "extra" });
             return;
         }
-        self.extra.push(word, self.alloc);
+        self.extra.push(word);
     }
 
     #[inline]
@@ -2555,7 +2559,7 @@ impl<'a> Words {
             let _first_error = self.error.get_or_insert(BuildError::Full { table: "extra" });
             return;
         };
-        self.fixups.push(pos, self.alloc);
+        self.fixups.push(pos);
         self.word(block.0);
     }
 
@@ -2586,7 +2590,7 @@ mod ptr_width_tests {
 
     #[test]
     fn spilling_operands_preserves_block_fixups() {
-        let mut words = super::Words::new_in(alloc::alloc::Global);
+        let mut words = super::Words::new_in();
         for value in 0u32..24 {
             words.word(value);
         }

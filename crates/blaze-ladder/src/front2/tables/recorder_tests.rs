@@ -161,8 +161,8 @@ const SCOPE: CoarseRead = CoarseRead {
 #[test]
 fn ten_thousand_upstream_heads_keep_one_cell_and_less_than_a_tenth_the_bytes() {
     let exact = Recorder::new(RecorderOpts { alloc: a() });
-    let shared = SharedBindingKeys::new(a());
-    let mut scratch = BodyReadScratch::new(a());
+    let shared = SharedBindingKeys::new();
+    let mut scratch = BodyReadScratch::new();
     let coarse = Recorder::with_scratch(RecorderOpts { alloc: a() }, &shared, &mut scratch);
     for i in 0..10_000 {
         let read = upstream_head(i);
@@ -177,8 +177,8 @@ fn ten_thousand_upstream_heads_keep_one_cell_and_less_than_a_tenth_the_bytes() {
 
 #[test]
 fn worker_scratch_is_clean_between_bodies_and_persistent_across_items() {
-    let shared = SharedBindingKeys::new(a());
-    let mut scratch = BodyReadScratch::new(a());
+    let shared = SharedBindingKeys::new();
+    let mut scratch = BodyReadScratch::new();
     let spill = CoarseRead { slot: 1024, ..SCOPE };
     for count in [4096u32, 1, 4096, 1] {
         let mut r = Recorder::with_scratch(RecorderOpts { alloc: a() }, &shared, &mut scratch);
@@ -212,7 +212,7 @@ fn reusing_overflow_after_a_clear_migrates_all_inline_keys_again() {
     for start in [0u128, 32] {
         for n in start..start + 32 {
             assert!(!filter.contains(n, 0));
-            filter.insert(n, 0, a());
+            filter.insert(n, 0);
         }
         for n in start..start + 32 {
             assert!(filter.contains(n, 0), "lost {n} on spill");
@@ -319,7 +319,7 @@ fn replay_of_a_hashed_binding_widens_even_after_an_exact_hit() {
 #[test]
 fn muted_coarse_hits_and_failed_binding_placements_do_not_poison_membership() {
     let module = ItemKey(ContentId([7; 32]));
-    let shared = SharedBindingKeys::new(a());
+    let shared = SharedBindingKeys::new();
     for r in [
         Recorder::new(RecorderOpts { alloc: a() }),
         Recorder::with_shared_bindings(RecorderOpts { alloc: a() }, &shared),
@@ -342,8 +342,8 @@ fn muted_coarse_hits_and_failed_binding_placements_do_not_poison_membership() {
 #[test]
 fn placement_callbacks_can_record_nested_reads_before_the_outer_commit() {
     let module = ItemKey(ContentId([7; 32]));
-    let shared = SharedBindingKeys::new(a());
-    let mut scratch = BodyReadScratch::new(a());
+    let shared = SharedBindingKeys::new();
+    let mut scratch = BodyReadScratch::new();
     let r = Recorder::with_scratch(RecorderOpts { alloc: a() }, &shared, &mut scratch);
     crate::must_ok(r.binding_mapped(module, Namespace::Types, "outer", |_| {
         r.read_mapped(upstream_head(1), || {
@@ -360,8 +360,8 @@ fn placement_callbacks_can_record_nested_reads_before_the_outer_commit() {
 #[test]
 fn an_incomplete_entry_leaves_no_state_in_the_next_worker_recorder() {
     let module = ItemKey(ContentId([7; 32]));
-    let shared = SharedBindingKeys::new(a());
-    let mut scratch = BodyReadScratch::new(a());
+    let shared = SharedBindingKeys::new();
+    let mut scratch = BodyReadScratch::new();
     let batch = [(upstream_head(0), Some(SCOPE.placed))];
     {
         let r = Recorder::with_scratch(RecorderOpts { alloc: a() }, &shared, &mut scratch);

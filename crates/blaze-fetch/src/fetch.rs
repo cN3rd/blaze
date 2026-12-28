@@ -165,7 +165,6 @@ impl CrateOrigin {
         dl: &str,
         auth_required: bool,
         outcome: ResolveOutcome,
-        _alloc: Global,
     ) -> CrateOrigin {
         match outcome {
             ResolveOutcome::Found(cred) => CrateOrigin {
@@ -593,9 +592,9 @@ struct Buffers {
 
 impl<'l> Machine<'l> {
     /// A machine wanting every unit of `units`, in order: a whole lock's fetch.
-    pub fn new(units: Arc<[Unit<'l>]>, limits: Limits, alloc: Global) -> Machine<'l> {
+    pub fn new(units: Arc<[Unit<'l>]>, limits: Limits) -> Machine<'l> {
         let count = units.len();
-        let mut machine = Machine::wanting(units, limits, alloc);
+        let mut machine = Machine::wanting(units, limits);
         for idx in 0..count {
             if let Ok(unit) = u32::try_from(idx) {
                 machine.want(unit);
@@ -614,7 +613,9 @@ impl<'l> Machine<'l> {
     /// A machine over `units` wanting none yet: each is fetched once [`Machine::want`] names
     /// it, so a command whose `Fetch` tasks stand on their records asks for nothing, and one
     /// that runs a few shares one budget and one set of in-flight limits among them.
-    pub fn wanting(units: Arc<[Unit<'l>]>, limits: Limits, alloc: Global) -> Machine<'l> {
+    pub fn wanting(units: Arc<[Unit<'l>]>, limits: Limits) -> Machine<'l> {
+    let alloc = Global;
+
         let mut limits = limits;
         limits.crate_most = limits.crate_most.min(Limits::REAL.crate_most);
         limits.advert_most = limits.advert_most.min(Limits::REAL.advert_most);
@@ -1301,7 +1302,7 @@ impl<'l> Machine<'l> {
     /// inflated.
     fn adopt<S: Sink>(&self, unit: u32, archive: &[u8], out: S) -> Result<(S, Made), AdoptRefused> {
         let unit = self.units.get((unit as usize)).ok_or(AdoptRefused::NotACrate)?;
-        local::adopt_in(unit, archive, &self.limits.unpack, out, self.buffers.alloc)
+        local::adopt_in(unit, archive, &self.limits.unpack, out)
     }
 
     /// The local step gave nothing adopted: the try is kept and `unit` goes on to the order's
@@ -1541,7 +1542,6 @@ impl<'l> Machine<'l> {
             verified,
             &limits,
             Vec::new(),
-            self.buffers.alloc,
         ) {
             Ok((record, made)) => self.queue_record(unit, record, made),
             Err(why) => self.fail(unit, Why::Unpack(why)),
@@ -1830,10 +1830,9 @@ impl<'l> Machine<'l> {
                 body,
                 &limits,
                 out,
-                self.buffers.alloc,
             ),
             Unit::Git { commit, .. } => {
-                unpack::git_record_in(*commit, body, &limits, out, self.buffers.alloc)
+                unpack::git_record_in(*commit, body, &limits, out)
             }
         };
         match made {
@@ -1879,7 +1878,7 @@ mod test_debug {
     fn wanted_unit_uses_the_shared_plan_after_the_caller_drops_it() {
         let units: Arc<[_]> = [sample_unit([1; 32]), sample_unit([2; 32])].into();
         let expected = units[1].key();
-        let mut machine = Machine::wanting(Arc::clone(&units), Limits::REAL, Global);
+        let mut machine = Machine::wanting(Arc::clone(&units), Limits::REAL);
         drop(units);
         machine.want(1);
         assert!(matches!(machine.poll(0), Some(Effect::Lookup { unit: 1, key }) if key == expected));
@@ -1892,7 +1891,7 @@ mod test_debug {
             archive.as_slice(),
         )))];
         let limits = Limits { reserve_from: u64::MAX, ..Limits::REAL };
-        let mut m = Machine::new(units.as_slice().into(), limits, Global);
+        let mut m = Machine::new(units.as_slice().into(), limits);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert_eq!(m.local_found(0, LocalArchive::Absent, &[]), Adopt::Done);
@@ -1918,7 +1917,7 @@ mod test_debug {
         let body = archive.as_slice();
         let units = [sample_unit(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(body)))];
         let limits = Limits { reserve_from: 0, peer_race: false, ..Limits::REAL };
-        let mut m = Machine::new(units.as_slice().into(), limits, Global);
+        let mut m = Machine::new(units.as_slice().into(), limits);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { .. })));
@@ -1944,7 +1943,7 @@ mod test_debug {
         let limits = Limits { in_flight_most: 1, ..Limits::REAL };
         let addr = SocketAddr::from(([192, 168, 1, 5], 5000));
         for peer_first in [false, true] {
-            let mut m = Machine::new(units.as_slice().into(), limits, Global);
+            let mut m = Machine::new(units.as_slice().into(), limits);
             assert!(matches!(m.poll(0), Some(Effect::Lookup { unit: 0, .. })));
             m.looked(0, false);
             assert!(matches!(m.poll(0), Some(Effect::Local { unit: 0 })));
@@ -1973,7 +1972,7 @@ mod test_debug {
     #[test]
     fn queued_resize_losing_its_peer_preserves_wan_failure() {
         let units = [sample_unit([1; 32])];
-        let mut m = Machine::new(units.as_slice().into(), Limits::REAL, Global);
+        let mut m = Machine::new(units.as_slice().into(), Limits::REAL);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { unit: 0, .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { unit: 0 })));
@@ -2002,7 +2001,7 @@ mod test_debug {
     fn no_network_slots_settles_local_miss() {
         let units = [sample_unit([1; 32])];
         let limits = Limits { in_flight_most: 0, ..Limits::REAL };
-        let mut m = Machine::new(units.as_slice().into(), limits, Global);
+        let mut m = Machine::new(units.as_slice().into(), limits);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { .. })));
@@ -2016,7 +2015,7 @@ mod test_debug {
     fn timeout_cancels_wan_once_before_completion() {
         let units = [sample_unit([1; 32])];
         let limits = Limits { peer_race: false, ..Limits::REAL };
-        let mut m = Machine::new(units.as_slice().into(), limits, Global);
+        let mut m = Machine::new(units.as_slice().into(), limits);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
         assert!(matches!(m.poll(0), Some(Effect::Local { .. })));

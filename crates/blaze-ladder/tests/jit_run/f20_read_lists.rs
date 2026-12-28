@@ -134,7 +134,7 @@ fn fixture_with_head(head: &str, body: &str) -> Fixture {
     let files = [(String::from(ROOT), format!("{head}{body}"))];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
@@ -155,9 +155,9 @@ fn fixture_with_head(head: &str, body: &str) -> Fixture {
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -252,9 +252,9 @@ fn walk(f: &Fixture, store: &mut MemoryStore, plant: ReadPlant) -> Walked {
     let ids = ids_of(f);
     let names = reader(f);
     let b = builder();
-    let mut maker = Maker::new(names, Some(ids.entry), &b, alloc());
+    let mut maker = Maker::new(names, Some(ids.entry), &b);
     maker.plant_reads(plant);
-    let (walk, counts) = walk_records(ids.entry, &ids, store, &b, &producer(), &mut maker, alloc()).unwrap_or_else(|e| panic!("the record walk: {e}; the records filed {:?}", logged(names.records)));
+    let (walk, counts) = walk_records(ids.entry, &ids, store, &b, &producer(), &mut maker).unwrap_or_else(|e| panic!("the record walk: {e}; the records filed {:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
     let rows = (0..walk.len())
         .map(|row| Row { tabled: walk.tabled(row), name: walk.name(row).to_vec(), key: walk.key(row), found: matches!(walk.how(row), How::Done(Stepped::Found(_))) })
@@ -289,10 +289,10 @@ fn edit(before: &str, after: &str, plant: ReadPlant) -> Edited {
     assert_ne!(before, after, "the edit applies");
     let before = fixture(before);
     let after = fixture(after);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     walk(&before, &mut store, plant);
     let kept = walk(&after, &mut store, plant);
-    let fresh = walk(&after, &mut MemoryStore::new_in(alloc()), ReadPlant::None);
+    let fresh = walk(&after, &mut MemoryStore::new_in(), ReadPlant::None);
     Edited { kept, fresh, before, after }
 }
 
@@ -397,10 +397,10 @@ fn a_rebuilt_make_keeps_one_repr_row_the_right_one() {
     let after = format!("fn pick<T>(c: bool, a: T, b: T) -> T {{\n    match c {{\n        true => a,\n        false => b,\n    }}\n}}\n\n{tail}");
     let before = fixture(&before);
     let after = fixture(&after);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     walk(&before, &mut store, ReadPlant::None);
     let kept = walk(&after, &mut store, ReadPlant::None);
-    let mut fresh_store = MemoryStore::new_in(alloc());
+    let mut fresh_store = MemoryStore::new_in();
     let fresh = walk(&after, &mut fresh_store, ReadPlant::None);
     let pick = fn_named(&after, "pick");
     assert!(!kept.of(pick).found, "`pick`'s text moved: its instance is made again");
@@ -507,7 +507,7 @@ fn cached_layout_queries_over_wide_adt_graph_verify_on_fresh_maker() {
     );
 
     let f = fixture_with_head(INTRINSIC_HEAD, &src);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let cold = walk(&f, &mut store, ReadPlant::None);
     assert!(cold.counts.made >= 4, "cold walk made main + layout helpers: {}", cold.counts);
 
@@ -546,10 +546,10 @@ pub extern \"C-unwind\" fn main() -> i32 {
         INTRINSIC_HEAD,
         &format!("type Target = u32;\n\n{reader_body}"),
     );
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     walk(&before, &mut store, ReadPlant::None);
     let kept = walk(&after, &mut store, ReadPlant::None);
-    let fresh = walk(&after, &mut MemoryStore::new_in(alloc()), ReadPlant::None);
+    let fresh = walk(&after, &mut MemoryStore::new_in(), ReadPlant::None);
     let reader = fn_named(&after, "read_layout");
     let stale = stale_served(&kept, &fresh);
     assert!(!kept.of(reader).found, "`read_layout` must be rebuilt when its cached Const read names a gone ADT: {}", kept.counts);

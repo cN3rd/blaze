@@ -133,7 +133,7 @@ fn fixture(text: &str) -> Fixture {
     let files = [(String::from(ROOT), String::from(text))];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
@@ -154,9 +154,9 @@ fn fixture(text: &str) -> Fixture {
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -202,9 +202,9 @@ fn try_walk(f: &Fixture) -> Result<String, String> {
     let main = fn_named(f, "main");
     let names = reader(f);
     let b = builder();
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(names, Some(main), &b, alloc());
-    match walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker, alloc()) {
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(names, Some(main), &b);
+    match walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker) {
         Ok((_, counts)) if logged(names.records).is_empty() => Ok(counts.to_string()),
         Ok((_, counts)) => Err(format!("the walk ({counts}) left the records' log {:?}", logged(names.records))),
         Err(e) => Err(format!("the record walk: {e}; the records filed {:?}", logged(names.records))),
@@ -215,7 +215,7 @@ fn try_walk(f: &Fixture) -> Result<String, String> {
 fn run_whole(text: &str) -> u8 {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
-    blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
+    blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"))
 }
 
@@ -1088,12 +1088,12 @@ pub extern \"C-unwind\" fn main() -> i32 {
     // 1. Typing oracle walk (`SecondCheck` vs cold `FromRecord::rechecked`): byte-equal entries
     // and ZERO `check_body` invocations on the reading side.
     let names = reader(&f);
-    let checking = Maker::new(names, Some(main_key), &b, alloc());
-    let typing = FromRecord::rechecked(names, Some(main_key), alloc()).must("rechecked double");
-    let reading = Maker::typed(names, Some(main_key), typing, &b, alloc());
-    let mut twin = Twin::new(checking, reading, alloc());
-    let mut store = MemoryStore::new_in(alloc());
-    let (walk, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin, alloc())
+    let checking = Maker::new(names, Some(main_key), &b);
+    let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
+    let reading = Maker::typed(names, Some(main_key), typing, &b);
+    let mut twin = Twin::new(checking, reading);
+    let mut store = MemoryStore::new_in();
+    let (walk, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record foreign statics walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
     assert!(counts.made > 0, "expected makes in walk: {counts}");
@@ -1252,12 +1252,12 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let environ_key = fn_named(&f, "environ");
     let register_key = fn_named(&f, "register");
 
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
 
     // 1. Cold walk: compiles all functions and the control Rust static `LOCAL_VAL`.
     let cold_names = reader(&f);
-    let mut cold_maker = Maker::new(cold_names, Some(main_key), &b, alloc());
-    let (cold_walk, cold_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cold_maker, alloc())
+    let mut cold_maker = Maker::new(cold_names, Some(main_key), &b);
+    let (cold_walk, cold_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cold_maker)
         .unwrap_or_else(|e| panic!("cold walk failed: {e}"));
     assert!(cold_counts.made > 0, "expected cold makes: {cold_counts}");
     let cold_prog = cold_maker.program().must("cold program");
@@ -1288,8 +1288,8 @@ pub extern \"C-unwind\" fn main() -> i32 {
     // (`ReadKind::Static` and `ReadKind::ForeignStatic` -> `make_static_value`), including
     // in-body `extern "C" { static mut environ; }` and `#[linkage = "extern_weak"]`, with 0 re-makes.
     let warm_names = reader(&f);
-    let mut warm_maker = Maker::new(warm_names, Some(main_key), &b, alloc());
-    let (warm_walk, warm_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut warm_maker, alloc())
+    let mut warm_maker = Maker::new(warm_names, Some(main_key), &b);
+    let (warm_walk, warm_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut warm_maker)
         .unwrap_or_else(|e| panic!("warm cached walk failed on in-body foreign statics: {e}"));
     assert_eq!(warm_counts.made, 0, "warm walk must reuse all cached records without re-making: {warm_counts}");
     assert_eq!(warm_walk.len(), cold_walk.len(), "warm walk must reach the exact same rows");
@@ -1435,12 +1435,12 @@ pub extern \"C-unwind\" fn second_caller() -> i32 {
     let environ_key = fn_named(&f, "environ");
     let register_key = fn_named(&f, "register");
 
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
 
     // 1. Cold walk from `main`: builds all reachable items including decl_macro-expanded `statx`.
     let cold_names = reader(&f);
-    let mut cold_maker = Maker::new(cold_names, Some(main_key), &b, alloc());
-    let (cold_walk, cold_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cold_maker, alloc())
+    let mut cold_maker = Maker::new(cold_names, Some(main_key), &b);
+    let (cold_walk, cold_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cold_maker)
         .unwrap_or_else(|e| panic!("cold walk failed: {e}"));
     assert!(cold_counts.made > 0, "expected cold makes: {cold_counts}");
     let cold_prog = cold_maker.program().must("cold program");
@@ -1482,8 +1482,8 @@ pub extern \"C-unwind\" fn second_caller() -> i32 {
 
     // 2. Warm walk of `main` on a fresh `Maker`: 0 re-makes.
     let warm_names = reader(&f);
-    let mut warm_maker = Maker::new(warm_names, Some(main_key), &b, alloc());
-    let (warm_walk, warm_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut warm_maker, alloc())
+    let mut warm_maker = Maker::new(warm_names, Some(main_key), &b);
+    let (warm_walk, warm_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut warm_maker)
         .unwrap_or_else(|e| panic!("warm walk failed: {e}"));
     assert!(warm_counts.made == 0, "warm walk must reuse all cached records: {warm_counts}");
     assert!(warm_walk.len() == cold_walk.len());
@@ -1492,8 +1492,8 @@ pub extern \"C-unwind\" fn second_caller() -> i32 {
     // compiles ONLY `second_caller` (1 make) while verifying cached `environ`, `register`, `try_statx`,
     // and decl_macro `statx` without failing on `its text has no body`.
     let second_names = reader(&f);
-    let mut second_maker = Maker::new(second_names, Some(main_key), &b, alloc());
-    let (_second_walk, second_counts) = walk_records(second_key, &EveryItem, &mut store, &b, &producer(), &mut second_maker, alloc())
+    let mut second_maker = Maker::new(second_names, Some(main_key), &b);
+    let (_second_walk, second_counts) = walk_records(second_key, &EveryItem, &mut store, &b, &producer(), &mut second_maker)
         .unwrap_or_else(|e| panic!("second-caller warm walk failed on cached in-body foreign statics: {e}"));
     assert!(second_counts.made == 1, "second caller must compile only second_caller and reuse cached std-like callees: {second_counts}");
 }
@@ -1608,12 +1608,12 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let b = builder();
     let main_key = fn_named(&f, "main");
     let names = reader(&f);
-    let checking = Maker::new(names, Some(main_key), &b, alloc());
-    let typing = FromRecord::rechecked(names, Some(main_key), alloc()).must("rechecked double");
-    let reading = Maker::typed(names, Some(main_key), typing, &b, alloc());
-    let mut twin = Twin::new(checking, reading, alloc());
-    let mut store = MemoryStore::new_in(alloc());
-    let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin, alloc())
+    let checking = Maker::new(names, Some(main_key), &b);
+    let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
+    let reading = Maker::typed(names, Some(main_key), typing, &b);
+    let mut twin = Twin::new(checking, reading);
+    let mut store = MemoryStore::new_in();
+    let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record deref/index walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
     assert!(counts.made > 0, "expected makes in walk: {counts}");
@@ -1736,12 +1736,12 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let b = builder();
     let main_key = fn_named(&f, "main");
     let names = reader(&f);
-    let checking = Maker::new(names, Some(main_key), &b, alloc());
-    let typing = FromRecord::rechecked(names, Some(main_key), alloc()).must("rechecked double");
-    let reading = Maker::typed(names, Some(main_key), typing, &b, alloc());
-    let mut twin = Twin::new(checking, reading, alloc());
-    let mut store = MemoryStore::new_in(alloc());
-    let (walk, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin, alloc())
+    let checking = Maker::new(names, Some(main_key), &b);
+    let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
+    let reading = Maker::typed(names, Some(main_key), typing, &b);
+    let mut twin = Twin::new(checking, reading);
+    let mut store = MemoryStore::new_in();
+    let (walk, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record trait impl track_caller walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
     assert!(counts.made > 0, "expected makes in walk: {counts}");
@@ -1759,13 +1759,13 @@ pub extern \"C-unwind\" fn main() -> i32 {
     // `call_tracked` directly from cached `Typed` records.
     let main_row = (0..walk.len()).find(|&r| walk.tabled(r) == main_key).must("main row");
     let main_code_key = walk.key(main_row).must("main code key");
-    let mut main_only_store = OnlyEntry { seed: &store, keep: main_code_key, extra: MemoryStore::new_in(alloc()) };
+    let mut main_only_store = OnlyEntry { seed: &store, keep: main_code_key, extra: MemoryStore::new_in() };
     let names2 = reader(&f);
-    let checking2 = Maker::new(names2, Some(main_key), &b, alloc());
-    let typing2 = FromRecord::rechecked(names2, Some(main_key), alloc()).must("rechecked double 2");
-    let reading2 = Maker::typed(names2, Some(main_key), typing2, &b, alloc());
-    let mut twin2 = Twin::new(checking2, reading2, alloc());
-    let (_, counts2) = walk_records(main_key, &EveryItem, &mut main_only_store, &b, &producer(), &mut twin2, alloc())
+    let checking2 = Maker::new(names2, Some(main_key), &b);
+    let typing2 = FromRecord::rechecked(names2, Some(main_key)).must("rechecked double 2");
+    let reading2 = Maker::typed(names2, Some(main_key), typing2, &b);
+    let mut twin2 = Twin::new(checking2, reading2);
+    let (_, counts2) = walk_records(main_key, &EveryItem, &mut main_only_store, &b, &producer(), &mut twin2)
         .unwrap_or_else(|e| panic!("warm-main cold-impl track_caller walk failed: {e}; log={:?}", logged(names2.records)));
     assert!(logged(names2.records).is_empty(), "records log must be empty: {:?}", logged(names2.records));
     assert!(counts2.found >= 1, "expected cached hit on main: {counts2}");
@@ -1844,12 +1844,12 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let b = builder();
     let main_key = fn_named(&f, "main");
     let names = reader(&f);
-    let checking = Maker::new(names, Some(main_key), &b, alloc());
-    let typing = FromRecord::rechecked(names, Some(main_key), alloc()).must("rechecked double");
-    let reading = Maker::typed(names, Some(main_key), typing, &b, alloc());
-    let mut twin = Twin::new(checking, reading, alloc());
-    let mut store = MemoryStore::new_in(alloc());
-    let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin, alloc())
+    let checking = Maker::new(names, Some(main_key), &b);
+    let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
+    let reading = Maker::typed(names, Some(main_key), typing, &b);
+    let mut twin = Twin::new(checking, reading);
+    let mut store = MemoryStore::new_in();
+    let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record trait assoc const walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
     assert!(counts.made > 0, "expected makes in walk: {counts}");
@@ -1925,12 +1925,12 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let b = builder();
     let main_key = fn_named(&f, "main");
     let names = reader(&f);
-    let checking = Maker::new(names, Some(main_key), &b, alloc());
-    let typing = FromRecord::rechecked(names, Some(main_key), alloc()).must("rechecked double");
-    let reading = Maker::typed(names, Some(main_key), typing, &b, alloc());
-    let mut twin = Twin::new(checking, reading, alloc());
-    let mut store = MemoryStore::new_in(alloc());
-    let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin, alloc())
+    let checking = Maker::new(names, Some(main_key), &b);
+    let typing = FromRecord::rechecked(names, Some(main_key)).must("rechecked double");
+    let reading = Maker::typed(names, Some(main_key), typing, &b);
+    let mut twin = Twin::new(checking, reading);
+    let mut store = MemoryStore::new_in();
+    let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
         .unwrap_or_else(|e| panic!("cold typed-record trait fn reified in const walk failed: {e}; log={:?}", logged(names.records)));
     assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
     assert!(counts.made > 0, "expected makes in walk: {counts}");

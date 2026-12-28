@@ -1381,7 +1381,7 @@ mod tests {
                 for (i, ty) in row.into_iter().enumerate() {
                     let rep = require_some(require_ok(AbiClass::aggregate_representative(ty, &mut layouts, &mut cx)));
                     let args = require_ok(cx.ground.intern_list(&[rep]));
-                    let id = require_ok(crate::instance_key(blaze_ids::ContentId([0; 32]), args, cx.ground.view(), alloc));
+                    let id = require_ok(crate::instance_key(blaze_ids::ContentId([0; 32]), args, cx.ground.view()));
                     assert_eq!(table.push(QuotientKey::ground(ItemKey(8), target, args, id.0)), CanonicalShapeId(i));
                 }
             }

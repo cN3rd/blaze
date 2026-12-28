@@ -82,7 +82,6 @@ fn tracked_generic_outline_forwards_the_inherited_location() {
         assert_eq!(args[1], index);
     }
 
-    let heap = alloc::alloc::Global;
     let mut w = TestWorld::new();
     w.generic_func(PROCESS_FN.0, "tracked_len", 1, &[I32], I32);
     w.func(EXTRACT_FN.0, "tracked_leaf", &[I32], I32);
@@ -288,11 +287,11 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
     let Some(proc_sig) = w.sig(PROCESS_FN) else { panic!("missing fixture signature") };
     let opts = crate::OutlineOpts::for_generic(1);
     let view = b.view(PROCESS_FN, proc_root);
-    let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
+    let exec = match crate::exec_body(&view, &checked) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let plan = match crate::plan_mono_outlines(&exec, &proc_sig, &opts, alloc::alloc::Global) {
+    let plan = match crate::plan_mono_outlines(&exec, &proc_sig, &opts) {
         Ok(value) => value,
         Err(err) => panic!("plan monomorphic outlines: {err:?}"),
     };
@@ -394,7 +393,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
             let path = mb.path(name);
             let val = mb.int(v, None);
             let Ok(start) = u32::try_from(mb.field_inits.0.len()) else { panic!("fixture index") };
-            { let alloc = alloc::alloc::Global;
+            {
                 mb.field_inits.0.push(FieldInit { name: Name::of("v"), expr: val });
             }
             mb.e(Expr::Struct { path, fields: List { start, len: 1 }, base: StructBase::None })
@@ -435,7 +434,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
         // Build drop glues for G, WrapA, WrapB, WrapC.
         let mut gb = BodyBuf::new();
         let dp = gb.bind("to_drop");
-        { let alloc = alloc::alloc::Global;
+        {
             gb.params.0.push(dp);
         }
         let groot = gb.block(&[], None);
@@ -554,11 +553,11 @@ fn cold_concrete_panic_suffix_outlines_1x_across_three_types() {
     let Some(sig) = w.sig(COLD_CHECK_FN) else { panic!("missing fixture signature") };
     let opts = crate::OutlineOpts::for_generic(1);
     let view = b.view(COLD_CHECK_FN, root);
-    let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
+    let exec = match crate::exec_body(&view, &checked) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, alloc::alloc::Global) {
+    let plan = match crate::plan_mono_outlines(&exec, &sig, &opts) {
         Ok(value) => value,
         Err(err) => panic!("plan monomorphic outlines: {err:?}"),
     };
@@ -641,11 +640,11 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let checked = check_body(&w, &b, ItemKey(730), root);
         let Some(sig) = w.sig(ItemKey(730)) else { panic!("missing fixture signature") };
         let view = b.view(ItemKey(730), root);
-        let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
+        let exec = match crate::exec_body(&view, &checked) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
-        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, alloc::alloc::Global) {
+        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts) {
             Ok(value) => value,
             Err(err) => panic!("plan monomorphic outlines: {err:?}"),
         };
@@ -673,11 +672,11 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let checked = check_body(&w, &b, ItemKey(731), root);
         let Some(sig) = w.sig(ItemKey(731)) else { panic!("missing fixture signature") };
         let view = b.view(ItemKey(731), root);
-        let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
+        let exec = match crate::exec_body(&view, &checked) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
-        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, alloc::alloc::Global) {
+        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts) {
             Ok(value) => value,
             Err(err) => panic!("plan monomorphic outlines: {err:?}"),
         };
@@ -711,11 +710,11 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let checked = check_body(&w, &b, ItemKey(732), root);
         let Some(sig) = w.sig(ItemKey(732)) else { panic!("missing fixture signature") };
         let view = b.view(ItemKey(732), root);
-        let exec = match crate::exec_body(&view, &checked, alloc::alloc::Global) {
+        let exec = match crate::exec_body(&view, &checked) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
-        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts, alloc::alloc::Global) {
+        let plan = match crate::plan_mono_outlines(&exec, &sig, &opts) {
             Ok(value) => value,
             Err(err) => panic!("plan monomorphic outlines: {err:?}"),
         };

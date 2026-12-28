@@ -32,9 +32,8 @@ fn value(n: u32) -> std::vec::Vec<u8> {
 fn a_snapshot_after_a_phase_commit_reads_its_records_from_eight_threads() {
     let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("temporary home");
     let home = Home::of(Some(crate::store::HomeRoot::UserHome(temp.path().to_str().expect("UTF-8 temp path")))).expect("the home");
-    let heap = std::alloc::Global;
     let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 31 }, std::alloc::Global).expect("the store opens");
-    let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("the command's store");
+    let mut store = CommandStore::new(&lent, false, 0).expect("the command's store");
     for n in 0..RECORDS {
         store.put(key(n), &value(n)).expect("a put");
     }

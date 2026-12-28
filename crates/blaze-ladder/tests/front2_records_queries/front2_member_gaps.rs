@@ -47,7 +47,7 @@ fn members_of(text: &str) -> Members {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let found = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Tr"] }).unwrap_or_else(|e| panic!("`Tr`: {e}"));
     let tr = found.whole(1).unwrap_or_else(|| panic!("`Tr` not named")).key;
     let prepared = &Prepares::new();
@@ -62,9 +62,9 @@ fn members_of(text: &str) -> Members {
         Err(e) => panic!("ORACLE: `Tr`'s members cell was refused whole: {e}"),
     };
     // A store seeded from the frozen record, as a body's view is.
-    let store = Store::new(sized, &frame, alloc);
-    let keys = Keys::new_in(std::alloc::Global);
-    seed(&names, None, cell, &mut source, &store, &keys, alloc).unwrap_or_else(|e| panic!("seeding `Tr`'s members: {e}"));
+    let store = Store::new(sized, &frame);
+    let keys = Keys::new_in();
+    seed(&names, None, cell, &mut source, &store, &keys).unwrap_or_else(|e| panic!("seeding `Tr`'s members: {e}"));
     let container = checker_of(tr);
     let member = |name: &str| -> Result<(), String> {
         let key = member_key_of(container, MemberKind::Fn, name);

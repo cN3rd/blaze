@@ -176,7 +176,7 @@ pub(crate) fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Re
 /// Lays `ty` out over a column of `col_len` slots, appending its nodes to `out` in pre-order
 /// (indices and parents relative to the first appended). The slot cursor must end at
 /// `col_len`, or the column is not this type's.
-pub(crate) fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>, _alloc: std::alloc::Global) -> Result<(), LaidError> {
+pub(crate) fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>) -> Result<(), LaidError> {
     let base = out.len();
     let mut stack = Vec::<Step>::new();
     stack.push(Step::Enter { ty, parent: NO_PARENT, nth: 0 });
@@ -420,7 +420,6 @@ fn concrete_arguments_do_not_require_variance_but_owner_parameters_do() {
         LaidNode { ty: tc::PTy(2), node: tc::PNode::Ref(tc::Mutbl::Not, tc::PTy(3)), parent: 1, start: 1, ..base },
         LaidNode { ty: tc::PTy(3), node: tc::PNode::Bool, parent: 2, start: 2, own: 0, kids: 0, ..base },
     ];
-    let _alloc = std::alloc::Global;
     let mut ctx = Vec::new();
     let mut out = [Solving::Bi];
     {

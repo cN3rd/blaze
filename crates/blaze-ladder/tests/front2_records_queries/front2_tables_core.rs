@@ -184,13 +184,13 @@ struct Answer {
 /// `q` asked alone, in a fresh index over `source`, as the check asks it (`make_once`): its
 /// answer and how many (crate, bucket) it read.
 fn alone<B: BucketSource>(source: &B, records: &'static Records<'static>, keys: &mut Keys, store: &mut Store<'static>, q: Ask) -> (Answer, u32) {
-    let mut b = Buckets::lazy_in(records, std::alloc::Global);
+    let mut b = Buckets::lazy_in(records);
     prepare_home(records, keys, store, q).unwrap_or_else(|e| panic!("{q:?}: prepare coherence: {e}"));
     let home = match q {
         Ask::Trait(t, shape) => trait_home(records, keys, store, t, shape).unwrap_or_else(|e| panic!("{q:?}: trait home: {e}")),
         Ask::Inherent(shape) => inherent_home(records, keys, store, shape).unwrap_or_else(|e| panic!("{q:?}: inherent home: {e}")),
     };
-    source.admit(&mut b, records, keys, home, q, std::alloc::Global).unwrap_or_else(|e| panic!("{q:?}: {e}"));
+    source.admit(&mut b, records, keys, home, q).unwrap_or_else(|e| panic!("{q:?}: {e}"));
     let (mut candidates, mut negatives) = match q {
         Ask::Trait(t, shape) => (b.trait_candidates(t, shape, home).to_vec(), b.negative_of(t, shape, home).to_vec()),
         Ask::Inherent(shape) => (b.inherent_candidates(shape, home).to_vec(), Vec::new()),
@@ -223,7 +223,6 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let core = crate_names.iter().position(|n| *n == "core").must("a crate named core");
     let lang_crates = [0, core];
-    let g = std::alloc::Global;
 
     // The solve, the records written from it, the root's fns. Nothing solved leaves the block.
     let start = Instant::now();
@@ -247,17 +246,17 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
     // Over the records alone.
     // Keep the synthetic store frame alive for the `'static` records used by this test.
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
-    let mut front = Front2::from_records(records, frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let mut front = Front2::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
 
     // 1. The real check: every fn of the root.
     let start = Instant::now();
     let prepared = &Prepares::new();
-    let mut store: Store<'static> = Store::new(front.index.lang("sized"), frame, g);
+    let mut store: Store<'static> = Store::new(front.index.lang("sized"), frame);
     let mut buckets: Option<Buckets> = None;
-    let mut consts = Consts::new_in(std::alloc::Global);
+    let mut consts = Consts::new_in();
     let mut clean = 0usize;
     for key in fns.iter() {
         let body = match lower_fn(records, prepared, &mut front.keys, &mut store, *key) {
@@ -280,14 +279,14 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
     say(&format!("CHECKED {} bodies ({clean} clean) in {} ms; {} questions asked", fns.len(), start.elapsed().as_millis(), asked.len()));
     assert!(asked.len() >= 20, "the check asked {} impl questions", asked.len());
     // 2. Every crate's impl tables.
-    let mut tables = TableSet::new(g);
+    let mut tables = TableSet::new();
     let mut crate_keys: Vec<CrateItemKey> = Vec::new();
     let (mut task_reads, mut task_wholes) = (0usize, 0usize);
     for krate in 0..crate_names.len() {
         let start = Instant::now();
         let mut rows = Vec::new();
         NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r));
-        let written = write_impl_tables(records, krate, &rows, g).unwrap_or_else(|e| panic!("`{}`'s impl tables: {e}", crate_names[krate]));
+        let written = write_impl_tables(records, krate, &rows).unwrap_or_else(|e| panic!("`{}`'s impl tables: {e}", crate_names[krate]));
         assert!(written.records.refused.is_empty(), "`{}`'s impl tables refused rows: {:?}", crate_names[krate], written.records.refused);
         let took = start.elapsed();
         let bytes: usize = written.records.buckets.iter().map(|b| b.bytes.len()).sum::<usize>() + written.records.directory.len() + written.records.no_impls_of.len();
@@ -307,7 +306,7 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
             took.as_micros()
         ));
         // THE TASK: the same tables through the read-only view, with what the filing read.
-        let done = impl_tables_task(records, krate, &rows, g);
+        let done = impl_tables_task(records, krate, &rows);
         assert_eq!(done.failed, None, "`{}`'s impl tables task failed", crate_names[krate]);
         let task_records = done.records.as_ref().must("a task that did not fail has its records");
         assert_eq!(task_records.directory, written.records.directory, "`{}`: the task's directory differs from the writer's", crate_names[krate]);

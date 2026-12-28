@@ -178,7 +178,7 @@ impl Total {
 }
 
 /// `v`'s text, its first line only (a refusal's later lines are its detail).
-fn first_line<'a>(a: std::alloc::Global, v: &impl Display) -> String {
+fn first_line<'a>(v: &impl Display) -> String {
     let mut all = String::new();
     write!(all, "{v}").must(WRITES);
     let end = all.as_str().lines().next().map_or(0, str::len);
@@ -188,7 +188,7 @@ fn first_line<'a>(a: std::alloc::Global, v: &impl Display) -> String {
 
 /// Each question's last answer: the log's indices, one per question, sorted by question; and
 /// how many questions were given more than one answer.
-fn last_answers(log: &[Entry], a: std::alloc::Global) -> (CapVec<usize>, usize) {
+fn last_answers(log: &[Entry]) -> (CapVec<usize>, usize) {
     let mut order = CapVec::new();
     { 
         order.extend(0..log.len());
@@ -219,9 +219,9 @@ fn last_answers(log: &[Entry], a: std::alloc::Global) -> (CapVec<usize>, usize) 
 
 /// Every question both logs hold, compared by its last answer; the first difference printed.
 /// `planted`: the question the control flipped (empty with none).
-fn compare_logs(program: &str, whole: &[Entry], lazy: &[Entry], planted: &str, a: std::alloc::Global) -> Tally {
-    let (w, changed_whole) = last_answers(whole, a);
-    let (l, changed_lazy) = last_answers(lazy, a);
+fn compare_logs(program: &str, whole: &[Entry], lazy: &[Entry], planted: &str) -> Tally {
+    let (w, changed_whole) = last_answers(whole);
+    let (l, changed_lazy) = last_answers(lazy);
     let mut t = Tally { whole: w.len(), lazy: l.len(), changed_whole, changed_lazy, ..Tally::default() };
     let (mut i, mut j) = (0, 0);
     while i < w.len() && j < l.len() {
@@ -257,7 +257,7 @@ fn name_shown(o: &mut impl core::fmt::Write, name: &[u8]) -> core::fmt::Result {
 }
 
 /// Every row both walks made, by its symbol: its code record's key and bytes.
-fn compare_bytes(program: &str, ww: &Walk, sw: &MemoryStore, wl: &Walk, sl: &MemoryStore, a: std::alloc::Global) -> Bytes {
+fn compare_bytes(program: &str, ww: &Walk, sw: &MemoryStore, wl: &Walk, sl: &MemoryStore) -> Bytes {
     let mut b = Bytes::default();
     let mut matched = 0;
     for r in 0..ww.len() {
@@ -296,12 +296,12 @@ fn compare_bytes(program: &str, ww: &Walk, sw: &MemoryStore, wl: &Walk, sl: &Mem
 fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str, overflow: OverflowChecks, plant: Plant) -> Outcome {
     let a = w.a;
     let mut out = Outcome::default();
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let new = NewFront { package: rungs::x::PACKAGE, edition, shelf: None, overflow };
     let texts = match ProgramTexts::new(files, rungs::x::ROOT, new, &tc, blaze_build::Panic::Unwind) {
         Ok(texts) => texts,
         Err(e) => {
-            println!("{program}: SKIPPED: its texts: {}", first_line(a, &e).as_str());
+            println!("{program}: SKIPPED: its texts: {}", first_line(&e).as_str());
             out.skipped = true;
             return out;
         }
@@ -310,7 +310,7 @@ fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str
     let inputs = match Inputs::new(&user, &tc) {
         Ok(inputs) => inputs,
         Err(e) => {
-            println!("{program}: SKIPPED: its crates: {}", first_line(a, &e).as_str());
+            println!("{program}: SKIPPED: its crates: {}", first_line(&e).as_str());
             out.skipped = true;
             return out;
         }
@@ -319,15 +319,15 @@ fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str
     let names = match inputs.resolve(&crates) {
         Ok(names) => names,
         Err(e) => {
-            println!("{program}: SKIPPED: its names over no toolchain: {}", first_line(a, &e).as_str());
+            println!("{program}: SKIPPED: its names over no toolchain: {}", first_line(&e).as_str());
             out.skipped = true;
             return out;
         }
     };
-    let whole = match Front2Program::new(&names, w.frame, files, a) {
+    let whole = match Front2Program::new(&names, w.frame, files) {
         Ok(whole) => whole,
         Err(e) => {
-            println!("{program}: GAP: the whole program refused: {}", first_line(a, &e).as_str());
+            println!("{program}: GAP: the whole program refused: {}", first_line(&e).as_str());
             out.gap = true;
             return out;
         }
@@ -337,23 +337,23 @@ fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str
         out.gap = true;
         return out;
     };
-    let mut lazy = match LazyProgram::new(&names, w.frame, files, Some(entry), a) {
+    let mut lazy = match LazyProgram::new(&names, w.frame, files, Some(entry)) {
         Ok(lazy) => lazy,
         Err(e) => {
-            println!("{program}: GAP: the lazy program refused: {}", first_line(a, &e).as_str());
+            println!("{program}: GAP: the lazy program refused: {}", first_line(&e).as_str());
             out.gap = true;
             return out;
         }
     };
     if let Err(e) = lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule) {
-        println!("{program}: GAP: the lazy program's start: {}", first_line(a, &e).as_str());
+        println!("{program}: GAP: the lazy program's start: {}", first_line(&e).as_str());
         out.gap = true;
         return out;
     }
     let b = builder(overflow);
-    let mut whole = Over::new(Asked::new(whole, None, a), &b, a);
-    let mut whole_store = MemoryStore::new_in(a);
-    let whole_walk = walk_records(entry, &EveryItem, &mut whole_store, &b, &producer(), &mut whole, a);
+    let mut whole = Over::new(Asked::new(whole, None), &b);
+    let mut whole_store = MemoryStore::new_in();
+    let whole_walk = walk_records(entry, &EveryItem, &mut whole_store, &b, &producer(), &mut whole);
     let planted = match plant {
         Plant::No => None,
         Plant::FirstAbi => whole.program.first_abi(),
@@ -364,31 +364,31 @@ fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str
         return out;
     }
     out.planted = planted;
-    let mut lazy = Over::new(Asked::new(lazy, planted, a), &b, a);
-    let mut lazy_store = MemoryStore::new_in(a);
-    let lazy_walk = walk_records(entry, &EveryItem, &mut lazy_store, &b, &producer(), &mut lazy, a);
+    let mut lazy = Over::new(Asked::new(lazy, planted), &b);
+    let mut lazy_store = MemoryStore::new_in();
+    let lazy_walk = walk_records(entry, &EveryItem, &mut lazy_store, &b, &producer(), &mut lazy);
 
     let mut want = String::new();
     if let Some(k) = planted {
         write!(want, "fn_abi {k:?}").must(WRITES);
     }
-    out.tally = compare_logs(program, &whole.program.log(), &lazy.program.log(), want.as_str(), a);
+    out.tally = compare_logs(program, &whole.program.log(), &lazy.program.log(), want.as_str());
     let mut walks = String::new();
     match (&whole_walk, &lazy_walk) {
         (Ok((ww, cw)), Ok((wl, cl))) => {
             out.built_both = true;
-            out.bytes = compare_bytes(program, ww, &whole_store, wl, &lazy_store, a);
+            out.bytes = compare_bytes(program, ww, &whole_store, wl, &lazy_store);
             write!(walks, "built by both (whole {cw}; lazy {cl})")
         }
         (Ok((_, cw)), Err(e)) => {
             out.gap = true;
-            write!(walks, "GAP: the lazy walk refused (the whole one built: {cw}): {}", first_line(a, e).as_str())
+            write!(walks, "GAP: the lazy walk refused (the whole one built: {cw}): {}", first_line(e).as_str())
         }
         (Err(e), Ok((_, cl))) => {
             out.gap = true;
-            write!(walks, "GAP: the whole walk refused (the lazy one built: {cl}): {}", first_line(a, e).as_str())
+            write!(walks, "GAP: the whole walk refused (the lazy one built: {cl}): {}", first_line(e).as_str())
         }
-        (Err(ew), Err(el)) => write!(walks, "both refused: whole {} / lazy {}", first_line(a, ew).as_str(), first_line(a, el).as_str()),
+        (Err(ew), Err(el)) => write!(walks, "both refused: whole {} / lazy {}", first_line(ew).as_str(), first_line(el).as_str()),
     }
     .must(WRITES);
     let (t, by) = (out.tally, out.bytes);
@@ -481,7 +481,7 @@ pub extern "C-unwind" fn main() -> i32 {
 
         use blaze_ladder::run::run;
         let new = NewFront { package: rungs::x::PACKAGE, edition: "2024", shelf: None, overflow: OverflowChecks::Off };
-        let status = run(&files, rungs::x::ROOT, None, new, std::alloc::Global).unwrap_or_else(|why| panic!("the run: {why}"));
+        let status = run(&files, rungs::x::ROOT, None, new).unwrap_or_else(|why| panic!("the run: {why}"));
         assert_eq!(status, 37, "the second field adds three after the first field doubles 17");
         println!("the run called both static fn fields: status 37");
     });
@@ -495,7 +495,7 @@ fn a_planted_abi_is_caught() {
 /// Execute the `bzcode10` code and data records of this walk. The fixtures have an exported
 /// C-unwind entry and no native imports.
 #[cfg(target_arch = "aarch64")]
-fn record_status(front: &impl FrontEnd, walk: &Walk, store: &MemoryStore, _a: std::alloc::Global) -> i32 {
+fn record_status(front: &impl FrontEnd, walk: &Walk, store: &MemoryStore) -> i32 {
     use std::collections::HashMap;
     use blaze_code::image::ImageError;
     use blaze_code::place::{At, Words};

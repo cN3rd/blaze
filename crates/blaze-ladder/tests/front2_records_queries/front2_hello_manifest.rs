@@ -111,8 +111,8 @@ fn manifest_statics_evaluate() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
     let prepared = &Prepares::new();
     let root = names.root(0);
@@ -126,7 +126,7 @@ fn manifest_statics_evaluate() {
     const ORDER: [&str; 6] = ["OUT_KIND", "CLOCK_KIND", "SELECTED", "PARAM", "PARAM_SELECTED", "MANIFEST"];
     let keys = ORDER.map(|n| front.keys.item(lib(n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}")));
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in(std::alloc::Global);
+    let mut consts = Consts::new_in();
 
     // Each static evaluated in order; a refusal is kept whole (one line) and every static is
     // still tried, so one run names every static the cause touches.
@@ -209,7 +209,7 @@ fn hello_d104_gets_past_the_manifest() {
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let outcome = match build_stubbed(&names, &files, &texts, std::alloc::Global) {
+    let outcome = match build_stubbed(&names, &files, &texts) {
         Ok(_) => String::from("built"),
         Err(e) => format!("stopped: {e}").replace('\n', " "),
     };

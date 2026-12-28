@@ -130,7 +130,7 @@ pub fn simplify_with_laws<A: Allocator + Copy>(
     let optimized;
     let input = if !laws.is_empty() && (0..view.len()).any(|i| laws.binary(&view, i).is_some()) {
         optimized =
-            aegraph_optimize_with_laws(view, AegraphOpts::new(false), laws, alloc::alloc::Global)?;
+            aegraph_optimize_with_laws(view, AegraphOpts::new(false), laws)?;
         optimized.func.view()
     } else {
         view

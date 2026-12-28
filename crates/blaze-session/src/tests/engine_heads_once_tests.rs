@@ -86,7 +86,7 @@ pub(super) fn module_reads(io: &TestWorld, physical: &str, slot: &str, text: &st
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open answer").expect("read answer");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("open answer").expect("read answer");
         let rows = &kept.answer.rows;
         let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
         let planned: BTreeSet<_> = outline.items().iter()
@@ -336,7 +336,7 @@ impl HeadRows {
         super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
             let root = crate::engine_answer::root_name(opts.place.checkout);
             let pointer = crate::engine_answer::load_pointer(store, &root).expect("open the cold pointer").expect("a cold answer").expect("read its pointer");
-            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open the cold pages").expect("read the cold rows");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("open the cold pages").expect("read the cold rows");
             let longest = kept.answer.rows.iter()
                 .filter(|(name, _)| name.kind == Kind::Signature)
                 .map(|(_, row)| row.reads.len())
@@ -360,7 +360,7 @@ impl HeadRows {
                 rows.owners.insert(scope, format!("{}@{:016x}", list.name(at), u64::from_be_bytes(key.prefix())));
                 for &(path, text) in files {
                     if list.member(at) && list.root(at).strip_prefix("/0/") == Some(path) {
-                        rows.label_member(key, path, text, std::alloc::Global);
+                        rows.label_member(key, path, text);
                     }
                 }
             }
@@ -370,7 +370,7 @@ impl HeadRows {
         })
     }
 
-    fn label_member(&mut self, key: blaze_id::CrateItemKey, path: &str, text: &str, alloc: std::alloc::Global) {
+    fn label_member(&mut self, key: blaze_id::CrateItemKey, path: &str, text: &str) {
         use blaze_scope::names_cells::{NameCell, Section, first_16};
 
         let scope = blaze_drive::key::crate_scope_name(&key);
@@ -579,7 +579,7 @@ pub(super) fn frozen_runs(io: &TestWorld, task: Name) -> (blaze_drive::Key, std:
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open pages").expect("read rows");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("open pages").expect("read rows");
         let row = &kept.answer.rows[&task];
         assert!(!row.failed && row.findings == 0 && !row.defines.is_empty(), "the signature task produced its cells");
         let held = store.get(kept.records[&task]).expect("open signature record").expect("stored signature");
@@ -842,8 +842,8 @@ fn heap() -> std::alloc::Global {
 
 /// Two workers, each a look then (on a miss) a put of its freeze, interleaved as the tape draws;
 /// the second's bytes equal or other. The oracle over the table after both.
-fn race(tape: &Tape, plant: OncePlant, heap: std::alloc::Global) -> Result<(), Broke> {
-    let table = HeadsOnce::new(heap, plant, Sources::Job);
+fn race(tape: &Tape, plant: OncePlant) -> Result<(), Broke> {
+    let table = HeadsOnce::new(plant, Sources::Job);
     let other = tape.bool("the second freeze made other bytes");
     let bytes = [ONE, if other { OTHER } else { ONE }];
     // Each worker's next step: 0 look, 1 put, 2 done.
@@ -891,7 +891,7 @@ fn race(tape: &Tape, plant: OncePlant, heap: std::alloc::Global) -> Result<(), B
 #[test]
 fn two_freezes_of_one_cell_leave_one_entry() {
     let heap = heap();
-    sim_check(Config::cases(500), |tape| race(tape, OncePlant::Rule, heap));
+    sim_check(Config::cases(500), |tape| race(tape, OncePlant::Rule));
 }
 
 /// CONTROL (rule 23): a second write that wins is caught by the same oracle.
@@ -900,7 +900,7 @@ fn the_race_oracle_catches_a_second_write_that_wins() {
     let heap = heap();
     {
         let config = Config::cases(2000);
-        let run = |tape: &blaze_sim::Tape, plant| race(tape, plant, heap);
+        let run = |tape: &blaze_sim::Tape, plant| race(tape, plant);
         let expected = "other bytes than the first freeze's";
         blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, OncePlant::Rule))
             .expect("the clean run must pass");

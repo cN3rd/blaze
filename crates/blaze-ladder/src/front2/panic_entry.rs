@@ -134,7 +134,7 @@ pub(crate) fn local_name<'n>(store: &Store<'n>, key: ItemKey) -> Result<Option<&
 /// body: read from its own text's attribute rows, as its `#[link_name]` is. `Ok(false)` for
 /// every item no such block declares and for a declaration with no `#[lang]`. `alloc` holds
 /// the signature's lowering, dropped on return.
-pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey, alloc: std::alloc::Global) -> Result<bool, Refused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey) -> Result<bool, Refused> {
     let Some(f) = store.locals.foreign(key) else { return Ok(false) };
     if f.kind != ForeignKind::Fn {
         return Ok(false);
@@ -161,8 +161,8 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key:
 /// has its handler: the program's `#[panic_handler]` fn (not generic: no arguments). `None`
 /// for every other item, and for a declaration [`reached`] refused (it is then in no table,
 /// and its caller is refused with that cause).
-pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey, alloc: std::alloc::Global) -> Option<ItemKey> {
-    match declares(names, store, item, alloc) {
+pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey) -> Option<ItemKey> {
+    match declares(names, store, item) {
         Ok(true) => index.lang(HANDLER_ROW).map(checker_of),
         Ok(false) | Err(_) => None,
     }
@@ -176,8 +176,8 @@ fn failed(why: Refused) -> Reached {
 /// its callee: for the `panic_impl` declaration, [`Reached::NoBody`] and the program's
 /// `#[panic_handler]` fn (its key filed), or the refusal naming why there is none; for every
 /// other fn `(Reached::NoBody, None)`: what calls it is the table's to say.
-pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: std::alloc::Global) -> (Reached, Option<ItemKey>) {
-    match declares(r.names, r.store, k, alloc) {
+pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey) -> (Reached, Option<ItemKey>) {
+    match declares(r.names, r.store, k) {
         Ok(false) => (Reached::NoBody, None),
         Err(why) => (failed(why), None),
         Ok(true) => match r.index.lang(HANDLER_ROW) {

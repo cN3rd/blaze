@@ -303,7 +303,6 @@ pub(crate) fn check_stage1_unsafe_policy(
     crate_name: &str,
     payload: &[u8],
     _checkout_files: &[String],
-    alloc: std::alloc::Global,
 ) -> Option<Stage1UnsafeViolation> {
     let make = |construct: &'static str, detail: String| Stage1UnsafeViolation { construct, detail };
 
@@ -321,7 +320,7 @@ pub(crate) fn check_stage1_unsafe_policy(
 
     // 1. Check Section 6 (`links`) for FFI decls, foreign symbols, exports, and init sections.
     if !secs.links.is_empty() {
-        let links = match blaze_ladder::native_links::open_table(secs.links, alloc) {
+        let links = match blaze_ladder::native_links::open_table(secs.links) {
             Ok(blaze_ladder::native_links::Table::Links(links)) => links,
             Ok(blaze_ladder::native_links::Table::Refused(why)) => {
                 return Some(make("refused links", std::format!("crate `{crate_name}`: {why}")));
@@ -989,8 +988,9 @@ pub(crate) fn resolved_from_host_sysroot(
     payload: std::boxed::Box<[u8]>,
     out: ContentId,
     expansions: crate::work::Extras,
-    kept: std::alloc::Global,
 ) -> Resolved {
+    let kept = std::alloc::Global;
+
     Resolved {
         payload: (payload).into_vec(),
         out,
@@ -1252,11 +1252,11 @@ fn scope_record<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_sc
             let digest = ContentId::of(ITEMS_OUT_DOMAIN, &bytes);
             Ok::<_, Unwritten>((KeptSection::new(Section::Items, bytes, has_surface), digest))
         });
-        let sec4_res = crate::work::unwinding_msg(|| encode_tests_section(done.names, member, crate_name), Global);
+        let sec4_res = crate::work::unwinding_msg(|| encode_tests_section(done.names, member, crate_name));
         let sec6_res = crate::work::unwinding_msg(|| {
             blaze_ladder::native_links::scope_table(done.names)
                 .map_err(|error| unwritten("link table", std::format!("{error:?}")))
-        }, Global);
+        });
 
         let unresolved_count = u32::try_from(done.names.notes.len())
             .unwrap_or(u32::MAX)
@@ -1847,7 +1847,7 @@ impl<'f> NamesWorld<'f> {
     /// named it, its build-script unit, the side of the crates that read it), sorted by subject,
     /// each once. The runs a `Script` part can name (scripts.rs `Scripts::open`), no unit of the
     /// graph walked beyond them; the list's runs table is written from it.
-    pub(crate) fn script_runs<'s>(&self, alloc: std::alloc::Global) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
+    pub(crate) fn script_runs<'s>(&self) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         let data = self.data();
         let graph = self.graph();
         collect_script_runs_with_links(
@@ -1858,8 +1858,6 @@ impl<'f> NamesWorld<'f> {
                 let script = graph.units.get(unit.index()).and_then(|unit| unit.build_script)?;
                 Some((name.subject, script, krate.side))
             }),
-            data.heap,
-            alloc,
         )
     }
 
@@ -1893,11 +1891,11 @@ impl<'f> Names<'f> {
     /// The names read from the crate list `list` (its bytes held to the command's end), the
     /// world made by need from `maker`'s record ([`Names::made_or_make`]). No world is made and
     /// no graph decoded here: O(crates), the list's rows read in place (end-state.md D157).
-    pub(crate) fn of_list(list_bytes: &'f [u8], maker: Option<Maker<'f>>, heap: std::alloc::Global) -> Result<Names<'f>, ListRefused> {
+    pub(crate) fn of_list(list_bytes: &'f [u8], maker: Option<Maker<'f>>) -> Result<Names<'f>, ListRefused> {
         let list = CrateList::open(list_bytes).map_err(ListRefused::Open)?;
         // Fail-fast by cost order (Rule 88): validate every pure `RunIds` crate-graph invariant
         // (< 1 ms, zero IO) right after loading `CrateList`, BEFORE spawning `Names`/`Heads`/`Bodies`.
-        if let Err(err) = crate::engine_start::validate_crate_list_invariants(&list, heap) {
+        if let Err(err) = crate::engine_start::validate_crate_list_invariants(&list) {
             let (row, what) = match err {
                 crate::run_ids::RunIdsError::Unplaced { krate, why } => (
                     (0..list.len()).find(|&r| CrateGraph::name(&list, r) == krate).unwrap_or(0),
@@ -2178,7 +2176,7 @@ impl<'f> Names<'f> {
     /// it, its build-script unit, the side of the crates that read it), sorted by subject, each
     /// once: the list's runs table ([`NamesWorld::script_runs`] wrote it). The runs a `Script`
     /// part can name (scripts.rs `Scripts::open`), no unit of the graph walked beyond them.
-    pub(crate) fn script_runs<'s>(&self, alloc: std::alloc::Global) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
+    pub(crate) fn script_runs<'s>(&self) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         {
             let mut runs = std::vec::Vec::new();
             runs.extend(self.list.runs().map(|run| (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)));
@@ -2339,8 +2337,8 @@ impl<'f> Names<'f> {
                 tally.note(here, ListedFact::Public, FactValue::Flag(self.list.public(at)), FactValue::Flag(made.public(at)));
             }
         }
-        let runs = made.script_runs(Global);
-        let listed_runs = self.script_runs(Global);
+        let runs = made.script_runs();
+        let listed_runs = self.script_runs();
         if listed_runs.as_slice() != runs.as_slice() {
             tally.note(None, ListedFact::ScriptRuns, FactValue::Count(listed_runs.len()), FactValue::Count(runs.len()));
         }
@@ -2385,7 +2383,7 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
     }
 
     fn runs(&self, each: &mut dyn FnMut(blaze_world::crate_list::Run<'_>)) {
-        let runs = self.script_runs(Global);
+        let runs = self.script_runs();
         let graph = self.graph();
         let mut producers = { std::vec::Vec::new() };
         for (subject, script, side) in runs.iter() {
@@ -2393,7 +2391,7 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
             // The plan's reads of the run (engine_scripts.rs `plan`): each `Script` run its
             // `links` closure reads, by the subject its side names.
             for (input, _, _) in blaze_proc_macro::script_unit::links_closure(graph, *script).iter() {
-                if let Some(producer) = crate::scripts::name_of(graph, *input, *side, Global) {
+                if let Some(producer) = crate::scripts::name_of(graph, *input, *side) {
                     producers.push(producer.subject.0);
                 }
             }
@@ -2457,7 +2455,7 @@ pub(crate) fn world_with_mapped<'f>(
     let made = make_world(root, graph_record, lock, members, pre_mapped, pre_dirs, env, None)?;
     let list = blaze_world::crate_list::encode_with(made.world(), &made).map_err(NamesError::List)?;
     let list = env.locks.keep_crate_list(list);
-    let names = Names::of_list(list, None, heap)?;
+    let names = Names::of_list(list, None)?;
     // THE ORACLE, under test (names.rs `differences_from`): every answer the planners take from
     // the list equals the world's, crate by crate, on every test world discovered. In a build it
     // is the by-need make that checks it ([`Names::made_or_make`]): the list just written from
@@ -2666,7 +2664,7 @@ fn make_world_data<'w>(
         }),
         graph.units.len(),
         |script_id| -> Result<ComputedScript<'w>, NamesError> {
-            let ran_as = crate::scripts::placement(Some(home_root), graph, script_id, heap);
+            let ran_as = crate::scripts::placement(Some(home_root), graph, script_id);
             let Some(script) = graph.units.get(script_id.index()) else {
                 return Err(NamesError::ListFact { row: script_id.index(), what: "build-script unit id out of range" });
             };
@@ -2794,15 +2792,13 @@ struct ComputedScript<'w> {
 fn collect_script_runs_with_links<'s>(
     graph: &blaze_unit_graph::UnitGraph,
     initial: impl IntoIterator<Item = (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)>,
-    heap: std::alloc::Global,
-    alloc: std::alloc::Global,
 ) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
     {
         let mut runs = std::vec::Vec::new();
         for (subject, script, side) in initial {
             runs.push((subject, script, side));
             for (input, _, _) in blaze_proc_macro::script_unit::links_closure(graph, script).iter() {
-                if let Some(producer) = crate::scripts::name_of(graph, *input, side, heap) {
+                if let Some(producer) = crate::scripts::name_of(graph, *input, side) {
                     runs.push((producer.subject, *input, side));
                 }
             }
@@ -2989,7 +2985,7 @@ fn names_reader_respects_virtual_files_and_absence() {
         packs: Default::default(),
     };
     assert_eq!(reader.read("lib.rs"), Some(b"disk".as_slice()));
-    let tree = Arc::new(SourceTree::new_virtual(std::alloc::Global));
+    let tree = Arc::new(SourceTree::new_virtual());
     let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));
     assert_eq!(reader.read("lib.rs"), None);
     tree.apply_workspace_edit("lib.rs", b"fn live() {}", None).unwrap_or_else(|e| panic!("virtual file: {e:?}"));
@@ -3003,7 +2999,6 @@ mod unresolved_tests {
     use blaze_surface::{AmbiguityKind, PathKind, Unresolved};
 
     fn expect(why: Unresolved, kind: PathKind, segments: &[&str], segment: usize, expected_code: &str, expected: &str) {
-        let alloc = std::alloc::Global;
         let mut message = std::vec::Vec::new();
         super::unresolved_args(&mut message, why, kind, segments, segment);
         let args: std::vec::Vec<_> = core::str::from_utf8(&message).unwrap_or_else(|e| panic!("diagnostic text: {e:?}")).split('\x1f').collect();
@@ -3282,7 +3277,6 @@ mod unresolved_tests {
     fn native_script_deps_digest_covers_host_only_path_build_dep() {
         use blaze_manifest::lock::{Lock, LockId};
         use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
-        let alloc = std::alloc::Global;
 
         let lock_txt = "version = 4\n\n\
             [[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"unix_host_helper\"]\n\n\
@@ -3340,7 +3334,6 @@ mod unresolved_tests {
     fn collect_script_runs_with_links_includes_transitive_links_producers_on_reader_side() {
         use blaze_manifest::lock::LockId;
         use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
-        let alloc = std::alloc::Global;
 
         let mk_unit = |pkg: u32,
                        name: &str,
@@ -3388,14 +3381,14 @@ mod unresolved_tests {
         let graph = UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         for side in [blaze_world::Side::Target, blaze_world::Side::Macro] {
-            let reader_sub = crate::scripts::name_of(&graph, UnitId(1), side, alloc).unwrap_or_else(|| panic!("reader subject")).subject;
-            let mid_sub = crate::scripts::name_of(&graph, UnitId(3), side, alloc).unwrap_or_else(|| panic!("prettyplease subject")).subject;
-            let base_sub = crate::scripts::name_of(&graph, UnitId(5), side, alloc).unwrap_or_else(|| panic!("base subject")).subject;
+            let reader_sub = crate::scripts::name_of(&graph, UnitId(1), side).unwrap_or_else(|| panic!("reader subject")).subject;
+            let mid_sub = crate::scripts::name_of(&graph, UnitId(3), side).unwrap_or_else(|| panic!("prettyplease subject")).subject;
+            let base_sub = crate::scripts::name_of(&graph, UnitId(5), side).unwrap_or_else(|| panic!("base subject")).subject;
 
             // Only `wit-bindgen-rust` is in the initial `world.crates` scripts list; both direct
             // (`prettyplease`) and transitive (`base`) `links_closure` producers must be included
             // on the reader's `Side`, sorted by subject and deduplicated.
-            let runs = super::collect_script_runs_with_links(&graph, [(reader_sub, UnitId(1), side)], alloc, alloc);
+            let runs = super::collect_script_runs_with_links(&graph, [(reader_sub, UnitId(1), side)], );
             assert_eq!(runs.len(), 3, "must include reader + direct + transitive links producers on {side:?}");
             assert!(runs.contains(&(reader_sub, UnitId(1), side)));
             assert!(runs.contains(&(mid_sub, UnitId(3), side)));

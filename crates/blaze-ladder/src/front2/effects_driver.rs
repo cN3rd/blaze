@@ -1433,7 +1433,6 @@ pub(crate) fn check_body_effects_with_solver<'a, 'b, P, B>(
     owner_summary: FnEffectSummary<'b>,
     provider: &'b P,
     bodies: &mut B,
-    alloc: std::alloc::Global,
 ) -> EffectCheckOutcome
 where
     P: EffectProvider,
@@ -1514,10 +1513,10 @@ where
     let mut findings = CapVec::with_capacity(count.min(4096));
     if let Some((declared, violation)) = declared_violation {
         let written = (owner_summary.declared != ItemRow::Unmarked).then_some(declared);
-        findings.push(format_declared_finding(root, written, violation, solver, provider, alloc));
+        findings.push(format_declared_finding(root, written, violation, solver, provider));
     }
     for v in arg_violations.iter() {
-        findings.push(format_arg_finding(root, *v, solver, provider, alloc));
+        findings.push(format_arg_finding(root, *v, solver, provider));
     }
     EffectCheckOutcome::Violations(findings)
 }
@@ -1638,7 +1637,6 @@ fn format_declared_finding<'a, P: EffectProvider>(
     violation: Violation<EffectInst>,
     solver: &Solver<EffectInst>,
     provider: &P,
-    alloc: std::alloc::Global,
 ) -> EffectFinding {
     let steps = violation.witness.zip(violation.word.first())
         .map(|(first, word_ix)| chain(root, first, word_ix, |i| solver.summary(i)));
@@ -1681,7 +1679,6 @@ fn format_arg_finding<'a, P: EffectProvider>(
     violation: ArgViolation<EffectInst>,
     solver: &Solver<EffectInst>,
     provider: &P,
-    alloc: std::alloc::Global,
 ) -> EffectFinding {
     let steps = match (violation.arg.value, violation.witness.zip(violation.extra.first())) {
         (Target::Body(callee_inst) | Target::Allocator(callee_inst), Some((first, word_ix))) => {
@@ -1860,7 +1857,6 @@ mod unmarked_tests {
 
     #[test]
     fn declarations_separate_capabilities_from_intrinsic_rows() {
-        let alloc = std::alloc::Global;
         for (declared, expected) in [
             (Declared::Exact(EffectSet::PURE), "`/ {}`"),
             (Declared::Exact(EffectSet::STATE), "`/ {state}`"),
@@ -1932,7 +1928,6 @@ mod unmarked_tests {
         use blaze_ty::{PtrBytes, TargetLayout};
         use blaze_typeck::{IntTy, List, PNode, UintTy};
 
-        let alloc = std::alloc::Global;
         {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
@@ -1973,7 +1968,6 @@ mod unmarked_tests {
     }
 
     fn check_unmarked(kind: StmtKind) -> (EffectCheckOutcome, bool) {
-        let alloc = std::alloc::Global;
         {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
@@ -1999,7 +1993,6 @@ mod unmarked_tests {
             let summary = FnEffectSummary::unmarked(&[], PTys::EMPTY);
             let outcome = check_body_effects_with_solver(
                 &mut solver, EffectInst::item(OWNER), &[], summary, &NoCallees, &mut bodies,
-                alloc,
             );
             (outcome, bodies.requested)
         }

@@ -215,9 +215,8 @@ fn check_recording_captures(body: &Body<'_>) {
 }
 
 fn check<'n, S: NamesSource<'n>>(front: &mut Front2<'n, S>, cases: &[Case], source: &str, host: &'n dyn BodySources) {
-    let alloc = std::alloc::Global;
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     store.sources = Some(host);
     for case in cases {
         let name = case.name;
@@ -274,13 +273,12 @@ fn both(files: Files<'_>, feature: bool, cases: &[Case]) {
         },
         script: None,
     };
-    let alloc = std::alloc::Global;
     let inputs = [input(0), input(1), input(2)];
     let records_frame = blaze_ladder::front2::locals::LocalSources::default();
     let names = resolve_crates(&inputs, Sysroot::default(), &files, &Serial, &scope_storage).must("solve the fixture");
     {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &[], alloc).must("front end over solved names");
+        let mut front = Front2::new(&names, &frame, &[]).must("front end over solved names");
         check(&mut front, cases, "names", &host);
     }
     let splits: Vec<_> = names.crates().iter().map(|c| expansion_records::write(c).must("encode expansions")).collect();
@@ -296,10 +294,10 @@ fn both(files: Files<'_>, feature: bool, cases: &[Case]) {
         }
     }).collect());
     let keys = &(inputs.map(|c| c.key));
-    let log = &(Log::new(&["app", "dep", "macros"], alloc));
+    let log = &(Log::new(&["app", "dep", "macros"]));
     let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
-    let records = &Records::new(keys, &kept, log, &reader_storage, alloc);
-    let mut front = Front2::from_records(records, &records_frame, &[0, 1], std::alloc::Global).must("front end over records");
+    let records = &Records::new(keys, &kept, log, &reader_storage);
+    let mut front = Front2::from_records(records, &records_frame, &[0, 1]).must("front end over records");
     check(&mut front, cases, "records", &host);
     assert!(records.errors().is_empty(), "{:?}", records.errors());
 }

@@ -314,7 +314,7 @@ pub struct DeferredReads {
 
 
 impl DeferredReads {
-    pub fn new(alloc: alloc::alloc::Global) -> Self {
+    pub fn new() -> Self {
         Self {
             callers: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             deferred: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default()),
@@ -511,7 +511,6 @@ impl DeferredReads {
 /// be resolved here must not silently disappear from the reflection key.
 pub fn macro_inputs<'t>(
     tokens: impl Iterator<Item = &'t str>,
-    alloc: alloc::alloc::Global,
 ) -> Option<MacroInputs> {
     // Charge nested concat! arguments and doc attributes to this same scan.
     let mut source = tokens.fuse();
@@ -538,7 +537,7 @@ pub fn macro_inputs<'t>(
             if part.starts_with('b') {
                 return None;
             }
-            let bytes = crate::lit::bytes(part, alloc, false).ok()?;
+            let bytes = crate::lit::bytes(part, false).ok()?;
             let decoded = core::str::from_utf8(&bytes).ok()?;
             value.try_reserve(decoded.len()).ok()?;
             value.push_str(decoded);
@@ -565,7 +564,7 @@ pub fn macro_inputs<'t>(
                 if end.starts_with('b') {
                     return None;
                 }
-                crate::lit::bytes(end, alloc, false).ok()?;
+                crate::lit::bytes(end, false).ok()?;
                 end = tokens.next()?;
                 if end == "," {
                     end = tokens.next()?;
@@ -663,9 +662,9 @@ impl CrateInputs {
     }
 
     /// In-memory names expose complete expansion outputs by macro call.
-    pub fn expansions(&mut self, rows: &mut [(ContentId, ContentId)], alloc: alloc::alloc::Global) -> Option<()> {
+    pub fn expansions(&mut self, rows: &mut [(ContentId, ContentId)]) -> Option<()> {
         self.hash.update(b"x");
-        let result = { write_rows(&mut self.hash, rows, alloc) };
+        let result = { write_rows(&mut self.hash, rows) };
         self.valid &= result.is_some();
         result
     }
@@ -686,14 +685,13 @@ pub fn closure(
     definition: &str,
     home: ContentId,
     crates: &mut [(ContentId, ContentId)],
-    alloc: alloc::alloc::Global,
 ) -> Option<ContentId> {
     if owner.0 == 0 || definition.is_empty() || !crates.iter().any(|&(key, _)| key == home) {
         return None;
     }
     let mut hash = Hasher::new("blaze code identity resolved closure 1");
     hash.update(&owner.0.to_le_bytes()).part(definition.as_bytes()).id(&home);
-    ({ write_rows(&mut hash, crates, alloc) })?;
+    ({ write_rows(&mut hash, crates) })?;
     let id = hash.finish();
     (id.0 != [0; 32]).then_some(id)
 }
@@ -703,7 +701,6 @@ pub fn closure(
 fn write_rows(
     hash: &mut Hasher,
     rows: &mut [(ContentId, ContentId)],
-    alloc: alloc::alloc::Global,
 ) -> Option<()> {
     if rows.len() > 1 {
         let mut scratch = Vec::try_with_capacity(rows.len()).ok()?;
@@ -747,41 +744,38 @@ mod tests {
 
     #[test]
     fn deferred_inputs_decode_literal_calls_and_refuse_unknown_paths() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         let words = [
             "#", "[", "doc", "=", "include_str", "!", "(", "$", "doc", ")", "]",
             "env", "!", "(", "\"FEATURE\"", ")", "include_bytes", "!", "(",
             "concat", "!", "(", "\"../\"", ",", "r#\"data.bin\"#", ")", ")",
         ];
-        let reads = macro_inputs(words.into_iter(), alloc).ok_or("expected complete macro inputs")?;
+        let reads = macro_inputs(words.into_iter()).ok_or("expected complete macro inputs")?;
         let [MacroInput::Env(name), MacroInput::Include(path)] = &*reads else {
             panic!("expected one environment and one data read");
         };
         assert_eq!(name.as_str(), "FEATURE");
         assert_eq!(path.as_str(), "../data.bin");
-        assert!(macro_inputs(["include", "!", "(", "path", ")"].into_iter(), alloc).is_none());
+        assert!(macro_inputs(["include", "!", "(", "path", ")"].into_iter()).is_none());
         Ok(())
     }
 
     #[test]
     fn incomplete_reads_never_publish_a_prefix() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         let call = ["include_str", "!", "[", "concat", "!", "(", "\"a\"", ",", "\"b\"", ",", ")", "]"];
         for end in 2..call.len() {
-            assert!(macro_inputs(call[..end].iter().copied(), alloc).is_none());
+            assert!(macro_inputs(call[..end].iter().copied()).is_none());
         }
-        let complete = macro_inputs(call.into_iter(), alloc).ok_or("expected complete macro inputs")?;
+        let complete = macro_inputs(call.into_iter()).ok_or("expected complete macro inputs")?;
         assert!(matches!(&*complete, [MacroInput::Include(path)] if path.as_str() == "ab"));
-        assert!(macro_inputs(["env", "!", "{", "\"A\"", ")"].into_iter(), alloc).is_none());
-        assert!(macro_inputs(["include", "!", "(", "\"a\"", "+", "suffix", ")"].into_iter(), alloc).is_none());
-        assert!(macro_inputs(["include", "!", "(", "b\"a\"", ")"].into_iter(), alloc).is_none());
-        assert!(macro_inputs(["option_env", "!", "(", "\"A\"", ",", "\"B\"", ")"].into_iter(), alloc).is_none());
+        assert!(macro_inputs(["env", "!", "{", "\"A\"", ")"].into_iter()).is_none());
+        assert!(macro_inputs(["include", "!", "(", "\"a\"", "+", "suffix", ")"].into_iter()).is_none());
+        assert!(macro_inputs(["include", "!", "(", "b\"a\"", ")"].into_iter()).is_none());
+        assert!(macro_inputs(["option_env", "!", "(", "\"A\"", ",", "\"B\"", ")"].into_iter()).is_none());
         Ok(())
     }
 
     #[test]
     fn cfg_predicates_and_quoted_tokens_never_demand_templates() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         for source in [
             "cfg ! ( test )",
             "Flags { enabled : cfg ! ( test ) }",
@@ -808,33 +802,31 @@ mod tests {
             "format_args ! ( \"{}\" , test :: value )",
             "let test : test = x . test ;",
         ] {
-            let mut reads = DeferredReads::new(alloc);
+            let mut reads = DeferredReads::new();
             reads.template("test", "include_str ! ( \"x\" )".split_whitespace()).ok_or("test template")?;
             reads.template("wrapper", source.split_whitespace()).ok_or("wrapper template")?;
             reads.body("wrapper ! ( )".split_whitespace()).ok_or("wrapper call")?;
             reads.body(source.split_whitespace()).ok_or("body")?;
             assert!(reads.complete().is_some(), "{source}");
-            assert!(macro_inputs(source.split_whitespace(), alloc).ok_or("literal scan")?.is_empty(), "{source}");
+            assert!(macro_inputs(source.split_whitespace()).ok_or("literal scan")?.is_empty(), "{source}");
         }
         Ok(())
     }
 
     #[test]
     fn conditional_doc_reads_do_not_invoke_predicate_names() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         let source = "# [ cfg_attr ( test , doc = include_str ! ( \"foo\" ) ) ]";
-        let mut graph = DeferredReads::new(alloc);
+        let mut graph = DeferredReads::new();
         graph.template("test", "include_str ! ( \"x\" )".split_whitespace()).ok_or("test macro")?;
         graph.body(source.split_whitespace()).ok_or("conditional doc")?;
         assert!(graph.complete().is_some());
-        let inputs = macro_inputs(source.split_whitespace(), alloc).ok_or("conditional read")?;
+        let inputs = macro_inputs(source.split_whitespace()).ok_or("conditional read")?;
         assert!(matches!(&*inputs, [MacroInput::Include(path)] if path.as_str() == "foo"));
         Ok(())
     }
 
     #[test]
     fn unresolved_macro_paths_and_cfg_calls_preserve_nested_reads() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         for source in [
             "( $ stringify : ident ) => { $ stringify ! ( include_str ! ( \"secret\" ) ) }",
             "core :: stringify ! ( include_str ! ( \"secret\" ) )",
@@ -845,16 +837,16 @@ mod tests {
             "core :: cfg ! ( include_str ! ( \"secret\" ) )",
             "mod core { macro_rules ! cfg { ( $ x : expr ) => { $ x } } } core :: cfg ! ( include_str ! ( \"secret\" ) )",
         ] {
-            let inputs = macro_inputs(source.split_whitespace(), alloc).ok_or("nested read")?;
+            let inputs = macro_inputs(source.split_whitespace()).ok_or("nested read")?;
             assert!(matches!(&*inputs, [MacroInput::Include(path)] if path.as_str() == "secret"), "{source}");
         }
-        let mut graph = DeferredReads::new(alloc);
+        let mut graph = DeferredReads::new();
         graph.opaque("test").ok_or("test macro")?;
         graph.template("wrapper", "$ cfg ! ( test )".split_whitespace()).ok_or("wrapper")?;
         graph.body("wrapper ! ( )".split_whitespace()).ok_or("wrapper call")?;
         assert!(graph.complete().is_none());
         let shadow = "macro_rules ! cfg { ( $ m : ident ) => { $ m ! ( ) } } cfg ! ( test )";
-        let mut local = DeferredReads::new(alloc);
+        let mut local = DeferredReads::new();
         local.opaque("test").ok_or("test macro")?;
         assert!(local.body(shadow.split_whitespace()).is_none() || local.complete().is_none());
         Ok(())
@@ -862,10 +854,9 @@ mod tests {
 
     #[test]
     fn unicode_and_edition_specific_names_demand_templates() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         for name in ["℘", "async", "await", "dyn", "try"] {
             for call in [[name, "!", "(", ")"].as_slice(), &["invoke", "!", "(", name, ")"]] {
-                let mut graph = DeferredReads::new(alloc);
+                let mut graph = DeferredReads::new();
                 graph.opaque(name).ok_or("opaque macro")?;
                 graph.body(call.iter().copied()).ok_or("call")?;
                 assert!(graph.complete().is_none(), "{call:?}");
@@ -876,9 +867,8 @@ mod tests {
 
     #[test]
     fn substituted_bang_demands_only_host_read_templates() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         for name in ["include_str", "r#include_str", "include", "include_bytes", "env", "option_env"] {
-            let mut graph = DeferredReads::new(alloc);
+            let mut graph = DeferredReads::new();
             let template = ["(", "$", "bang", ":", "tt", ")", "=>", "{", name, "$", "bang", "(", "\"secret\"", ")", "}"];
             graph.template("read", template.into_iter()).ok_or("read template")?;
             graph.body("read ! ( ! )".split_whitespace()).ok_or("read call")?;
@@ -888,13 +878,13 @@ mod tests {
             "( $ bang : tt ) => { read $ bang ( \"secret\" ) }",
             "( $ bang : tt ) => { crate : : read $ bang ( \"secret\" ) }",
         ] {
-            let mut graph = DeferredReads::new(alloc);
+            let mut graph = DeferredReads::new();
             graph.body("use std :: include_str as read ;".split_whitespace()).ok_or("read import")?;
             graph.template("load", load.split_whitespace()).ok_or("load template")?;
             graph.body("load ! ( ! ) ;".split_whitespace()).ok_or("load call")?;
             assert!(graph.complete().is_none(), "{load}");
         }
-        let mut graph = DeferredReads::new(alloc);
+        let mut graph = DeferredReads::new();
         graph.opaque("tt").ok_or("unrelated macro")?;
         let ordinary = "( $ a : tt $ b : tt ) => { ( $ a , $ b , cfg ! ( test ) ) }";
         graph.template("pair", ordinary.split_whitespace()).ok_or("pair template")?;
@@ -907,28 +897,26 @@ mod tests {
     fn ten_thousand_nested_delimiters_produce_no_reads() -> Result<(), &'static str> {
         let tokens = ["(", "{"].into_iter().cycle().take(10_000)
             .chain(["}", ")"].into_iter().cycle().take(10_000));
-        let inputs = macro_inputs(tokens, alloc::alloc::Global).ok_or("delimiter scan")?;
+        let inputs = macro_inputs(tokens).ok_or("delimiter scan")?;
         assert!(inputs.is_empty());
         Ok(())
     }
 
     #[test]
     fn ordinary_delimiters_share_one_mode_at_depth_ten_thousand() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         let tokens = ["(", "{"].into_iter().cycle().take(10_000)
             .chain(["include_str", "!", "[", "\"deep\"", "]"])
             .chain(["}", ")"].into_iter().cycle().take(10_000));
-        let mut graph = DeferredReads::new(alloc);
+        let mut graph = DeferredReads::new();
         graph.body(tokens.clone()).ok_or("deep body")?;
         assert!(graph.complete().is_some());
-        let inputs = macro_inputs(tokens, alloc).ok_or("deep read")?;
+        let inputs = macro_inputs(tokens).ok_or("deep read")?;
         assert!(matches!(&*inputs, [MacroInput::Include(path)] if path.as_str() == "deep"));
         Ok(())
     }
 
     #[test]
     fn only_the_predicate_or_quoted_group_is_inert() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         for source in [
             "cfg ! ( test ) ; test ! ( )",
             "cfg ! ( test ! ( ) )",
@@ -947,29 +935,28 @@ mod tests {
             "# [ cfg_attr ( test , cfg_attr ( unix , derive ( real_attr ) ) ) ]",
             "# [ cfg_attr ( test , custom ( test ! ( ) ) ) ]",
         ] {
-            let mut reads = DeferredReads::new(alloc);
+            let mut reads = DeferredReads::new();
             reads.opaque("test").ok_or("test macro")?;
             reads.opaque("real_attr").ok_or("attribute")?;
             reads.body(source.split_whitespace()).ok_or("body")?;
             assert!(reads.complete().is_none(), "{source}");
         }
         let source = "concat ! ( stringify ! ( env ! ( \"NO\" ) ) , env ! ( \"YES\" ) )";
-        let reads = macro_inputs(source.split_whitespace(), alloc).ok_or("nested environment")?;
+        let reads = macro_inputs(source.split_whitespace()).ok_or("nested environment")?;
         assert!(matches!(&*reads, [MacroInput::Env(name)] if name.as_str() == "YES"));
         Ok(())
     }
 
     #[test]
     fn late_shadows_cannot_authorize_skipped_arguments() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         for name in ["cfg", "stringify", "concat"] {
-            let mut app = DeferredReads::new(alloc);
+            let mut app = DeferredReads::new();
             app.body([name, "!", "(", "test", ")"].into_iter()).ok_or("call")?;
-            let mut lib = DeferredReads::new(alloc);
+            let mut lib = DeferredReads::new();
             lib.template(name, "$ m ! ( )".split_whitespace()).ok_or("shadow")?;
             app.merge(&lib).ok_or("merge")?;
             assert!(app.complete().is_none());
-            let mut imported = DeferredReads::new(alloc);
+            let mut imported = DeferredReads::new();
             imported.alias("forward", name).ok_or("rename")?;
             imported.body([name, "!", "(", "test", ")"].into_iter()).ok_or("call")?;
             assert!(imported.complete().is_none());
@@ -979,121 +966,113 @@ mod tests {
 
     #[test]
     fn mode_changes_still_have_a_hard_limit() {
-        let alloc = alloc::alloc::Global;
         let tokens = ["#", "[", "custom", "("].into_iter().cycle().take(4 * 257)
             .chain([")", "]"].into_iter().cycle().take(2 * 257));
-        assert!(DeferredReads::new(alloc).body(tokens.clone()).is_none());
-        assert!(macro_inputs(tokens, alloc).is_none());
+        assert!(DeferredReads::new().body(tokens.clone()).is_none());
+        assert!(macro_inputs(tokens).is_none());
     }
 
     #[test]
     fn malformed_skipped_groups_refuse_both_scans() {
-        let alloc = alloc::alloc::Global;
         for source in [
             "cfg !", "cfg ! ( )", "cfg ! ( test", "cfg ! ( not ( test ] )",
             "stringify ! [ ( ] )", "# [ cfg ( test )", "# [ cfg_attr ( test ) ]",
         ] {
-            assert!(DeferredReads::new(alloc).body(source.split_whitespace()).is_none(), "{source}");
-            assert!(macro_inputs(source.split_whitespace(), alloc).is_none(), "{source}");
+            assert!(DeferredReads::new().body(source.split_whitespace()).is_none(), "{source}");
+            assert!(macro_inputs(source.split_whitespace()).is_none(), "{source}");
         }
     }
 
     #[test]
     fn held_imports_propagate_host_reads_even_after_the_call() {
-        let alloc = alloc::alloc::Global;
         for original in ["r#include_str", "wrapper"] {
-            let mut reads = DeferredReads::new(alloc);
+            let mut reads = DeferredReads::new();
             assert!(reads.template("wrapper", ["env", "!", "(", "\"NAME\"", ")"].into_iter()).is_some());
             assert!(reads.body(["fetch", "!", "(", ")", ";", "use", "m", ":", ":", "{",
                 original, "as", "r#load", "}", ";", "use", "load", "as", "fetch", ";"]
                 .into_iter()).is_some());
             assert!(reads.complete().is_none());
         }
-        let mut unused = DeferredReads::new(alloc);
+        let mut unused = DeferredReads::new();
         assert!(unused.body(["use", "env", "as", "load", ";"].into_iter()).is_some());
         assert!(unused.complete().is_some());
     }
 
     #[test]
     fn imported_template_forwarding_a_host_read_refuses_only_on_demand() {
-        let alloc = alloc::alloc::Global;
-        let mut lib = DeferredReads::new(alloc);
+        let mut lib = DeferredReads::new();
         assert!(lib.template("read", ["include_str", "!", "(", "$", "path", ")"].into_iter()).is_some());
         assert!(lib.template("wrapper", ["read", "!", "(", "$", "path", ")"].into_iter()).is_some());
-        let mut app = DeferredReads::new(alloc);
+        let mut app = DeferredReads::new();
         assert!(app.alias("wrapper", "load").is_some());
         assert!(app.alias("load", "wrapper").is_some());
         assert!(app.body(["load", "!", "(", "\"file\"", ")"].into_iter()).is_some());
         assert!(app.merge(&lib).is_some());
         assert!(app.complete().is_none());
         assert!(lib.complete().is_some());
-        let mut calls = DeferredReads::new(alloc);
+        let mut calls = DeferredReads::new();
         assert!(calls.body(["fn", "include", "(", "env", ":", "Env", ")", "{", "env", ".", "include", "(", ")", "}"].into_iter()).is_some());
         assert!(calls.body(["forward", "!", "(", "include_bytes", ",", "\"file\"", ")"].into_iter()).is_none());
     }
 
     #[test]
     fn forwarded_names_do_not_depend_on_matcher_separators() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         for separator in [";", "=>", "=", "@", "|", "::"] {
             let tokens = ["invoke", "!", "(", "include_str", separator, "\"data.txt\"", ")"];
-            assert!(DeferredReads::new(alloc).body(tokens.into_iter()).is_none());
-            let mut reads = DeferredReads::new(alloc);
+            assert!(DeferredReads::new().body(tokens.into_iter()).is_none());
+            let mut reads = DeferredReads::new();
             assert!(reads.body(["invoke", "!", "{", "[", separator, "r#load", separator, "]", "}"].into_iter()).is_some());
             assert!(reads.alias("include_bytes", "load").is_some());
             assert!(reads.complete().is_none());
         }
         let attr = ["invoke", "!", "(", "#", "[", "flag", "]", "r#include_bytes", ";", "\"x\"", ")"];
-        assert!(DeferredReads::new(alloc).body(attr.into_iter()).is_none());
-        let mut wrapper = DeferredReads::new(alloc);
+        assert!(DeferredReads::new().body(attr.into_iter()).is_none());
+        let mut wrapper = DeferredReads::new();
         assert!(wrapper.template("wrapper", ["invoke", "!", "(", "@", "r#env", ";", "\"KEY\"", ")"].into_iter()).is_some());
         assert!(wrapper.body(["wrapper", "!", "(", ")"].into_iter()).is_some());
         assert!(wrapper.complete().is_none());
 
         let nested = ["outer", "!", "(", "r#include_str", "!", "(", "\"data.txt\"", ")", ";", "\"env\"", ")"];
-        assert!(DeferredReads::new(alloc).body(nested.into_iter()).is_none());
+        assert!(DeferredReads::new().body(nested.into_iter()).is_none());
         let direct = ["r#include_str", "!", "(", "\"data.txt\"", ")"];
-        let mut reads = DeferredReads::new(alloc);
+        let mut reads = DeferredReads::new();
         assert!(reads.body(direct.into_iter()).is_some());
         assert!(reads.complete().is_some());
-        assert!(matches!(&*macro_inputs(direct.into_iter(), alloc).ok_or("expected complete macro inputs")?,
+        assert!(matches!(&*macro_inputs(direct.into_iter()).ok_or("expected complete macro inputs")?,
             [MacroInput::Include(path)] if path.as_str() == "data.txt"));
         Ok(())
     }
 
     #[test]
     fn nested_invocations_and_doc_attributes_are_matcher_input() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         let nested = ["m", "!", "(", "include_str", "!", "(", "\"a\"", ")", ";", "\"b\"", ")"];
-        assert!(DeferredReads::new(alloc).body(nested.into_iter()).is_none());
+        assert!(DeferredReads::new().body(nested.into_iter()).is_none());
         let alias = ["m", "!", "(", "load", "!", "(", "\"a\"", ")", ";", "\"b\"", ")"];
-        let mut reads = DeferredReads::new(alloc);
+        let mut reads = DeferredReads::new();
         assert!(reads.body(alias.into_iter()).is_some());
         assert!(reads.alias("include_str", "load").is_some());
         assert!(reads.complete().is_none());
         let doc = ["m", "!", "(", "#", "[", "doc", "=", "include_str", "!", "(", "\"x\"", ")", "]", ")"];
-        assert!(DeferredReads::new(alloc).body(doc.into_iter()).is_none());
-        assert!(matches!(&*macro_inputs(doc.into_iter(), alloc).ok_or("expected complete macro inputs")?,
+        assert!(DeferredReads::new().body(doc.into_iter()).is_none());
+        assert!(matches!(&*macro_inputs(doc.into_iter()).ok_or("expected complete macro inputs")?,
             [MacroInput::Include(path)] if path.as_str() == "x"));
         Ok(())
     }
 
     #[test]
     fn weak_keyword_macro_names_can_forward_includes() {
-        let alloc = alloc::alloc::Global;
         let tokens = ["union", "!", "(", "include_str", ",", "\"x\"", ")"];
-        assert!(DeferredReads::new(alloc).body(tokens.into_iter()).is_none());
+        assert!(DeferredReads::new().body(tokens.into_iter()).is_none());
     }
 
     #[test]
     fn unary_negation_does_not_start_macro_arguments() {
-        let alloc = alloc::alloc::Global;
         let tokens = [
             "let", "include_str", "=", "false", ";",
             "let", "result", "=", "!", "(", "include_str", "&&", "true", ")", ";",
             "return", "!", "(", "include_str", "&&", "true", ")", ";",
         ];
-        let mut reads = DeferredReads::new(alloc);
+        let mut reads = DeferredReads::new();
         assert!(reads.body(tokens.into_iter()).is_some());
         assert!(reads.body(["macro_rules", "!", "foo", "{", "include_str", "}"].into_iter()).is_some());
         assert!(reads.complete().is_some());
@@ -1101,23 +1080,22 @@ mod tests {
 
     #[test]
     fn forwarded_environment_names_require_an_inventory_and_keep_alias_edges() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         let mut inputs = CrateInputs::new(ContentId([1; 32]), &[]).ok_or("invalid crate inputs")?;
         let proof = inputs.environment_inventory([("NAME", "value")].into_iter(), ["UNKNOWN"].into_iter());
         for name in ["env", "option_env"] {
             let tokens = ["require_capability", "!", "(", name, ",", "need_env", ",", "Env", ")"];
-            assert!(DeferredReads::new(alloc).body(tokens.into_iter()).is_none());
-            let mut tracked = DeferredReads::new(alloc);
+            assert!(DeferredReads::new().body(tokens.into_iter()).is_none());
+            let mut tracked = DeferredReads::new();
             assert!(tracked.body_with_environment(tokens.into_iter(), proof).is_some());
             assert!(tracked.complete().is_some());
-            let mut aliased = DeferredReads::new(alloc);
+            let mut aliased = DeferredReads::new();
             assert!(aliased.body_with_environment(tokens.into_iter(), proof).is_some());
             assert!(aliased.alias("include_str", name).is_some());
             assert!(aliased.complete().is_none());
         }
         for name in ["include", "include_str", "include_bytes"] {
             let tokens = ["forward", "!", "(", name, ",", "\"file\"", ")"];
-            assert!(DeferredReads::new(alloc).body_with_environment(tokens.into_iter(), proof).is_none());
+            assert!(DeferredReads::new().body_with_environment(tokens.into_iter(), proof).is_none());
         }
         Ok(())
     }
@@ -1143,25 +1121,24 @@ mod tests {
 
     #[test]
     fn template_tokens_and_generated_items_keep_source_reads_distinct() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         let doc = ["#", "!", "[", "doc", "=", "include_str", "!", "(", "\"readme\"", ")", "]"];
-        assert!(macro_inputs(doc.into_iter(), alloc).ok_or("expected complete macro inputs")?.is_empty());
-        assert!(macro_inputs(doc[..doc.len() - 1].iter().copied(), alloc).is_none());
+        assert!(macro_inputs(doc.into_iter()).ok_or("expected complete macro inputs")?.is_empty());
+        assert!(macro_inputs(doc[..doc.len() - 1].iter().copied()).is_none());
         let attributes = [
             "#", "[", "doc", "=", "concat", "!", "(", "stringify", "!", "[", "]", ",",
             "env", "!", "(", "\"DOC\"", ")", ")", "]",
             "#", "[", "env", "!", "(", "\"FEATURE\"", ")", "]",
         ];
-        let reads = macro_inputs(attributes.into_iter(), alloc).ok_or("expected complete macro inputs")?;
+        let reads = macro_inputs(attributes.into_iter()).ok_or("expected complete macro inputs")?;
         assert!(matches!(&*reads, [MacroInput::Env(name)] if name.as_str() == "FEATURE"));
-        assert!(macro_inputs(["\"include!\""].into_iter(), alloc).ok_or("expected complete macro inputs")?.is_empty());
+        assert!(macro_inputs(["\"include!\""].into_iter()).ok_or("expected complete macro inputs")?.is_empty());
         let template = ["r#include_bytes", "!", "(", "$", "path", ")"];
-        assert!(macro_inputs(template.into_iter(), alloc).is_none());
+        assert!(macro_inputs(template.into_iter()).is_none());
         let generated = [
             "r#include", "!", "{", "\"generated.rs\"", ",", "}",
             "env", "!", "(", "\"OUT_DIR\"", ",", "\"missing output\"", ",", ")",
         ];
-        let reads = macro_inputs(generated.into_iter(), alloc).ok_or("expected complete macro inputs")?;
+        let reads = macro_inputs(generated.into_iter()).ok_or("expected complete macro inputs")?;
         let [MacroInput::Source(path), MacroInput::Env(name)] = &*reads else {
             panic!("expected a source read and an environment read");
         };
@@ -1172,11 +1149,10 @@ mod tests {
 
     #[test]
     fn source_closure_is_order_independent_and_refuses_partial_inputs() -> Result<(), &'static str> {
-        let alloc = alloc::alloc::Global;
         let home = ContentId([1; 32]);
         let dep = ContentId([2; 32]);
         let root = |rows: &mut [(ContentId, ContentId)]| {
-            closure(ItemKey(1), "fn root() { dep::f() }", home, rows, alloc)
+            closure(ItemKey(1), "fn root() { dep::f() }", home, rows)
         };
         let unit = |key, text: &str| {
             let mut inputs = CrateInputs::new(key, &[("target_arch", Some("aarch64"))]).ok_or("invalid crate inputs")?;
@@ -1194,7 +1170,7 @@ mod tests {
         assert_eq!(CrateInputs::new(home, &[]).ok_or("invalid crate inputs")?.finish(), None);
         let mut invalid = CrateInputs::new(home, &[]).ok_or("invalid crate inputs")?;
         invalid.digested_file("src/lib.rs", ContentId::of("test file", b"generate!()"));
-        assert!(invalid.expansions(&mut [a, a], alloc).is_none());
+        assert!(invalid.expansions(&mut [a, a]).is_none());
         assert_eq!(invalid.finish(), None);
         Ok(())
     }

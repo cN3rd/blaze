@@ -73,7 +73,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         let args = { 
             <[_]>::to_vec(list)
         };
-        let array = ground(adt.types, field.ty, args.as_slice(), cx.ground, cx.scratch, facts).map_err(|e| refuse(Refusal::Ground(e)))?;
+        let array = ground(adt.types, field.ty, args.as_slice(), cx.ground, facts).map_err(|e| refuse(Refusal::Ground(e)))?;
         let array = self.of(array, cx)?;
         let Fields::Array { elem, stride, count } = self.get(array).fields else {
             return Err(refuse(Refusal::Malformed("a laid-out vector whose field is not an array")));
@@ -126,7 +126,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         // field is never under-aligned by it (its alignment divides the vector's).
         let vector_align = u8::try_from(align.trailing_zeros()).map_err(|_| Refusal::TooLarge)?;
         let raised = ReprAttrs { packed: None, align: Some(attrs.align.map_or(vector_align, |a| a.max(vector_align))), ..attrs };
-        let mut u = self.univariant(fields, Order::Declaration, raised, 0, 0, false, cx.scratch)?;
+        let mut u = self.univariant(fields, Order::Declaration, raised, 0, 0, false)?;
         // Without `repr(align)`, the struct's size is the rule's: the array rounded up to the
         // vector alignment.
         if attrs.align.is_none() && u.size != size {

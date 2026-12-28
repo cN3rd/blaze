@@ -354,9 +354,9 @@ impl World {
         super::engine_answer_rows_tests::with_store(&self.io, |store, opts, _| {
             let root = crate::engine_answer::root_name(opts.place.checkout);
             let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("the store reads").expect("its pages read");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("the store reads").expect("its pages read");
             let mut answer = EngineAnswer::new(&kept.answer, &kept, store);
-            let mut scratch = BodyScratch::new(std::alloc::Global);
+            let mut scratch = BodyScratch::new();
             let facts = answer
                 .body(check, TOOL, None, &mut scratch)
                 .unwrap_or_else(|e| panic!("the answer's row of `{function}` in {path}: {e}"))

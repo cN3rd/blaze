@@ -282,7 +282,7 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
         Ok(Some(BodyFacts { checked, ..held }))
     }
 
-    fn checkout_dep_digest(&self, scope: Name, alloc: std::alloc::Global) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
+    fn checkout_dep_digest(&self, scope: Name) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
         let row = match self.answer.row_facts(scope) {
             Ok(Some(row)) => row,
             Ok(None) => {

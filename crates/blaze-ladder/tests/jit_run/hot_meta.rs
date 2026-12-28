@@ -15,7 +15,6 @@ use blaze_lir::{
 
 #[test]
 fn hot_meta_round_trips_and_decides_hot_swap_vs_abi_refusal() {
-    let h = std::alloc::Global;
     let a = std::alloc::Global;
     let sym = Symbol::of_name("app::tick");
 

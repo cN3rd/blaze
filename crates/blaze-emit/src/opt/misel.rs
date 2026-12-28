@@ -12233,7 +12233,7 @@ fn plan_osr_loops(
             LoopEntryError::Output(why) => refused(None, why.rule),
         }
     };
-    let plan = plan_osr_entries(view, reachable_order, ord_pos, inst_block, OSR_MAX_LIVE, ::alloc::alloc::Global)
+    let plan = plan_osr_entries(view, reachable_order, ord_pos, inst_block, OSR_MAX_LIVE)
         .map_err(plan_error)?;
 
     // Stage offsets by row. A header that runs out of frame space must leave
@@ -21151,7 +21151,7 @@ mod tests {
         }
         assert_eq!(osr_flood(view, 0, None).len(), order.len());
         let plan = must_ok(plan_osr_entries(
-            &view, order.as_slice(), positions.as_slice(), defs.as_slice(), OSR_MAX_LIVE, ::alloc::alloc::Global,
+            &view, order.as_slice(), positions.as_slice(), defs.as_slice(), OSR_MAX_LIVE
         ));
         assert_eq!(plan.headers().len(), expected);
         let mut actual = plan.headers().iter();

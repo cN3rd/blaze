@@ -138,12 +138,12 @@ impl AuthToken {
     }
 
     /// Validates `raw` and stores it as a redacted [`AuthToken`].
-    pub fn new_in(raw: &str, _alloc: Global) -> Result<AuthToken, TokenRefused> {
+    pub fn new_in(raw: &str) -> Result<AuthToken, TokenRefused> {
         Self::new(raw)
     }
 
     /// Clones this token.
-    pub fn clone_in(&self, _alloc: Global) -> AuthToken {
+    pub fn clone_in(&self) -> AuthToken {
         AuthToken { text: self.text }
     }
 
@@ -460,7 +460,6 @@ pub trait CredentialProcess {
         extra_env: &[(&str, &str)],
         timeout_ms: u64,
         max_output_bytes: usize,
-        alloc: Global,
     ) -> Result<ProcessOutput, ProcessFailure>;
 }
 
@@ -477,7 +476,6 @@ impl CredentialProcess for NoCredentialProcess {
         _extra_env: &[(&str, &str)],
         _timeout_ms: u64,
         _max_output_bytes: usize,
-        _alloc: Global,
     ) -> Result<ProcessOutput, ProcessFailure> {
         Err(ProcessFailure::Unsupported)
     }
@@ -699,7 +697,7 @@ impl core::fmt::Display for AuthError {
 ///   `CARGO_REGISTRY_TOKEN`).
 /// - For a named registry `<name>`: `CARGO_REGISTRIES_<UPPER_UNDERSCORE_NAME>_<SUFFIX>` (e.g.
 ///   `"my-private"` + `"TOKEN"` -> `"CARGO_REGISTRIES_MY_PRIVATE_TOKEN"`).
-pub fn registry_env_var_in<'a>(registry_name: &str, suffix: &str, alloc: Global) -> String {
+pub fn registry_env_var_in<'a>(registry_name: &str, suffix: &str) -> String {
     let mut out = String::new();
     if registry_name == DEFAULT_REGISTRY_NAME {
         write!(out, "{}{}", "CARGO_REGISTRY_", suffix).expect("writing formatted text");
@@ -724,7 +722,6 @@ pub fn registry_env_var_in<'a>(registry_name: &str, suffix: &str, alloc: Global)
 pub fn registry_name_for_index<'a>(
     index_url: &str,
     files: &CredentialsFiles<'_>,
-    alloc: Global,
 ) -> Result<Option<String>, AuthError> {
     let target = normalize_index_url(index_url);
     if target == normalize_index_url(crate::index::request::CRATES_IO_INDEX) {
@@ -735,7 +732,7 @@ pub fn registry_name_for_index<'a>(
         ("$CARGO_HOME/config.toml", files.cargo_config_toml),
     ] {
         let Some(text) = maybe_text else { continue };
-        let found = parse_toml_for_index_name(file, text, target, alloc)?;
+        let found = parse_toml_for_index_name(file, text, target)?;
         if found.is_some() {
             return Ok(found);
         }
@@ -752,10 +749,9 @@ fn parse_toml_for_index_name<'a>(
     file: &'static str,
     text: &str,
     target: &str,
-    alloc: Global,
 ) -> Result<Option<String>, AuthError> {
     {
-        let entries = parse_cargo_toml(file, text, alloc)?;
+        let entries = parse_cargo_toml(file, text)?;
         for entry in entries.iter() {
             // `[registries.<name>] index = "..."` -> path ["registries", name, "index"]
             let [a, b, c] = entry.path.as_slice() else { continue };
@@ -784,7 +780,6 @@ pub fn resolve_credential(
     input: &ResolveInput<'_>,
     env: &impl EnvLookup,
     process: &mut impl CredentialProcess,
-    alloc: Global,
 ) -> Result<ResolveOutcome, AuthError> {
     if input.registry_name.len() > 4096
         || input.index_url.len() > crate::index::request::MAX_URL_BYTES
@@ -796,7 +791,7 @@ pub fn resolve_credential(
         });
     }
     let registry = fixed_truncate::<128>(input.registry_name);
-    let env_token_var = registry_env_var_in(input.registry_name, "TOKEN", alloc);
+    let env_token_var = registry_env_var_in(input.registry_name, "TOKEN");
     let env_token_fixed = fixed_truncate::<128>(env_token_var.as_str());
     let mut checked = String::new();
     write!(checked, "{}{}{}", "`", env_token_var.as_str(), "`").expect("writing formatted text");
@@ -834,7 +829,7 @@ pub fn resolve_credential(
     write!(checked, "{}{}{}", ", `", cred_file_name, "`").expect("writing formatted text");
 
     if let Some(text) = cred_text {
-        let maybe_token = extract_toml_token(cred_file_name, text, input.registry_name, alloc)?;
+        let maybe_token = extract_toml_token(cred_file_name, text, input.registry_name)?;
         if let Some(raw_token) = maybe_token {
             let token = AuthToken::new(raw_token.as_str())
                 .map_err(|why| AuthError::InvalidToken { registry, source: cred_source, why })?;
@@ -848,7 +843,7 @@ pub fn resolve_credential(
 
     // 3 & 4. Explicit credential providers (per-registry first, then global-credential-providers).
     {
-        let providers = collect_providers(input, env, alloc)?;
+        let providers = collect_providers(input, env)?;
         for provider in providers.iter() {
             match provider {
                 ProviderSpec::Token => {}
@@ -859,7 +854,7 @@ pub fn resolve_credential(
                         Protocol::Cargo => CredentialSource::credential_process(program),
                     };
                     let token =
-                        run_provider(input, *protocol, program, args.as_slice(), process, alloc)?;
+                        run_provider(input, *protocol, program, args.as_slice(), process)?;
                     return Ok(ResolveOutcome::Found(ResolvedCredential {
                         registry,
                         token,
@@ -911,10 +906,9 @@ fn extract_toml_token<'a>(
     file: &'static str,
     text: &str,
     registry_name: &str,
-    alloc: Global,
 ) -> Result<Option<String>, AuthError> {
     {
-        let entries = parse_cargo_toml(file, text, alloc)?;
+        let entries = parse_cargo_toml(file, text)?;
         let mut found = None;
         for entry in entries.iter() {
             if matches_registry_key(entry.path.as_slice(), registry_name, "token") {
@@ -937,17 +931,16 @@ fn extract_toml_token<'a>(
 fn collect_providers(
     input: &ResolveInput<'_>,
     env: &impl EnvLookup,
-    alloc: Global,
 ) -> Result<CapVec<ProviderSpec>, AuthError> {
     let mut out = CapVec::<ProviderSpec>::new();
 
     // Per-registry env override: `CARGO_REGISTRIES_<NAME>_CREDENTIAL_PROVIDER` (or
     // `CARGO_REGISTRY_CREDENTIAL_PROVIDER` for `crates-io`).
-    let env_provider_var = registry_env_var_in(input.registry_name, "CREDENTIAL_PROVIDER", alloc);
+    let env_provider_var = registry_env_var_in(input.registry_name, "CREDENTIAL_PROVIDER");
     match env.get(env_provider_var.as_str()) {
         Ok(Some(raw)) => {
             out.reserve(1);
-            out.push(parse_provider_str("environment", "credential-provider", raw, alloc)?);
+            out.push(parse_provider_str("environment", "credential-provider", raw)?);
             return Ok(out);
         }
         Ok(None) => {}
@@ -972,7 +965,7 @@ fn collect_providers(
         cred_source,
     ] {
         let Some(text) = maybe_text else { continue };
-        if let Some(spec) = extract_per_registry_provider(file, text, input.registry_name, alloc)? {
+        if let Some(spec) = extract_per_registry_provider(file, text, input.registry_name)? {
             let spec = spec;
             out.reserve(1);
             out.push(spec);
@@ -1000,7 +993,6 @@ fn collect_providers(
                         "environment",
                         "global-credential-providers",
                         entry,
-                        alloc,
                     )?);
                 }
                 return Ok(out);
@@ -1021,7 +1013,7 @@ fn collect_providers(
         ("$CARGO_HOME/config.toml", input.files.cargo_config_toml),
     ] {
         let Some(text) = maybe_text else { continue };
-        let global = extract_global_providers(file, text, alloc)?;
+        let global = extract_global_providers(file, text)?;
         if !global.is_empty() {
             return Ok(global);
         }
@@ -1035,13 +1027,12 @@ fn extract_per_registry_provider(
     file: &'static str,
     text: &str,
     registry_name: &str,
-    alloc: Global,
 ) -> Result<Option<ProviderSpec>, AuthError> {
-    let entries = parse_cargo_toml(file, text, alloc)?;
+    let entries = parse_cargo_toml(file, text)?;
     let mut found = None::<ProviderSpec>;
     for entry in entries.iter() {
         if matches_registry_key(entry.path.as_slice(), registry_name, "credential-provider") {
-            let next = parse_provider_toml_val(file, "credential-provider", &entry.value, alloc)?;
+            let next = parse_provider_toml_val(file, "credential-provider", &entry.value)?;
             drop(core::mem::replace(&mut found, Some(next)));
         }
     }
@@ -1051,9 +1042,8 @@ fn extract_per_registry_provider(
 fn extract_global_providers(
     file: &'static str,
     text: &str,
-    alloc: Global,
 ) -> Result<CapVec<ProviderSpec>, AuthError> {
-    let entries = parse_cargo_toml(file, text, alloc)?;
+    let entries = parse_cargo_toml(file, text)?;
     let mut out = CapVec::<ProviderSpec>::new();
     for entry in entries.iter() {
         let [a, b] = entry.path.as_slice() else { continue };
@@ -1082,7 +1072,6 @@ fn extract_global_providers(
                     file,
                     "global-credential-providers",
                     s.as_str(),
-                    alloc,
                 )?);
             }
         }
@@ -1094,10 +1083,9 @@ fn parse_provider_toml_val(
     file: &'static str,
     field: &'static str,
     val: &TomlVal,
-    alloc: Global,
 ) -> Result<ProviderSpec, AuthError> {
     match val {
-        TomlVal::Str(s) => parse_provider_str(file, field, s.as_str(), alloc),
+        TomlVal::Str(s) => parse_provider_str(file, field, s.as_str()),
         TomlVal::StrArray(list) => {
             if list.len() > MAX_PROVIDER_ARGS {
                 return Err(AuthError::InvalidConfig {
@@ -1110,7 +1098,7 @@ fn parse_provider_toml_val(
             for elem in list.iter() {
                 parts.push(elem.as_str());
             }
-            classify_provider_parts(file, field, parts.as_slice(), alloc)
+            classify_provider_parts(file, field, parts.as_slice())
         }
         TomlVal::Other => Err(AuthError::InvalidConfig {
             file,
@@ -1124,7 +1112,6 @@ fn parse_provider_str(
     file: &'static str,
     field: &'static str,
     raw: &str,
-    alloc: Global,
 ) -> Result<ProviderSpec, AuthError> {
     if raw.len() > MAX_CREDENTIALS_BYTES {
         return Err(AuthError::InvalidConfig {
@@ -1144,14 +1131,13 @@ fn parse_provider_str(
         }
         parts.push(token);
     }
-    classify_provider_parts(file, field, parts.as_slice(), alloc)
+    classify_provider_parts(file, field, parts.as_slice())
 }
 
 fn classify_provider_parts(
     file: &'static str,
     field: &'static str,
     parts: &[&str],
-    alloc: Global,
 ) -> Result<ProviderSpec, AuthError> {
     let Some((&head, tail)) = parts.split_first() else {
         return Err(AuthError::InvalidConfig {
@@ -1199,7 +1185,6 @@ fn run_provider(
     program: &str,
     args: &[CapString],
     process: &mut impl CredentialProcess,
-    alloc: Global,
 ) -> Result<AuthToken, AuthError> {
     let plugin = matches!(protocol, Protocol::Cargo);
     let capacity = args.len() + usize::from(plugin);
@@ -1222,7 +1207,6 @@ fn run_provider(
             &extra_env,
             input.process_timeout_ms,
             most_bytes,
-            alloc,
         )
         .map_err(|failure| AuthError::ProcessFailed {
             registry: fixed_truncate(input.registry_name),
@@ -1250,7 +1234,6 @@ fn run_provider(
             input.registry_name,
             program,
             output.stdout.as_slice(),
-            alloc,
         );
     }
     // The public error names the provider and registry. Never include credential bytes.
@@ -1327,7 +1310,6 @@ pub fn parse_credential_response_in(
     registry_name: &str,
     program: &str,
     stdout: &[u8],
-    alloc: Global,
 ) -> Result<AuthToken, AuthError> {
     let proto_err = |msg: &str| AuthError::CredentialProcessProtocol {
         registry: fixed_truncate(registry_name),
@@ -1481,7 +1463,7 @@ enum ParseValState {
     AfterValue(Option<TomlVal>),
 }
 
-fn clone_path(prefix: &[CapString], extra: &[CapString], alloc: Global) -> CapVec<CapString> {
+fn clone_path(prefix: &[CapString], extra: &[CapString]) -> CapVec<CapString> {
     let capacity = prefix.len() + extra.len();
     let mut out = CapVec::<CapString>::with_capacity(capacity);
     for p in prefix.iter().chain(extra) {
@@ -1578,10 +1560,10 @@ impl<'t> TomlCursor<'t> {
         }
     }
 
-    fn parse_key_part(&mut self, alloc: Global) -> Result<CapString, AuthError> {
+    fn parse_key_part(&mut self) -> Result<CapString, AuthError> {
         self.skip_hws();
         match self.peek() {
-            Some(b'"' | b'\'') => self.parse_string(alloc),
+            Some(b'"' | b'\'') => self.parse_string(),
             Some(_) => {
                 let start = self.at;
                 while let Some(b) = self.peek() {
@@ -1603,14 +1585,14 @@ impl<'t> TomlCursor<'t> {
         }
     }
 
-    fn parse_dotted_key(&mut self, alloc: Global) -> Result<CapVec<CapString>, AuthError> {
+    fn parse_dotted_key(&mut self) -> Result<CapVec<CapString>, AuthError> {
         let mut parts = CapVec::<CapString>::new();
         loop {
             if parts.len() >= 32 {
                 return Err(self.err(self.at));
             }
             parts.reserve(1);
-            let part = self.parse_key_part(alloc)?;
+            let part = self.parse_key_part()?;
             parts.push(part);
             self.skip_hws();
             if self.peek() == Some(b'.') {
@@ -1625,9 +1607,8 @@ impl<'t> TomlCursor<'t> {
     fn assignment_path(
         &mut self,
         prefix: &[CapString],
-        alloc: Global,
     ) -> Result<CapVec<CapString>, AuthError> {
-        let parts = self.parse_dotted_key(alloc)?;
+        let parts = self.parse_dotted_key()?;
         self.skip_hws();
         if self.peek() != Some(b'=') {
             return Err(self.err(self.at));
@@ -1639,10 +1620,10 @@ impl<'t> TomlCursor<'t> {
         {
             return Err(self.err(self.at));
         }
-        Ok(clone_path(prefix, parts.as_slice(), alloc))
+        Ok(clone_path(prefix, parts.as_slice()))
     }
 
-    fn parse_string(&mut self, alloc: Global) -> Result<CapString, AuthError> {
+    fn parse_string(&mut self) -> Result<CapString, AuthError> {
         let start = self.at;
         let Some(quote @ (b'"' | b'\'')) = self.peek() else { return Err(self.err(start)) };
         let quotes = [quote; 3];
@@ -1746,7 +1727,6 @@ impl<'t> TomlCursor<'t> {
         &mut self,
         root_path: CapVec<CapString>,
         out: &mut CapVec<TomlEntry>,
-        alloc: Global,
     ) -> Result<(), AuthError> {
         let root_path = root_path;
         let mut frames = CapVec::<TomlFrame>::new();
@@ -1771,7 +1751,7 @@ impl<'t> TomlCursor<'t> {
                     self.skip_hws();
                     match self.peek() {
                         Some(b'"' | b'\'') => {
-                            let s = self.parse_string(alloc)?;
+                            let s = self.parse_string()?;
                             state = ParseValState::AfterValue(Some(TomlVal::Str(s)));
                         }
                         Some(b'[') => {
@@ -1799,12 +1779,12 @@ impl<'t> TomlCursor<'t> {
                             } else {
                                 frames.reserve(1);
                                 let (table_prefix, emit) = match frames.last() {
-                                    None => (clone_path(root_path.as_slice(), &[], alloc), true),
+                                    None => (clone_path(root_path.as_slice(), &[]), true),
                                     Some(TomlFrame::InlineTable {
                                         pending_path: Some(p),
                                         emit,
                                         ..
-                                    }) => (clone_path(p.as_slice(), &[], alloc), *emit),
+                                    }) => (clone_path(p.as_slice(), &[]), *emit),
                                     Some(TomlFrame::InlineTable {
                                         pending_path: None,
                                         emit,
@@ -1814,7 +1794,7 @@ impl<'t> TomlCursor<'t> {
                                 };
                                 let table_prefix = table_prefix;
                                 let full_path =
-                                    self.assignment_path(table_prefix.as_slice(), alloc)?;
+                                    self.assignment_path(table_prefix.as_slice())?;
                                 frames.push(TomlFrame::InlineTable {
                                     prefix: table_prefix,
                                     emit,
@@ -1936,7 +1916,7 @@ impl<'t> TomlCursor<'t> {
                                     state = ParseValState::AfterValue(None);
                                 } else {
                                     let full_path =
-                                        self.assignment_path(prefix.as_slice(), alloc)?;
+                                        self.assignment_path(prefix.as_slice())?;
                                     frames.push(TomlFrame::InlineTable {
                                         prefix: prefix,
                                         emit,
@@ -1961,7 +1941,6 @@ impl<'t> TomlCursor<'t> {
 fn parse_cargo_toml(
     file: &'static str,
     text: &str,
-    alloc: Global,
 ) -> Result<CapVec<TomlEntry>, AuthError> {
     if text.len() > MAX_CREDENTIALS_BYTES {
         return Err(AuthError::InvalidConfig {
@@ -1981,7 +1960,7 @@ fn parse_cargo_toml(
         if b == b'[' {
             let is_array_table = cur.starts_with(b"[[");
             cur.at += if is_array_table { 2 } else { 1 };
-            let header = cur.parse_dotted_key(alloc)?;
+            let header = cur.parse_dotted_key()?;
             cur.skip_hws();
             if is_array_table {
                 if !cur.starts_with(b"]]") {
@@ -1998,8 +1977,8 @@ fn parse_cargo_toml(
             section = header;
             continue;
         }
-        let full_path = cur.assignment_path(section.as_slice(), alloc)?;
-        cur.parse_value_entry(full_path, &mut entries, alloc)?;
+        let full_path = cur.assignment_path(section.as_slice())?;
+        cur.parse_value_entry(full_path, &mut entries)?;
         cur.skip_line_tail()?;
     }
 

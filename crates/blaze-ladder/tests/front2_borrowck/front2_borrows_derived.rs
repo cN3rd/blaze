@@ -103,8 +103,8 @@ fn derived_and_fmt_bodies_printed() {
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let listed: Vec<(BodyRef<'_>, String, String)> = bodies
         .iter()
         .map(|(b, _)| {
@@ -126,7 +126,7 @@ fn derived_and_fmt_bodies_printed() {
     // any lifetime and the world's `print_borrows` could not keep it.
     let mut print = |label: &str, body| -> usize {
         let mut out = String::new();
-        let r: Result<(), NotPrinted> = world.print_borrows(body, std::alloc::Global, &mut out);
+        let r: Result<(), NotPrinted> = world.print_borrows(body, &mut out);
         println!("== {label}\n{out}");
         if let Err(why) = r {
             panic!("{label}: not printed: {why:?}");

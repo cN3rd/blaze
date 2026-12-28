@@ -111,8 +111,9 @@ pub fn split_in<A: Allocator + Clone>(
 /// the next iteration after resume — is not falsely treated as live across the suspension.
 pub(super) fn reached_after<'s>(
     body: &Body<'_>,
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<bool>, CoroutineError> {
+    let alloc = alloc::alloc::Global;
+
     let view = &body.view;
     let blocks = view.blocks();
     let slots = view.slots.len();
@@ -121,7 +122,7 @@ pub(super) fn reached_after<'s>(
         let drop_path = *body.in_drop.get(b).ok_or(CoroutineError::TooLarge)?;
         Ok(poll || drop_path)
     };
-    let mut out = try_filled(slots, false, alloc)?;
+    let mut out = try_filled(slots, false)?;
     if slots == 0 || body.suspends.is_empty() {
         return Ok(out);
     }
@@ -177,19 +178,19 @@ pub(super) fn reached_after<'s>(
         }
         grew
     };
-    let mut unescaped = zero_words(1, words, alloc)?;
+    let mut unescaped = zero_words(1, words)?;
     for (s, &escaped) in out.iter().enumerate() {
         if !escaped {
             *unescaped.get_mut(s / 64).ok_or(CoroutineError::TooLarge)? |= 1u64 << (s % 64);
         }
     }
-    let mut live_in = zero_words(blocks, words, alloc)?;
+    let mut live_in = zero_words(blocks, words)?;
     let row_range = |b: usize| -> Result<core::ops::Range<usize>, CoroutineError> {
         let start = b.checked_mul(words).ok_or(CoroutineError::TooLarge)?;
         let end = start.checked_add(words).ok_or(CoroutineError::TooLarge)?;
         Ok(start..end)
     };
-    let mut queued = try_filled(blocks, false, alloc)?;
+    let mut queued = try_filled(blocks, false)?;
     let mut work: GuardedVec<Block> = guard_vec(alloc::vec::Vec::new(), alloc);
     let enqueue = |b: Block,
                    src: &[u64],
@@ -213,7 +214,7 @@ pub(super) fn reached_after<'s>(
             enqueue(b, &unescaped, &mut live_in, &mut queued, &mut work)?;
         }
     }
-    let mut cur = zero_words(1, words, alloc)?;
+    let mut cur = zero_words(1, words)?;
     let slot_of = |v: crate::Value| -> Result<Option<usize>, CoroutineError> {
         let ix = v.index();
         if view.op(ix) != Op::SlotAddr {
@@ -342,13 +343,12 @@ pub(super) fn kept_by_name<'s>(
     region: Region,
     names: &[SlotName],
     plant: Plant,
-    alloc: alloc::alloc::Global,
 ) -> Result<(GuardedVec<bool>, GuardedVec<u32>, GuardedVec<u64>), CoroutineError> {
     let view = &body.view;
     let slots = view.slots.len();
-    let mut kept = try_filled(slots, false, alloc)?;
-    let mut at = try_filled(slots, NONE, alloc)?;
-    let mut by_offset = crate::coroutine::try_scratch_vec(names.len().min(slots), alloc)?;
+    let mut kept = try_filled(slots, false)?;
+    let mut at = try_filled(slots, NONE)?;
+    let mut by_offset = crate::coroutine::try_scratch_vec(names.len().min(slots))?;
     for n in names {
         let i = n.slot.index();
         let invalid = CoroutineError::SlotName { slot: n.slot.0 };
@@ -369,8 +369,8 @@ pub(super) fn kept_by_name<'s>(
             by_offset.push((n.offset, n.slot.0, rec.size));
         }
     }
-    let conflicts = super::overlap::conflicts(body, live, &kept, plant, alloc)?;
-    let mut ordinal = try_filled(slots, NONE, alloc)?;
+    let conflicts = super::overlap::conflicts(body, live, &kept, plant)?;
+    let mut ordinal = try_filled(slots, NONE)?;
     let mut n_kept = 0usize;
     for (ord, &keep) in ordinal.iter_mut().zip(kept.iter()) {
         if keep {
@@ -402,7 +402,7 @@ pub(super) fn kept_by_name<'s>(
             }
         }
     }
-    let reached = reached_after(body, alloc)?;
+    let reached = reached_after(body)?;
     if lir_kept.len() != slots || reached.len() != slots {
         return Err(CoroutineError::TooLarge);
     }
@@ -420,9 +420,8 @@ pub(super) fn kept_by_name<'s>(
 pub(super) fn placed<'s>(
     kept: &[bool],
     at: &[u32],
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<u32>, CoroutineError> {
-    let mut out = super::try_scratch_vec(kept.iter().filter(|&&keep| keep).count(), alloc)?;
+    let mut out = super::try_scratch_vec(kept.iter().filter(|&&keep| keep).count())?;
     out.extend_from_iter(kept.iter().zip(at.iter()).filter(|it| *it.0).map(|it| *it.1));
     Ok(out)
 }

@@ -220,8 +220,9 @@ fn build_slp_tree(
     elem_ty: Ty,
     elem_bytes: i64,
     nodes: &mut GuardedVec<SlpNode>,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<usize> {
+    let wave_alloc = alloc::alloc::Global;
+
     let mut frames: GuardedVec<SlpFrame> = scratch_vec(32, wave_alloc);
     let mut results: GuardedVec<usize> = scratch_vec(32, wave_alloc);
     frames.push(SlpFrame::Visit { vals: root_vals, depth: 0 });
@@ -492,7 +493,6 @@ pub fn slp_vectorize<A: Allocator + Copy>(
                 elem_ty,
                 elem_bytes,
                 &mut nodes,
-                wave_alloc,
             ) {
                 // Only vectorize if the tree actually contains a vector Load or ALU op (not just trivial splat store)!
                 let has_work = nodes.iter().any(|n| !matches!(n, SlpNode::Splat(_)));
@@ -687,7 +687,7 @@ pub fn vectorize_memchr_loops<A: Allocator + Copy>(
         return Ok(MemchrOutput { func: view.to_func_in(alloc), stats: MemchrStats::default() });
     }
 
-    let inst_block = super::dce::scratch_owners(&view, wave_alloc);
+    let inst_block = super::dce::scratch_owners(&view);
     let preds = crate::cfg::AllPreds::build(&view, alloc);
     let mut found_plan: Option<MemchrPlan> = None;
     for h in 1..blocks {

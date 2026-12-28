@@ -32,14 +32,13 @@ fn relocation_limits_count_header_bytes_before_allocation() {
 
 #[test]
 fn repeated_supers_keep_first_visit_order_across_index_growth() {
-    let alloc = alloc::alloc::Global;
     let supers: Vec<_> = (100u128..200).chain(100..200)
         .map(|i| ObjectSuper::plain(ItemKey(i))).collect();
     let facts = |t: ItemKey| Some(ObjectTrait {
         supers: if t == C { supers.as_slice() } else { &[] },
         tys: PTys::EMPTY, methods: &[], shape: id("empty"),
     });
-    let shape = match Shape::of(C, facts, alloc) {
+    let shape = match Shape::of(C, facts) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -116,9 +115,8 @@ fn super_word(trait_: ItemKey) -> Word {
 /// `C, A, Z` is the prefix, and `B` (off it) gets one word after its methods.
 #[test]
 fn the_shape_follows_the_traits_text() {
-    let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
-    let s = match Shape::of(C, |t| f.facts(t), alloc) {
+    let s = match Shape::of(C, |t| f.facts(t)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -130,12 +128,12 @@ fn the_shape_follows_the_traits_text() {
     assert_eq!(s.upcast(B), Some(Upcast::Load(3)), "B is off the first chain: one load");
     assert_eq!(s.upcast(ItemKey(0x99)), None);
     // `A`'s own table is a prefix of `C`'s: an upcast keeps the pointer.
-    let sa = match Shape::of(A, |t| f.facts(t), alloc) {
+    let sa = match Shape::of(A, |t| f.facts(t)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     assert_eq!(items(&s.words[..sa.words.len()]), items(&sa.words));
-    assert!(Shape::of(ItemKey(0x99), |t| f.facts(t), alloc).is_err(), "a trait with no facts is refused by name");
+    assert!(Shape::of(ItemKey(0x99), |t| f.facts(t)).is_err(), "a trait with no facts is refused by name");
 }
 
 /// The record of `(u32, C)`: size 4 and alignment 4 in words 1 and 2, every function and
@@ -146,7 +144,7 @@ fn the_shape_follows_the_traits_text() {
 fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
     let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
-    let s = match Shape::of(C, |t| f.facts(t), alloc) {
+    let s = match Shape::of(C, |t| f.facts(t)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -154,7 +152,7 @@ fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(alone) = g.intern_list(&[u32_]) else { panic!("failed to intern alone") };
     let build = |g: &mut PortableTys<'_>, drop: Option<Instance>| {
-        match Vtable::build(&s, u32_, &[], 4, 4, drop, None, g, &Fixture::missing(()), alloc, alloc) {
+        match Vtable::build(&s, u32_, &[], 4, 4, drop, None, g, &Fixture::missing(()), alloc) {
             Ok(table) => table,
             Err(err) => panic!("building vtable: {err:?}"),
         }
@@ -179,7 +177,7 @@ fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
 
     let key = |g: &mut PortableTys<'_>, f: &TraitGraph, t| {
         let Some(facts) = f.facts(t) else { panic!("missing trait facts for {t:?}") };
-        match vtable_key(u32_, t, &[], facts.shape, g, alloc) {
+        match vtable_key(u32_, t, &[], facts.shape, g) {
             Ok(key) => key,
             Err(err) => panic!("computing vtable key: {err:?}"),
         }
@@ -188,7 +186,7 @@ fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
     assert_eq!(kc, key(&mut g, &f, C), "one pair, one key");
     assert_ne!(kc, kb);
     let f2 = TraitGraph::new(true);
-    let s2 = match Shape::of(C, |t| f2.facts(t), alloc) {
+    let s2 = match Shape::of(C, |t| f2.facts(t)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -196,11 +194,11 @@ fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
     assert_eq!(s2.words.len(), 6);
     assert_ne!(key(&mut g, &f2, C), kc, "C's tables change key");
     assert_eq!(key(&mut g, &f2, B), kb, "B's tables do not");
-    let sb = match Shape::of(B, |t| f.facts(t), alloc) {
+    let sb = match Shape::of(B, |t| f.facts(t)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let sb2 = match Shape::of(B, |t| f2.facts(t), alloc) {
+    let sb2 = match Shape::of(B, |t| f2.facts(t)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -259,7 +257,7 @@ fn fn_facts(t: ItemKey) -> Option<ObjectTrait<'static>> {
 #[test]
 fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
     let alloc = alloc::alloc::Global;
-    let s = match Shape::of(FN, fn_facts, alloc) {
+    let s = match Shape::of(FN, fn_facts) {
         Ok(value) => value,
         Err(err) => panic!("Fn_'s shape: {err:?}"),
     };
@@ -270,7 +268,7 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(at_args) = g.intern_list(&[u32_, u64_]) else { panic!("failed to intern at_args") };
-    let table = match Vtable::build(&s, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc, alloc) {
+    let table = match Vtable::build(&s, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
         Ok(value) => value,
         Err(err) => panic!("Fn_'s table at (u32, u64): {err:?}"),
     };
@@ -286,16 +284,16 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
     println!("{line}");
     assert_eq!(line, "fn traits: words [Method(0x61 at [u32, u64]), Method(0x71 at [u32, u64])]");
 
-    assert_eq!(Shape::of(TWICE, fn_facts, alloc).err(), Some(VtableError::TwiceAtOtherArgs(MUT)));
+    assert_eq!(Shape::of(TWICE, fn_facts).err(), Some(VtableError::TwiceAtOtherArgs(MUT)));
     // `Off<P>: Plain + Mut<P>`: `Once<P>` and `Mut<P>` are off the first chain, each carrying `[P]`.
-    let off = match Shape::of(OFF, fn_facts, alloc) {
+    let off = match Shape::of(OFF, fn_facts) {
         Ok(value) => value,
         Err(err) => panic!("Off's shape: {err:?}"),
     };
     assert_eq!(off.upcast(PLAIN), Some(Upcast::Prefix));
     assert_eq!(off.upcast(ONCE), Some(Upcast::Load(1)));
     assert_eq!(off.upcast(MUT), Some(Upcast::Load(3)));
-    let off_table = match Vtable::build(&off, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc, alloc) {
+    let off_table = match Vtable::build(&off, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
         Ok(value) => value,
         Err(err) => panic!("Off's table: {err:?}"),
     };
@@ -311,7 +309,7 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
         ]
     );
     assert!(matches!(
-        Shape::of(PAST, fn_facts, alloc),
+        Shape::of(PAST, fn_facts),
         Err(VtableError::SuperType { trait_: PAST, super_: MUT, cause: blaze_typeck::CheckError::Malformed(_) })
     ));
 }
@@ -414,13 +412,13 @@ fn concrete_compound_and_transitive_supertrait_args() {
     let Ok(g_just_slice) = g.intern_list(&[g_slice_u8]) else { panic!("failed to intern g_just_slice") };
 
     // 1. Buffer: AsRef<[u8]> + AsMut<[u8]>
-    let buf_shape = match Shape::of(BUFFER, facts, alloc) {
+    let buf_shape = match Shape::of(BUFFER, facts) {
         Ok(value) => value,
         Err(err) => panic!("Buffer shape: {err:?}"),
     };
     assert_eq!(buf_shape.upcast(AS_REF), Some(Upcast::Prefix));
     assert_eq!(buf_shape.upcast(AS_MUT), Some(Upcast::Load(2)));
-    let buf_vt = match Vtable::build(&buf_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc, alloc) {
+    let buf_vt = match Vtable::build(&buf_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
         Ok(value) => value,
         Err(err) => panic!("Buffer vtable: {err:?}"),
     };
@@ -435,7 +433,7 @@ fn concrete_compound_and_transitive_supertrait_args() {
     );
 
     // 2. Sub<T>: Super<Option<T>>, instantiated at u32 and u64
-    let sub_shape = match Shape::of(SUB_OPT, facts, alloc) {
+    let sub_shape = match Shape::of(SUB_OPT, facts) {
         Ok(value) => value,
         Err(err) => panic!("Sub shape: {err:?}"),
     };
@@ -444,11 +442,11 @@ fn concrete_compound_and_transitive_supertrait_args() {
     let Ok(g_opt_u32) = g.intern(PNode::Adt(OPT_ADT, g_u32_l)) else { panic!("failed to intern g_opt_u32") };
     let Ok(g_u64_l) = g.intern_list(&[gu64]) else { panic!("failed to intern g_u64_l") };
     let Ok(g_opt_u64) = g.intern(PNode::Adt(OPT_ADT, g_u64_l)) else { panic!("failed to intern g_opt_u64") };
-    let sub_vt_32 = match Vtable::build(&sub_shape, conc, &[conc], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc, alloc) {
+    let sub_vt_32 = match Vtable::build(&sub_shape, conc, &[conc], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
         Ok(value) => value,
         Err(err) => panic!("Sub<u32>: {err:?}"),
     };
-    let sub_vt_64 = match Vtable::build(&sub_shape, conc, &[gu64], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc, alloc) {
+    let sub_vt_64 = match Vtable::build(&sub_shape, conc, &[gu64], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
         Ok(value) => value,
         Err(err) => panic!("Sub<u64>: {err:?}"),
     };
@@ -458,14 +456,14 @@ fn concrete_compound_and_transitive_supertrait_args() {
     assert_eq!(sub_vt_64.relocs[0].1, VtableTarget::Fn(Instance { item: ItemKey(0x1101), args: g_opt_u64_args }));
 
     // 3. Transitive: Top: Mid<[u8]>, Mid<X>: LeafRef<&X> + LeafOpt<Option<X>>
-    let top_shape = match Shape::of(TOP, facts, alloc) {
+    let top_shape = match Shape::of(TOP, facts) {
         Ok(value) => value,
         Err(err) => panic!("Top shape: {err:?}"),
     };
     assert_eq!(top_shape.upcast(LEAF_REF), Some(Upcast::Prefix));
     assert_eq!(top_shape.upcast(MID), Some(Upcast::Prefix));
     assert_eq!(top_shape.upcast(LEAF_OPT), Some(Upcast::Load(2)));
-    let top_vt = match Vtable::build(&top_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc, alloc) {
+    let top_vt = match Vtable::build(&top_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
         Ok(value) => value,
         Err(err) => panic!("Top vtable: {err:?}"),
     };
@@ -486,12 +484,12 @@ fn concrete_compound_and_transitive_supertrait_args() {
     );
 
     // 4. Diamond: equal compound args deduplicate; distinct compound args return TwiceAtOtherArgs.
-    let dia_ok = match Shape::of(DIAMOND_OK, facts, alloc) {
+    let dia_ok = match Shape::of(DIAMOND_OK, facts) {
         Ok(value) => value,
         Err(err) => panic!("Diamond at equal Option<u8>: {err:?}"),
     };
     assert_eq!(dia_ok.words.iter().filter(|w| matches!(w, Word::Method { item, .. } if *item == ItemKey(0x1101))).count(), 1);
-    assert_eq!(Shape::of(DIAMOND_BAD, facts, alloc).err(), Some(VtableError::TwiceAtOtherArgs(SUPER_OPT)));
+    assert_eq!(Shape::of(DIAMOND_BAD, facts).err(), Some(VtableError::TwiceAtOtherArgs(SUPER_OPT)));
 }
 
 /// Places `(concrete, t)`'s table for the native run: the bytes as words, each method word a
@@ -541,7 +539,6 @@ fn a_vtable_address_in_code_is_a_relocation_to_the_placed_table() {
     use blaze_lir::func::{BlockKind, Conv, RefKind};
     use blaze_lir::{Builder, Full, Ty};
 
-    let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
     let mut g = PortableTys::new_in();
     let Ok(concrete) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern concrete") };
@@ -631,12 +628,12 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
         })
     };
     let alloc = alloc::alloc::Global;
-    let s_once = match Shape::of(ONCE, facts, alloc) {
+    let s_once = match Shape::of(ONCE, facts) {
         Ok(value) => value,
         Err(err) => panic!("Once shape: {err:?}"),
     };
     assert_eq!(s_once.slot_info(ItemKey(0x51)), Some((0, true)));
-    let s_fn = match Shape::of(FN, facts, alloc) {
+    let s_fn = match Shape::of(FN, facts) {
         Ok(value) => value,
         Err(err) => panic!("Fn shape: {err:?}"),
     };
@@ -648,7 +645,7 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(at_args) = g.intern_list(&[u32_, u64_]) else { panic!("failed to intern at_args") };
-    let vt = match Vtable::build(&s_fn, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc, alloc) {
+    let vt = match Vtable::build(&s_fn, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(()), alloc) {
         Ok(value) => value,
         Err(err) => panic!("Fn vtable: {err:?}"),
     };
@@ -667,7 +664,7 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
 #[test]
 fn auto_only_principal_builds_header_only_vtable() {
     let alloc = alloc::alloc::Global;
-    let shape = match Shape::of(super::AUTO_ONLY_PRINCIPAL, |_| None, alloc) {
+    let shape = match Shape::of(super::AUTO_ONLY_PRINCIPAL, |_| None) {
         Ok(value) => value,
         Err(err) => panic!("auto-only shape: {err:?}"),
     };
@@ -680,7 +677,7 @@ fn auto_only_principal_builds_header_only_vtable() {
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     let drop_fn = Instance { item: ItemKey(0xdd), args: drop_args };
-    let vt = match Vtable::build(&shape, u32_, &[], 16, 8, Some(drop_fn), None, &mut g, &Fixture::missing(()), alloc, alloc) {
+    let vt = match Vtable::build(&shape, u32_, &[], 16, 8, Some(drop_fn), None, &mut g, &Fixture::missing(()), alloc) {
         Ok(value) => value,
         Err(err) => panic!("auto-only vtable: {err:?}"),
     };
@@ -697,7 +694,7 @@ fn auto_only_principal_builds_header_only_vtable() {
     assert_eq!(u64::from_le_bytes(align), 8);
     assert_eq!(&vt.relocs[..], &[(0, VtableTarget::Fn(drop_fn))]);
     for (size, align) in [(0, 0), (12, 3), (12, 8)] {
-        assert!(Vtable::build(&shape, u32_, &[], size, align, None, None, &mut g, &Fixture::missing(()), alloc, alloc).is_err());
+        assert!(Vtable::build(&shape, u32_, &[], size, align, None, None, &mut g, &Fixture::missing(()), alloc).is_err());
     }
 }
 
@@ -712,7 +709,7 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
 
     let alloc = alloc::alloc::Global;
     let f = TraitGraph::new(false);
-    let shape = match Shape::of(C, |t| f.facts(t), alloc) {
+    let shape = match Shape::of(C, |t| f.facts(t)) {
         Ok(value) => value,
         Err(err) => panic!("C shape: {err:?}"),
     };
@@ -752,22 +749,22 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
         Err(err) => panic!("vtable ref for param 1: {err:?}"),
     };
     assert_eq!(vref, VtableRef { concrete: u64_, principal: C, args: List::EMPTY, slot_mask: Some(0b1) });
-    let k_witness = match poly_witness_key(u64_, C, &[], desc.shape, 1, &mut g, alloc) {
+    let k_witness = match poly_witness_key(u64_, C, &[], desc.shape, 1, &mut g) {
         Ok(value) => value,
         Err(err) => panic!("witness key: {err:?}"),
     };
-    let k_vtable = match vtable_key(u64_, C, &[], desc.shape, &mut g, alloc) {
+    let k_vtable = match vtable_key(u64_, C, &[], desc.shape, &mut g) {
         Ok(value) => value,
         Err(err) => panic!("vtable key: {err:?}"),
     };
     assert_ne!(k_witness, k_vtable);
-    let unmasked = match poly_witness_key(u64_, C, &[], desc.shape, 0, &mut g, alloc) {
+    let unmasked = match poly_witness_key(u64_, C, &[], desc.shape, 0, &mut g) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     assert_ne!(k_witness, unmasked);
 
-    let full_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, None, &mut g, &Fixture::missing(()), alloc, alloc) {
+    let full_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, None, &mut g, &Fixture::missing(()), alloc) {
         Ok(value) => value,
         Err(err) => panic!("full C vtable: {err:?}"),
     };
@@ -776,7 +773,7 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let masked_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, Some((1, *layouts.get(id))), &mut g, &Fixture::missing(()), alloc, alloc) {
+    let masked_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, Some((1, *layouts.get(id))), &mut g, &Fixture::missing(()), alloc) {
         Ok(table) => table,
         Err(err) => panic!("masked C vtable: {err:?}"),
     };
@@ -810,7 +807,7 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
     let mut wasm32 = Layouts::with_ptr_bytes_in(4, alloc);
     let null = SinglePayloadTagSpec::Pointer { offset: 0, start: 0 };
     let mut layouts = Layouts::new_in(alloc);
-    let shape = match Shape::of(WITNESS_LAYOUT_PRINCIPAL, |_| None, alloc) {
+    let shape = match Shape::of(WITNESS_LAYOUT_PRINCIPAL, |_| None) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -849,9 +846,9 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
             let mut short = layout;
             short.size -= 1;
             assert!(SinglePayloadTagSpec::of(&short).is_err());
-            assert!(Vtable::build(&shape, ty, &[], 8, 4, None, Some((0, layout)), &mut g, &Fixture::missing(()), alloc, alloc).is_err());
+            assert!(Vtable::build(&shape, ty, &[], 8, 4, None, Some((0, layout)), &mut g, &Fixture::missing(()), alloc).is_err());
         }
-        let table = match Vtable::build(&shape, ty, &[], layout.size, layout.align_bytes(), None, Some((0, layout)), &mut g, &Fixture::missing(()), alloc, alloc) {
+        let table = match Vtable::build(&shape, ty, &[], layout.size, layout.align_bytes(), None, Some((0, layout)), &mut g, &Fixture::missing(()), alloc) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };

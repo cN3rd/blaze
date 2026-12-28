@@ -672,7 +672,6 @@ fn engine_unit_files_a_file_named_twice_is_checked_by_each_holder() {
 #[test]
 fn engine_unit_files_a_unit_holds_the_outline_it_reaches() {
     use crate::engine_body_plan::outline_at_path;
-    let alloc = std::alloc::Global;
     let outline = |name: &[u8]| {
         let file = Name::file(name);
         let mut path = blaze_engine::SVec::new();

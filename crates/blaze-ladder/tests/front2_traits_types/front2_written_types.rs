@@ -179,7 +179,6 @@ fn written_types_across_crates() {
     // Two crates over the real library's names: more than a frame's default reserve (first run,
     // 2026-11-18: "the allocator refused 16384 bytes"); the census tests' size.
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let alloc: std::alloc::Global = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -211,9 +210,9 @@ fn written_types_across_crates() {
     let texts = WithDep { base: inputs.texts(), dep, files: &dep_files };
     let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: USER }];
-    let mut front = Front2::new(&names, frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
 
     let mut failed: Vec<String> = Vec::new();

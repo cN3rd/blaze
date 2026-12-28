@@ -421,7 +421,7 @@ pub fn plan_module_abi(fns: &[AbiFnInput<'_>], opts: ZeroAbiOpts) -> ModuleAbiPl
 
     // Compute Tarjan SCC ID per function (deterministic reverse topological order).
     let complete = csr_valid && opts.enable_scc_pinning && total_edges != 0 && {
-        let sccs = tarjan_sccs(n, &adj_offsets, &adj, Global);
+        let sccs = tarjan_sccs(n, &adj_offsets, &adj);
         assign_scc_ids(&sccs, &mut fn_scc)
     };
     drop(adj);

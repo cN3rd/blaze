@@ -330,8 +330,8 @@ fn kept(dep: &'static str) -> &'static Kept {
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
     let g = a();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()), g)));
-    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
+    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 /// The item `path` names from crate `krate`'s root, in `ns` for its last segment.
@@ -372,7 +372,7 @@ fn run(records: &'static Records<'static>, path: &[&str]) -> BodyOut {
     let g = a();
     let unused = Recorder::new(RecorderOpts { alloc: g });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
-    check_body(tables, &task_of(key), &body_frame(), &MapMake { edited: Vec::new() }, std::alloc::Global).unwrap_or_else(|e| panic!("the body task of `{}`: {e}", path.join("::")))
+    check_body(tables, &task_of(key), &body_frame(), &MapMake { edited: Vec::new() }).unwrap_or_else(|e| panic!("the body task of `{}`: {e}", path.join("::")))
 }
 
 /// Whether a result is not today's under `edit`: a read whose digest moved.

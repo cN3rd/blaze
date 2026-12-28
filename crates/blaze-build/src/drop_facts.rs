@@ -96,8 +96,9 @@ pub fn needs_drop<'g, E>(
     facts: &dyn LayoutFacts,
     manually_drop: Option<ItemKey>,
     drop_impl: &mut dyn FnMut(PTy, &mut PortableTys<'g>) -> Result<Option<ItemKey>, E>,
-    scratch: alloc::alloc::Global,
 ) -> Result<bool, NeedsDropError<E>> {
+    let scratch = alloc::alloc::Global;
+
     let malformed = |what: &'static str| move |_: CheckError| NeedsDropError::Malformed { what };
     let mut todo = CapVec::<PTy>::new();
     let mut seen: crate::instance::PtyMap<(), alloc::alloc::Global> = crate::instance::PtyMap::new_in(scratch);
@@ -156,7 +157,7 @@ pub fn needs_drop<'g, E>(
                 let c = facts.closure(owner, ordinal).ok_or(NeedsDropError::NoClosure { owner, ordinal })?;
                 args.clear();
                 {  args.extend_from_slice(ground_tys.view().list(l).map_err(malformed("a closure's arguments past the ground table"))?); }
-                let env = ground(c.types, c.env, &args, ground_tys, scratch, facts).map_err(NeedsDropError::Ground)?;
+                let env = ground(c.types, c.env, &args, ground_tys, facts).map_err(NeedsDropError::Ground)?;
                 {  todo.push(env); }
             }
             PNode::Adt(k, l) => {
@@ -180,7 +181,7 @@ pub fn needs_drop<'g, E>(
                     let fields = crate::checked_lookup::list(adt.fields, variant.fields)
                         .ok_or(NeedsDropError::Malformed { what: "an ADT's fields past their column" })?;
                     for (index, f) in (variant.fields.start..=u32::MAX).zip(fields) {
-                        let ft = ground(adt.types, f.ty, &args, ground_tys, scratch, facts)
+                        let ft = ground(adt.types, f.ty, &args, ground_tys, facts)
                             .map_err(|error| NeedsDropError::Ground(error.in_field(k, index)))?;
                         {  todo.push(ft); }
                     }

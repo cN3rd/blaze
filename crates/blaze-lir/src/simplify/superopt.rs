@@ -190,9 +190,11 @@ struct EGraph<A: Allocator> {
 }
 
 impl<'a, A: Allocator + Copy> EGraph<A> {
-    fn new(max_nodes: u32, alloc: A, scratch: alloc::alloc::Global) -> Self {
+    fn new(max_nodes: u32, alloc: A) -> Self {
+    let scratch = alloc::alloc::Global;
+
         Self {
-            uf: UnionFind::new(64, scratch),
+            uf: UnionFind::new(64),
             classes: scratch_vec(64, scratch),
             owners: Map::with_capacity_and_hasher_in(64, FixedState::default(), alloc),
             total_nodes: 0,
@@ -1270,7 +1272,7 @@ pub fn superopt_a64<A: Allocator + Copy>(
         stats.blocks_superopted += 1;
 
         // 1. Build bounded E-Graph for all pure scalar integer ops in this block.
-        let mut eg = EGraph::new(opts.max_enodes, alloc, wave_alloc);
+        let mut eg = EGraph::new(opts.max_enodes, alloc);
         let mut inst_eid = scratch_filled(range.len(), NONE, wave_alloc);
 
         // Helper to resolve an operand `v` to an EId (either in-block pure op or external `Var`).
@@ -1483,8 +1485,7 @@ mod tests {
 
     #[test]
     fn rebuild_propagates_congruence_and_keeps_types_distinct() {
-        let heap = alloc::alloc::Global;
-        let mut graph = EGraph::new(8, alloc::alloc::Global, alloc::alloc::Global);
+        let mut graph = EGraph::new(8, alloc::alloc::Global);
         let x = must_some(graph.add(ENode::Var(0), Ty::I64, 64));
         let y = must_some(graph.add(ENode::Var(1), Ty::I64, 64));
         let narrow = must_some(graph.add(ENode::Var(0), Ty::I32, 32));

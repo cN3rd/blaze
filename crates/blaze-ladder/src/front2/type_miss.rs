@@ -45,17 +45,17 @@ impl TypeMiss {
     /// library did not decide, a path not written in the item's own text (an expansion's, past
     /// its end), a qualified path (`<T as Tr>::X`), or a prefix that does not resolve again here.
     /// `alloc` holds the path's segments while they are read (scratch: nothing kept).
-    pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range, alloc: std::alloc::Global) -> Option<TypeMiss> {
-        TypeMiss::named(names, text, e, at, "type", alloc)
+    pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range) -> Option<TypeMiss> {
+        TypeMiss::named(names, text, e, at, "type")
     }
 
     /// [`TypeMiss::of`] for a bound's trait path (rustc's E0405, "cannot find trait `Tr` in
     /// this scope"): the same rule, the same decided reasons, the words naming a trait.
-    pub(crate) fn of_trait<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range, alloc: std::alloc::Global) -> Option<TypeMiss> {
-        TypeMiss::named(names, text, e, at, "trait", alloc)
+    pub(crate) fn of_trait<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range) -> Option<TypeMiss> {
+        TypeMiss::named(names, text, e, at, "trait")
     }
 
-    fn named<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range, what: &str, alloc: std::alloc::Global) -> Option<TypeMiss> {
+    fn named<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range, what: &str) -> Option<TypeMiss> {
         let (why, reason) = match e.why {
             Why::NotFound => (tc::MissWhy::NotFound, "not found"),
             Why::Private => (tc::MissWhy::Private, "private"),

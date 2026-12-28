@@ -214,7 +214,7 @@ struct Rows {
 }
 
 impl<'n> Rows {
-    fn new_in(alloc: std::alloc::Global) -> Rows {
+    fn new_in() -> Rows {
         Rows {
             cols: Vec::new(),
             text: CapString::new(),
@@ -372,7 +372,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
             return Ok(());
         }
         if consts.index.borrow().is_none() {
-            let built = crate::front2::index::Index::from_source_in(consts.names, consts.scope.as_slice(), consts.alloc).map_err(|_| no_body())?;
+            let built = crate::front2::index::Index::from_source_in(consts.names, consts.scope.as_slice()).map_err(|_| no_body())?;
             *consts.index.borrow_mut() = Some(built);
         }
         let index_guard = consts.index.borrow();
@@ -380,9 +380,9 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::head::ConstValues<'n> for Sh
         let reused = consts.bucket_index.borrow_mut().take();
         let mut buckets = Some(match reused {
             Some(ix) => Buckets::from_index(ix),
-            None => Buckets::for_source_in(consts.names, consts_index, consts.alloc),
+            None => Buckets::for_source_in(consts.names, consts_index),
         });
-        let mut evaluator = Consts::new_in(std::alloc::Global);
+        let mut evaluator = Consts::new_in();
         let mut r = crate::front2::check::Records {
             names: consts.names,
             keys,
@@ -443,7 +443,6 @@ fn file_shared_cell<'n, S: NamesSource<'n>>(
     store: &Store<'n>,
     keys: &crate::front2::keys::Keys,
     import_cache: &crate::front2::tables::head::FrozenImportCache<'n>,
-    scratch: std::alloc::Global,
 ) -> Result<(), SeedError> {
     use crate::front2::tables::head::{FreezeError, FreezeFailure, FrozenHead, file_frozen_cached};
     // A hit promises a verified record. Filing may already have interned types
@@ -455,7 +454,7 @@ fn file_shared_cell<'n, S: NamesSource<'n>>(
         Some(plans) => frozen.with_imports(plans),
         None => frozen,
     };
-    file_frozen_cached(names, cell, frozen, store, keys, import_cache, scratch).map_err(SeedError::of_freeze)
+    file_frozen_cached(names, cell, frozen, store, keys, import_cache).map_err(SeedError::of_freeze)
 }
 
 /// Imports a single non-body-local `cell` from `shared.heads` into `store` if present, reusing
@@ -468,7 +467,6 @@ pub(super) fn try_import_cell_from_shared<'n, S: NamesSource<'n>>(
     keys: &crate::front2::keys::Keys,
     need: crate::front2::heads::Want,
     import_cache: &crate::front2::tables::head::FrozenImportCache<'n>,
-    scratch: std::alloc::Global,
 ) -> Result<bool, SeedError> {
     if store.made(need) {
         return Ok(true);
@@ -485,7 +483,7 @@ pub(super) fn try_import_cell_from_shared<'n, S: NamesSource<'n>>(
     let Some(hit) = shared.resident_head(cell) else {
         return Ok(false);
     };
-    file_shared_cell(names, cell, &hit, store, keys, import_cache, scratch)?;
+    file_shared_cell(names, cell, &hit, store, keys, import_cache)?;
     Ok(store.made(need))
 }
 
@@ -524,9 +522,8 @@ pub(super) fn try_import_need_from_shared<'n, S: NamesSource<'n>>(
     keys: &crate::front2::keys::Keys,
     need: crate::front2::heads::Want,
     import_cache: &crate::front2::tables::head::FrozenImportCache<'n>,
-    scratch: std::alloc::Global,
 ) -> Result<bool, SeedError> {
-    let import = |cell| try_import_cell_from_shared(names, shared, store, keys, cell, import_cache, scratch);
+    let import = |cell| try_import_cell_from_shared(names, shared, store, keys, cell, import_cache);
     if crate::front2::tables::seeds::of_the_body(store, need) || !seed_parents(names, store, keys, need, import)? {
         return Ok(false);
     }
@@ -541,7 +538,6 @@ pub(super) fn publish_cell_to_shared<'n, S: NamesSource<'n>>(
     store: &mut Store<'n>,
     keys: &crate::front2::keys::Keys,
     need: crate::front2::heads::Want,
-    scratch: std::alloc::Global,
 ) -> Result<(), SeedError> {
     use crate::front2::tables::head::{Plant, cell_of, export, want_bytes};
     if crate::front2::tables::seeds::of_the_body(store, need) {
@@ -555,7 +551,7 @@ pub(super) fn publish_cell_to_shared<'n, S: NamesSource<'n>>(
     if shared.contains_head(&key) {
         return Ok(());
     }
-    let bytes = export(names, keys, store, cell, Plant::None, scratch).map_err(SeedError::of_freeze)?;
+    let bytes = export(names, keys, store, cell, Plant::None).map_err(SeedError::of_freeze)?;
     shared.put_head(key, bytes.as_slice());
     Ok(())
 }
@@ -618,7 +614,6 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
         store: &Store<'n>,
         keys: &crate::front2::keys::Keys,
         need: crate::front2::heads::Want,
-        scratch: std::alloc::Global,
         shared: Option<&SharedLazyFront>,
     ) -> Result<bool, SeedError> {
         let Ok(cell) = cell_of(self.names, need) else {
@@ -631,7 +626,7 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
         let _head_guard = if let Some(shared) = shared {
             match shared.claim_head_guard_for(cell, &key) {
                 shared::HeadGuardOutcome::Hit(found) => {
-                    file_shared_cell(self.names, cell, &found, store, keys, &state.import_cache, scratch)?;
+                    file_shared_cell(self.names, cell, &found, store, keys, &state.import_cache)?;
                     return Ok(true);
                 }
                 shared::HeadGuardOutcome::Claimed(guard) => Some(guard),
@@ -650,11 +645,11 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
             return Ok(false);
         }
         if let Some(shared) = shared {
-            publish_cell_to_shared(self.names, shared, &mut state.store, &state.keys, cell, scratch)?;
+            publish_cell_to_shared(self.names, shared, &mut state.store, &state.keys, cell)?;
         }
         transfer_cell_in_process(
             self.names, cell, &state.store, &state.keys, store, keys,
-            &mut state.enc_scratch, &mut state.buf, &state.import_cache, scratch,
+            &mut state.enc_scratch, &mut state.buf, &state.import_cache
         ).map_err(SeedError::of_freeze)?;
         state.transfers = state.transfers.saturating_add(1);
         Ok(true)
@@ -667,7 +662,6 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::seeds::HeadSeed<'n> for Lazy
         store: &Store<'n>,
         keys: &crate::front2::keys::Keys,
         need: crate::front2::heads::Want,
-        scratch: std::alloc::Global,
     ) -> Result<crate::front2::heads::Seeded, crate::front2::tables::seeds::SeedError> {
         use crate::front2::heads::{Seeded, Want};
         if crate::front2::tables::seeds::of_the_body(store, need) {
@@ -682,9 +676,9 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::seeds::HeadSeed<'n> for Lazy
         if let Some(shared) = shared {
             if let Ok(mut cache_guard) = self.import_cache.try_borrow_mut() {
                 let import_cache = cache_guard.get_or_insert_with(|| {
-                    crate::front2::tables::head::FrozenImportCache::with_shared_verified(self.alloc, self.shared.clone())
+                    crate::front2::tables::head::FrozenImportCache::with_shared_verified(self.shared.clone())
                 });
-                if try_import_need_from_shared(self.names, shared, store, keys, need, import_cache, scratch)? {
+                if try_import_need_from_shared(self.names, shared, store, keys, need, import_cache)? {
                     return Ok(Seeded::Filed);
                 }
                 // Probes must lower misses in their recording store, not in the
@@ -698,15 +692,15 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::seeds::HeadSeed<'n> for Lazy
             return Ok(Seeded::Lower);
         };
         let state = guard.get_or_insert_with(|| {
-            let mut s = std::boxed::Box::new_in(Store::new(self.sized, self.frame, self.alloc), self.alloc);
+            let mut s = std::boxed::Box::new_in(Store::new(self.sized, self.frame), self.alloc);
             s.pointers = self.pointers;
             s.seed_on_ensure = false;
             DirectSeedState {
                 store: s,
-                keys: crate::front2::keys::Keys::new_in(self.alloc),
-                enc_scratch: crate::front2::head_record::EncodeScratch::new_in(self.alloc),
+                keys: crate::front2::keys::Keys::new_in(),
+                enc_scratch: crate::front2::head_record::EncodeScratch::new_in(),
                 buf: blaze_surface::RecordBytes::new_in(self.alloc),
-                import_cache: crate::front2::tables::head::FrozenImportCache::with_shared_verified(self.alloc, self.shared.clone()),
+                import_cache: crate::front2::tables::head::FrozenImportCache::with_shared_verified(self.shared.clone()),
                 failed: CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
                 transfers: 0,
             }
@@ -717,7 +711,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::seeds::HeadSeed<'n> for Lazy
             if store.made(parent) || crate::front2::tables::seeds::of_the_body(store, parent) {
                 return Ok(true);
             }
-            self.transfer_one(state, store, keys, parent, scratch, shared)
+            self.transfer_one(state, store, keys, parent, shared)
         };
         let ok = seed_parents(self.names, store, keys, need, |parent| {
             // A direct transfer, unlike a frozen import, needs the trait head separately.
@@ -733,7 +727,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::seeds::HeadSeed<'n> for Lazy
         // store (heads.rs `ensure_seeded`), whose `HeadError` is the one filed and reported.
         // The scratch store only saves that work when it can; nothing it fails to make is
         // read as made or as absent.
-        let res = if ok && self.transfer_one(state, store, keys, need, scratch, shared)? {
+        let res = if ok && self.transfer_one(state, store, keys, need, shared)? {
             Seeded::Filed
         } else {
             Seeded::Lower
@@ -865,9 +859,9 @@ impl<'n> LazyProgram<'n> {
     /// Over the names this command solved: `entry` is the key of the fn the process starts at
     /// (`main`, or the exported entry), which nothing here lowers until `check_one` asks it.
     /// `alloc` is `'static` because the head store's tables are (`Store::new`).
-    pub fn new(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], entry: Option<ItemKey>, alloc: std::alloc::Global) -> Result<LazyProgram<'n>, Front2Refusal> {
-        let front = Front2::new(names, frame, user, alloc).map_err(Front2Refusal::Front)?;
-        Self::over(front, entry, alloc, false)
+    pub fn new(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], entry: Option<ItemKey>) -> Result<LazyProgram<'n>, Front2Refusal> {
+        let front = Front2::new(names, frame, user).map_err(Front2Refusal::Front)?;
+        Self::over(front, entry, false)
     }
 }
 
@@ -882,10 +876,9 @@ impl<'n> LazyProgram<'n, &'n crate::front2::source::Records<'n>> {
         frame: &'n crate::front2::locals::LocalSources,
         lang_crates: &[usize],
         entry: Option<ItemKey>,
-        alloc: std::alloc::Global,
     ) -> Result<LazyProgram<'n, &'n crate::front2::source::Records<'n>>, Front2Refusal> {
-        let front = Front2::from_records(records, frame, lang_crates, alloc).map_err(Front2Refusal::Front)?;
-        Self::over(front, entry, alloc, true)
+        let front = Front2::from_records(records, frame, lang_crates).map_err(Front2Refusal::Front)?;
+        Self::over(front, entry, true)
     }
 
     /// The run's sources a body's macro calls expand with (the crate's environment, texts and
@@ -900,7 +893,7 @@ impl<'n> LazyProgram<'n, &'n crate::front2::source::Records<'n>> {
 /// Both lazy constructors place the program owner at crate zero. The lang-item index
 /// can also see unlinked sysroot crates, including bstd for a `#![no_std]` dependency.
 /// Only the owner and the sorted, unique explicit shims seed the link walk.
-fn export_roots<'a>(crate_count: usize, shims: &[usize], _alloc: std::alloc::Global) -> CapVec<usize> {
+fn export_roots<'a>(crate_count: usize, shims: &[usize]) -> CapVec<usize> {
     {
         let mut roots = CapVec::with_capacity(1 + shims.len());
         if crate_count != 0 && shims.first() != Some(&0) {
@@ -912,13 +905,15 @@ fn export_roots<'a>(crate_count: usize, shims: &[usize], _alloc: std::alloc::Glo
 }
 
 impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
-    fn over(front: Front2<'n, S>, entry: Option<ItemKey>, alloc: std::alloc::Global, seeded_heads: bool) -> Result<LazyProgram<'n, S>, Front2Refusal>
+    fn over(front: Front2<'n, S>, entry: Option<ItemKey>, seeded_heads: bool) -> Result<LazyProgram<'n, S>, Front2Refusal>
     where
         S: 'n,
     {
+    let alloc = std::alloc::Global;
+
         let sized = front.index.lang("sized");
         let pointers = super::super::receiver::Pointers::find(&front.index, front.resolver);
-        let mut store = Store::new(sized, front.frame, alloc);
+        let mut store = Store::new(sized, front.frame);
         store.pointers = pointers;
         let prepared = front.frame.prepares();
         store.prepared = Some(prepared);
@@ -950,7 +945,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             });
             store.seeds = Some(crate::front2::tables::seeds::Heads::Shared(seed));
             store.seed_on_ensure = false;
-            Some(Buckets::for_source_in(front.names, &front.index, alloc))
+            Some(Buckets::for_source_in(front.names, &front.index))
         } else {
             None
         };
@@ -960,18 +955,18 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             let found = super::super::langs::find(&front.index, front.resolver, item).map_err(|why| Front2Refusal::Lang { item, why })?;
             *slot = (item, found.map(checker_of));
         }
-        let export_roots = export_roots(front.names.crate_count(), &[], alloc);
+        let export_roots = export_roots(front.names.crate_count(), &[]);
         Ok(LazyProgram {
             front,
             store,
             buckets,
-            consts: Consts::new_in(alloc),
+            consts: Consts::new_in(),
             prepared,
             world: None,
             lowerings: Default::default(),
             #[cfg(test)]
             refork: None,
-            rows: Rows::new_in(alloc),
+            rows: Rows::new_in(),
             live: CapVec::new(),
             const_values: CapVec::new(),
             statics: crate::front2::statics::Statics { values: Vec::new(), kinds: Vec::new(), foreign: Vec::new() },
@@ -983,7 +978,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             projection_why: RefCell::new(None),
             asked: RefCell::new(Vec::new()),
             asked_gaps: RefCell::new(Vec::new()),
-            definers: crate::front2::tait::Definers::new_in(alloc),
+            definers: crate::front2::tait::Definers::new_in(),
             internal_bindings: RefCell::new(front_end::InternalBindings::new()),
             export_roots,
             export_override_crates: CapVec::new(),
@@ -991,7 +986,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             site_cache: RefCell::new(seam_rules::SiteCache::new()),
             member_rows: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::default())),
             shared_members: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::default())),
-            opaque_owners: opaque::Owners::new_in(alloc),
+            opaque_owners: opaque::Owners::new_in(),
             facts_by_crate: Map::with_hasher(foldhash::fast::FixedState::default()),
             free_live: CapVec::new(),
             lang_member_rows: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::default())),
@@ -1018,7 +1013,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         {  self.export_override_crates.extend_from_slice(crates); }
         self.export_override_crates.sort_unstable();
         dedup_sorted(&mut self.export_override_crates);
-        self.export_roots = export_roots(self.front.names.crate_count(), self.export_override_crates.as_slice(), self.alloc);
+        self.export_roots = export_roots(self.front.names.crate_count(), self.export_override_crates.as_slice());
         self.export_bindings.get_mut().clear_cache();
     }
 
@@ -1142,7 +1137,7 @@ mod verified_bridge_tests {
     fn late_bound_verified_texts_can_be_used_and_released() {
         let alloc = std::alloc::Global;
         let shared =
-            SharedLazyFrontHandle::new_in(shared::SharedLazyFront::new_in(alloc), alloc);
+            SharedLazyFrontHandle::new_in(shared::SharedLazyFront::new_in(), alloc);
         let bridge = SharedFrontSlot::new();
         let key: VerifiedTextKey = (ItemKey(42), None, [0xAB; 32], 128, 0x1234_5678);
 
@@ -1153,7 +1148,7 @@ mod verified_bridge_tests {
 
         bridge.get_or_init(|| shared.clone());
         assert_eq!(SharedLazyFrontHandle::strong_count(&shared), 2);
-        let other = SharedLazyFrontHandle::new(shared::SharedLazyFront::new_in(alloc));
+        let other = SharedLazyFrontHandle::new(shared::SharedLazyFront::new_in());
         bridge.get_or_init(|| other.clone());
         assert_eq!(SharedLazyFrontHandle::strong_count(&shared), 2);
 

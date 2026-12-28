@@ -321,7 +321,6 @@ block2 normal:
         if len == 0 {
             return SsaRegPlan::default();
         }
-        let wave_allocator = alloc;
         let wave_alloc = alloc::alloc::Global;
         let mut last_use = crate::simplify::scratch_vec(len, wave_alloc);
         for i in 0..len {

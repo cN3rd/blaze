@@ -75,7 +75,9 @@ struct FuncWriter {
 }
 
 impl<'a> FuncWriter {
-    fn from_tables(view: View<'_>, alloc: alloc::alloc::Global) -> Self {
+    fn from_tables(view: View<'_>) -> Self {
+    let alloc = alloc::alloc::Global;
+
         let func =
             view.tables().with_ops(&[], &[], &[], &[], &[], &[], &[], &[], &[]).to_func_in(alloc);
         Self { func }
@@ -834,8 +836,9 @@ fn promote_enum_slot_tags<'a>(
     view: View<'_>,
     cfg: &CfgAnalysis<alloc::alloc::Global>,
     limit: u32,
-    alloc: alloc::alloc::Global,
 ) -> Result<Option<(Func<alloc::alloc::Global>, u32)>, RuleError> {
+    let alloc = alloc::alloc::Global;
+
     if limit == 0 || view.slots.is_empty() || !view.ops.contains(&Op::Load.to_byte()) {
         return Ok(None);
     }
@@ -962,7 +965,7 @@ fn promote_enum_slot_tags<'a>(
         return Ok(None);
     }
 
-    let mut writer = FuncWriter::from_tables(view, alloc);
+    let mut writer = FuncWriter::from_tables(view);
     let mut blocks = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n)) }, alloc);
     let mut values =
         guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, view.len())) }, alloc);
@@ -1169,8 +1172,9 @@ impl ColoredBranchLayer {
         cfg: &CfgAnalysis<alloc::alloc::Global>,
         slots: &[SlotTagHistory],
         fact_cap: usize,
-        alloc: alloc::alloc::Global,
     ) -> Result<Self, RuleError> {
+    let alloc = alloc::alloc::Global;
+
         let n_blocks = view.blocks();
         let mut color_parent =
             guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n_blocks)) }, alloc);
@@ -1643,8 +1647,9 @@ fn collect_relational_facts<P: RulePlantPolicy>(
     facts_table: &ValueInfo<'_>,
     colored: &ColoredBranchLayer,
     fact_cap: usize,
-    alloc: alloc::alloc::Global,
 ) -> Vec<RelFact> {
+    let alloc = alloc::alloc::Global;
+
     let mut out = Vec::new();
 
     for &b_u32 in &cfg.rpo {
@@ -3110,8 +3115,9 @@ fn solve_component_treewidth_dp(
     classes: &[DpEClass],
     comp: &[u16],
     global_to_local: &[u8; MAX_BLOCK_CLASSES],
-    alloc: alloc::alloc::Global,
 ) -> Option<([bool; MAX_COMP_CLASSES], [u8; MAX_COMP_CLASSES], u32)> {
+    let alloc = alloc::alloc::Global;
+
     let n = comp.len();
     if n == 0 || n > MAX_COMP_CLASSES {
         return None;
@@ -3473,8 +3479,9 @@ fn build_and_extract_block_dp<'a>(
     plans: &[RewritePlan],
     used_outside_block: &[bool],
     stats: &mut RuleStats,
-    alloc: alloc::alloc::Global,
 ) -> Result<Option<BlockDpPlan>, RuleError> {
+    let alloc = alloc::alloc::Global;
+
     let range = view.block(Block(b_u32));
     let b_len = range.len();
     if b_len < 2 {
@@ -4105,7 +4112,6 @@ fn build_and_extract_block_dp<'a>(
             classes.as_slice(),
             comp.get(..comp_len).ok_or(RULE_BOUNDS)?,
             &global_to_local,
-            alloc,
         ) {
             Some((dp_sel, dp_alt, dp_dag_cost)) => {
                 stats.treewidth_dp_extractions = stats.treewidth_dp_extractions.saturating_add(1);
@@ -4286,18 +4292,16 @@ fn emit_dp_class(
 pub fn apply_rules<'a>(
     view: View<'_>,
     fuel: RuleFuel,
-    alloc: alloc::alloc::Global,
 ) -> Result<Option<Func<alloc::alloc::Global>>, RuleError> {
-    egraph_changes::<NoBcePlant>(view, fuel, alloc).map(|(replacement, _)| replacement)
+    egraph_changes::<NoBcePlant>(view, fuel).map(|(replacement, _)| replacement)
 }
 
 #[cfg(test)]
 fn apply_rules_owned<'a>(
     view: View<'_>,
     fuel: RuleFuel,
-    alloc: alloc::alloc::Global,
 ) -> Result<RuleOutput, RuleError> {
-    apply_rules_with_policy::<NoBcePlant>(view, fuel, alloc)
+    apply_rules_with_policy::<NoBcePlant>(view, fuel)
 }
 
 /// Parameterized entry point allowing DST planted-bug controls (`NoBcePlant` vs `UnsoundBcePlant`).
@@ -4305,9 +4309,10 @@ fn apply_rules_owned<'a>(
 fn apply_rules_with_policy<'a, P: RulePlantPolicy>(
     view: View<'_>,
     fuel: RuleFuel,
-    alloc: alloc::alloc::Global,
 ) -> Result<RuleOutput, RuleError> {
-    let (output, stats) = egraph_changes::<P>(view, fuel, alloc)?;
+    let alloc = alloc::alloc::Global;
+
+    let (output, stats) = egraph_changes::<P>(view, fuel)?;
     Ok(RuleOutput {
         changed: output.is_some(),
         func: output.unwrap_or_else(|| view.to_func_in(alloc)),
@@ -4318,8 +4323,9 @@ fn apply_rules_with_policy<'a, P: RulePlantPolicy>(
 fn egraph_changes<'a, P: RulePlantPolicy>(
     view: View<'_>,
     fuel: RuleFuel,
-    alloc: alloc::alloc::Global,
 ) -> Result<(Option<Func<alloc::alloc::Global>>, RuleStats), RuleError> {
+    let alloc = alloc::alloc::Global;
+
     verify_in(view, alloc).map_err(|error| RuleError::Verify { pass: "rules_entry", error })?;
 
     // Branch facts and shared expressions require stable SSA values. Resume
@@ -4330,7 +4336,7 @@ fn egraph_changes<'a, P: RulePlantPolicy>(
     let cpu = !Conv::from_byte(view.sig(SigId(view.head.sig)).conv).is_some_and(Conv::is_gpu);
     let initial_cfg = CfgAnalysis::build(&view, alloc);
     let promoted = if cpu {
-        promote_enum_slot_tags(view, &initial_cfg, fuel.max_rewrites, alloc)?
+        promote_enum_slot_tags(view, &initial_cfg, fuel.max_rewrites)?
     } else {
         None
     };
@@ -4342,7 +4348,7 @@ fn egraph_changes<'a, P: RulePlantPolicy>(
         let allocator = alloc;
         (|branded| {
             let facts = ValueInfo::analyze(view, branded);
-            rewrite_with_facts::<P>(view, cfg, &facts, cpu, tagphi_promoted, fuel, alloc)
+            rewrite_with_facts::<P>(view, cfg, &facts, cpu, tagphi_promoted, fuel)
         })(&allocator)
     }?;
     Ok((replacement.or_else(|| promoted.map(|(func, _)| func)), stats))
@@ -4355,8 +4361,9 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
     cpu: bool,
     tagphi_promoted: u32,
     fuel: RuleFuel,
-    alloc: alloc::alloc::Global,
 ) -> Result<(Option<Func<alloc::alloc::Global>>, RuleStats), RuleError> {
+    let alloc = alloc::alloc::Global;
+
     let n_insts = view.len();
     let n_blocks = view.blocks();
     if n_insts == 0 || n_blocks == 0 {
@@ -4377,9 +4384,9 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
     // Layer only equalities, slot tags and relational guards over canonical ValueInfo.
     let fact_cap = (n_blocks.saturating_mul(6)).min(to_idx(fuel.max_facts));
     let slots = guard_vec(slot_tag_history(view), alloc);
-    let colored = ColoredBranchLayer::build(view, cfg, slots.as_slice(), fact_cap, alloc)?;
+    let colored = ColoredBranchLayer::build(view, cfg, slots.as_slice(), fact_cap)?;
     let rel_facts = guard_vec(
-        collect_relational_facts::<P>(view, cfg, facts, &colored, fact_cap, alloc),
+        collect_relational_facts::<P>(view, cfg, facts, &colored, fact_cap),
         alloc,
     );
     let mut rel_fuel = to_idx(fuel.max_rewrites).saturating_mul(16).max(256);
@@ -4996,7 +5003,6 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
             plans.as_slice(),
             used_outside_block.as_slice(),
             &mut stats,
-            alloc,
         )? {
             *slot = Some(dp_plan);
             any_dp_rewrite = true;
@@ -5008,7 +5014,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
     }
 
     // 6. Rebuild verified `Func` in layout order over reachable blocks with fixups.
-    let mut writer = FuncWriter::from_tables(view, alloc);
+    let mut writer = FuncWriter::from_tables(view);
     let mut block_map =
         guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n_blocks)) }, alloc);
     let mut val_map = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n_insts)) }, alloc);

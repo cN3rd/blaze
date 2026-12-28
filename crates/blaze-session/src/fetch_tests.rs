@@ -104,7 +104,7 @@ fn a_unit_in_cargos_cache_is_adopted_by_the_locks_pin_and_held() {
     let did = run(&mut lockfile, &env, name).expect("adoption");
     assert!(matches!(did, Did::Done(record) if record.out == name.subject && record.findings.is_empty()));
     let root = sources_dir(&env).expect("sources");
-    let (want, _) = blaze_fetch::unpack::crate_record("c", "1.0.0", sha256, &bytes, &blaze_fetch::fetch::Limits::REAL.unpack, std::alloc::Global).expect("network record");
+    let (want, _) = blaze_fetch::unpack::crate_record("c", "1.0.0", sha256, &bytes, &blaze_fetch::fetch::Limits::REAL.unpack).expect("network record");
     assert_eq!(std::fs::read(root.join(&path)).expect("adopted record"), want.as_slice());
 
     std::fs::remove_file(&cargo_archive).expect("remove cargo archive");
@@ -246,12 +246,10 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
         std::fs::write(&credentials, format!("[registries.corp]\ntoken = \"{GOOD}\"\n"))
             .expect("write real credentials");
         let credentials_text = std::fs::read_to_string(&credentials).expect("read credentials");
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
         let input = ResolveInput::new("corp", INDEX, CredentialsFiles {
             credentials_toml: Some(&credentials_text), ..CredentialsFiles::default()
         });
-        let credential = resolve_credential(&input, &blaze_fetch::auth::NoEnv, &mut NoCredentialProcess, alloc)
+        let credential = resolve_credential(&input, &blaze_fetch::auth::NoEnv, &mut NoCredentialProcess)
             .expect("credential from real file");
         assert!(matches!(credential, ResolveOutcome::Found(_)));
         let bytes = archive();
@@ -262,14 +260,14 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
         let mut limits = Limits::REAL;
         limits.reserve_from = u64::MAX;
         limits.peer_race = false;
-        let mut machine = Machine::wanting(units.as_slice().into(), limits, alloc);
-        machine.set_crate_origin(0, CrateOrigin::from_outcome(INDEX, DOWNLOAD, true, credential, alloc));
+        let mut machine = Machine::wanting(units.as_slice().into(), limits);
+        machine.set_crate_origin(0, CrateOrigin::from_outcome(INDEX, DOWNLOAD, true, credential));
         let spy = || Spy {
             expected: GOOD, archive: bytes.to_vec(), pending: VecDeque::new(),
             seen: std::vec::Vec::new(), stored: HashMap::new(),
         };
         let mut network = spy();
-        let outcome = super::net::settle_unit(&mut machine, &mut network, 0, 1_000_000, super::net::STEPS_MOST, heap)
+        let outcome = super::net::settle_unit(&mut machine, &mut network, 0, 1_000_000, super::net::STEPS_MOST)
             .expect("authenticated fetch");
         assert!(matches!(outcome, Outcome::Fetched { .. }), "{outcome:?}");
         assert_eq!(network.seen, [(
@@ -277,13 +275,13 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
         )]);
         assert!(network.stored.contains_key(&units[0].key()));
 
-        let mut machine = Machine::wanting(units.as_slice().into(), limits, alloc);
+        let mut machine = Machine::wanting(units.as_slice().into(), limits);
         let input = ResolveInput::new("corp", INDEX, CredentialsFiles::default());
         let env: &[(&str, &str)] = &[("CARGO_REGISTRIES_CORP_TOKEN", BAD)];
-        let credential = resolve_credential(&input, &env, &mut NoCredentialProcess, alloc).expect("bad token source");
-        machine.set_crate_origin(0, CrateOrigin::from_outcome(INDEX, DOWNLOAD, true, credential, alloc));
+        let credential = resolve_credential(&input, &env, &mut NoCredentialProcess).expect("bad token source");
+        machine.set_crate_origin(0, CrateOrigin::from_outcome(INDEX, DOWNLOAD, true, credential));
         let mut network = spy();
-        let outcome = super::net::settle_unit(&mut machine, &mut network, 0, 1_000_000, super::net::STEPS_MOST, heap)
+        let outcome = super::net::settle_unit(&mut machine, &mut network, 0, 1_000_000, super::net::STEPS_MOST)
             .expect("401 outcome");
         assert_eq!(outcome, Outcome::Failed(Why::Status { status: 401 }));
         let info = machine.unauthorized(0).expect("structured unauthorized report");
@@ -337,8 +335,6 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
         }
     }
 
-    let heap = std::alloc::Global;
-    let alloc = std::alloc::Global;
     let mut limits = Limits::REAL;
     limits.peer_race = false;
     const MANY: u32 = 650;
@@ -354,22 +350,22 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
         pending: VecDeque::new(), waits_per_answer: 2, waits_since_answer: 0,
         total_waits: 0, stuck: false,
     };
-    let mut machine = Machine::wanting(units.as_slice().into(), limits, alloc);
+    let mut machine = Machine::wanting(units.as_slice().into(), limits);
     let mut sequential = io();
     for at in 0..MANY {
         assert!(!matches!(
-            super::net::settle_unit(&mut machine, &mut sequential, at, 1_000_000, super::net::STEPS_MOST, heap).expect("progress"),
+            super::net::settle_unit(&mut machine, &mut sequential, at, 1_000_000, super::net::STEPS_MOST).expect("progress"),
             Outcome::Pending
         ));
     }
     assert!(sequential.total_waits > super::net::STEPS_MOST);
     assert_eq!(machine.settled(), u64::from(MANY));
 
-    let mut machine = Machine::wanting(units.as_slice().into(), limits, alloc);
+    let mut machine = Machine::wanting(units.as_slice().into(), limits);
     for at in 0..MANY { machine.want(at); }
     let mut queued = io();
     assert!(!matches!(
-        super::net::settle_unit(&mut machine, &mut queued, MANY - 1, 1_000_000, super::net::STEPS_MOST, heap).expect("queued progress"),
+        super::net::settle_unit(&mut machine, &mut queued, MANY - 1, 1_000_000, super::net::STEPS_MOST).expect("queued progress"),
         Outcome::Pending
     ));
     assert!(queued.total_waits > super::net::STEPS_MOST);
@@ -377,9 +373,9 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
     let stuck = [Unit::Crate {
         package: LockId(0), name: "stuck-dep", version: OwnString::from("0.4.2"), sha256: [7; 32],
     }];
-    let mut machine = Machine::wanting(stuck.as_slice().into(), limits, alloc);
+    let mut machine = Machine::wanting(stuck.as_slice().into(), limits);
     let mut stalled = ScriptedIo { stuck: true, ..io() };
-    match super::net::settle_unit(&mut machine, &mut stalled, 0, 1_000_000, super::net::STEPS_MOST, heap) {
+    match super::net::settle_unit(&mut machine, &mut stalled, 0, 1_000_000, super::net::STEPS_MOST) {
         Err(crate::CliError::FetchStalled { unit, steps }) => {
             assert_eq!(steps, super::net::STEPS_MOST);
             assert_eq!(unit.as_str(), "crate stuck-dep 0.4.2");

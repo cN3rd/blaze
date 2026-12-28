@@ -113,13 +113,13 @@ fn toolchain_base_populates_cells_and_merges_from_work_rows() {
     use crate::store::Store as _;
     let opts = engine_check_tests::opts(&io, 2, false);
     let mut err = std::vec::Vec::new();
-    let opened = crate::store::open_for_command(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home"))), None, &io.dir().join(A1.dir), A1.dir, &mut err, opts.heap).expect("open store");
-    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global).expect("store");
+    let opened = crate::store::open_for_command(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home"))), None, &io.dir().join(A1.dir), A1.dir, &mut err).expect("open store");
+    let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns).expect("store");
     let ptr = crate::engine_answer::load_toolchain_base(&mut store, shelf, opts.place.target, &opts.tools)
         .expect("load tool-base")
         .expect("tool-base exists")
         .expect("tool-base readable");
-    let directory = crate::engine_answer::open_root(&mut store, ptr.root, std::alloc::Global)
+    let directory = crate::engine_answer::open_root(&mut store, ptr.root)
         .expect("open root")
         .expect("valid root");
     assert!(!directory.files.is_empty(), "tool-base root.files must contain its non-inline rows");
@@ -175,8 +175,8 @@ fn incremental_edit_and_second_cold_repo_do_not_rewrite_toolchain_base() {
     let read_tc_ptr = || {
         let opts = engine_check_tests::opts(&io, 2, false);
         let mut err = std::vec::Vec::new();
-        let opened = crate::store::open_for_command(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home"))), None, &io.dir().join(A1.dir), A1.dir, &mut err, opts.heap).expect("open store");
-        let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global).expect("store");
+        let opened = crate::store::open_for_command(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home"))), None, &io.dir().join(A1.dir), A1.dir, &mut err).expect("open store");
+        let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns).expect("store");
         let ptr = crate::engine_answer::load_toolchain_base(&mut store, shelf, opts.place.target, &opts.tools)
             .expect("load tool-base")
             .expect("tool-base exists")

@@ -204,7 +204,9 @@ impl<'a> Shape<'a> {
     /// its arguments). A supertrait's arguments are substituted through its trait's own
     /// composed arguments: `trait A: B<[u8]>` with `trait B<X>: C<Option<X>>` lays `C` out at
     /// `[Option<[u8]>]`.
-    pub fn of<'f>(principal: ItemKey, facts: impl Fn(ItemKey) -> Option<ObjectTrait<'f>>, alloc: alloc::alloc::Global) -> Result<Shape<'a>, VtableError> {
+    pub fn of<'f>(principal: ItemKey, facts: impl Fn(ItemKey) -> Option<ObjectTrait<'f>>) -> Result<Shape<'a>, VtableError> {
+    let alloc = alloc::alloc::Global;
+
         let mut shape = Shape { principal, words: CapVec::new(), prefix: CapVec::new(), tys: PortableTys::new_in() };
         // A trait object of auto traits alone (`dyn Send + Sync`, no principal trait) has no
         // methods and no supertrait pointers: its vtable is only the 3-word `[drop, size, align]`
@@ -342,15 +344,15 @@ const VTABLE_DOMAIN: &str = "blaze-build vtable key 1";
 /// The key of `(concrete, principal<args>)`'s table, `shape` the principal's
 /// [`ObjectTrait::shape`]: the types written as trees ([`instance_key`]'s form), never as
 /// table indices.
-pub fn vtable_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global) -> Result<VtableKey, BuildError> {
-    table_key(concrete, principal, args, shape, None, ground, scratch)
+pub fn vtable_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, ground: &mut PortableTys<'_>) -> Result<VtableKey, BuildError> {
+    table_key(concrete, principal, args, shape, None, ground)
 }
 
 fn allocation(cause: TryReserveError) -> BuildError {
     BuildError::Vtable { at: None, error: VtableError::Allocation(cause) }
 }
 
-fn principal_types<'a>(concrete: PTy, args: &[PTy], scratch: alloc::alloc::Global)
+fn principal_types<'a>(concrete: PTy, args: &[PTy])
     -> Result<CapVec<PTy>, BuildError>
 {
     let mut types = CapVec::new();
@@ -358,15 +360,15 @@ fn principal_types<'a>(concrete: PTy, args: &[PTy], scratch: alloc::alloc::Globa
     Ok(types)
 }
 
-fn table_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, mask: Option<u64>, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global) -> Result<VtableKey, BuildError> {
+fn table_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, mask: Option<u64>, ground: &mut PortableTys<'_>) -> Result<VtableKey, BuildError> {
     let mut code = Hasher::new(if mask.is_some() { "blaze-build poly witness table 2" } else { VTABLE_DOMAIN });
     code.id(&shape).update(&principal.0.to_le_bytes());
     if let Some(mask) = mask {
         code.update(&mask.to_le_bytes());
     }
-    let all = principal_types(concrete, args, scratch)?;
+    let all = principal_types(concrete, args)?;
     let list = ground.intern_list(&all).map_err(BuildError::Erasure)?;
-    Ok(VtableKey(instance_key(code.finish(), list, ground.view(), scratch)?.0))
+    Ok(VtableKey(instance_key(code.finish(), list, ground.view())?.0))
 }
 
 /// What a body's code reads of a trait's shape (codegen.md, "Trait objects: vtables and dynamic
@@ -448,7 +450,6 @@ impl<A: Allocator + Copy> Vtable<A> {
         witness: Option<(u64, Layout)>,
         ground: &mut PortableTys<'_>,
         facts: &dyn LayoutFacts,
-        scratch: alloc::alloc::Global,
         alloc: A,
     ) -> Result<Vtable<A>, BuildError> {
         // DST projection rounds with `align - 1` and assumes the payload is padded.
@@ -492,7 +493,7 @@ impl<A: Allocator + Copy> Vtable<A> {
             relocs.push((u32::try_from(WITNESS_STORE_TAG_OFFSET).map_err(invalid)?, VtableTarget::Fn(store)));
         }
         bytes.resize(len, 0u8);
-        let with_args = principal_types(concrete, args, scratch)?;
+        let with_args = principal_types(concrete, args)?;
         let principal_args = ground.intern_list(&with_args).map_err(BuildError::Erasure)?;
         let shape_view = shape.tys.view();
         let mut picked = CapVec::new();
@@ -515,7 +516,7 @@ impl<A: Allocator + Copy> Vtable<A> {
                     picked.clear();
                     picked.push(concrete);
                     for &a in at {
-                        let g = crate::instance::ground(shape_view, a, &with_args, ground, scratch, facts)?;
+                        let g = crate::instance::ground(shape_view, a, &with_args, ground, facts)?;
                         picked.push(g);
                     }
                     let args: List = ground.intern_list(&picked).map_err(BuildError::Erasure)?;
@@ -530,7 +531,7 @@ impl<A: Allocator + Copy> Vtable<A> {
                     let at = shape_view.list(list).map_err(BuildError::Erasure)?;
                     picked.clear();
                     for &a in at {
-                        let g = crate::instance::ground(shape_view, a, &with_args, ground, scratch, facts)?;
+                        let g = crate::instance::ground(shape_view, a, &with_args, ground, facts)?;
                         picked.push(g);
                     }
                     let args: List = ground.intern_list(&picked).map_err(BuildError::Erasure)?;
@@ -923,9 +924,8 @@ pub fn poly_witness_key(
     shape: ContentId,
     slot_mask: u64,
     ground: &mut PortableTys<'_>,
-    scratch: alloc::alloc::Global,
 ) -> Result<VtableKey, BuildError> {
-    table_key(concrete, principal, args, shape, Some(slot_mask), ground, scratch)
+    table_key(concrete, principal, args, shape, Some(slot_mask), ground)
 }
 
 #[cfg(test)]

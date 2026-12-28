@@ -16,13 +16,13 @@ fn freeze_f(app: &'static str) -> (Frozen, HeadAt, &'static str) {
     });
     let key = crate::must_some(found, "the app declares f");
     let text = crate::must_some(NamesSource::text_of(names, key), "the current text of f").text;
-    let frozen = freeze(names, sized, Pointers::NOT_LOOKED_UP, Want::Fn(key), frame, a(), a()).unwrap_or_else(|e| panic!("freeze f: {e}"));
+    let frozen = freeze(names, sized, Pointers::NOT_LOOKED_UP, Want::Fn(key), frame, ).unwrap_or_else(|e| panic!("freeze f: {e}"));
     (frozen, HeadAt::Fn(checker_of(key)), text)
 }
 
 fn refuses_text(frozen: &FrozenHead<'_>, at: HeadAt, text: &str) {
-    let tys = crate::must_ok(crate::front2::rows::stable_tys(a()), "fresh type table");
-    let result = import(frozen, &mut |k| (k == at).then_some(text), &tys, a(), a());
+    let tys = crate::must_ok(crate::front2::rows::stable_tys(), "fresh type table");
+    let result = import(frozen, &mut |k| (k == at).then_some(text), &tys, );
     match result {
         Err(error) => {
             let Some(FreezeFailure::Record { want, at: refused, error: HeadRecordError::Text { key, .. } }) = error.failure() else {
@@ -45,10 +45,10 @@ fn a_body_edit_imports_the_fresh_head_with_todays_text() {
     assert_eq!(&before.bytes[..], &after.bytes[..], "a body-only edit preserves all frozen head bytes");
     let frozen = crate::must_ok(FrozenHead::read(&before.bytes), "old head");
     let fresh = crate::must_ok(FrozenHead::read(&after.bytes), "fresh head");
-    let tys = crate::must_ok(crate::front2::rows::stable_tys(a()), "fresh type table");
+    let tys = crate::must_ok(crate::front2::rows::stable_tys(), "fresh type table");
     let mut current_text = |k| (k == now_at).then_some(today);
-    let reused = import(&frozen, &mut current_text, &tys, a(), a()).unwrap_or_else(|e| panic!("import after body edit: {e}"));
-    let new = import(&fresh, &mut current_text, &tys, a(), a()).unwrap_or_else(|e| panic!("import fresh head: {e}"));
+    let reused = import(&frozen, &mut current_text, &tys, ).unwrap_or_else(|e| panic!("import after body edit: {e}"));
+    let new = import(&fresh, &mut current_text, &tys, ).unwrap_or_else(|e| panic!("import fresh head: {e}"));
     let [(here, head @ Head::Fn { head: row, .. })] = &reused[..] else { panic!("expected f's head") };
     let [(there, new_head)] = &new[..] else { panic!("expected one fresh head") };
     assert_eq!((*here, *there), (at, at));
@@ -75,8 +75,8 @@ fn static_heads_import_with_todays_initializer() {
     assert_eq!(at, now_at);
     assert_eq!(&before.bytes[..], &after.bytes[..]);
     let frozen = crate::must_ok(FrozenHead::read(&before.bytes), "old static head");
-    let tys = crate::must_ok(crate::front2::rows::stable_tys(a()), "fresh type table");
-    let reused = import(&frozen, &mut |k| (k == at).then_some(today), &tys, a(), a())
+    let tys = crate::must_ok(crate::front2::rows::stable_tys(), "fresh type table");
+    let reused = import(&frozen, &mut |k| (k == at).then_some(today), &tys, )
         .unwrap_or_else(|e| panic!("import after initializer edit: {e}"));
     let [(_, Head::Fn { head, .. })] = &reused[..] else { panic!("expected the static head") };
     assert_eq!(head.text_prefix, Some(crate::must_ok(u32::try_from("static f: u8 /* = */ ".len()), "prefix length")));

@@ -71,8 +71,7 @@ impl Handler {
 fn check(tail: &str, cases: &[(&str, &[&str])]) {
     let source = [HEADER, tail].concat();
     let files = [SourceFile { path: "src/main.rs", text: &source }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    let alloc = std::alloc::Global;
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let new = NewFront { package: "applied", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).must("fixture texts");
     let user = texts.user();
@@ -80,8 +79,8 @@ fn check(tail: &str, cases: &[(&str, &[&str])]) {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).must("fixture names");
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &files, alloc).must("front2");
-    let bodies = world.bodies(alloc);
+    let mut world = ProjectWorld::new(&names, &frame, &files).must("front2");
+    let bodies = world.bodies();
     for &(name, expected) in cases {
         let mut found = bodies.iter().filter_map(|&(body, _)| {
             let matches = match body {
@@ -95,7 +94,7 @@ fn check(tail: &str, cases: &[(&str, &[&str])]) {
         });
         let body = found.next().unwrap_or_else(|| panic!("missing body of {name}"));
         assert!(found.next().is_none(), "ambiguous fixture body {name}");
-        let verdict = world.check(body, alloc);
+        let verdict = world.check(body);
         assert!(verdict.reads.is_some() && verdict.gaps.is_empty() && verdict.refused.is_none() && verdict.undecided.is_empty(), "{name}: {verdict:?}");
         let codes: Vec<_> = verdict.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes.as_slice(), expected, "{name}: {verdict:?}");

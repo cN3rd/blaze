@@ -1556,7 +1556,9 @@ struct ActiveFacts<A: Allocator> {
 }
 
 impl<'a, A: Allocator + Copy> ActiveFacts<A> {
-    fn new(len: usize, alloc: A, wave_alloc: alloc::alloc::Global) -> Self {
+    fn new(len: usize, alloc: A) -> Self {
+    let wave_alloc = alloc::alloc::Global;
+
         Self {
             facts: scratch_vec(0, wave_alloc),
             pairs: Map::with_hasher_in(FixedState::default(), alloc),
@@ -2997,7 +2999,7 @@ fn eliminate_impl<A: Allocator + Copy>(
         (|balloc| -> Result<(), SimplifyError> {
             let value_info = ValueInfo::analyze(view, balloc);
             let mut scopes = FactScopes {
-                active: ActiveFacts::new(len, alloc, wave_alloc),
+                active: ActiveFacts::new(len, alloc),
                 edge_intersect_fact,
                 branches,
                 ranges: scratch_filled(blocks, 0usize..0usize, wave_alloc),

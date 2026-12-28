@@ -14,7 +14,6 @@ const PARENT: &str = "https://github.com/indexable-inc/flecs-opinionated";
 
 /// A git commit's record with `files`; a `Mode::Submodule` row's bytes are its commit.
 fn record(files: &[(&str, Mode, &[u8])]) -> std::vec::Vec<u8> {
-    let alloc = Global;
     let total: u64 =
         files.iter().map(|(_, _, bytes)| u64::try_from(bytes.len()).expect("fixture length")).sum();
     let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
@@ -31,7 +30,6 @@ fn record(files: &[(&str, Mode, &[u8])]) -> std::vec::Vec<u8> {
 /// Cargo). Prints nothing; passes.
 #[test]
 fn a_gitlink_named_by_gitmodules_is_a_unit_of_its_pinned_commit() {
-    let alloc = Global;
     let gitmodules_text = b"[submodule \"vendor/flecs\"]\n\tpath = vendor/flecs\n\turl = https://github.com/SanderMertens/flecs.git\n";
     let bytes = record(&[
         (".gitmodules", Mode::File, gitmodules_text),
@@ -39,7 +37,7 @@ fn a_gitlink_named_by_gitmodules_is_a_unit_of_its_pinned_commit() {
         ("vendor/flecs", Mode::Submodule, &FLECS),
     ]);
     let view = PackView::open(&bytes).expect("a record");
-    let found = submodules(&view, PARENT, alloc).expect("its submodules");
+    let found = submodules(&view, PARENT).expect("its submodules");
     assert_eq!(found.len(), 1);
     assert_eq!(
         (found[0].path, found[0].commit, found[0].url.as_str()),
@@ -51,7 +49,7 @@ fn a_gitlink_named_by_gitmodules_is_a_unit_of_its_pinned_commit() {
 
     let no_link = record(&[(".gitmodules", Mode::File, gitmodules_text)]);
     assert!(
-        submodules(&PackView::open(&no_link).expect("a record"), PARENT, alloc)
+        submodules(&PackView::open(&no_link).expect("a record"), PARENT)
             .expect("none")
             .is_empty()
     );
@@ -59,9 +57,8 @@ fn a_gitlink_named_by_gitmodules_is_a_unit_of_its_pinned_commit() {
 
 #[test]
 fn declarations_keep_file_order_but_resolution_follows_gitlinks() {
-    let alloc = Global;
     let text = "[submodule \"z\"]\npath = z\nurl = ../z.git\n[submodule \"a\"]\npath = a\nurl = ../a.git\n";
-    let pairs = gitmodules(text, alloc).expect("read");
+    let pairs = gitmodules(text).expect("read");
     assert_eq!(pairs.as_slice(), &[("z", "../z.git"), ("a", "../a.git")]);
     let bytes = record(&[
         (".gitmodules", Mode::File, text.as_bytes()),
@@ -70,7 +67,7 @@ fn declarations_keep_file_order_but_resolution_follows_gitlinks() {
         ("z", Mode::Submodule, &FLECS),
     ]);
     let found =
-        submodules(&PackView::open(&bytes).expect("a record"), PARENT, alloc).expect("resolve");
+        submodules(&PackView::open(&bytes).expect("a record"), PARENT).expect("resolve");
     assert_eq!(found.len(), 2);
     assert_eq!(
         (found[0].path, found[0].url.as_str()),
@@ -84,12 +81,11 @@ fn declarations_keep_file_order_but_resolution_follows_gitlinks() {
 
 #[test]
 fn repeated_submodule_keys_report_the_line_of_the_repeat() {
-    let alloc = Global;
     for text in [
         "[submodule \"a\"]\npath = a\nurl = ../a.git\nPATH = b\n",
         "[submodule \"a\"]\nurl = ../a.git\npath = a\nUrl = ../b.git\n",
     ] {
-        assert_eq!(gitmodules(text, alloc).err(), Some(SubmoduleRefused::Line { line: 4 }));
+        assert_eq!(gitmodules(text).err(), Some(SubmoduleRefused::Line { line: 4 }));
     }
 }
 
@@ -118,38 +114,37 @@ fn a_submodule_url_is_resolved_against_its_parent_and_held_to_https() {
 /// whose URL is refused names its path. Prints nothing; passes.
 #[test]
 fn gitmodules_is_read_or_refused_by_line() {
-    let alloc = Global;
     let text = "# a comment\n[core]\n\turl = https://not.a/submodule\n[submodule \"a\"]\n\tpath = \"vendor/a\" ; why\n\tURL = https://github.com/x/a.git\n\tbranch = main\n[submodule \"b\"]\n\tpath = vendor/b\n";
-    let pairs = gitmodules(text, alloc).expect("read");
+    let pairs = gitmodules(text).expect("read");
     assert_eq!(
         pairs.as_slice(),
         &[("vendor/a", "https://github.com/x/a.git")],
         "b gives no url; core is not a submodule"
     );
     assert_eq!(
-        gitmodules("[submodule \"a\"]\n\tpath = a\\\n", alloc).err(),
+        gitmodules("[submodule \"a\"]\n\tpath = a\\\n").err(),
         Some(SubmoduleRefused::Line { line: 2 })
     );
     assert_eq!(
-        gitmodules("[include]\n\tpath = x\n", alloc).err(),
+        gitmodules("[include]\n\tpath = x\n").err(),
         Some(SubmoduleRefused::Line { line: 1 })
     );
     assert_eq!(
-        gitmodules("[submodule \"a\"\n", alloc).err(),
+        gitmodules("[submodule \"a\"\n").err(),
         Some(SubmoduleRefused::Line { line: 1 })
     );
 
     let twice = b"[submodule \"a\"]\npath = v\nurl = https://github.com/x/a\n[submodule \"b\"]\npath = v\nurl = https://github.com/x/b\n";
     let bytes = record(&[(".gitmodules", Mode::File, twice), ("v", Mode::Submodule, &FLECS)]);
     assert_eq!(
-        submodules(&PackView::open(&bytes).expect("a record"), PARENT, alloc).err(),
+        submodules(&PackView::open(&bytes).expect("a record"), PARENT).err(),
         Some(SubmoduleRefused::TwoEntries { path: "v" })
     );
 
     let ssh = b"[submodule \"a\"]\npath = v\nurl = git@github.com:x/a.git\n";
     let bytes = record(&[(".gitmodules", Mode::File, ssh), ("v", Mode::Submodule, &FLECS)]);
     assert_eq!(
-        submodules(&PackView::open(&bytes).expect("a record"), PARENT, alloc).err(),
+        submodules(&PackView::open(&bytes).expect("a record"), PARENT).err(),
         Some(SubmoduleRefused::Url { path: "v" })
     );
 }

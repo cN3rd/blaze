@@ -33,7 +33,6 @@ pub(crate) fn recipes_of<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     rows: &mut Vec<RecipeRow, A>,
-    alloc: std::alloc::Global,
 ) -> Result<(), tc::CheckError> {
     let source = body.typeck.view(tc::PTys::EMPTY);
     let projected = { tc::project_exec(&source, done) };
@@ -47,9 +46,9 @@ pub(crate) fn recipes_of<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
     let done = exec.checked();
     let owner = body.typeck.owner;
     let langs = BorrowLangs::of(r.index);
-    let facts = gather_facts(r, owner, done, langs, alloc);
+    let facts = gather_facts(r, owner, done, langs);
     // Every fn's signature regions are its head record's, read in place (D148).
-    let reader = r.store.regions.reader(r.store.work_alloc());
+    let reader = r.store.regions.reader();
     let nested = NestedFacts::new(facts.read_by(&reader, r.store.tys.view()));
     let tys = body.tys.view(&r.store.tys)?;
     let view = tc::BodyView { types: tys, ..exec.body() };

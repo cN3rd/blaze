@@ -197,7 +197,6 @@ mod tests {
     use blaze_tier::record::{Emitted, Reloc, RelocKind, encoded, seal};
 
     fn check(name: &str, before_disp: &[u8], after_disp: &[u8], kind: RelocKind, pure: bool) {
-        let alloc = std::alloc::Global;
         {
             let mut rec = Emitted::new();
             rec.code.extend_from_slice(before_disp);

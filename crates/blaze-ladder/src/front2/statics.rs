@@ -79,7 +79,7 @@ pub(crate) struct StaticWorklist {
 }
 
 impl StaticWorklist {
-    pub(crate) fn new(keys: impl IntoIterator<Item = ItemKey>, lists: std::alloc::Global) -> Self {
+    pub(crate) fn new(keys: impl IntoIterator<Item = ItemKey>) -> Self {
         let mut todo = Vec::new();
         todo.extend(keys);
         todo.sort_unstable_by(|a, b| b.cmp(a));
@@ -118,8 +118,7 @@ pub(crate) fn static_values_by_key<'n, S: NamesSource<'n>>(
     keys: impl IntoIterator<Item = ItemKey>,
 ) -> (Statics, Vec<(ItemKey, Box<str>)>) {
     // Head creation may reset per-body scratch while walking relocations.
-    let lists = std::alloc::Global;
-    let mut work = StaticWorklist::new(keys, lists);
+    let mut work = StaticWorklist::new(keys);
     let mut values: Vec<(ItemKey, DataRecord<Global>)> = Vec::new();
     let mut kinds: Vec<(ItemKey, StaticItem)> = Vec::new();
     let mut refused: Vec<(ItemKey, Box<str>)> = Vec::new();

@@ -20,7 +20,7 @@ fn pins() -> FactPins {
     FactPins { clang_version_text: "clang version 23\n".into(), macos_product_version: "27.0".into(), macos_build_version: "26A434".into() }
 }
 
-fn libusb_probe(pins: &FactPins, alloc: std::alloc::Global) -> Read {
+fn libusb_probe(pins: &FactPins) -> Read {
     let fact = facts::question("pkg-config", &["--libs", "--cflags", "libusb-1.0"]).expect("the sandbox handles this query");
     let reply = facts::answer(&fact, &pins.as_pins()).expect("the sandbox answered the query");
     assert_eq!(reply.code, 1, "the sandbox serves an empty pkg-config database");
@@ -45,12 +45,12 @@ impl ScriptRunner for UsbScript {
         self.0.fetch_add(1, Ordering::SeqCst);
         let alloc = std::alloc::Global;
         let pins = pins();
-        let observed = libusb_probe(&pins, alloc);
+        let observed = libusb_probe(&pins);
         let (plant, status) = kept.expect("the engine plans script reads");
         let mut checkout = ReadList::new_in(std::alloc::Global);
         // The simulated graph supplies the task. Admit its package reads under the fetched
         // tree contract, exactly as the libusb1-sys unit in tempo is admitted.
-        let unkept = admit_reads(&[observed], RanAs::Native, &SpawnSetting::facts_only(pins), None, plant, status, &mut checkout, alloc).err();
+        let unkept = admit_reads(&[observed], RanAs::Native, &SpawnSetting::facts_only(pins), None, plant, status, &mut checkout).err();
         let cells: std::vec::Vec<_> = checkout.iter().map(|read| (read.name(), read.answer)).collect();
         let outputs = Outputs::read(b"cargo::rustc-cfg=vendored\n", "/out", OutputLimits::DEFAULT).expect("the script's cfg");
         let did = outputs_record(name, &cells, RanAs::Native, &outputs, "libusb1-sys 0.7.0");
@@ -79,7 +79,7 @@ fn libusb_pkg_config_reply_certifies_the_second_request() {
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
         let question = format!("{}{SUBJECT}", crate::sweep::REPLY_FILES);
         let row = (0..pointer.leaves.len()).find(|&i| pointer.leaves.path(i) == question).expect("the certificate follows the exact pkg-config argv");
-        let expected = libusb_probe(&pins, std::alloc::Global);
+        let expected = libusb_probe(&pins);
         assert_eq!(Some(pointer.leaves.row(row).id), expected.digest);
         pointer.facts.owed
     });
@@ -96,7 +96,7 @@ const CC_VERSION: &str = "cc-version\ncc\n--version";
 
 /// What `cc --version` read in a build script (cc-rs's version check): the pinned clang's
 /// version text, as spawn_route.rs `spawn_fact` records it.
-fn cc_version_read(pins: &FactPins, alloc: std::alloc::Global) -> Read {
+fn cc_version_read(pins: &FactPins) -> Read {
     let fact = facts::question("cc", &["--version"]).expect("`cc --version` is a derived fact");
     let reply = facts::answer(&fact, &pins.as_pins()).expect("the pins answer it");
     assert_eq!(reply.stdout.as_str(), pins.clang_version_text.as_str());
@@ -129,10 +129,10 @@ impl ScriptRunner for CcScript {
         self.0.fetch_add(1, Ordering::SeqCst);
         let alloc = std::alloc::Global;
         let pins = if self.1.load(Ordering::SeqCst) { newer_pins() } else { pins() };
-        let observed = cc_version_read(&pins, alloc);
+        let observed = cc_version_read(&pins);
         let (plant, status) = kept.expect("the engine plans script reads");
         let mut checkout = ReadList::new_in(std::alloc::Global);
-        let unkept = admit_reads(&[observed], RanAs::Native, &SpawnSetting::facts_only(pins), None, plant, status, &mut checkout, alloc).err();
+        let unkept = admit_reads(&[observed], RanAs::Native, &SpawnSetting::facts_only(pins), None, plant, status, &mut checkout).err();
         let cells: std::vec::Vec<_> = checkout.iter().map(|read| (read.name(), read.answer)).collect();
         let outputs = Outputs::read(b"cargo::rustc-cfg=vendored\n", "/out", OutputLimits::DEFAULT).expect("the script's cfg");
         let did = outputs_record(name, &cells, RanAs::Native, &outputs, "zstd-sys 2.0.16");
@@ -163,7 +163,7 @@ fn a_cc_version_reply_is_kept_and_the_second_request_runs_no_script() {
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
         let question = format!("{}{CC_VERSION}", crate::sweep::REPLY_FILES);
         let row = (0..pointer.leaves.len()).find(|&i| pointer.leaves.path(i) == question).expect("the certificate follows `cc --version`");
-        assert_eq!(Some(pointer.leaves.row(row).id), cc_version_read(&pins, std::alloc::Global).digest);
+        assert_eq!(Some(pointer.leaves.row(row).id), cc_version_read(&pins).digest);
         pointer.facts.owed
     });
     assert_eq!(owed, 0, "the stored answer owes no scripts or bodies");
@@ -185,9 +185,8 @@ fn a_cc_version_reply_is_kept_and_the_second_request_runs_no_script() {
 
 #[test]
 fn incomplete_or_mismatched_pkg_config_observations_stay_unkept() {
-    let heap = std::alloc::Global;
     let pins = pins();
-    let good = libusb_probe(&pins, std::alloc::Global);
+    let good = libusb_probe(&pins);
     let setting = SpawnSetting::facts_only(pins);
     for (subject, digest) in [
         (SUBJECT, None),
@@ -201,7 +200,7 @@ fn incomplete_or_mismatched_pkg_config_observations_stay_unkept() {
         let observed = Read { subject: subject.into(), digest };
         for member in [None, Some("")] {
             let mut cells = ReadList::new_in(std::alloc::Global);
-            let why = admit_reads(core::slice::from_ref(&observed), RanAs::Native, &setting, member, ReadsPlant::None, None, &mut cells, std::alloc::Global)
+            let why = admit_reads(core::slice::from_ref(&observed), RanAs::Native, &setting, member, ReadsPlant::None, None, &mut cells)
                 .expect_err("an incomplete or unsupported observation cannot keep the script");
             assert_eq!(why.first_rejected().1, subject);
         }
@@ -283,7 +282,7 @@ exit 1
             let alloc = std::alloc::Global;
             let (plant, status) = kept.expect("the request keeps reads");
             let mut checkout = ReadList::new_in(std::alloc::Global);
-            let unkept = admit_reads(&observed, RanAs::Native, &SpawnSetting::facts_only(pins()), Some(""), plant, status, &mut checkout, alloc).err();
+            let unkept = admit_reads(&observed, RanAs::Native, &SpawnSetting::facts_only(pins()), Some(""), plant, status, &mut checkout).err();
             assert!(unkept.is_none(), "the registered grant accounts for each read: {unkept:?}");
             let cells: std::vec::Vec<_> = checkout.iter().map(|read| (read.name(), read.answer)).collect();
             let outputs = Outputs::read(&process.stdout, "/out", OutputLimits::DEFAULT).expect("use what pkg-config printed");
@@ -322,7 +321,7 @@ exit 1
         super::super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
             let name = crate::engine_answer::root_name(opts.place.checkout);
             let pointer = crate::engine_answer::load_pointer(store, &name).expect("read pointer").expect("stored answer").expect("valid pointer");
-            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("read answer").expect("valid answer");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("read answer").expect("valid answer");
             let mut scripts = kept.answer.rows.iter().filter(|(name, _)| name.kind == blaze_drive::Kind::Script);
             let out = scripts.next().expect("the build script has a record").1.out;
             assert!(scripts.next().is_none(), "only one build script in the fixture");
@@ -389,19 +388,18 @@ exit 1
 
         let (io, dir, _) = fixture("native-receipt");
         let exe = dir.path().join("bin/pkg-config");
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let pins = pins();
         let setting = SpawnSetting::facts_only(pins.clone());
         let run = native_facts::prepare(exe.to_str().unwrap(), dir.path().to_str().unwrap(), "unit", Some(&pins)).unwrap();
         let log = Path::new(&run.log_dir).join(LOG_FILE);
-        let read = libusb_probe(&pins, alloc);
+        let read = libusb_probe(&pins);
         let mut cells = ReadList::new_in(std::alloc::Global);
 
         // Old question-only logs did not record the bytes the child actually received.
         fs::write(&log, format!("a{SUBJECT}\0")).unwrap();
         let old = native_facts::reads(&run, Some(&pins)).unwrap();
-        let rejected = admit_reads(&old.reads, RanAs::Native, &setting, None, ReadsPlant::None, None, &mut cells, alloc).unwrap_err();
+        let rejected = admit_reads(&old.reads, RanAs::Native, &setting, None, ReadsPlant::None, None, &mut cells).unwrap_err();
         assert_eq!(rejected.first_rejected().1, SUBJECT);
 
         let digest = read.digest.unwrap();
@@ -409,7 +407,7 @@ exit 1
         fs::write(&log, format!("apkg-config-reply-v1\n{hex}\n{SUBJECT}\0")).unwrap();
         let receipt = native_facts::reads(&run, Some(&pins)).unwrap();
         cells.clear();
-        admit_reads(&receipt.reads, RanAs::Native, &setting, None, ReadsPlant::None, None, &mut cells, alloc).expect("image and observed reply");
+        admit_reads(&receipt.reads, RanAs::Native, &setting, None, ReadsPlant::None, None, &mut cells).expect("image and observed reply");
         assert_eq!(cells.len(), 3, "the reply, the pins and the image");
         let bytes = saved_rows(&cells);
         assert!(changed(&io, &bytes, &pins, &exe).is_empty());
@@ -422,7 +420,6 @@ exit 1
     fn truncated_native_log_still_follows_image_and_pins() {
         let (io, dir, _) = fixture("native-empty-log");
         let exe = dir.path().join("bin/pkg-config");
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let pins = pins();
         let run = native_facts::prepare(exe.to_str().unwrap(), dir.path().to_str().unwrap(), "unit", Some(&pins)).unwrap();
@@ -432,7 +429,7 @@ exit 1
         let empty = native_facts::reads(&run, Some(&pins)).unwrap();
         let setting = SpawnSetting::facts_only(pins.clone());
         let mut cells = ReadList::new_in(std::alloc::Global);
-        admit_reads(&empty.reads, RanAs::Native, &setting, None, ReadsPlant::None, None, &mut cells, alloc).unwrap();
+        admit_reads(&empty.reads, RanAs::Native, &setting, None, ReadsPlant::None, None, &mut cells).unwrap();
         assert_eq!(cells.len(), 2, "even a truncated log retains the image and its configuration");
         let pins_cell = cells.iter().find(|cell| cell.path.as_str() != crate::sweep::SHIM_FILE).expect("the pins cell").path.as_str();
         let bytes = saved_rows(&cells);
@@ -453,7 +450,6 @@ exit 1
 
         let (_, dir, _) = fixture("native-anyhow-rpc");
         let exe = dir.path().join("bin/pkg-config");
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let pins = pins();
         let setting = SpawnSetting::facts_only(pins.clone());
@@ -488,7 +484,6 @@ exit 1
             ReadsPlant::None,
             None,
             &mut cells,
-            alloc,
         ) {
             Ok(()) => {}
             Err(crate::scripts::AdmitError::Unkept(no_cell)) => {
@@ -523,7 +518,6 @@ exit 1
             ReadsPlant::None,
             None,
             &mut cells,
-            alloc,
         ) {
             Ok(()) => panic!("admit_reads_with_probes must reject refused probe"),
             Err(crate::scripts::AdmitError::Unkept(no_cell)) => {

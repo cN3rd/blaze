@@ -239,16 +239,16 @@ fn the_solver_s_cost_per_real_body() {
     assert!(fns.len() >= 10, "the root has its fns: {}", fns.len());
 
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
-    let mut front = Front2::from_records(records, frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let mut front = Front2::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
 
     let clock = Mono(Instant::now());
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), frame, g);
+    let mut store = Store::new(front.index.lang("sized"), frame);
     let mut buckets: Option<Buckets> = None;
-    let mut consts = Consts::new_in(std::alloc::Global);
+    let mut consts = Consts::new_in();
     let mut total = Tally::default();
     let mut lines = String::new();
     let (mut clean, mut ground_sum, mut ground_per_body) = (0usize, 0usize, 0usize);

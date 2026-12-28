@@ -61,7 +61,7 @@ pub struct CrateLinks<'a> {
 }
 
 impl<'a> CrateLinks<'a> {
-    pub(crate) fn new(_alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             decls: Vec::new(),
             foreign: Vec::new(),
@@ -224,7 +224,7 @@ fn spot(at: At, item: ItemIndex) -> Spot {
 
 /// The entries of the crate's texts an attribute macro takes as its input (blaze-scope
 /// lower.rs `item`: a `CallSrc` of shape `Attr` whose place is the entry), sorted.
-fn taken_inputs<'a>(c: &CrateNames<'a>, _alloc: std::alloc::Global) -> Result<Vec<Spot>, LinksError<'a>> {
+fn taken_inputs<'a>(c: &CrateNames<'a>) -> Result<Vec<Spot>, LinksError<'a>> {
     let mut out = Vec::new();
     for src in c.tables.calls.values() {
         let Some(place) = src.place.as_ref() else { continue };
@@ -292,7 +292,6 @@ pub(crate) fn scope_links<'n, 'b>(c: &CrateNames<'n>, strings: &'b FrozenVec<Str
 where
     'n: 'b,
 {
-    let alloc = std::alloc::Global;
     // When `c.tables.by_place` was skipped during record-only solve (saving ~15-20 MB on `core`'s
     // crate frame), build the reverse map once in the ephemeral scratch `alloc` (freed on return).
     let local_by_place = if c.tables.by_place.is_empty() && !c.tables.texts.is_empty() {
@@ -326,7 +325,7 @@ where
             }
         }
     }
-    let inputs = taken_inputs(c, alloc)?;
+    let inputs = taken_inputs(c)?;
     // The calls whose expansion was walked, sorted: each is walked once.
     let mut walked = Vec::new();
     for (n, file) in c.files.iter().enumerate() {
@@ -655,7 +654,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             crate_key: None,
             body_of: None,
             whole: "",
-            out: CrateLinks::new(std::alloc::Global),
+            out: CrateLinks::new(),
         }
     }
 
@@ -872,7 +871,6 @@ impl<'a, 'c> Gather<'a, 'c> {
             return Ok(());
         }
         {
-            let alloc = std::alloc::Global;
             let mut work = Vec::new();
             work.push((item_text, true));
             while let Some((body, top)) = work.pop() {
@@ -966,7 +964,7 @@ impl<'a, 'c> Gather<'a, 'c> {
 
     /// The attribute rows of a lowered item, their texts cut from `item_text` (so they live as
     /// long as the crate's text, not the lowering).
-    fn written<'s>(&self, low: &ZirBody<'_>, item_text: &'a str, at: ItemIndex, _alloc: std::alloc::Global) -> Result<Vec<Written<'a>>, LinksError<'a>> {
+    fn written<'s>(&self, low: &ZirBody<'_>, item_text: &'a str, at: ItemIndex) -> Result<Vec<Written<'a>>, LinksError<'a>> {
         let v = low.view();
         let bad = || self.attr_err(at, "an attribute row the signature's lowering does not hold");
         let mut out = Vec::new();
@@ -987,12 +985,12 @@ impl<'a, 'c> Gather<'a, 'c> {
             if low.view().cfg_out() {
                 return Ok(true);
             }
-            let rows = self.written(low, item_text, at, alloc)?;
+            let rows = self.written(low, item_text, at)?;
             for w in rows.iter() {
                 if w.path != "link" {
                     continue;
                 }
-                if let Some(decl) = self.link_attr(*w, at, alloc)? {
+                if let Some(decl) = self.link_attr(*w, at)? {
                     decls.push(decl);
                 }
             }
@@ -1007,7 +1005,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// One `#[link(..)]` (Reference, items.extern.attributes.link: "It uses the
     /// MetaListNameValueStr syntax"): `name`, `kind`, `modifiers` and `cfg(..)` taken; `None`
     /// when its `cfg` is false.
-    fn link_attr(&self, w: Written<'a>, at: ItemIndex, alloc: std::alloc::Global) -> Result<Option<LinkDecl<'a>>, LinksError<'a>> {
+    fn link_attr(&self, w: Written<'a>, at: ItemIndex) -> Result<Option<LinkDecl<'a>>, LinksError<'a>> {
         if w.meta != AttrMeta::Tokens {
             return Err(self.attr_err(at, "`#[link]` is a list: `#[link(name = \"..\")]` (Reference: MetaListNameValueStr)"));
         }
@@ -1016,7 +1014,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             .strip_prefix('(')
             .and_then(|t| t.strip_suffix(')'))
             .ok_or(self.attr_err(at, "`#[link]` takes its list in parentheses"))?;
-        let entries = self.split_list(inner, at, alloc)?;
+        let entries = self.split_list(inner, at)?;
         let (mut name, mut kind, mut modifiers, mut cfg): (Option<&'a str>, Option<&'a str>, Option<&'a str>, Option<&'a str>) =
             (None, None, None, None);
         let mut wasm_module: Option<&'a str> = None;
@@ -1090,7 +1088,7 @@ impl<'a, 'c> Gather<'a, 'c> {
 
     /// The top-level comma-separated entries of a `#[link(..)]` list, each trimmed, empty ones
     /// (a trailing comma) dropped. Strings and nested groups are passed over whole.
-    fn split_list<'s>(&self, inner: &'a str, at: ItemIndex, _alloc: std::alloc::Global) -> Result<Vec<&'a str>, LinksError<'a>> {
+    fn split_list<'s>(&self, inner: &'a str, at: ItemIndex) -> Result<Vec<&'a str>, LinksError<'a>> {
         let mut out = Vec::new();
         let mut depth = 0u32;
         let mut in_str = false;
@@ -1226,7 +1224,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             if low.view().cfg_out() {
                 return Ok(None);
             }
-            let rows = self.written(low, item_text, at, alloc)?;
+            let rows = self.written(low, item_text, at)?;
             let mut symbol = None;
             for w in rows.iter() {
                 // Reference, items.extern.attributes.link_name: "The link_name attribute uses the
@@ -1277,7 +1275,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             if low.view().cfg_out() {
                 return Ok((true, None, None));
             }
-            let rows = self.written(low, item_text, at, alloc)?;
+            let rows = self.written(low, item_text, at)?;
             let (mut no_mangle, mut export_name, mut init_section) = (false, None, None);
             for w in rows.iter() {
                 match w.path {

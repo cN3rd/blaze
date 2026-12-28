@@ -48,9 +48,8 @@ pub(crate) fn held_coroutines<'a>(
     ground: &mut PortableTys<'_>,
     roots: &[PTy],
     facts: &dyn LayoutFacts,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<CoroutineOf>, BuildError> {
-    collect_coroutines(ground, roots, facts, false, alloc)
+    collect_coroutines(ground, roots, facts, false)
 }
 
 /// Each coroutine type `roots` hold by value OR reference through pointers, references, slices,
@@ -65,9 +64,8 @@ pub(crate) fn referenced_coroutines<'a>(
     ground: &mut PortableTys<'_>,
     roots: &[PTy],
     facts: &dyn LayoutFacts,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<CoroutineOf>, BuildError> {
-    collect_coroutines(ground, roots, facts, true, alloc)
+    collect_coroutines(ground, roots, facts, true)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -149,7 +147,6 @@ fn collect_coroutines<'a>(
     roots: &[PTy],
     facts: &dyn LayoutFacts,
     through_ptrs: bool,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<CoroutineOf>, BuildError> {
     let past = |_| BuildError::Malformed { what: "a type past the ground table (held_coroutines)" };
     let mut out: Vec<CoroutineOf> = Vec::new();
@@ -212,7 +209,7 @@ fn collect_coroutines<'a>(
                                 if !adt_field_mentions_opaque_or_coro(adt.types, field.ty) {
                                     continue;
                                 }
-                                match blaze_build::ground(adt.types, field.ty, &args, ground, alloc, facts) {
+                                match blaze_build::ground(adt.types, field.ty, &args, ground, facts) {
                                     Ok(g) => todo.push((g, Walk::Syntactic)),
                                     Err(e) if is_askable_need(&e) => {
                                         first_askable.get_or_insert(e);
@@ -300,7 +297,7 @@ fn collect_coroutines<'a>(
                             | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. },
                         ) | Err(_) => {}
                     }
-                    match blaze_build::ground(adt.types, field.ty, &args, ground, alloc, facts) {
+                    match blaze_build::ground(adt.types, field.ty, &args, ground, facts) {
                         Ok(g) => todo.push((g, mode)),
                         Err(e) if is_askable_need(&e) => {
                             first_askable.get_or_insert(e);
@@ -323,7 +320,7 @@ fn collect_coroutines<'a>(
                 let Some(closure) = facts.closure(owner, ordinal) else {
                     return Err(BuildError::ClosureOwnerUnchecked { owner, ordinal });
                 };
-                match blaze_build::ground(closure.types, closure.env, &args, ground, alloc, facts) {
+                match blaze_build::ground(closure.types, closure.env, &args, ground, facts) {
                     Ok(env) => todo.push((env, mode)),
                     Err(e) if is_askable_need(&e) => {
                         first_askable.get_or_insert(e);
@@ -389,7 +386,6 @@ struct Frame {
 pub(crate) fn layout_order<'a>(
     roots: &[CoroutineOf],
     held_by: &mut dyn FnMut(CoroutineOf) -> Result<Option<Vec<CoroutineOf>>, BuildError>,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<CoroutineOf>, OrderError> {
     let mut order: Vec<CoroutineOf> = Vec::new();
     let mut ordered: Set<(ItemKey, List, u32), FixedState> =
@@ -486,7 +482,6 @@ mod tests {
     #[test]
     fn referenced_finds_coroutines_behind_ptrs_refs_and_fndefs_while_held_skips_them() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let mut ground = PortableTys::new_in();
         let owner = ItemKey(42);
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
@@ -497,11 +492,11 @@ mod tests {
         let fn_def = crate::must_ok(ground.intern(PNode::FnDef(ItemKey(7), fn_args)), "intern coroutine fixture type");
 
         let expected = CoroutineOf { owner, ordinal: 0, owner_args: empty };
-        let held = held_coroutines(&mut ground, &[raw_ptr, mut_ref, fn_def], &EmptyFacts, alloc).ok();
+        let held = held_coroutines(&mut ground, &[raw_ptr, mut_ref, fn_def], &EmptyFacts).ok();
         assert_eq!(held.as_ref().map(|rows| rows.as_slice()), Some(&[][..]));
 
         for root in [raw_ptr, mut_ref, fn_def] {
-            let found = referenced_coroutines(&mut ground, &[root], &EmptyFacts, alloc).ok();
+            let found = referenced_coroutines(&mut ground, &[root], &EmptyFacts).ok();
             assert_eq!(found.as_ref().map(|rows| rows.as_slice()), Some(&[expected][..]));
         }
     }
@@ -509,12 +504,11 @@ mod tests {
     #[test]
     fn held_reports_unchecked_closure_owner_instead_of_unsupported() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let mut ground = PortableTys::new_in();
         let owner = ItemKey(99);
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
         let closure = crate::must_ok(ground.intern(PNode::Closure { owner, ordinal: 2, args: empty }), "intern coroutine fixture type");
-        let err = held_coroutines(&mut ground, &[closure], &EmptyFacts, alloc);
+        let err = held_coroutines(&mut ground, &[closure], &EmptyFacts);
         assert!(
             matches!(err, Err(BuildError::ClosureOwnerUnchecked { owner: o, ordinal: 2 }) if o == owner),
             "unchecked closure owner must return ClosureOwnerUnchecked so lazy makers check it and retry: {err:?}"
@@ -551,7 +545,6 @@ mod tests {
         }
 
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let mut ground = PortableTys::new_in();
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
         let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(101), empty)), "intern coroutine fixture type");
@@ -561,7 +554,7 @@ mod tests {
         let tup = crate::must_ok(ground.intern(PNode::Tuple(tup_list)), "intern coroutine fixture type");
 
         let facts = RecordingEmptyFacts { asked: RefCell::new(Vec::new()) };
-        let err = referenced_coroutines(&mut ground, &[tup], &facts, alloc);
+        let err = referenced_coroutines(&mut ground, &[tup], &facts);
         assert!(matches!(err, Err(BuildError::NoAdt { adt: ItemKey(103) })), "expected first-popped missing ADT: {err:?}");
         let mut asked = facts.asked.into_inner();
         asked.sort_unstable();

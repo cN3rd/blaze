@@ -62,9 +62,8 @@ pub(crate) fn normalize_ground(
     ground: &mut PortableTys<'_>,
     top: PTy,
     facts: &dyn LayoutFacts,
-    scratch: alloc::alloc::Global,
 ) -> Result<PTy, BuildError> {
-    normalize_ground_steps(ground, top, facts, scratch).map(|(ty, _)| ty)
+    normalize_ground_steps(ground, top, facts).map(|(ty, _)| ty)
 }
 
 /// Core fixed-point driver for [`normalize_ground`], also returning the exact number of rounds
@@ -73,10 +72,11 @@ fn normalize_ground_steps(
     ground: &mut PortableTys<'_>,
     top: PTy,
     facts: &dyn LayoutFacts,
-    scratch: alloc::alloc::Global,
 ) -> Result<(PTy, u32), BuildError> {
-    { let alloc = scratch;
-        normalize_rounds(ground, top, facts, alloc)
+    let scratch = alloc::alloc::Global;
+
+    {
+        normalize_rounds(ground, top, facts)
     }
 }
 
@@ -84,8 +84,9 @@ fn normalize_rounds(
     ground: &mut PortableTys<'_>,
     mut top: PTy,
     facts: &dyn LayoutFacts,
-    alloc: alloc::alloc::Global,
 ) -> Result<(PTy, u32), BuildError> {
+    let alloc = alloc::alloc::Global;
+
     let mut reached = Vec::<u32>::new();
     let mut walk = crate::instance::SparseReach::new();
     let mut mapped = Vec::<PTy>::new();
@@ -265,7 +266,6 @@ mod tests {
 
     #[test]
     fn normalization_rewrites_pattern_bounds_with_the_base() {
-        let alloc = alloc::alloc::Global;
         let mut g = PortableTys::new_in();
         let facts = symbolic_facts(ItemKey(10), ItemKey(11), ItemKey(12));
         let base = require_success(g.intern(PNode::Uint(UintTy::U64)), "intern type");
@@ -282,7 +282,7 @@ mod tests {
         let input = pattern(alias);
         let expected = pattern(base);
         let (actual, rounds) = require_success(
-            normalize_ground_steps(&mut g, input, &facts, alloc),
+            normalize_ground_steps(&mut g, input, &facts),
             "normalize pattern",
         );
         assert_eq!((actual, rounds), (expected, 2));
@@ -291,7 +291,6 @@ mod tests {
 
     #[test]
     fn irreducible_symbolic_alias_halts_in_one_step() {
-        let alloc = alloc::alloc::Global;
         let mut ground = PortableTys::new_in();
         let param0 = require_success(ground.intern(PNode::Param(0)), "param0");
         let args = require_success(ground.intern_list(&[param0]), "args");
@@ -303,7 +302,7 @@ mod tests {
 
         let facts = symbolic_facts(symbolic_trait, ItemKey(102), ItemKey(103));
         let (out, steps) = require_success(
-            normalize_ground_steps(&mut ground, alias, &facts, alloc),
+            normalize_ground_steps(&mut ground, alias, &facts),
             "irreducible symbolic alias succeeds without spinning",
         );
         assert_eq!(out, alias);
@@ -315,7 +314,7 @@ mod tests {
         let elems = require_success(ground.intern_list(&[alias, param0]), "tuple elems");
         let tuple = require_success(ground.intern(PNode::Tuple(elems)), "tuple");
         let (tuple_out, tuple_steps) = require_success(
-            normalize_ground_steps(&mut ground, tuple, &facts, alloc),
+            normalize_ground_steps(&mut ground, tuple, &facts),
             "composite over irreducible alias succeeds",
         );
         assert_eq!(tuple_out, tuple);
@@ -325,7 +324,6 @@ mod tests {
 
     #[test]
     fn reduced_alias_chain_continues_until_concrete_and_halts_with_symbolic_sibling() {
-        let alloc = alloc::alloc::Global;
         let mut ground = PortableTys::new_in();
         let param0 = require_success(ground.intern(PNode::Param(0)), "param0");
         let u64_ty = require_success(ground.intern(PNode::Uint(UintTy::U64)), "u64");
@@ -347,7 +345,7 @@ mod tests {
 
         let facts = symbolic_facts(symbolic_trait, step1_trait, step2_trait);
         let (out, steps) = require_success(
-            normalize_ground_steps(&mut ground, pair, &facts, alloc),
+            normalize_ground_steps(&mut ground, pair, &facts),
             "mixed reducible + symbolic tuple settles",
         );
         let expected_args = require_success(ground.intern_list(&[sym_alias, u64_ty]), "expected args");
@@ -366,7 +364,6 @@ mod tests {
 
     #[test]
     fn self_returning_reduced_alias_still_trips_round_limit() {
-        let alloc = alloc::alloc::Global;
         let mut ground = PortableTys::new_in();
         let param0 = require_success(ground.intern(PNode::Param(0)), "param0");
         let args = require_success(ground.intern_list(&[param0]), "args");
@@ -385,7 +382,7 @@ mod tests {
             },
             ..Fixture::new(Cell::new(0))
         };
-        let err = match normalize_ground_steps(&mut ground, alias, &facts, alloc) {
+        let err = match normalize_ground_steps(&mut ground, alias, &facts) {
             Err(err) => err,
             Ok(value) => panic!("{}: got Ok({value:?})", "NormStep::Reduced returning the same alias must not silently converge"),
         };

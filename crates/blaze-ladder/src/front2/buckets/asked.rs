@@ -80,7 +80,7 @@ pub(super) struct ImplsCellReplay {
 }
 
 impl ImplsCellReplay {
-    pub(super) fn empty_in(_alloc: std::alloc::Global) -> Self {
+    pub(super) fn empty_in() -> Self {
         Self {
             cells: CapVec::new(),
             root_crates: CapVec::new(),
@@ -131,7 +131,9 @@ pub(super) struct Indexed {
 }
 
 impl Indexed {
-    pub(super) fn new(alloc: std::alloc::Global) -> Indexed {
+    pub(super) fn new() -> Indexed {
+    let alloc = std::alloc::Global;
+
         Indexed {
             alloc,
             filed: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -187,7 +189,6 @@ fn int_bits_head(signed: bool, width: core::num::NonZeroU8) -> Result<(Head, Sha
 pub(super) fn heads_of_with_lib(
     shape: Shape,
     lib: &dyn Fn(ItemKey) -> Option<LibKey>,
-    _alloc: std::alloc::Global,
 ) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
     let mut out = CapVec::new();
     match classify_shape_head(&shape) {
@@ -235,8 +236,8 @@ pub(super) fn heads_of_with_lib(
     Ok(out)
 }
 
-fn heads_of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape, alloc: std::alloc::Global) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
-    heads_of_with_lib(shape, &|k| keys.library_in(names, k), alloc)
+fn heads_of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
+    heads_of_with_lib(shape, &|k| keys.library_in(names, k))
 }
 
 impl BucketIndex {
@@ -285,7 +286,7 @@ impl BucketIndex {
             Ask::Trait(t, shape) => (Some(t), shape),
             Ask::Inherent(shape) => (None, shape),
         };
-        let heads = heads_of(names, keys, shape, alloc)?;
+        let heads = heads_of(names, keys, shape)?;
         // A builtin the checker has no shape for is filed with no constructor (`file_row`).
         let shapeless = blaze_scope::BUILTIN_TYPES.iter().filter(|name| prim_shape(name).is_none()).filter_map(|name| blaze_scope::builtin_type(name)).map(|def| (Head::Named(def.key), None));
         let all_heads = heads.iter().map(|(head, of)| (*head, Some(*of))).chain(core::iter::once((Head::Any, None))).chain(shapeless);
@@ -371,13 +372,13 @@ impl BucketIndex {
             Ask::Trait(t, shape) => {
                 self.indexed.trait_reads.insert(
                     (t, shape),
-                    TraitReads { own: reads, uses_any_filter: false, replay: ImplsCellReplay::empty_in(alloc) },
+                    TraitReads { own: reads, uses_any_filter: false, replay: ImplsCellReplay::empty_in() },
                 );
             }
             Ask::Inherent(shape) => {
                 self.indexed.inherent_reads.insert(
                     shape,
-                    InherentReads { own: reads, replay: ImplsCellReplay::empty_in(alloc) },
+                    InherentReads { own: reads, replay: ImplsCellReplay::empty_in() },
                 );
             }
         }
@@ -413,7 +414,7 @@ impl BucketIndex {
         }
         let mut aliases = self.alias_shapes.take();
         let alloc = self.indexed.alloc;
-        let counts = super::file_rows_with_aliases(names, krate, &plain, aliases.as_mut(), alloc, &mut |f| self.take(names, krate, f));
+        let counts = super::file_rows_with_aliases(names, krate, &plain, aliases.as_mut(), &mut |f| self.take(names, krate, f));
         self.alias_shapes = aliases;
         self.count(counts);
     }

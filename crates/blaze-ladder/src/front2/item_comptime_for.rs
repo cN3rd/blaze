@@ -87,7 +87,6 @@ impl<'a> ExpandedSource {
 pub(crate) fn expand_source_item_comptime_fors<'a>(
     source: &str,
     edition: PackageEdition,
-    alloc: std::alloc::Global,
 ) -> Result<ExpandedSource, ItemComptimeForError> {
     let extensions = edition::Extensions::NONE;
     let expanded = {

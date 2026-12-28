@@ -645,7 +645,7 @@ fn dep_is_link_or_runtime_provider(
     // 2. Check `native_links` table for `#[link(...)]`, `.init_array` constructors, or exported C symbols.
     if !parts.links.is_empty() {
         let Ok(blaze_ladder::native_links::Table::Links(links)) =
-            blaze_ladder::native_links::open_table(parts.links, std::alloc::Global)
+            blaze_ladder::native_links::open_table(parts.links)
         else {
             return Ok(true);
         };
@@ -1354,7 +1354,7 @@ pub(crate) fn collect<'a>(
                     (code_targets.as_slice(), code_used.as_mut_slice(), &mut code_complete)
                 };
                 let task_alloc = std::alloc::Global;
-                let result = { let alloc = task_alloc; finished.answer.file_tasks(file_name) };
+                let result = {  finished.answer.file_tasks(file_name) };
                 let Ok(tasks) = result else {
                     *complete = false;
                     continue;
@@ -1727,9 +1727,8 @@ mod tests {
         let temp = tempfile::Builder::new().tempdir_in(".").map_err(CliError::Fs)?;
         let path = temp.path().canonicalize().map_err(CliError::Fs)?;
         let home = Home::of(Some(crate::store::HomeRoot::BlazeHome(path.to_str().expect("UTF-8 temp path"))))?;
-        let heap = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 41 }, std::alloc::Global)?;
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global)?;
+        let mut store = CommandStore::new(&lent, false, 0)?;
 
         let mk_prefix = |i: u8| [i, i.wrapping_mul(3), i.wrapping_mul(7), 0, 0, 0, 0, i];
 

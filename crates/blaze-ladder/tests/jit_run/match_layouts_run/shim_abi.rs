@@ -294,7 +294,7 @@ fn shim_abi_declaration_meets_default() {
     let said = ROWS.map(|(name, source)| {
         let text = source();
         let f = fixture(&text);
-        let mut store = MemoryStore::new_in(alloc());
+        let mut store = MemoryStore::new_in();
         let walked = walk_into(&f, &mut store);
         let ran = run_whole(&text);
         match (&walked, &ran) {

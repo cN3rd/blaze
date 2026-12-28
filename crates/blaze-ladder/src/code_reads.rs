@@ -339,7 +339,9 @@ pub struct ReadLog {
 }
 
 impl<'a> ReadLog {
-    pub fn new(plant: ReadPlant, alloc: std::alloc::Global) -> ReadLog {
+    pub fn new(plant: ReadPlant) -> ReadLog {
+    let alloc = std::alloc::Global;
+
         ReadLog {
             buf: RefCell::new(LogBuf {
                 asked: CapVec::new(),
@@ -403,7 +405,7 @@ impl<'a> ReadLog {
     /// answer the build acts on, the language's `Clone` shims); each other refusal by its kind
     /// ([`Read::Refused`]), never digested as "no impl"; and a question the world has no answer
     /// to yet (`Missing`) is a need ([`ReadsError::Unmade`]), no digest at all.
-    pub(crate) fn ask_resolve(&self, called: Instance, resolved: Result<(ItemKey, List), ResolveError>, ground: PTys<'_>, scratch: std::alloc::Global) {
+    pub(crate) fn ask_resolve(&self, called: Instance, resolved: Result<(ItemKey, List), ResolveError>, ground: PTys<'_>) {
         let kind = ReadKind::Resolve;
         let args = match ground.list(called.args) {
             Ok(it) => it,
@@ -413,7 +415,7 @@ impl<'a> ReadLog {
             Ok((item, list)) => {
                 let mut name = CapVec::new();
                 {
-                    if let Err(why) = encode_instance_into(item, list, ground, &mut name, scratch) {
+                    if let Err(why) = encode_instance_into(item, list, ground, &mut name) {
                         return self.stop(ReadsError::Symbol { kind, item, why });
                     }
                 }
@@ -487,7 +489,7 @@ impl<'a> ReadLog {
     /// `ground` and named by `encode_instance_into`), sorted by its bytes, each once. A question
     /// asked twice with two answers is refused, as is a log that stopped.
     /// `'s` is the list's allocator's, apart from the log's own `'a`.
-    pub fn seal<'s>(&self, ground: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Result<ReadList, ReadsError> {
+    pub fn seal<'s>(&self, ground: &mut PortableTys<'_>) -> Result<ReadList, ReadsError> {
         if let Some(error) = self.stopped.get() {
             return Err(error);
         }
@@ -504,7 +506,7 @@ impl<'a> ReadLog {
             {
                 bytes.push(a.kind.wire_byte());
                 bytes.extend_from_slice(&a.extra.to_le_bytes());
-                encode_instance_into(a.item, list, ground.view(), &mut bytes, scratch)
+                encode_instance_into(a.item, list, ground.view(), &mut bytes)
                     .map_err(|why| ReadsError::Symbol { kind: a.kind, item: a.item, why })?;
                 let q_start = u32::try_from(question_start).map_err(|_| ReadsError::TooMany)?;
                 let q_len = u32::try_from(bytes.len() - question_start).map_err(|_| ReadsError::TooMany)?;
@@ -541,7 +543,7 @@ pub struct ReadList {
 impl<'a> ReadList {
     /// No row: an entry made from no text (the thread-local getter and ender, a builtins
     /// shim) reads nothing beyond its key.
-    pub(crate) fn empty(_alloc: std::alloc::Global) -> ReadList {
+    pub(crate) fn empty() -> ReadList {
         ReadList {
             bytes: CapVec::new(),
             rows: CapVec::new(),
@@ -747,7 +749,7 @@ impl<'a> TermChildren<'a> {
 /// with duplicate nodes, a repeated subtree can only revisit definitions already
 /// emitted by its first occurrence. Thus neither sharing nor table order affects the
 /// stream. The end byte separates adjacent terms in both writers.
-pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>, scratch: std::alloc::Global) -> Result<(), Stop> {
+pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>) -> Result<(), Stop> {
     let root = types.node(t).map_err(|_| Stop::Malformed)?;
     let mut remaining = TERM_EDGES;
     let children = TermChildren::new(types, root, &mut remaining)?;
@@ -755,13 +757,13 @@ pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>, scratch: std
     if remaining == TERM_EDGES {
         term_head(out, root);
     } else {
-        term_nodes(out, t, types, children, remaining, scratch)?;
+        term_nodes(out, t, types, children, remaining)?;
     }
     out.node(TERM_END);
     Ok(())
 }
 
-fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: TermChildren<'a>, mut remaining: usize, alloc: std::alloc::Global) -> Result<(), Stop> {
+fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: TermChildren<'a>, mut remaining: usize) -> Result<(), Stop> {
     // Charge each handle's entire arity before descent. Every non-root handle,
     // child ordinal and sequence insertion consumes an already charged edge.
     let mut frames = CapVec::new();
@@ -985,7 +987,7 @@ fn answer_with(kind: ReadKind, fill: impl FnOnce(&mut PartWriter<'_>) -> Result<
 
 /// An `Adt` answer: none, or the ADT's shape, each field's type by its structure ([`term`],
 /// its node stack in `scratch`).
-fn adt_answer(adt: Option<Adt<'_>>, scratch: std::alloc::Global) -> Result<ContentId, Stop> {
+fn adt_answer(adt: Option<Adt<'_>>) -> Result<ContentId, Stop> {
     answer_with(ReadKind::Adt, |w| {
         let Some(adt) = adt else {
             w.part(&None::<()>);
@@ -1000,7 +1002,7 @@ fn adt_answer(adt: Option<Adt<'_>>, scratch: std::alloc::Global) -> Result<Conte
             })?;
             w.seq_with(adt.fields, |w, field| {
                 w.part(&NameOf(field.name));
-                term(w, field.ty, adt.types, scratch)
+                term(w, field.ty, adt.types)
             })?;
             Ok::<(), Stop>(())
         })?;
@@ -1017,14 +1019,14 @@ fn repr_answer(r: ReprAttrs) -> ContentId {
 
 /// A type answer of `kind` (`Normalize`, `OpaqueHidden`): the type by its structure, or the
 /// refusal by its kind; the type's node stack in `scratch`.
-fn ty_answer(kind: ReadKind, answer: &Result<PTy, BuildError>, ground: PTys<'_>, scratch: std::alloc::Global) -> Result<ContentId, Stop> {
-    ty_answer_ref(kind, answer.as_ref().copied(), ground, scratch)
+fn ty_answer(kind: ReadKind, answer: &Result<PTy, BuildError>, ground: PTys<'_>) -> Result<ContentId, Stop> {
+    ty_answer_ref(kind, answer.as_ref().copied(), ground)
 }
 
-fn ty_answer_ref(kind: ReadKind, answer: Result<PTy, &BuildError>, ground: PTys<'_>, scratch: std::alloc::Global) -> Result<ContentId, Stop> {
+fn ty_answer_ref(kind: ReadKind, answer: Result<PTy, &BuildError>, ground: PTys<'_>) -> Result<ContentId, Stop> {
     answer_with(kind, |w| match answer {
         Ok(t) => {
-            w.have_with(|w| term(w, t, ground, scratch))?;
+            w.have_with(|w| term(w, t, ground))?;
             Ok(())
         }
         Err(why) => {
@@ -1176,7 +1178,7 @@ impl<'w, 'a> Recorded<'w> {
 impl LayoutFacts for Recorded<'_> {
     fn adt(&self, key: ItemKey) -> Option<Adt<'_>> {
         let answer = self.world.facts().adt(key);
-        self.log.ask(ReadKind::Adt, key, 0, &[], adt_answer(answer, self.log.alloc));
+        self.log.ask(ReadKind::Adt, key, 0, &[], adt_answer(answer));
         answer
     }
 
@@ -1215,7 +1217,7 @@ impl LayoutFacts for Recorded<'_> {
             trait_,
             name.0,
             args,
-            ty_answer_ref(ReadKind::Normalize, answer.as_ref().map(|step| step.ty()), ground.view(), self.log.alloc),
+            ty_answer_ref(ReadKind::Normalize, answer.as_ref().map(|step| step.ty()), ground.view()),
         );
         answer
     }
@@ -1248,7 +1250,7 @@ impl LayoutFacts for Recorded<'_> {
     fn opaque_hidden(&self, opaque: ItemKey, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<PTy, BuildError> {
         let answer = self.world.facts().opaque_hidden(opaque, args, ground);
         match self.world.opaque_of(opaque) {
-            Some((owner, index)) => self.log.ask(ReadKind::OpaqueHidden, owner, u64::from(index), args, ty_answer(ReadKind::OpaqueHidden, &answer, ground.view(), self.log.alloc)),
+            Some((owner, index)) => self.log.ask(ReadKind::OpaqueHidden, owner, u64::from(index), args, ty_answer(ReadKind::OpaqueHidden, &answer, ground.view())),
             None => self.log.ask(ReadKind::OpaqueHidden, opaque, 0, args, Err(Stop::Unmade(opaque))),
         }
         answer
@@ -1271,7 +1273,7 @@ impl Adts for Recorded<'_> {
             };
             let inputs = sig.inputs.get(..sig.explicit_input_count()).ok_or(Stop::Malformed)?;
             w.some_with(|w| {
-                w.seq_with(inputs, |w, &ty| term(w, ty, sig.types, self.log.alloc))?;
+                w.seq_with(inputs, |w, &ty| term(w, ty, sig.types))?;
                 Ok::<(), Stop>(())
             })?;
             Ok(())
@@ -1301,7 +1303,7 @@ impl Adts for Recorded<'_> {
 
     fn adt(&self, key: ItemKey) -> Option<Adt<'_>> {
         let answer = self.world.adt(key);
-        self.log.ask(ReadKind::Adt, key, 0, &[], adt_answer(answer, self.log.alloc));
+        self.log.ask(ReadKind::Adt, key, 0, &[], adt_answer(answer));
         answer
     }
 
@@ -1408,7 +1410,7 @@ impl Adts for Recorded<'_> {
         let read: Read<&[u8], Refused> = match &result {
             Ok(instance) => {
                 { let alloc = self.log.alloc;
-                    if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name, alloc) {
+                    if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name) {
                         self.log.stop(ReadsError::Symbol { kind, item: instance.item, why });
                         return result;
                     }
@@ -1580,7 +1582,9 @@ pub(crate) trait Beyond {
     fn laid(&mut self, owner: ItemKey, ordinal: u32, args: List) -> Result<ContentId, ReadsError>;
     /// Trivia-free body text & resolved signature digest of canonicalized generic callee `item`
     /// (`front2::poly_canon::poly_body_text_digest`, verified from `head_row` without `check_one`).
-    fn poly_body_text(&mut self, item: ItemKey, scratch: std::alloc::Global) -> Result<Option<ContentId>, ReadsError> {
+    fn poly_body_text(&mut self, item: ItemKey) -> Result<Option<ContentId>, ReadsError> {
+    let scratch = std::alloc::Global;
+
         let _ = (item, scratch);
         Err(ReadsError::Unanswered { kind: ReadKind::PolyBodyText })
     }
@@ -1628,7 +1632,6 @@ impl<'a> Answers {
 
     pub(crate) fn keep(&mut self, question: &[u8], answer: ContentId) {
         if !self.rows.contains_key(question) {
-            let _alloc = std::alloc::Global;
             {
                 let key = AnswerQuestion(<[_]>::to_vec(question));
                 self.rows.insert(key, answer);
@@ -1645,9 +1648,9 @@ pub(crate) fn valid_question_head(bytes: &[u8]) -> Result<ReadKind, ReadsError> 
 
 /// A stored row's question read back: its kind, its scalar (a variant, a name, an expression),
 /// and its item and arguments decoded into `ground`. The one reader of a row's bytes.
-pub(crate) fn question(bytes: &[u8], ground: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Result<(ReadKind, u64, ItemKey, List), ReadsError> {
+pub(crate) fn question(bytes: &[u8], ground: &mut PortableTys<'_>) -> Result<(ReadKind, u64, ItemKey, List), ReadsError> {
     let (kind, extra, name) = question_head(bytes)?;
-    let (item, list) = decode_instance(name, ground, scratch).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
+    let (item, list) = decode_instance(name, ground).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
     Ok((kind, extra, item, list))
 }
 
@@ -1691,10 +1694,9 @@ pub(crate) fn verify_today<'r>(
     known: &mut Answers,
     each: bool,
     ground: &mut PortableTys<'_>,
-    scratch: std::alloc::Global,
     mut newly_kept: impl FnMut(ReadKind, &'r [u8], ContentId),
 ) -> Result<Verified, ReadsError> {
-    let log = ReadLog::new(ReadPlant::None, scratch);
+    let log = ReadLog::new(ReadPlant::None);
     let recorded = Recorded::new(world, &log);
     let mut args = CapVec::new();
     let mut out = Verified { verdict: Verdict::Holds, asked: 0, known: 0 };
@@ -1719,7 +1721,7 @@ pub(crate) fn verify_today<'r>(
             }
             continue;
         }
-        let (item, list) = decode_instance(name, ground, scratch).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
+        let (item, list) = decode_instance(name, ground).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
         args.clear();
         args.extend_from_slice(ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?);
         log.clear();
@@ -1845,9 +1847,9 @@ pub(crate) fn verify_today<'r>(
             }
             ReadKind::Resolve => {
                 let resolved = beyond.resolve(item, list, ground);
-                log.ask_resolve(Instance { item, args: list }, resolved, ground.view(), scratch);
+                log.ask_resolve(Instance { item, args: list }, resolved, ground.view());
             }
-            ReadKind::PolyBodyText => match beyond.poly_body_text(item, scratch) {
+            ReadKind::PolyBodyText => match beyond.poly_body_text(item) {
                 Ok(digest) => log.ask_poly_body_text(item, digest),
                 Err(ReadsError::Unanswered { .. }) => {
                     stale(item, &mut out);
@@ -1913,7 +1915,6 @@ pub(crate) fn verify(
     world: &dyn Adts,
     resolve: &mut dyn FnMut(ItemKey, List, &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError>,
     ground: &mut PortableTys<'_>,
-    scratch: std::alloc::Global,
 ) -> Result<Verdict, ReadsError> {
     struct Calls<'r>(&'r mut dyn FnMut(ItemKey, List, &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError>);
     impl Beyond for Calls<'_> {
@@ -1932,7 +1933,7 @@ pub(crate) fn verify(
         }
     }
     let mut known = Answers::new();
-    verify_today(entry.reads(), world, &mut Calls(resolve), &mut known, false, ground, scratch, |_, _, _| {})
+    verify_today(entry.reads(), world, &mut Calls(resolve), &mut known, false, ground, |_, _, _| {})
         .map(|v| v.verdict)
 }
 
@@ -2076,10 +2077,9 @@ mod tests {
 
     #[test]
     fn diamond_terms_are_linear_and_independent_of_sharing() {
-        let alloc = std::alloc::Global;
         let encode = |root, types: PTys<'_>| {
             let mut tape = TermTape::default();
-            crate::must_ok(term(&mut tape, root, types, alloc), "depth 30 fits the DAG budget");
+            crate::must_ok(term(&mut tape, root, types), "depth 30 fits the DAG budget");
             tape
         };
         let mut table = PortableTys::new_in();
@@ -2133,7 +2133,6 @@ mod tests {
 
     #[test]
     fn shared_pattern_lists_charge_full_arity_before_descent() {
-        let alloc = std::alloc::Global;
         let depth = 1024u32;
         let arity = TERM_EDGES / (depth as usize);
         let ranges = List { start: 0, len: crate::must_ok(u32::try_from(arity - 1), "pattern arity fits u32") };
@@ -2144,32 +2143,30 @@ mod tests {
         }
         let types = PTys::flat(&nodes, &lists);
         let mut refused = TermCount(0);
-        assert_eq!(term(&mut refused, PTy(depth + 1), types, alloc), Err(Stop::TooLarge));
+        assert_eq!(term(&mut refused, PTy(depth + 1), types), Err(Stop::TooLarge));
         assert_eq!(refused.0, 1, "only the version precedes refusal");
 
         let small = 32u32;
         let mut count = TermCount(0);
-        crate::must_ok(term(&mut count, PTy(small), types, alloc), "shared lists fit");
+        crate::must_ok(term(&mut count, PTy(small), types), "shared lists fit");
         assert_eq!(count.0, 3 + (small as usize) * (2 + arity));
     }
 
     #[test]
     fn shallow_tuple_charges_each_fresh_definition() {
-        let alloc = std::alloc::Global;
         let len = crate::must_ok(u32::try_from(TERM_NODES), "node limit fits u32");
         let mut nodes: Vec<_> = (0..len).map(PNode::Param).collect();
         let lists: Vec<_> = (0..len).map(PTy).collect();
         nodes.push(PNode::Tuple(List { start: 0, len }));
         let mut count = TermCount(0);
-        assert_eq!(term(&mut count, PTy(len), PTys::flat(&nodes, &lists), alloc), Err(Stop::TooLarge));
+        assert_eq!(term(&mut count, PTy(len), PTys::flat(&nodes, &lists)), Err(Stop::TooLarge));
         assert_eq!(count.0, 1 + 2 * TERM_NODES, "all parameters fit, the tuple does not");
     }
 
     #[test]
     fn cyclic_term_is_malformed() {
-        let alloc = std::alloc::Global;
         let nodes = [PNode::Slice(PTy(0))];
-        assert_eq!(term(&mut TermTape::default(), PTy(0), PTys::flat(&nodes, &[]), alloc), Err(Stop::Malformed));
+        assert_eq!(term(&mut TermTape::default(), PTy(0), PTys::flat(&nodes, &[])), Err(Stop::Malformed));
     }
 
     #[test]
@@ -2216,14 +2213,13 @@ mod tests {
             }
         }
 
-        let alloc = std::alloc::Global;
         let mut ground = PortableTys::new_in();
-        let log = ReadLog::new(ReadPlant::None, alloc);
+        let log = ReadLog::new(ReadPlant::None);
         log.ask_foreign_fn(ItemKey(1), Some("malloc"));
         log.ask_foreign_fn(ItemKey(2), Some("free"));
-        let reads = crate::must_ok(log.seal(&mut ground, alloc), "seal reads");
+        let reads = crate::must_ok(log.seal(&mut ground), "seal reads");
         let stub = crate::must_ok(
-            crate::body_ids::make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads, alloc),
+            crate::body_ids::make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads),
             "encode stub",
         );
         let view = crate::must_ok(crate::body_ids::LirStubView::read(stub.as_slice()), "read stub");
@@ -2236,7 +2232,7 @@ mod tests {
         let mut newly_kept = None;
         let first = crate::must_ok(
             verify_today(
-                view.reads(), &ForeignFns(5000), &mut ForeignFns(5000), &mut known, true, &mut ground, alloc,
+                view.reads(), &ForeignFns(5000), &mut ForeignFns(5000), &mut known, true, &mut ground,
                 |kind, question, answer| {
                     assert_eq!(kind, ReadKind::ForeignFn);
                     assert!(newly_kept.replace((question, answer)).is_none());
@@ -2249,7 +2245,7 @@ mod tests {
 
         let second = crate::must_ok(
             verify_today(
-                view.reads(), &ForeignFns(5000), &mut ForeignFns(5000), &mut known, true, &mut ground, alloc,
+                view.reads(), &ForeignFns(5000), &mut ForeignFns(5000), &mut known, true, &mut ground,
                 |_, _, _| panic!("known answers must not be published again"),
             ),
             "verify warm reads",
@@ -2262,14 +2258,14 @@ mod tests {
         let previous = super::Recorded::new(&ForeignFns(4999), &log);
         assert_eq!(previous.target_layout().ptr_bits(), 32);
         assert_eq!(previous.fn_param_default(item, 1), Some(blaze_build::ParamDefault::Scalar(4999)));
-        let reads = crate::must_ok(log.seal(&mut ground, alloc), "seal default read");
+        let reads = crate::must_ok(log.seal(&mut ground), "seal default read");
         let stub = crate::must_ok(
-            crate::body_ids::make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads, alloc),
+            crate::body_ids::make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads),
             "encode default read",
         );
         let view = crate::must_ok(crate::body_ids::LirStubView::read(stub.as_slice()), "read default");
         let changed = crate::must_ok(
-            verify_today(view.reads(), &ForeignFns(5000), &mut ForeignFns(5000), &mut known, true, &mut ground, alloc, |_, _, _| {}),
+            verify_today(view.reads(), &ForeignFns(5000), &mut ForeignFns(5000), &mut known, true, &mut ground, |_, _, _| {}),
             "verify changed default",
         );
         assert_eq!(changed.verdict, Verdict::Stale { kind: ReadKind::Abi, item });
@@ -2280,12 +2276,11 @@ mod tests {
     /// and a question the world cannot answer yet is a need, no digest at all.
     #[test]
     fn refused_answers_digest_apart_from_none_and_no_impl() {
-        let alloc = std::alloc::Global;
         let ground = PortableTys::new_in();
         let called = Instance { item: ItemKey(5), args: List::EMPTY };
         let answer_of = |resolved: Result<(ItemKey, List), ResolveError>| {
-            let log = ReadLog::new(ReadPlant::None, alloc);
-            log.ask_resolve(called, resolved, ground.view(), alloc);
+            let log = ReadLog::new(ReadPlant::None);
+            log.ask_resolve(called, resolved, ground.view());
             log.only_answer(ReadKind::Resolve, called.item)
         };
         let no_impl = crate::must_ok(answer_of(Err(ResolveError::NoImpl { trait_: ItemKey(9), item: called.item })), "no impl is an answer");
@@ -2347,7 +2342,6 @@ mod tests {
     #[test]
     fn distinct_answers_of_one_kind_digest_apart() {
         assert!(blaze_ids::key::refusal_tags_distinct::<Refused>().is_ok(), "each refusal kind has its own tag");
-        let alloc = std::alloc::Global;
         let mut ground = PortableTys::new_in();
         let bool_ty = crate::must_ok(ground.intern(PNode::Bool), "a table takes bool");
         let char_ty = crate::must_ok(ground.intern(PNode::Char), "a table takes char");
@@ -2384,11 +2378,11 @@ mod tests {
         by_kind.push((ReadKind::DropImpl, drop));
 
         let mut ty = std::vec![
-            (label("normalize", "bool"), crate::must_ok(ty_answer(ReadKind::Normalize, &Ok(bool_ty), ground.view(), alloc), "bool digests")),
-            (label("normalize", "char"), crate::must_ok(ty_answer(ReadKind::Normalize, &Ok(char_ty), ground.view(), alloc), "char digests")),
+            (label("normalize", "bool"), crate::must_ok(ty_answer(ReadKind::Normalize, &Ok(bool_ty), ground.view()), "bool digests")),
+            (label("normalize", "char"), crate::must_ok(ty_answer(ReadKind::Normalize, &Ok(char_ty), ground.view()), "char digests")),
         ];
         for (i, (_, error)) in build_refusals().into_iter().enumerate() {
-            ty.push((label("normalize refused", i), crate::must_ok(ty_answer(ReadKind::Normalize, &Err(error), ground.view(), alloc), "a refusal digests")));
+            ty.push((label("normalize refused", i), crate::must_ok(ty_answer(ReadKind::Normalize, &Err(error), ground.view()), "a refusal digests")));
         }
         by_kind.push((ReadKind::Normalize, ty));
 
@@ -2434,10 +2428,10 @@ mod tests {
 
         let empty = Adt { kind: blaze_typeck::AdtKind::Struct, generics: 0, variants: &[], fields: &[], types: PTys::EMPTY };
         let adt = std::vec![
-            (label("adt", "none"), crate::must_ok(adt_answer(None, alloc), "none digests")),
-            (label("adt", "struct"), crate::must_ok(adt_answer(Some(empty), alloc), "an adt digests")),
-            (label("adt", "enum"), crate::must_ok(adt_answer(Some(Adt { kind: blaze_typeck::AdtKind::Enum, ..empty }), alloc), "an adt digests")),
-            (label("adt", "generic"), crate::must_ok(adt_answer(Some(Adt { generics: 1, ..empty }), alloc), "an adt digests")),
+            (label("adt", "none"), crate::must_ok(adt_answer(None), "none digests")),
+            (label("adt", "struct"), crate::must_ok(adt_answer(Some(empty)), "an adt digests")),
+            (label("adt", "enum"), crate::must_ok(adt_answer(Some(Adt { kind: blaze_typeck::AdtKind::Enum, ..empty })), "an adt digests")),
+            (label("adt", "generic"), crate::must_ok(adt_answer(Some(Adt { generics: 1, ..empty })), "an adt digests")),
         ];
         by_kind.push((ReadKind::Adt, adt));
 

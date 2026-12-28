@@ -129,7 +129,6 @@ fn every_written_body_is_checked_over_records() {
     let position = |name: &str| crate_names.iter().position(|n| *n == name);
     let core = position("core").must("a crate named core");
     let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
-    let g = std::alloc::Global;
 
     // The records the solve writes: what the command reads.
     let kept = {
@@ -157,17 +156,17 @@ fn every_written_body_is_checked_over_records() {
         kept
     };
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
 
     // CONTROL: the listed bodies alone, each checked (the path before `each_body`).
     let (listed_count, listed_e0308) = {
-        let mut world = ProjectWorld::from_records(records, frame, &lang_crates, g).unwrap_or_else(|e| panic!("front2 over records: {e}"));
-        let listed: Vec<BodyRef<'static>> = world.bodies(g).iter().map(|(b, _)| *b).collect();
+        let mut world = ProjectWorld::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+        let listed: Vec<BodyRef<'static>> = world.bodies().iter().map(|(b, _)| *b).collect();
         let mut e0308 = 0usize;
         for b in listed.iter() {
-            e0308 += world.check(*b, g).diagnostics.iter().filter(|d| d.code == "E0308").count();
+            e0308 += world.check(*b).diagnostics.iter().filter(|d| d.code == "E0308").count();
         }
         (listed.len(), e0308)
     };
@@ -178,8 +177,8 @@ fn every_written_body_is_checked_over_records() {
     println!("CONTROL list_bodies alone: {listed_count} bodies, {listed_e0308} E0308 (deep is never checked)");
 
     // THE FIX: every body, the local fns reached through the bodies that keep them.
-    let mut world = ProjectWorld::from_records(records, frame, &lang_crates, g).unwrap_or_else(|e| panic!("front2 over records: {e}"));
-    let reached = world.each_body(g, |w, b| w.check(b, g));
+    let mut world = ProjectWorld::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let reached = world.each_body(|w, b| w.check(b));
     let seen: Vec<Seen> = reached
         .iter()
         .map(|r| Seen {

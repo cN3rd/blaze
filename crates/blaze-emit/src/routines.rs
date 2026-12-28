@@ -39,7 +39,7 @@ pub(crate) fn bind_and_legalize(
     target: Option<&dyn VectorTarget>,
 ) -> Result<(Func<::alloc::alloc::Global>, Called), LegalizeError> {
     let mut owned = view.to_func_in(::alloc::alloc::Global);
-    let done = legalize::legalize_for(&mut owned, &|r| routines.place(r), ::alloc::alloc::Global, target)?;
+    let done = legalize::legalize_for(&mut owned, &|r| routines.place(r), target)?;
     Ok((owned, Called::of_bits(done.routines)))
 }
 

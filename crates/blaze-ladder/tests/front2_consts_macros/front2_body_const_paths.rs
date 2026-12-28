@@ -88,7 +88,7 @@ const MOST_LENS: u32 = 8;
 fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let program = format!("{PRELUDE}{text}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -96,10 +96,10 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &files, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
-    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let (mut buckets, mut consts) = (None, Consts::new_in());
     let mut got = Vec::new();
     for &n in fns {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
@@ -275,7 +275,7 @@ impl Decode for Word {
 fn check_members(text: &str, ty: &str, fns: &[&str]) -> Vec<(String, String)> {
     let program = format!("{PRELUDE}{text}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -283,10 +283,10 @@ fn check_members(text: &str, ty: &str, fns: &[&str]) -> Vec<(String, String)> {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &files, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
-    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let (mut buckets, mut consts) = (None, Consts::new_in());
     // The impl whose header names `ty` (as tests/front2_self_ty.rs finds an impl's members).
     let mut imp = None;
     for (k, _, _) in names.items(0) {
@@ -389,7 +389,7 @@ pub extern \"C\" fn main() -> i32 {
 ";
     let program = format!("{PRELUDE}{TEXT}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -398,11 +398,11 @@ pub extern \"C\" fn main() -> i32 {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out, std::alloc::Global).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On, std::alloc::Global).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     println!("BUILDS: {} of {} instances ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
     assert!(rows.is_empty(), "every instance builds: {rows:?}");
@@ -507,10 +507,9 @@ fn use_role() -> [u8; 32] {
 ";
     expect("const item method arg", &check_fns(TEXT, &["use_role"]), &[true]);
     // Also evaluate `ROLE` directly through `Consts::value` (the exact `ISSUER_ROLE` path).
-    let alloc = std::alloc::Global;
     let program = format!("{PRELUDE}{TEXT}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).must("program texts");
     let user = texts.user();
@@ -518,10 +517,10 @@ fn use_role() -> [u8; 32] {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).must("resolve fixture names");
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &files, alloc).must("fixture front end");
+    let mut front = Front2::new(&names, &frame, &files).must("fixture front end");
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let (mut buckets, mut consts) = (None, Consts::new_in());
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["ROLE"] }).must("resolve fixture path");
     let k = found.whole(1).must("complete path").key;
     store.ensure(&names, &mut front.keys, Want::Fn(k)).must("produce requested record");
@@ -610,10 +609,9 @@ fn check_self_form() -> u32 {
 ";
     expect("gat const arg", &check_fns(TEXT, &["make_selector_tables", "qualified_forms", "check_tables", "check_qualified", "check_self_form"]), &[true, true, true, true, true]);
     // Also evaluate `TABLES` via `Consts::value` to verify end-to-end consteval.
-    let alloc = std::alloc::Global;
     let program = format!("{PRELUDE}{TEXT}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).must("program texts");
     let user = texts.user();
@@ -621,10 +619,10 @@ fn check_self_form() -> u32 {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).must("resolve fixture names");
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &files, alloc).must("fixture front end");
+    let mut front = Front2::new(&names, &frame, &files).must("fixture front end");
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let (mut buckets, mut consts) = (None, Consts::new_in());
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["TABLES"] }).must("resolve fixture path");
     let k = found.whole(1).must("complete path").key;
     store.ensure(&names, &mut front.keys, Want::Fn(k)).must("produce requested record");

@@ -1090,7 +1090,7 @@ impl<'m, 'r, D: Driver> CommandStore<'m, 'r, D, ToolchainCrates> {
     /// namespace) segments named, one line says compaction is behind (a crashed command's
     /// commits, or a trusted writer's namespaces waiting for their slices).
     #[expect(clippy::too_many_arguments, reason = "the store's edge: each argument one handle or fact of it")]
-    pub(crate) fn new(lent: &'m Lent<D, StoreAlloc>, public_writer: bool, open_ns: u64, _alloc: std::alloc::Global) -> Result<CommandStore<'m, 'r, D>, CliError> {
+    pub(crate) fn new(lent: &'m Lent<D, StoreAlloc>, public_writer: bool, open_ns: u64) -> Result<CommandStore<'m, 'r, D>, CliError> {
         let (_, named) = lent.mapped_of_named();
         let most = lent.named_most();
         if named > most {
@@ -1137,7 +1137,6 @@ pub(crate) fn open_for_command(
     checkout_root: &std::path::Path,
     checkout: &str,
     err: &mut dyn std::io::Write,
-    heap: std::alloc::Global,
 ) -> Result<Opened, CliError> {
     let began = std::time::Instant::now();
     let mut home = Home::of(home_root)?;
@@ -1746,10 +1745,9 @@ mod native_store_tests {
     fn snapshot_counts_expansion_demands_without_counting_regular_reads() {
         let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("temporary home");
         let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("UTF-8 temp path")))).expect("home");
-        let heap = std::alloc::Global;
         let lent = home.open_store_par(&Settings::default(), Facts { boot: Some(1), nonce: 91 }, std::alloc::Global).expect("store");
         let key = Key(ContentId::of("snapshot demand key", b"v1"));
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         store.put(key, b"payload").expect("put");
         store.commit_puts().expect("checkpoint");
         let snap = store.snapshot().expect("snapshot").expect("some snapshot");

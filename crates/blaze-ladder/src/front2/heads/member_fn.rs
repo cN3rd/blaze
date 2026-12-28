@@ -72,7 +72,7 @@ pub(super) struct FnParent {
 }
 
 impl FnParent {
-    pub(super) fn new(env: &Env<'_>, parent: u32, linear: u64, effects: &[(u32, blaze_effects::ItemRow)], _alloc: std::alloc::Global) -> Self {
+    pub(super) fn new(env: &Env<'_>, parent: u32, linear: u64, effects: &[(u32, blaze_effects::ItemRow)]) -> Self {
         Self {
             module: env.module,
             parent,
@@ -139,8 +139,7 @@ impl<'n> Store<'n> {
                 return Err(Why::Program(format!("member fn {fn_:?} is filed as {origin:?}, not as a fn of impl {ck:?}").into_boxed_str(), whole));
             }
         };
-        let alloc = std::alloc::Global;
-        let ms = { members(names, impl_, alloc) }
+        let ms = { members(names, impl_) }
             .map_err(super::HeadError::lowering_why)?;
         for m in ms.iter() {
             if !matches!(m.detail, ItemDetail::Fn { .. }) || m.name != name {
@@ -167,7 +166,7 @@ impl<'n> Store<'n> {
                     Some(SelfTy::None | SelfTy::Trait(_) | SelfTy::Ty(_, None)) | None => None,
                 };
                 if let Some(trait_lib) = trait_lib {
-                    let trait_ms = { members(names, trait_lib, alloc) }
+                    let trait_ms = { members(names, trait_lib) }
                         .map_err(super::HeadError::lowering_why)?;
                     for tm in trait_ms.iter() {
                         if !matches!(tm.detail, ItemDetail::Fn { .. }) || tm.name != name {
@@ -175,7 +174,7 @@ impl<'n> Store<'n> {
                         }
                         tm.record_signature_if_fn(names);
                         let synth_buf = {
-                            synthesize_delegated_method(tm.text, tm.name, delegate_expr, edition, alloc)
+                            synthesize_delegated_method(tm.text, tm.name, delegate_expr, edition)
                         }?;
                         let synth_text = match lowered.as_ref() {
                             Some(frame) if frame.scope == impl_ && frame.text == synth_buf.as_str() => frame.text,
@@ -202,7 +201,6 @@ impl<'n> Store<'n> {
     fn selected_member_fn<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, impl_: LibKey, fn_: ItemKey, member: &Member<'n>, v: &ZirBodyView<'_>) -> Result<(), Why> {
         let ck = checker_of(impl_);
         let whole = Range::new(0, 0);
-        let alloc = std::alloc::Global;
         let frame = self.member_frames.get(&ck).ok_or_else(|| Why::Program(format!("impl {ck:?}: its head is made but its members' frame is not kept").into_boxed_str(), whole))?;
         let head = self.impls.get(&ck).ok_or_else(|| Why::Program(format!("impl {ck:?}: a member fn asked before its head").into_boxed_str(), whole))?;
         let clauses = self.preds.get(&ck).ok_or_else(|| Why::Program(format!("impl {ck:?}: its head is made but its clauses are not filed").into_boxed_str(), whole))?;
@@ -216,7 +214,7 @@ impl<'n> Store<'n> {
             consts: &frame.consts,
             body: None,
         };
-        let parent = FnParent::new(&env, frame.generics, frame.linear_type_params, &frame.effect_type_params, alloc);
+        let parent = FnParent::new(&env, frame.generics, frame.linear_type_params, &frame.effect_type_params);
         let is_const = frame.is_const;
         let unstable = frame.const_unstable.as_ref().map(super::Unstable::copy_owned);
         let inherited = <[_]>::to_vec(&clauses.clauses);
@@ -257,7 +255,6 @@ pub(crate) fn synthesize_delegated_method<'a>(
     method_name: &str,
     delegate_expr: &str,
     edition: Edition,
-    _alloc: std::alloc::Global,
 ) -> Result<std::string::String, Why>
 {
     #[derive(Clone, Copy)]
@@ -572,9 +569,8 @@ mod tests {
     use super::{Edition, synthesize_delegated_method};
 
     fn assert_synth(trait_fn: &str, name: &str, delegate: &str, expected: &str) {
-        let alloc = std::alloc::Global;
         let out = {
-            synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024, alloc)
+            synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024)
         }
         .unwrap_or_else(|e| panic!("synthesis failed for `{trait_fn}`: {e:?}"));
         assert_eq!(out.as_str(), expected);

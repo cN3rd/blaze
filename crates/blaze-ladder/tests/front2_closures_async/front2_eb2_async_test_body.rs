@@ -50,7 +50,6 @@ fn main() {}
 
 #[test]
 fn exact_pattern_infers_the_async_test_conversion_target() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/eb2/src/main.rs";
@@ -62,7 +61,7 @@ fn exact_pattern_infers_the_async_test_conversion_target() {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut check = |name: &str| {
         let (key, text) = names.items(0)
             .find_map(|(key, _, _)| {
@@ -70,7 +69,7 @@ fn exact_pattern_infers_the_async_test_conversion_target() {
                 (item.name == Some(name)).then_some((key, item.text))
             })
             .unwrap_or_else(|| panic!("missing fixture body {name}"));
-        let verdict = world.check(BodyRef::Free(key), alloc);
+        let verdict = world.check(BodyRef::Free(key));
         assert!(
             verdict.reads.is_some() && verdict.gaps.is_empty() && verdict.undecided.is_empty() && verdict.refused.is_none(),
             "{name}: {verdict:?}"

@@ -147,7 +147,7 @@ impl Tasks<'_> {
                 // The first cfg holder keeps the base name. Only additional holders need
                 // view hashing. Build one collision index only if an extra view is needed.
                 if plan.iter().any(|p| p.name.kind == Kind::BodyCheck && !parts.contains_key(&p.name)) {
-                    let index = self.view_index.get_or_insert_with(|| UnitViews::new(&self.list, self.alloc));
+                    let index = self.view_index.get_or_insert_with(|| UnitViews::new(&self.list));
                     for &(_, _, c) in self.producers.get(producers.clone()).ok_or_else(|| CliError::Text { what: "invalid view producers" })? {
                         let slot = self.views.get_mut(c).ok_or_else(|| CliError::Text { what: "invalid check schedule view" })?;
                         let view = *slot.get_or_insert_with(|| index.view(c));
@@ -471,9 +471,9 @@ pub(crate) struct BodyReadyStream {
 }
 
 impl BodyReadyStream {
-    pub(super) fn new(alloc: std::alloc::Global) -> ReadyBodies {
+    pub(super) fn new() -> ReadyBodies {
         std::boxed::Box::new(Self {
-            front: blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(alloc),
+            front: blaze_ladder::front2::program::lazy::SharedLazyFront::new_in(),
             witnesses: parking_lot::Mutex::new(Vec::new()),
             cancelled: core::sync::atomic::AtomicBool::new(false),
         })
@@ -606,7 +606,7 @@ mod stream_tests {
     #[test]
     fn cancellation_discards_prior_and_late_checked_columns() -> Result<(), CliError> {
         let columns = columns()?;
-        let stream = BodyReadyStream::new(std::alloc::Global);
+        let stream = BodyReadyStream::new();
         let key = Key(ContentId([1; 32]));
         let check = Name::new(Kind::BodyCheck, key.0);
         let pending = stream.stage(ItemKey(1), check, &columns)
@@ -630,7 +630,7 @@ mod stream_tests {
         let columns = columns()?;
         let check = Name::new(Kind::BodyCheck, ContentId([3; 32]));
         for confirm_first in [false, true] {
-            let stream = BodyReadyStream::new(std::alloc::Global);
+            let stream = BodyReadyStream::new();
             let pending = stream.stage(ItemKey(1), check, &columns)
                 .ok_or_else(|| CliError::Text { what: "missing first producer" })?;
             let facts = Key(ContentId([1; 32]));
@@ -650,7 +650,7 @@ mod stream_tests {
     #[test]
     fn insertion_without_a_witness_cannot_escape() -> Result<(), CliError> {
         let columns = columns()?;
-        let stream = BodyReadyStream::new(std::alloc::Global);
+        let stream = BodyReadyStream::new();
         let check = Name::new(Kind::BodyCheck, ContentId([3; 32]));
         assert!(stream.stage(ItemKey(1), check, &columns).is_some());
         let front = std::boxed::Box::into_inner(stream).finish(|_, _, _| panic!("unwitnessed item escaped"))?;
@@ -661,10 +661,9 @@ mod stream_tests {
     #[test]
     fn checked_columns_require_the_winning_facts_in_item_order() -> Result<(), CliError> {
         let columns = columns()?;
-        let heap = std::alloc::Global;
         for order in [[1u8, 2], [2, 1]] {
             for superseded in [false, true] {
-                let stream = BodyReadyStream::new(std::alloc::Global);
+                let stream = BodyReadyStream::new();
                 for id in order {
                     let key = Key(ContentId([id; 32]));
                     stream.stage(ItemKey(u128::from(id)), Name::new(Kind::BodyCheck, key.0), &columns)

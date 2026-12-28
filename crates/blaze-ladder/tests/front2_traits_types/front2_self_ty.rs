@@ -160,12 +160,12 @@ fn self_of_any_type_and_assoc_type_paths_through_front2() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let prepared = &Prepares::new();
     // The evaluator: core's inherent impls of `u32` and `u16` have heads whose array lengths
     // name constants, and `Self::f()` in `impl Tr for u32` reads them (inherent items first).
-    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let (mut buckets, mut consts) = (None, Consts::new_in());
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut cases = Vec::new();

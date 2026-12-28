@@ -216,7 +216,7 @@ pub fn listing(entries: &mut [Entry]) -> Result<Vec<u8>, TreeRefused> {
 }
 
 /// Entries in listing order. Paths borrow the input and the guard releases the rows in `alloc`.
-pub fn parse<'p, 'a>(bytes: &'p [u8], alloc: Global) -> Result<CapVec<TreeEntry<'p>>, TreeRefused> {
+pub fn parse<'p, 'a>(bytes: &'p [u8]) -> Result<CapVec<TreeEntry<'p>>, TreeRefused> {
     // At most 97 non-path bytes per row (kind, hex, length, spaces and newline).
     if bytes.len() > tree::HEADER.len() + MAX_PATH_BYTES + 97 * MAX_ENTRIES {
         return Err(TreeRefused::Line { line: 0, why: "exceeds the tree listing limit" });

@@ -154,7 +154,7 @@ pub(crate) fn item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     out: &mut dyn FnMut(&str),
 ) -> bool {
     { let alloc = store.work_alloc();
-        write_item_path(names, keys, store, item, out, alloc)
+        write_item_path(names, keys, store, item, out)
     }
 }
 
@@ -164,8 +164,9 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     store: &'a Store<'n>,
     item: ItemKey,
     out: &mut dyn FnMut(&str),
-    alloc: std::alloc::Global,
 ) -> bool {
+    let alloc = std::alloc::Global;
+
     let tys = store.tys.view();
     let mut buf = String::new();
     let mut stack = Vec::new();
@@ -184,7 +185,7 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
         match piece {
             Piece::Text(t) => buf.push_str(t),
             Piece::ModPath { module, trailing_sep } => {
-                let Some(segments) = shown_segments(names, module, alloc) else { return false };
+                let Some(segments) = shown_segments(names, module) else { return false };
                 for (i, seg) in segments.iter().enumerate() {
                     if i != 0 {
                         buf.push_str("::");
@@ -203,7 +204,7 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
             }
             Piece::Ty(t) => {
                 seq.clear();
-                if !expand_ty(names, keys, tys, t, buf, seq, alloc) {
+                if !expand_ty(names, keys, tys, t, buf, seq) {
                     return false;
                 }
                 for &p in seq.iter().rev() {
@@ -398,7 +399,6 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
     t: PTy,
     out: &mut String,
     seq: &mut Vec<Piece<'a>>,
-    alloc: std::alloc::Global,
 ) -> bool {
     let Some(&node) = tys.get(t) else {
         return false;
@@ -408,8 +408,8 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
         PNode::Char => out.push_str("char"),
         PNode::Str => out.push_str("str"),
         PNode::Never => out.push_str("!"),
-        PNode::Int(i) => push_int_name(out, i, alloc),
-        PNode::Uint(u) => push_uint_name(out, u, alloc),
+        PNode::Int(i) => push_int_name(out, i),
+        PNode::Uint(u) => push_uint_name(out, u),
         PNode::Float(f) => out.push_str(float_name(f)),
         PNode::Tuple(l) => {
             let Ok(parts) = tys.list(l) else { return false };
@@ -683,7 +683,7 @@ pub(crate) fn local_impl_header(text: &str) -> Option<&str> {
     head.get(at..)
 }
 
-fn push_int_name(out: &mut String, i: IntTy, alloc: std::alloc::Global) {
+fn push_int_name(out: &mut String, i: IntTy) {
     match i {
         IntTy::Isize => out.push_str("isize"),
         IntTy::I8 => out.push_str("i8"),
@@ -695,7 +695,7 @@ fn push_int_name(out: &mut String, i: IntTy, alloc: std::alloc::Global) {
     }
 }
 
-fn push_uint_name(out: &mut String, u: UintTy, alloc: std::alloc::Global) {
+fn push_uint_name(out: &mut String, u: UintTy) {
     match u {
         UintTy::Usize => out.push_str("usize"),
         UintTy::U8 => out.push_str("u8"),

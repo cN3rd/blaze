@@ -44,15 +44,15 @@ use crate::engine_check::EngineCheckError;
 /// `reach`: which member units reach each file (engine_body_plan.rs `Reach`, D191), made once a
 /// request by engine_bodies.rs `BodiesStage::plan_reach`: a body's row is planned at each unit
 /// that reaches its file; `None` (no crate list) plans each body's base row alone.
-pub(crate) fn file_tasks<'h>(outlined: &[crate::engine_tasks::Outlined], skipped: &[Name], external: &[Name], heads: bool, rules: Option<&blaze_lint::RuleSet>, reach: Option<&crate::engine_body_plan::Reach>, alloc: std::alloc::Global, into: &mut SVec<blaze_engine::Planned>) -> Result<(), EngineCheckError> {
+pub(crate) fn file_tasks<'h>(outlined: &[crate::engine_tasks::Outlined], skipped: &[Name], external: &[Name], heads: bool, rules: Option<&blaze_lint::RuleSet>, reach: Option<&crate::engine_body_plan::Reach>, into: &mut SVec<blaze_engine::Planned>) -> Result<(), EngineCheckError> {
     for one in outlined.iter() {
         into.push(blaze_engine::Planned { name: one.name, phase: blaze_engine::Phase::new(blaze_engine::Stage::Outlines, 0), source: one.outline_source, file: one.name });
     }
-    into.extend(crate::engine_bodies::plan_views::<blaze_drive::view::Production>(outlined, skipped, external, reach, alloc)?);
+    into.extend(crate::engine_bodies::plan_views::<blaze_drive::view::Production>(outlined, skipped, external, reach)?);
     if heads {
-        into.extend(crate::engine_heads::plan_items(outlined, external, alloc));
+        into.extend(crate::engine_heads::plan_items(outlined, external));
     }
-    into.extend(crate::engine_lints::plan(outlined, external, rules, alloc));
+    into.extend(crate::engine_lints::plan(outlined, external, rules));
     Ok(())
 }
 
@@ -137,8 +137,8 @@ pub(crate) struct Changed {
 /// The sweep's changed leaves ([`choose_driver`]'s input): each row of the stored table whose state
 /// today differs (sweep.rs `Followed::changed`), by its kind, and whether it is present both in
 /// the table and today. A moved layout with no row of its own moved is a manifest's change.
-pub(crate) fn changed_leaves<'h>(followed: &crate::sweep::Followed, alloc: std::alloc::Global) -> SVec<Changed> {
-    changed_at(followed, 0..followed.now.rows.len(), alloc)
+pub(crate) fn changed_leaves<'h>(followed: &crate::sweep::Followed) -> SVec<Changed> {
+    changed_at(followed, 0..followed.now.rows.len())
 }
 
 /// Compact the journal's mark column without loading the corresponding leaf metadata.
@@ -180,7 +180,6 @@ pub(crate) fn dirty_rows(
 pub(crate) fn changed_at<'h>(
     followed: &crate::sweep::Followed,
     ids: impl IntoIterator<Item = usize>,
-    alloc: std::alloc::Global,
 ) -> SVec<Changed> {
     let mut changed = SVec::new();
     for at in ids {
@@ -569,7 +568,6 @@ pub(crate) fn choose_driver(facts: &DriverFacts<'_>, script_wakes: impl FnOnce()
 pub(crate) fn cold_candidates<'a>(
     planned: &[blaze_engine::Planned],
     tools: &blaze_engine::Tools,
-    alloc: std::alloc::Global,
 ) -> Result<(SVec<Name>, SVec<blaze_engine::Task>), ReadyRefused> {
     use blaze_drive::Kind;
     if let Some(one) = planned.iter().find(|one| {
@@ -606,7 +604,6 @@ pub(crate) fn wakes_script(
     stored: &Stored<'_>,
     followed: &crate::sweep::Followed,
     dirty: Option<&[usize]>,
-    alloc: std::alloc::Global,
 ) -> Result<bool, CliError> {
     let mut moved = SVec::new();
     for (file, answer) in changed_questions(followed, dirty) {
@@ -668,7 +665,6 @@ fn moved_given(stored: &Stored<'_>, file: Name, answer: ContentId, moved: &mut S
 #[test]
 fn sparse_feed_visits_only_supplied_questions_and_retains_always_followed_facts() -> Result<(), CliError> {
     use crate::sweep::{Followed, LeafKind, Rows};
-    let alloc = std::alloc::Global;
     let mut now = Rows::new();
     let mut was = Vec::new();
     let old = ContentId([1; 32]);
@@ -682,13 +678,13 @@ fn sparse_feed_visits_only_supplied_questions_and_retains_always_followed_facts(
     assert!(moved);
     let ids = ids.ok_or_else(|| CliError::Text { what: "expected journal row IDs for a marked feed" })?;
     assert_eq!(ids.as_slice(), &[0, 2, 3]);
-    assert_eq!(changed_at(&followed, ids.iter().copied(), alloc), changed_leaves(&followed, alloc));
+    assert_eq!(changed_at(&followed, ids.iter().copied()), changed_leaves(&followed));
     // An index selecting only b must not observe either of the other differences.
     let wanted = crate::engine_script_reads::cell_name(crate::engine_script_reads::ReadKind::File, "b");
     assert!(changed_questions(&followed, Some(&[2])).eq([(wanted, new)]));
     assert_eq!(changed_questions(&followed, Some(&[])).count(), 0);
     assert_eq!(changed_questions(&followed, None).count(), 3);
-    assert_eq!(changed_at(&followed, [2], alloc).len(), 1);
+    assert_eq!(changed_at(&followed, [2]).len(), 1);
     Ok(())
 }
 
@@ -951,8 +947,9 @@ pub(crate) fn wake<'a>(
     given: &[(Name, ContentId)],
     files: &[(Name, &[blaze_engine::Planned])],
     uncovered: &[Name],
-    alloc: std::alloc::Global,
 ) -> Result<(SVec<Name>, Woke), CliError> {
+    let alloc = std::alloc::Global;
+
     let mut woke = Woke::default();
     let mut moved: SVec<Moved> = SVec::new();
     let mut woken: SVec<(Name, Woken)> = SVec::new();
@@ -990,7 +987,7 @@ pub(crate) fn wake<'a>(
         let at = outlined.binary_search_by(|one| one.name.cmp(&file)).map_err(|_| EngineCheckError::ReadyHost { task: file, what: "an edited file none of today's outlines holds (engine_ready_edit.rs `wake`)" })?;
         // 1. Today's row of the file, by the `FileItems` kind's own code.
         let task = blaze_engine::Task { planned: *planned, key: tools.key(file, &planned.source) };
-        let today = crate::engine_tasks::Tasks { outlined }.outline(&task, alloc);
+        let today = crate::engine_tasks::Tasks { outlined }.outline(&task);
         let row_page = page_for(stored, file, blaze_engine::Ask::Row)?.ok_or(EngineCheckError::ReadyHost { task: file, what: "an edited file whose outline row's page the stored answer does not hold (engine_ready_edit.rs `wake`)" })?;
         let row = stored.row_on(row_page, file).map_err(crate::engine_answer::page_error)?.ok_or(EngineCheckError::ReadyHost { task: file, what: "an edited file with no outline row in the stored answer (engine_ready_edit.rs `wake`)" })?;
         // 2. Its cells and its parts against the stored row's and record's.
@@ -1005,7 +1002,7 @@ pub(crate) fn wake<'a>(
                         blaze_surface::FileItemsView::read(old_bytes),
                         blaze_surface::FileItemsView::read(new_bytes),
                     ) {
-                        let cutoff = { let alloc = std::alloc::Global;
+                        let cutoff = {
                             blaze_zir::fingerprint::verify_file_items_cutoff(old_view, new_view)
                         };
                         woke.zir_cutoff.merge(cutoff);
@@ -1073,7 +1070,6 @@ pub(crate) fn entering_tasks<'a>(
     tools: &blaze_engine::Tools,
     files: &[(Name, &[blaze_engine::Planned])],
     names: &[Name],
-    alloc: std::alloc::Global,
 ) -> Result<SVec<blaze_engine::Task>, CliError> {
     let task_of = |planned: blaze_engine::Planned| blaze_engine::Task { planned, key: tools.key(planned.name, &planned.source) };
     let mut tasks: SVec<blaze_engine::Task> = SVec::with_capacity(names.len());
@@ -1159,7 +1155,6 @@ pub(crate) fn forward(stored: &Stored<'_>, moved: &[Moved], woken: &[(Name, Woke
 pub(crate) fn wake_from_moved<'a>(
     stored: &Stored<'_>,
     moved: &[Moved],
-    alloc: std::alloc::Global,
 ) -> Result<SVec<Name>, CliError> {
     if moved.is_empty() {
         return Ok(SVec::new());

@@ -266,7 +266,7 @@ pub struct BodyReads {
 
 impl<'a> BodyReads {
     /// The list of a body whose check did not run.
-    pub(crate) fn not_checked(_alloc: std::alloc::Global) -> BodyReads {
+    pub(crate) fn not_checked() -> BodyReads {
         BodyReads { rows: Vec::new(), reach: Reach::NotChecked }
     }
 
@@ -291,7 +291,7 @@ impl<'a> BodyReads {
 
     /// The list's one digest: its reach, then each row's fact bytes, whether it has an answer
     /// and the answer (little-endian), in the list's order.
-    pub(crate) fn digest(&self, _alloc: std::alloc::Global) -> ContentId {
+    pub(crate) fn digest(&self) -> ContentId {
         // One allocation: the reach byte, then per row its fact (25), the answer flag (1) and
         // the answer (a `u64`, 8): 34. Capacity changes no byte hashed.
         {
@@ -321,7 +321,7 @@ pub struct Asked {
 }
 
 impl<'a> Asked {
-    pub fn new_in(_alloc: std::alloc::Global) -> Asked {
+    pub fn new_in() -> Asked {
         Asked { finished: None, questions: Vec::new() }
     }
 }
@@ -443,8 +443,8 @@ pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segm
 /// The rows of `questions` (each with its answer's digest in `answers`, or none of them with
 /// one), sorted by fact, one row per fact. Two questions that are one fact must have one
 /// answer.
-pub(crate) fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment], alloc: std::alloc::Global) -> Result<Vec<Read>, ReadsError> {
-    facts_with_buckets(questions, answers, module, paths, segments, None, alloc)
+pub(crate) fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment]) -> Result<Vec<Read>, ReadsError> {
+    facts_with_buckets(questions, answers, module, paths, segments, None)
 }
 
 /// [`facts_of`] that also lists, for each impl question (`ImplsOf`, `Inherent`), the buckets
@@ -465,8 +465,9 @@ pub(crate) fn facts_with_buckets<'a>(
     paths: &[BodyPath],
     segments: &[Segment],
     buckets: Option<(&super::buckets::Buckets, super::buckets::Seen)>,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<Read>, ReadsError> {
+    let alloc = std::alloc::Global;
+
     let mut rows = { Vec::with_capacity(questions.len()) };
     let mut bucket_facts = super::buckets::BucketReadUnion::new(alloc);
     let mut cached_sight: Option<super::buckets::Sight<'_>> = None;
@@ -590,7 +591,7 @@ mod tests {
         let segments = [segment("a"), segment("f"), segment("g"), segment("a"), segment("f")];
         let paths = [path(0, 0, 2), path(0, 2, 1), path(0, 3, 2)];
         let questions = [Question::FnSig(G), Question::FnSig(F), Question::Path(ScopeId(0), PathIdx(0)), Question::Path(ScopeId(0), PathIdx(2))];
-        let rows = crate::must_ok(facts_of(&questions, Some(&[20, 10, 5, 5]), MODULE, &paths, &segments, std::alloc::Global), "every question names a fact");
+        let rows = crate::must_ok(facts_of(&questions, Some(&[20, 10, 5, 5]), MODULE, &paths, &segments), "every question names a fact");
         assert_eq!(rows.len(), 3, "one path written twice is one fact: {rows:?}");
         assert!(rows.windows(2).all(|w| w[0].fact.bytes() < w[1].fact.bytes()), "sorted by the fact's bytes, no duplicate: {rows:?}");
         assert_eq!(rows[1].fact, Fact { kind: FactKind::Head, key: F.0, detail: 0 });
@@ -601,11 +602,11 @@ mod tests {
 
         // The planted bug: the two writings of `a::f` answered differently. One fact with two
         // answers is refused, never merged.
-        let two = facts_of(&questions, Some(&[20, 10, 5, 6]), MODULE, &paths, &segments, std::alloc::Global);
+        let two = facts_of(&questions, Some(&[20, 10, 5, 6]), MODULE, &paths, &segments);
         assert!(matches!(two, Err(ReadsError::TwoAnswers { first: 5, second: 6, .. })), "two answers to one fact: {two:?}");
 
         // A path the table does not hold is refused by name.
-        let none = facts_of(&[Question::Path(ScopeId(0), PathIdx(9))], None, MODULE, &paths, &segments, std::alloc::Global);
+        let none = facts_of(&[Question::Path(ScopeId(0), PathIdx(9))], None, MODULE, &paths, &segments);
         assert_eq!(none.err(), Some(ReadsError::UnnamedPath(Question::Path(ScopeId(0), PathIdx(9)))));
         println!("READS: {} facts from {} questions; one path written twice is one fact; two answers to one fact refused", rows.len(), questions.len());
     }

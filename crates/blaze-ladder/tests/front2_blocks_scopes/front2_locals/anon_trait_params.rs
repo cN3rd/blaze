@@ -315,7 +315,7 @@ fn with_crate(
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
     let files: &[SourceFile<'_>] = if with_prelude { &files_two } else { &files_one };
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let new = NewFront { package: "anon_trait", edition, shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = blaze_ladder::program_texts::ProgramTexts::new(files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
         .unwrap_or_else(|e| panic!("ProgramTexts({edition}): {e}"));
@@ -343,7 +343,7 @@ fn rust_2015_anonymous_trait_params_run_end_to_end() {
         SourceFile { path: "src/main.rs", text: RUST_2015_PROGRAM },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
-    let got = run(&files, "src/main.rs", None, new, std::alloc::Global)
+    let got = run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("Rust 2015 anonymous trait params run failed: {e}"));
     assert_eq!(got, 78, "Rust 2015 anonymous trait params native execution");
 }
@@ -353,16 +353,15 @@ fn rust_2015_anonymous_trait_params_run_end_to_end() {
 #[test]
 fn rust_2015_heads_lifetimes_dyn_and_lazy_program_succeed() {
     with_crate("2015", RUST_2015_PROGRAM, true, |names, files| {
-        let alloc = std::alloc::Global;
         let (wf, lf, hf) = (
             blaze_ladder::front2::locals::LocalSources::default(),
             blaze_ladder::front2::locals::LocalSources::default(),
             blaze_ladder::front2::locals::LocalSources::default(),
         );
-        let whole = Front2Program::new(names, &wf, files, alloc)
+        let whole = Front2Program::new(names, &wf, files)
             .unwrap_or_else(|e| panic!("Front2Program (2015): {e}"));
         let main = checker_of(lib_key_of(names, Namespace::Values, "main"));
-        let mut lazy = LazyProgram::new(names, &lf, files, Some(main), alloc)
+        let mut lazy = LazyProgram::new(names, &lf, files, Some(main))
             .unwrap_or_else(|e| panic!("LazyProgram (2015): {e}"));
         crate::must_some(lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")), "main has a body");
 
@@ -375,8 +374,8 @@ fn rust_2015_heads_lifetimes_dyn_and_lazy_program_succeed() {
         assert!(whole.object_trait(hash_word).is_none(), "HashWord takes `Self` outside receiver");
 
         // Check `Store` heads, `fn_life`, and head regions on `HashWord::hash_word` and `Elide`.
-        let mut front = Front2::new(names, &hf, files, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-        let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+        let mut front = Front2::new(names, &hf, files).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         let elide_lib = lib_key_of(names, Namespace::Types, "Elide");
         let elide = checker_of(elide_lib);
         store.ensure(names, &mut front.keys, Want::Members(hash_word_lib)).unwrap_or_else(|e| panic!("HashWord members: {e:?}"));
@@ -414,7 +413,6 @@ fn rust_2015_heads_lifetimes_dyn_and_lazy_program_succeed() {
 /// Negative control: Rust 2018, 2021, and 2024 MUST reject anonymous trait method parameters.
 #[test]
 fn rust_2018_2021_2024_reject_anonymous_trait_params() {
-    let alloc = std::alloc::Global;
     for edition in ["2018", "2021", "2024"] {
         with_crate(edition, MINIMAL_ANON_TRAIT, false, |names, files| {
             let (wf, hf) = (
@@ -422,12 +420,12 @@ fn rust_2018_2021_2024_reject_anonymous_trait_params() {
                 blaze_ladder::front2::locals::LocalSources::default(),
             );
             assert!(
-                Front2Program::new(names, &wf, files, alloc).is_err(),
+                Front2Program::new(names, &wf, files).is_err(),
                 "edition {edition}: anonymous trait parameter must be rejected by Front2Program",
             );
 
-            let mut front = Front2::new(names, &hf, files, alloc).unwrap_or_else(|e| panic!("front2 ({edition}): {e}"));
-            let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+            let mut front = Front2::new(names, &hf, files).unwrap_or_else(|e| panic!("front2 ({edition}): {e}"));
+            let mut store = Store::new(front.index.lang("sized"), front.frame);
             let hash_word_lib = lib_key_of(names, Namespace::Types, "HashWord");
             let hw_fn = member_key_of(checker_of(hash_word_lib), MemberKind::Fn, "hash_word");
             let _ = store.ensure(names, &mut front.keys, Want::Members(hash_word_lib));
@@ -443,7 +441,6 @@ fn rust_2018_2021_2024_reject_anonymous_trait_params() {
 /// default body MUST reject anonymous parameters.
 #[test]
 fn rust_2015_rejects_anonymous_params_in_free_fn_impl_and_bodied_trait_method() {
-    let alloc = std::alloc::Global;
     for (label, text) in [
         ("free fn", FREE_FN_ANON),
         ("impl method", IMPL_METHOD_ANON),
@@ -452,7 +449,7 @@ fn rust_2015_rejects_anonymous_params_in_free_fn_impl_and_bodied_trait_method() 
         with_crate("2015", text, false, |names, files| {
             let wf = blaze_ladder::front2::locals::LocalSources::default();
             assert!(
-                Front2Program::new(names, &wf, files, alloc).is_err(),
+                Front2Program::new(names, &wf, files).is_err(),
                 "Rust 2015 {label}: anonymous parameter must be rejected",
             );
         });
@@ -504,7 +501,6 @@ fn main() { S.f(); }
 /// (`sum_tuple`, `read_ref`, `bump_mut` in `RUST_2015_PROGRAM`) accept them.
 #[test]
 fn bodiless_trait_methods_reject_patterns_e0642() {
-    let alloc = std::alloc::Global;
     for edition in ["2015", "2021"] {
         for (label, text) in [
             ("ref pat", BODILESS_REF_PAT),
@@ -515,7 +511,7 @@ fn bodiless_trait_methods_reject_patterns_e0642() {
             with_crate(edition, text, false, |names, files| {
                 let wf = blaze_ladder::front2::locals::LocalSources::default();
                 assert!(
-                    Front2Program::new(names, &wf, files, alloc).is_err(),
+                    Front2Program::new(names, &wf, files).is_err(),
                     "edition {edition} bodiless trait method ({label}): pattern must be rejected (E0642)",
                 );
             });

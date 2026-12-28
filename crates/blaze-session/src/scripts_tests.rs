@@ -13,7 +13,7 @@ use super::{MACRO_TARGET, links_closure, side_atoms};
 
 /// A side's pinned rows and ships facts as the shared setup makes them (blaze-world
 /// `script_setting::pinned_table`, which `probe_table` sorts with the feature listings), sorted.
-fn pinned_table<'a, 's>(side: Side, shipped: impl Iterator<Item = &'s str> + Clone, alloc: std::alloc::Global) -> std::vec::Vec<blaze_build_script::probe::Row> {
+fn pinned_table<'a, 's>(side: Side, shipped: impl Iterator<Item = &'s str> + Clone) -> std::vec::Vec<blaze_build_script::probe::Row> {
     let triple = match side {
         Side::Target => crate::graph::TRIPLE,
         Side::Macro => MACRO_TARGET,
@@ -29,7 +29,6 @@ fn t(s: &str) -> String {
 
 /// One unit of package `name` (its own lock entry `package`), with `deps` by unit index.
 fn unit(package: u32, name: &str, kind: UnitKind, deps: &[u32], build_script: Option<u32>, links: Option<&str>) -> Unit {
-    let alloc = std::alloc::Global;
     let d = {
         Vec::from_iter(deps.iter().map(|&u| UnitDep { name: t("dep"), unit: UnitId(u) }))
     };
@@ -57,7 +56,6 @@ fn unit(package: u32, name: &str, kind: UnitKind, deps: &[u32], build_script: Op
 /// depends on `c` directly as well. Script ids are chosen so the upstream path to `c` is walked
 /// BEFORE the direct one (the work list pops the highest unit first).
 fn links_graph(a_reaches_c: bool) -> UnitGraph {
-    let alloc = std::alloc::Global;
     let mut units = Vec::new();
     let a_deps: &[u32] = if a_reaches_c { &[4, 5, 6] } else { &[4, 6] };
     units.push(unit(0, "a", UnitKind::BuildScript, &[], None, None)); // 0
@@ -123,14 +121,14 @@ fn scripts_the_macro_sides_table_answers_its_probes_for_wasm32_wasip1() {
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
     let Ok(Ask::Compile(compile)) = classify(&line) else { panic!("proc-macro2's line is not a try-compile") };
     let sysroot = ["alloc", "core", "proc_macro", "std"];
-    let macro_rows = pinned_table(Side::Macro, sysroot.iter().copied(), std::alloc::Global);
-    let target_rows = pinned_table(Side::Target, sysroot.iter().copied(), std::alloc::Global);
+    let macro_rows = pinned_table(Side::Macro, sysroot.iter().copied());
+    let target_rows = pinned_table(Side::Target, sysroot.iter().copied());
     let on = |rows: &[blaze_build_script::probe::Row]| answer(&compile, crate::graph::TRIPLE, row.snippet.as_bytes(), &Table { rows }).verdict;
     assert_eq!(on(&macro_rows), Verdict::Accepted(By::Table), "the macro side's table does not answer a wasm32-wasip1 probe");
     assert!(matches!(on(&target_rows), Verdict::Unanswered(_)), "the target side's table answers a wasm32-wasip1 probe: a row of another triple answered it");
     assert_eq!(macro_rows.len(), TEMPO.len() + sysroot.len(), "one row a known probe and one a shipped crate");
     // A sysroot of core alone (no std, no proc_macro) gets only the rows that rest on core.
-    let core_only = pinned_table(Side::Macro, ["core"].iter().copied(), std::alloc::Global);
+    let core_only = pinned_table(Side::Macro, ["core"].iter().copied());
     let resting_on_core = TEMPO.iter().filter(|known| known.needs == ["core"]).count();
     assert_eq!(core_only.len(), resting_on_core + 1, "a row was made for a sysroot that lacks what it needs");
     assert!(matches!(on(&core_only), Verdict::Unanswered(_)), "proc_macro_span answered where proc_macro is not shipped");
@@ -145,7 +143,7 @@ fn scripts_the_macro_sides_table_answers_its_probes_for_wasm32_wasip1() {
 fn scripts_a_side_cfg_atom_list_keeps_the_rows_order_and_values() {
     let row: [(&str, Option<&str>); 4] = [("debug_assertions", None), ("feature", Some("std")), ("target_arch", Some("wasm32")), ("target_os", Some("wasi"))];
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-    let atoms = side_atoms(&row, std::alloc::Global);
+    let atoms = side_atoms(&row);
     assert_eq!(atoms.len(), row.len(), "one atom a row atom");
     for ((name, value), atom) in row.iter().zip(atoms.iter()) {
         assert_eq!(atom.name.as_str(), *name, "the atoms are not in the row's order");
@@ -308,7 +306,6 @@ fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
     assert!(matches!(sdk_identity_for(&env, LINUX, "x86_64-unknown-linux-gnu"), Some(NativeSysrootId::Pinned(_))));
     assert!(linux_native_setting_for_env(
         Some("/nonexistent-shelf"), "/nonexistent-work", Ok(None), LINUX,
-        std::alloc::Global,
     ).expect_err("deferred sysroot must refuse").contains("Linux host sysroot was not resolved"));
 }
 

@@ -176,8 +176,8 @@ fn a_let_expected_object_closure_keeps_the_owners_lifetimes() {
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -199,7 +199,7 @@ fn a_let_expected_object_closure_keeps_the_owners_lifetimes() {
     let mut rows: Vec<Row> = Vec::new();
     for name in CLEAN.iter().chain(["passed"].iter()).chain(ESCAPES.iter()).copied() {
         let b = find(name);
-        let (types, v) = world.check_borrows(b, std::alloc::Global);
+        let (types, v) = world.check_borrows(b);
         let line = shown(text_of(b), &v);
         println!("borrows {name}: types clean {} {line}", types.is_clean());
         rows.push(Row { name, types: types.is_clean(), checked: v.refused.is_none(), found: v.findings.len(), e0521: v.findings.iter().any(|d| d.code == "E0521"), line });

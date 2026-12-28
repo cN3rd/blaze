@@ -90,8 +90,8 @@ fn lists(param: &str) -> Lists {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: &text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let body = |name: &str| {
         bodies
             .iter()
@@ -101,15 +101,15 @@ fn lists(param: &str) -> Lists {
     };
     let f = Paths { names: &names }.path(names.root(0), false, &["a", "f"], Ns::Value).unwrap_or_else(|e| panic!("`a::f` from the crate root: {e}")).key;
 
-    let calls = world.check(body("calls"), std::alloc::Global);
+    let calls = world.check(body("calls"));
     assert!(calls.is_clean(), "calls: {calls:?}");
-    let quiet = world.check(body("quiet"), std::alloc::Global);
+    let quiet = world.check(body("quiet"));
     assert!(quiet.is_clean(), "quiet: {quiet:?}");
-    let wrong = world.check(body("wrong"), std::alloc::Global);
+    let wrong = world.check(body("wrong"));
     assert!(wrong.gaps.is_empty() && wrong.refused.is_none(), "wrong: {wrong:?}");
     // The same body checked again, after others: the same list (a list does not depend on
     // what was checked before it).
-    let again = world.check(body("calls"), std::alloc::Global);
+    let again = world.check(body("calls"));
     assert_eq!(rows_of("calls", &calls), rows_of("calls", &again), "calls checked again lists the same facts");
     assert!(calls.reads.is_some() && calls.reads == again.reads, "calls' digest is its list's: {:?} then {:?}", calls.reads, again.reads);
     Lists {

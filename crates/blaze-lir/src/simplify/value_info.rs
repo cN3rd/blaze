@@ -4341,8 +4341,6 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
 impl<'id> ValueInfo<'id> {
     /// Runs unified abstract interpretation over `view` in branded allocator `alloc`.
     pub fn analyze<A: Allocator + Copy>(view: View<'_>, alloc: &A) -> ValueInfo<'id> {
-        let scratch_allocator = alloc::alloc::Global;
-        let scratch_alloc = alloc::alloc::Global;
         let len = view.len();
         let blocks = view.blocks();
 
@@ -5441,7 +5439,6 @@ mod tests {
 
         // Representative 4-bit abstract facts covering constants, ranges, bitmasks, sign splits,
         // and full unknown.
-        let heap = alloc::alloc::Global;
         let scratch = alloc::alloc::Global;
         let mut facts = scratch_vec(0, scratch);
         for c in 0..16u128 {
@@ -5854,8 +5851,9 @@ mod tests {
 
         fn build_switch_cfg(
             k: usize,
-            scratch: alloc::alloc::Global,
         ) -> (Func<alloc::alloc::Global>, Block, GuardedVec<Block>, Value, Value, Value) {
+    let scratch = alloc::alloc::Global;
+
             let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc::alloc::Global);
             let sig = b.sig(
                 Conv::C,
@@ -5929,7 +5927,6 @@ mod tests {
             );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
-            let heap = alloc::alloc::Global;
             let scratch = alloc::alloc::Global;
             let mut heads = scratch_vec(depth + 1, scratch);
             let mut lefts = scratch_vec(depth, scratch);
@@ -6015,9 +6012,7 @@ mod tests {
         }
 
         // Measure 64-way vs 256-way switch (4x scale).
-        let heap = alloc::alloc::Global;
-        let scratch = alloc::alloc::Global;
-        let (f_sw64, _, _, _, _, _) = build_switch_cfg(64, scratch);
+        let (f_sw64, _, _, _, _, _) = build_switch_cfg(64);
         let work_sw64 = {
             let allocator = alloc::alloc::Global;
             (|balloc| {
@@ -6033,7 +6028,7 @@ mod tests {
             })(&allocator)
         };
 
-        let (f_sw256, entry_sw, cases_sw, scrut_sw, d5_sw, _) = build_switch_cfg(256, scratch);
+        let (f_sw256, entry_sw, cases_sw, scrut_sw, d5_sw, _) = build_switch_cfg(256);
         let work_sw256 = {
             let allocator = alloc::alloc::Global;
             (|balloc| {

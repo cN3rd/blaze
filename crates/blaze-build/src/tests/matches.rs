@@ -480,7 +480,7 @@ fn a_match_by_tests_moves_a_part_out_and_drops_the_rest_once() {
         {
             let mut gb = BodyBuf::new();
             let p = gb.bind("to_drop");
-            { let alloc = alloc::alloc::Global;
+            {
                 gb.params.0.push(p);
             }
             let groot = gb.block(&[], None);
@@ -590,7 +590,6 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     let uarms = arms(&mut ub, &[(arm_pat, None, arm_body)]);
     let umatch = ub.e(Expr::Match { scrutinee: scr, arms: uarms });
     let uroot = ub.block(&[], Some(umatch));
-    let heap = alloc::alloc::Global;
     let mut g = PortableTys::new_in();
     let unwrap_pair = build_instance(&w, &ub, UNWRAP_PAIR, uroot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
     blaze_lir::verify(unwrap_pair.func.view()).unwrap_or_else(|e| panic!("unwrap_pair does not verify: {e}"));

@@ -79,7 +79,6 @@ struct Stored {
 /// The three crates solved in memory and each one's whole `CrateScope` record (a plain head,
 /// then the payload: blaze-drive record.rs), as the store holds it.
 fn stored() -> std::vec::Vec<Stored> {
-    let g = std::alloc::Global;
     let inputs = [input("app", "/0/app/lib.rs", &[("lib", 1)]), input("lib", "/1/lib/lib.rs", &[("base", 2)]), input("base", "/2/base/lib.rs", &[])];
     let sysroot = Sysroot::default();
     let storage = blaze_scope::resolve::ScopeStorage::default();
@@ -192,7 +191,6 @@ impl<'m> Store<'m> for Placed<'m> {
 /// Prints `run records: 3 crates read in place (B section bytes, 0 copied), a second ask a hit`.
 #[test]
 fn the_runs_reader_reads_each_crates_sections_in_place() {
-    let g: std::alloc::Global = std::alloc::Global;
     let crates = stored();
     let lent = process(Sim::new(41, Faults::default()), 1);
     let mut store = Placed { place: PlainPlace::new(&lent, false), gets: 0 };
@@ -209,10 +207,10 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
     if let Err(e) = store.place.commit() {
         panic!("the commit: {e:?}");
     }
-    let mut read = EngineRecords::new(g);
+    let mut read = EngineRecords::new();
     let mut sections_read = 0u64;
     for one in crates.iter() {
-        let records = match read.records(&mut store, &one.input, one.key, g) {
+        let records = match read.records(&mut store, &one.input, one.key) {
             Ok(value) => value,
             Err(e) => panic!("in place: {e}"),
         };
@@ -236,11 +234,11 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
     assert_eq!(first.sections, sections_read, "the sections' bytes are not counted read: {first:?}");
     assert_eq!(store.gets, 3, "one store get a crate");
     // (b) The same crate asked again: a hit, no get, the same bytes where they lie.
-    let again = match read.records(&mut store, &crates[1].input, crates[1].key, g) {
+    let again = match read.records(&mut store, &crates[1].input, crates[1].key) {
         Ok(value) => value,
         Err(e) => panic!("the second ask: {e}"),
     };
-    let once = match read.records(&mut store, &crates[1].input, crates[1].key, g) {
+    let once = match read.records(&mut store, &crates[1].input, crates[1].key) {
         Ok(value) => value,
         Err(e) => panic!("the third ask: {e}"),
     };
@@ -270,8 +268,8 @@ fn a_record_still_in_the_arena_is_refused_by_name() {
     if let Err(e) = store.put(one.input.at, &one.whole) {
         panic!("the put: {e}");
     }
-    let mut read = EngineRecords::new(g);
-    match read.records(&mut store, &one.input, one.key, g) {
+    let mut read = EngineRecords::new();
+    match read.records(&mut store, &one.input, one.key) {
         Err(error @ ReadError::NotInPlace { why: NotInPlace::Arena { .. }, .. }) => {
             let ReadError::NotInPlace { name, .. } = &error else { unreachable!() };
             assert_eq!(*name, one.input.name, "the refusal names another record");
@@ -289,8 +287,8 @@ fn a_record_still_in_the_arena_is_refused_by_name() {
     if let Err(e) = live_store.put(one.input.at, &one.whole) {
         panic!("the put: {e}");
     }
-    let mut live_read = EngineRecords::new(g);
-    let _records = match live_read.records(&mut live_store, &one.input, one.key, g) {
+    let mut live_read = EngineRecords::new();
+    let _records = match live_read.records(&mut live_store, &one.input, one.key) {
         Ok(value) => value,
         Err(e) => panic!("InArena read: {e}"),
     };
@@ -381,7 +379,6 @@ fn a_tree_opens_at_the_first_read_of_a_text_from_it() {
 
 #[test]
 fn exports_cache_serves_repeat_reads_without_store_gets() {
-    let g: std::alloc::Global = std::alloc::Global;
     let crates = stored();
     let lent = process(Sim::new(47, Faults::default()), 1);
     let mut store = Placed { place: PlainPlace::new(&lent, false), gets: 0 };
@@ -393,7 +390,7 @@ fn exports_cache_serves_repeat_reads_without_store_gets() {
     if let Err(e) = store.place.commit() {
         panic!("commit: {e:?}");
     }
-    let mut read = EngineRecords::new(g);
+    let mut read = EngineRecords::new();
     let first = read.exports(&mut store, &crates[0].input, crate::engine_records::InPlace).expect("first exports read");
     assert_eq!(store.gets, 1, "first read hits the store once");
     for _ in 0..10 {

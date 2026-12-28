@@ -62,12 +62,11 @@ const ENTRY: StartHead = StartHead {
 /// Prints "start list: 300 rows round trip, equal bytes on rewrite; another certificate yields 300 symbols only".
 #[test]
 fn rows_round_trip_and_another_certificate_yields_symbols_only() {
-    let alloc = std::alloc::Global;
     let model = rows(300);
     let mut bytes = { Vec::new() };
     ({ encode_lines(&TODAY, ENTRY, &model, &mut bytes) }).expect("300 rows fit");
     assert_eq!(bytes.len(), HEAD + 300 * ROW);
-    let view = read(bytes.as_slice(), alloc).expect("a list reads");
+    let view = read(bytes.as_slice()).expect("a list reads");
     let back: std::vec::Vec<Row> = view.iter().collect();
     assert_eq!(back, model, "the rows read are not the rows written");
     let mut again = { Vec::new() };
@@ -103,8 +102,7 @@ fn rows_round_trip_and_another_certificate_yields_symbols_only() {
 /// Prints "start list: 8192 rows kept, row 8193 refused by its symbol".
 #[test]
 fn the_cap_refuses_row_8193_by_name() {
-    let alloc = std::alloc::Global;
-    let mut kept = Rows::new_in(alloc);
+    let mut kept = Rows::new_in();
     let limit = u32::try_from(MOST_ROWS).expect("row limit");
     for n in 0..limit {
         kept.push(row(n)).expect("under the cap");
@@ -124,7 +122,7 @@ fn the_cap_refuses_row_8193_by_name() {
     assert!(bytes.is_empty(), "a refused encode wrote bytes");
     ({ kept.encode(&TODAY, ENTRY, &mut bytes) }).expect("the cap itself fits");
     assert_eq!(bytes.len(), LONGEST);
-    assert_eq!(read(bytes.as_slice(), alloc).expect("a full list reads").len(), MOST_ROWS);
+    assert_eq!(read(bytes.as_slice()).expect("a full list reads").len(), MOST_ROWS);
     std::println!("start list: 8192 rows kept, row 8193 refused by its symbol");
 }
 
@@ -136,12 +134,11 @@ fn the_cap_refuses_row_8193_by_name() {
 /// Prints "start list: every truncation and overlong input refused by kind".
 #[test]
 fn truncated_or_oversized_input_is_a_typed_error() {
-    let alloc = std::alloc::Global;
     let mut bytes = { Vec::new() };
     ({ encode_lines(&TODAY, ENTRY, &rows(3), &mut bytes) }).expect("3 rows");
     let whole = bytes.as_slice();
     for cut in 0..whole.len() {
-        match read(&whole[..cut], alloc) {
+        match read(&whole[..cut]) {
             Err(ReadError::Short { len }) => assert!(cut < HEAD && len == cut),
             Err(ReadError::Length { len, want }) => {
                 assert!(cut >= HEAD && len == cut && want == whole.len())
@@ -152,58 +149,58 @@ fn truncated_or_oversized_input_is_a_typed_error() {
     let mut long = std::vec::Vec::from(whole);
     long.push(0);
     assert_eq!(
-        read(&long, alloc).map(|_| ()),
+        read(&long).map(|_| ()),
         Err(ReadError::Length { len: whole.len() + 1, want: whole.len() })
     );
     let huge = std::vec![0u8; LONGEST + 1];
-    assert_eq!(read(&huge, alloc).map(|_| ()), Err(ReadError::Oversized { len: LONGEST + 1 }));
+    assert_eq!(read(&huge).map(|_| ()), Err(ReadError::Oversized { len: LONGEST + 1 }));
     let mut magic = std::vec::Vec::from(whole);
     magic[0] ^= 1;
-    assert!(matches!(read(&magic, alloc), Err(ReadError::Magic { .. })));
+    assert!(matches!(read(&magic), Err(ReadError::Magic { .. })));
     let mut version = std::vec::Vec::from(whole);
     version[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
-    assert_eq!(read(&version, alloc).map(|_| ()), Err(ReadError::Version { found: VERSION + 1 }));
+    assert_eq!(read(&version).map(|_| ()), Err(ReadError::Version { found: VERSION + 1 }));
     // The version just before today's, derived from the constant (rule 26): an old home's list
     // is reported as old at its head and remade, never read on to fail at an entry.
     let mut older = std::vec::Vec::from(whole);
     older[8..12].copy_from_slice(&(VERSION - 1).to_le_bytes());
     assert_eq!(
-        read(&older, alloc).map(|_| ()),
+        read(&older).map(|_| ()),
         Err(ReadError::Old { found: VERSION - 1 }),
         "the previous version's list was read, or refused as something else"
     );
     let mut count = std::vec::Vec::from(whole);
     let too_many = u32::try_from(MOST_ROWS + 1).expect("oversized row count");
     count[12..16].copy_from_slice(&too_many.to_le_bytes());
-    assert_eq!(read(&count, alloc).map(|_| ()), Err(ReadError::TooMany { rows: too_many }));
+    assert_eq!(read(&count).map(|_| ()), Err(ReadError::TooMany { rows: too_many }));
     // The first word no launcher form has, derived from the one table of forms (`word_form`),
     // never a literal: a form added later moves it.
     let unknown = (0u32..).find(|&word| word_form(word).is_none()).expect("a word no form has");
     let mut form = std::vec::Vec::from(whole);
     form[48..52].copy_from_slice(&unknown.to_le_bytes());
     assert_eq!(
-        read(&form, alloc).map(|_| ()),
+        read(&form).map(|_| ()),
         Err(ReadError::Form { found: unknown }),
         "an entry form no launcher has was read"
     );
     let mut word = std::vec::Vec::from(whole);
     word[84..88].copy_from_slice(&2u32.to_le_bytes());
     assert_eq!(
-        read(&word, alloc).map(|_| ()),
+        read(&word).map(|_| ()),
         Err(ReadError::Personality { found: 2 }),
         "a personality word past 1 was read"
     );
     let mut stray = std::vec::Vec::from(whole);
     stray[84..88].copy_from_slice(&0u32.to_le_bytes());
     assert_eq!(
-        read(&stray, alloc).map(|_| ()),
+        read(&stray).map(|_| ()),
         Err(ReadError::Personality { found: 0 }),
         "no routine with a symbol that is not zero was read"
     );
     let none = StartHead { personality: None, ..ENTRY };
     let mut unnamed = { Vec::new() };
     ({ encode_lines(&TODAY, none, &rows(1), &mut unnamed) }).expect("1 row");
-    match read(unnamed.as_slice(), alloc).expect("a list naming no routine").under(&TODAY) {
+    match read(unnamed.as_slice()).expect("a list naming no routine").under(&TODAY) {
         Held::Today(today) => {
             assert_eq!(today.head(), none, "a head naming no routine read back as another")
         }
@@ -213,7 +210,7 @@ fn truncated_or_oversized_input_is_a_typed_error() {
     ({ encode_lines(&TODAY, ENTRY, &[row(1), row(2), row(1)], &mut twice) })
         .expect("the encoder does not dedup");
     assert_eq!(
-        read(twice.as_slice(), alloc).map(|_| ()),
+        read(twice.as_slice()).map(|_| ()),
         Err(ReadError::Twice { symbol: row(1).symbol })
     );
     std::println!("start list: every truncation and overlong input refused by kind");
@@ -227,7 +224,6 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     use blaze_ids::producer::Producers;
     use blaze_ladder::run::{OverflowChecks, Panic};
 
-    let alloc = std::alloc::Global;
     let isa = Isa { arch: Arch::Arm64, os: Os::MacOs, lse: true };
     let producer = Producers::for_tests(b"launch test").get();
     let builder =
@@ -264,7 +260,7 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     for (certificate, count) in [(TODAY, 5), (OTHER, 2)] {
         let key = ListName::for_launch(root, &certificate, &builder);
         let bytes = held(&lent, &key).expect("a read").expect("a retained generation");
-        let Held::Today(today) = read(bytes, alloc).expect("a list").under(&certificate) else {
+        let Held::Today(today) = read(bytes).expect("a list").under(&certificate) else {
             panic!("another certificate displaced this generation");
         };
         assert_eq!(today.head(), ENTRY);

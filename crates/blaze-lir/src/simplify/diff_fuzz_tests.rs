@@ -293,8 +293,7 @@ fn run_and_check_pipeline(
     stage("optimize_memssa", |v| optimize_memssa(v, alloc::alloc::Global).map(|o| o.func))?;
     stage("thread_jumps", |v| thread_jumps(v, alloc::alloc::Global))?;
     stage("aegraph_optimize", |v| {
-        let erased = alloc::alloc::Global;
-        aegraph_optimize(v, AegraphOpts::new(true), alloc::alloc::Global)
+        aegraph_optimize(v, AegraphOpts::new(true))
             .map(|o| o.func.view().to_func_in(alloc::alloc::Global))
     })?;
     stage("hoist_loop_invariants", |v| {
@@ -707,7 +706,6 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<alloc::alloc::Global> {
         b.store(Flags::NONE, zero64, pb, 8, MemAttrs::aligned(3));
     }
 
-    let arena = alloc::alloc::Global;
     let scratch = alloc::alloc::Global;
     let mut pool64 = scratch_vec(0, scratch);
     let mut pool32 = scratch_vec(0, scratch);
@@ -1049,7 +1047,6 @@ fn gen_float_func(tape: &Tape) -> Func<alloc::alloc::Global> {
     let fb = b.param(Ty::F64);
     let fc32 = b.param(Ty::F32);
 
-    let arena = alloc::alloc::Global;
     let scratch = alloc::alloc::Global;
     let mut pf64 = scratch_vec(0, scratch);
     let mut pf32 = scratch_vec(0, scratch);
@@ -1226,10 +1223,8 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     let _dead_nuw = b.binary(Op::Add, Flags::NUW, x, y);
     let live_wrap = b.binary(Op::Add, Flags::NONE, x, y);
     b.ret(&[live_wrap]);
-    let erased = alloc::alloc::Global;
-    let ae_alloc = alloc::alloc::Global;
     let f = must_ok_msg(b.finish_checked(), "valid poison-GVN test");
-    let opt = must_ok_msg(aegraph_optimize(f.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
+    let opt = must_ok_msg(aegraph_optimize(f.view(), AegraphOpts::new(true)), "aegraph");
     assert!(opt.stats.cse_hits >= 1, "expected GVN hit, got {:?}", opt.stats);
     let v = opt.func.view();
     for i in 0..v.len() {
@@ -1275,7 +1270,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     b2.ret(&[v2]);
     let f2 = must_ok_msg(b2.finish_checked(), "valid intersect test");
     let opt2 =
-        must_ok_msg(aegraph_optimize(f2.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
+        must_ok_msg(aegraph_optimize(f2.view(), AegraphOpts::new(true)), "aegraph");
     let view2 = opt2.func.view();
     for i in 0..view2.len() {
         if view2.op(i) == Op::Add {
@@ -1306,7 +1301,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     b3.ret(&[f2]);
     let fn3 = must_ok_msg(b3.finish_checked(), "valid fadd poison-GVN test");
     let opt3 =
-        must_ok_msg(aegraph_optimize(fn3.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
+        must_ok_msg(aegraph_optimize(fn3.view(), AegraphOpts::new(true)), "aegraph");
     let view3 = opt3.func.view();
     for i in 0..view3.len() {
         if view3.op(i) == Op::Fadd {
@@ -1337,7 +1332,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     b4.ret(&[pa2]);
     let fn4 = must_ok_msg(b4.finish_checked(), "valid ptr_add poison-GVN test");
     let opt4 =
-        must_ok_msg(aegraph_optimize(fn4.view(), AegraphOpts::new(true), ae_alloc), "aegraph");
+        must_ok_msg(aegraph_optimize(fn4.view(), AegraphOpts::new(true)), "aegraph");
     let view4 = opt4.func.view();
     for i in 0..view4.len() {
         if view4.op(i) == Op::PtrAdd {

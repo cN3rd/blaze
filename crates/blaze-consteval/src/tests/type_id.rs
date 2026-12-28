@@ -21,7 +21,6 @@ use crate::fixture::World;
 /// The hash of `u8`, `u32` and `(u8, u32)` from a table of their own: the one function's value,
 /// independent of the table (and so of the world) the type is interned in.
 fn expected() -> Result<[u128; 3], alloc::string::String> {
-    let heap: alloc::alloc::Global = alloc::alloc::Global;
     let mut t = PortableTys::new_in();
     let filler = t.intern(PNode::Bool).map_err(|e| alloc::format!("{e:?}"))?;
     let u32_ = t.intern(PNode::Uint(UintTy::U32)).map_err(|e| alloc::format!("{e:?}"))?;
@@ -29,7 +28,7 @@ fn expected() -> Result<[u128; 3], alloc::string::String> {
     let l = t.intern_list(&[u8_, u32_]).map_err(|e| alloc::format!("{e:?}"))?;
     let pair = t.intern(PNode::Tuple(l)).map_err(|e| alloc::format!("{e:?}"))?;
     assert_ne!(filler, u8_);
-    let h = |x| blaze_build::instance::type_id_hash(x, t.view(), heap).map_err(|e| alloc::format!("{e:?}"));
+    let h = |x| blaze_build::instance::type_id_hash(x, t.view()).map_err(|e| alloc::format!("{e:?}"));
     Ok([h(u8_)?, h(u32_)?, h(pair)?])
 }
 

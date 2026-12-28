@@ -16,8 +16,9 @@ pub(crate) fn read(
     checked: &Checked<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: alloc::alloc::Global,
 ) -> Result<Vec<ObjectRead>, BuildError> {
+    let alloc = alloc::alloc::Global;
+
     let expressions = checked.callees.column::<0>();
     let count = if expressions.is_empty() { 0 } else { body.exprs.len() };
     let mut rows = Vec::from_iter(core::iter::repeat_n(usize::MAX, count));
@@ -127,7 +128,6 @@ impl Reads<'_, '_, '_, '_, '_, '_> {
             self.subst.args,
             self.body,
             self.subst.ground,
-            self.subst.scratch,
             self.adts.facts(),
         )
     }
@@ -203,7 +203,7 @@ impl Reads<'_, '_, '_, '_, '_, '_> {
     }
 
     fn shape(&self, expr: ExprId, principal: ItemKey) -> Result<Shape<'_>, BuildError> {
-        Shape::of(principal, |t| self.adts.object_trait(t), self.subst.scratch)
+        Shape::of(principal, |t| self.adts.object_trait(t))
             .map_err(|error| BuildError::Vtable { at: Some(expr), error })
     }
 

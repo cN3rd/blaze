@@ -96,7 +96,6 @@ fn main() {}
 
 #[test]
 fn async_futures_are_send_by_their_witnesses() {
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/wit/src/main.rs";
@@ -110,17 +109,17 @@ fn async_futures_are_send_by_their_witnesses() {
     let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
+    let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
     let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
     for name in ["spawn_worker", "local_block", "boxed_field", "returned_closure", "go"] {
-        let v = world.check(BodyRef::Free(key_of(name)), alloc);
+        let v = world.check(BodyRef::Free(key_of(name)));
         assert!(v.is_clean() && v.reads.is_some(), "ORACLE: `{name}` checks with no finding (rustc accepts it): {v:?}");
         println!("{name}: clean");
     }
 
     // W3 (a)'s twin: the `Rc` `pong_rc` holds across its await makes `ping_rc`'s future not
     // `Send`, through the cycle: one E0277 naming `Send` and the `Rc`.
-    let v = world.check(BodyRef::Free(key_of("go_rc")), alloc);
+    let v = world.check(BodyRef::Free(key_of("go_rc")));
     assert!(v.gaps.is_empty() && v.refused.is_none(), "TWIN: `go_rc` is decided: {v:?}");
     let [d] = v.diagnostics.as_slice() else { panic!("TWIN: `go_rc` must be one Send error: {v:?}") };
     assert_eq!(d.code, "E0277", "TWIN: {d:?}");
@@ -130,14 +129,14 @@ fn async_futures_are_send_by_their_witnesses() {
     // W3 (b): each body asks `Send` of the other's future: the typed cycle gap, neither an
     // error nor a pass, naming the cycle (not one defining body's refusal as text).
     for name in ["ping", "pong"] {
-        let v = world.check(BodyRef::Free(key_of(name)), alloc);
+        let v = world.check(BodyRef::Free(key_of(name)));
         assert!(v.diagnostics.is_empty(), "(b): `{name}` is no error (rustc's E0391 is a query cycle, no rule of the language): {v:?}");
         assert!(!v.is_clean(), "(b): `{name}` is never clean: {v:?}");
         let cycle = v.gaps.iter().any(|g| matches!(g, blaze_ladder::front2::world_items::Gap::Hidden(blaze_ladder::front2::opaque_auto::HiddenFail::Cycle { .. })));
         assert!(cycle, "(b): `{name}` stops on the typed cycle gap: {v:?}");
         println!("{name}: the cycle gap");
     }
-    let v = world.check(BodyRef::Free(key_of("holds_rc")), alloc);
+    let v = world.check(BodyRef::Free(key_of("holds_rc")));
     assert!(v.gaps.is_empty() && v.refused.is_none(), "CONTROL: `holds_rc` is decided: {v:?}");
     let [d] = v.diagnostics.as_slice() else { panic!("CONTROL: `holds_rc` must be one Send error: {v:?}") };
     assert_eq!(d.code, "E0277", "CONTROL: {d:?}");
@@ -149,7 +148,7 @@ fn async_futures_are_send_by_their_witnesses() {
     // await, and why its type is not `Send` (the prelude's `impl !Send for Rc<T>`). The two
     // places it names are filed as data (`BodyDiagnostic::notes`): the binding `r` and the
     // await. Needs the decision's own why column (blaze-typeck stalled.rs, this lane's report).
-    let v = world.check(BodyRef::Free(key_of("holds_rc_local")), alloc);
+    let v = world.check(BodyRef::Free(key_of("holds_rc_local")));
     assert!(v.gaps.is_empty() && v.refused.is_none(), "`holds_rc_local` is decided: {v:?}");
     let [d] = v.diagnostics.as_slice() else { panic!("`holds_rc_local` must be one Send error: {v:?}") };
     assert_eq!(d.code, "E0277", "{d:?}");
@@ -164,7 +163,7 @@ fn async_futures_are_send_by_their_witnesses() {
     println!("holds_rc_local: E0277 with its chain: {}", d.text.as_str());
 
     // TWIN (rule 23): `r` dropped in a scope that ends before the await is held across none.
-    let v = world.check(BodyRef::Free(key_of("drops_rc_local")), alloc);
+    let v = world.check(BodyRef::Free(key_of("drops_rc_local")));
     assert!(v.is_clean() && v.reads.is_some(), "TWIN: `drops_rc_local` checks with no finding (rustc accepts it): {v:?}");
     println!("drops_rc_local: clean");
 
@@ -174,7 +173,7 @@ fn async_futures_are_send_by_their_witnesses() {
     // `local_block` clean; here the `No` may rest on the superset, so it is the typed witness
     // gap, never clean and never an E0277 the record cannot prove. (If `make`'s flow is
     // lowered exactly, the record is exact and the answer is rustc's E0277: also not clean.)
-    let v = world.check(BodyRef::Free(key_of("local_block_rc")), alloc);
+    let v = world.check(BodyRef::Free(key_of("local_block_rc")));
     assert!(!v.is_clean(), "TWIN: `local_block_rc` is never clean (rustc: E0277): {v:?}");
     let witness_gap = format!("{:?}", v.refused).contains("needs its witness record");
     let send_error = matches!(v.diagnostics.as_slice(), [d] if d.code == "E0277");

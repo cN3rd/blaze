@@ -921,7 +921,7 @@ fn word(bytes: &[u8], at: usize) -> u32 {
 /// For 2-level radix roots (`bits > RADIX_FLAT_MAX_BITS`), reads only the top root and its
 /// directory sub-records — ZERO page leaf shards are read upfront.
 pub(crate) fn open_root<D: Driver, S: Sharing>(
-    store: &mut CommandStore<'_, '_, D, S>, key: Key, alloc: std::alloc::Global,
+    store: &mut CommandStore<'_, '_, D, S>, key: Key
 ) -> Result<Result<Root, Unreadable>, CliError> {
     let Some(held) = store.get(key)? else { return Ok(Err(Unreadable::Missing { key })) };
     let mut store_err: Option<CliError> = None;
@@ -1106,7 +1106,9 @@ impl<'a> Stored<'a> {
     /// `check`: [`pages::Check::Store`] on the command's path (each page's bytes with the
     /// store's proof, plain_place.rs `snapshot_get`), [`pages::Check::Hashed`] for an explicit
     /// verify (every byte hashed, every entry walked: `VerifiedPage::open_whole`).
-    pub(crate) fn new(root: &'a Root, snapshot: &'a Snapshot<std::alloc::Global>, headers: &'a Headers, check: pages::Check, alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new(root: &'a Root, snapshot: &'a Snapshot<std::alloc::Global>, headers: &'a Headers, check: pages::Check) -> Self {
+    let alloc = std::alloc::Global;
+
         use crossbeam_utils::CachePadded;
         use core::sync::atomic::{AtomicU64, AtomicUsize};
         let total_pages = root.page_count();
@@ -1344,7 +1346,7 @@ impl<'a> Stored<'a> {
 
     /// Clones this answer's `TaskTable` into `alloc` (for incremental `encode_changes_compact`),
     /// or returns an empty `TaskTable` when this root is non-compact.
-    pub(crate) fn clone_task_table<'b>(&self, alloc: std::alloc::Global) -> Result<blaze_engine::TaskTable, PagesError> {
+    pub(crate) fn clone_task_table<'b>(&self) -> Result<blaze_engine::TaskTable, PagesError> {
         match self.task_table()? {
             Some(table) => Ok(table.clone_in()),
             None => Ok(blaze_engine::TaskTable::new()),
@@ -1499,7 +1501,7 @@ impl<'a> Stored<'a> {
     /// `Script`) when `Headers::Current` is present, and reads directly from the content page for
     /// all other kinds (`Signature`, `ImplBucket`, `BodyCheck`, `CrateScope`, ...) and when
     /// headers are absent — eliminating the class of silent `Ok(None)` bugs on non-planner kinds.
-    pub(crate) fn row<'r>(&self, name: Name, alloc: std::alloc::Global) -> Result<Option<blaze_engine::Row>, PagesError> {
+    pub(crate) fn row<'r>(&self, name: Name) -> Result<Option<blaze_engine::Row>, PagesError> {
         if matches!(
             name.kind,
             blaze_drive::Kind::Units
@@ -1653,7 +1655,6 @@ impl<'a> Stored<'a> {
         lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
         dirty_tasks: impl Iterator<Item = Name>,
         is_changed: impl Fn(Name) -> bool,
-        alloc: std::alloc::Global,
     ) -> Result<(), CliError> {
         let tasks = if self.root.is_compact() {
             self.task_table().map_err(page_error)?
@@ -1787,10 +1788,10 @@ impl StoredPages for Stored<'_> {
 
 #[cfg(test)]
 /// Exhaustive inspection for commands and tests which explicitly ask for all rows.
-pub(crate) fn load_answer<'m, 'a, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, root_key: Key, alloc: std::alloc::Global) -> Result<Result<(Kept<'a>, Root), Unreadable>, CliError> {
+pub(crate) fn load_answer<'m, 'a, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, root_key: Key) -> Result<Result<(Kept<'a>, Root), Unreadable>, CliError> {
     // Each record through the store; a store's own error stops the command after the decode.
     let mut failed: Option<CliError> = None;
-    let root = match open_root(store, root_key, alloc)? {
+    let root = match open_root(store, root_key)? {
         Ok(root) => root,
         Err(why) => return Ok(Err(why)),
     };
@@ -1819,7 +1820,6 @@ pub(crate) fn load_answer<'m, 'a, D: Driver, S: Sharing>(store: &mut CommandStor
 pub(crate) fn open_root_from_lent<D: Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     key: Key,
-    alloc: std::alloc::Global,
 ) -> Result<Result<Root, Unreadable>, CliError> {
     let Some(held) = lent.get(&blaze_cas::Key(key.0)).map_err(crate::store::PlaceError::from)? else {
         return Ok(Err(Unreadable::Missing { key }));
@@ -2097,7 +2097,6 @@ const BESIDE_DELTA_CAP: usize = 8;
 fn carried_beside_indexes<D: Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     source: Option<(&str, Key)>,
-    alloc: std::alloc::Global,
 ) -> Result<std::vec::Vec<blaze_cas::Key>, CliError> {
     let mut indexes = std::vec::Vec::with_capacity(BESIDE_DELTA_CAP + 1);
     if let Some((prefix, pointer)) = source {
@@ -2131,7 +2130,6 @@ fn extend_beside_indexes<D: Driver>(
     owner: Key,
     indexes: &mut std::vec::Vec<blaze_cas::Key>,
     row_keys: &[Key],
-    alloc: std::alloc::Global,
 ) -> Result<(), CliError> {
     if row_keys.is_empty() {
         return Ok(());
@@ -2292,12 +2290,11 @@ pub(crate) fn save_edit<'m, D: Driver, S: Sharing>(
     lines: (Key, &[u8]),
     last: Option<&Stored<'_>>,
     rows: &Rows,
-    alloc: std::alloc::Global,
     row_keys: &[Key],
     (last_root, workers): (Option<Key>, core::num::NonZeroU32),
     save_base: SaveBase,
 ) -> Result<Saved, CliError> {
-    save(store, lent, name, toolchain, target, tools, kept, printed, lines, last, Writer::Phases, rows, alloc, row_keys, (last_root, Rekey::Changed), workers, save_base, LastSaveHint::NONE, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
+    save(store, lent, name, toolchain, target, tools, kept, printed, lines, last, Writer::Phases, rows, row_keys, (last_root, Rekey::Changed), workers, save_base, LastSaveHint::NONE, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
 }
 
 /// [`save_edit`] keying every page into the reach root: the page edit test's planted control.
@@ -2315,10 +2312,9 @@ pub(crate) fn save_edit_rekeying_all<'m, D: Driver, S: Sharing>(
     lines: (Key, &[u8]),
     last: Option<&Stored<'_>>,
     rows: &Rows,
-    alloc: std::alloc::Global,
     last_root: Option<Key>,
 ) -> Result<Saved, CliError> {
-    save(store, lent, name, toolchain, target, tools, kept, printed, lines, last, Writer::Phases, rows, alloc, &[], (last_root, Rekey::All), core::num::NonZeroU32::MIN, SaveBase::Keep, LastSaveHint::NONE, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
+    save(store, lent, name, toolchain, target, tools, kept, printed, lines, last, Writer::Phases, rows, &[], (last_root, Rekey::All), core::num::NonZeroU32::MIN, SaveBase::Keep, LastSaveHint::NONE, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
 }
 
 /// The `Ready` driver's commit of an edit (D187, engine_ready_check.rs): `kept`'s changed rows
@@ -2340,13 +2336,12 @@ pub(crate) fn save_changes<'m, D: Driver, S: Sharing>(
     lines: (Key, &[u8]),
     last: &Stored<'_>,
     rows: &Rows,
-    alloc: std::alloc::Global,
     row_keys: &[Key],
     (last_root, workers): (Option<Key>, core::num::NonZeroU32),
     save_base: SaveBase,
     hint: LastSaveHint<'_>,
 ) -> Result<Saved, CliError> {
-    save(store, lent, name, toolchain, target, tools, kept, printed, lines, Some(last), Writer::Ready, rows, alloc, row_keys, (last_root, Rekey::Changed), workers, save_base, hint, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
+    save(store, lent, name, toolchain, target, tools, kept, printed, lines, Some(last), Writer::Ready, rows, row_keys, (last_root, Rekey::Changed), workers, save_base, hint, ToolchainBaseSave::Immediate).map(|(saved, _)| saved)
 }
 
 pub(crate) enum ToolchainBaseSave {
@@ -2385,7 +2380,6 @@ pub(crate) fn save_for_check<'m, D: Driver, S: Sharing>(
     lines: (Key, &[u8]),
     last: Option<&Stored<'_>>,
     rows: &Rows,
-    alloc: std::alloc::Global,
     row_keys: &[Key],
     (last_root, workers): (Option<Key>, core::num::NonZeroU32),
     save_base: SaveBase,
@@ -2395,7 +2389,7 @@ pub(crate) fn save_for_check<'m, D: Driver, S: Sharing>(
     if writer == Writer::Ready && last.is_none() {
         return Err(page_error(PagesError::Base { serial: kept.answer.serial }));
     }
-    save(store, lent, name, toolchain, target, tools, kept, printed, lines, last, writer, rows, alloc, row_keys, (last_root, Rekey::Changed), workers, save_base, hint, policy)
+    save(store, lent, name, toolchain, target, tools, kept, printed, lines, last, writer, rows, row_keys, (last_root, Rekey::Changed), workers, save_base, hint, policy)
 }
 
 /// Minimum changed/non-empty answer pages to fan out across workers (0..=3 run inline with zero
@@ -2413,7 +2407,6 @@ fn run_jobs_par<'a, J, R, F>(
     min_par: usize,
     _span: &'static str,
     jobs: &[J],
-    alloc: std::alloc::Global,
     run: F,
 ) -> Result<std::vec::Vec<R>, CliError>
 where
@@ -2480,7 +2473,7 @@ struct VerifiedRecords {
 }
 
 impl<'a> VerifiedRecords {
-    fn new(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self {
             generation: None,
             held: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
@@ -2556,7 +2549,6 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
     span: &'static str,
     batch_par: &crate::store::CxPar,
     mut collect_toolchain: Option<&mut std::vec::Vec<Key>>,
-    alloc: std::alloc::Global,
     verified: &mut VerifiedRecords,
 ) -> Result<(BesideCache<'a>, u32), CliError> {
     use crate::engine_answer_rows::PublishError;
@@ -2608,7 +2600,7 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
     let omit_payload = None;
     let admit_payload = |&(_, record): &(Name, Key)| omit_payload != Some(record);
     let index_tag = blaze_keyed::kind::ReservedTag::Index.tag();
-    let mut prepared = run_jobs_par(workers, PAGE_PAR_MIN, span, &all_recs, alloc, |&(page, rows, start, end)| {
+    let mut prepared = run_jobs_par(workers, PAGE_PAR_MIN, span, &all_recs, |&(page, rows, start, end)| {
         let cas_page = blaze_cas::Key(page.0);
         let beside = blaze_cas::plain::beside_key(cas_page);
         if rows.is_empty() {
@@ -2738,7 +2730,6 @@ fn save<'m, D: Driver, S: Sharing>(
     last: Option<&Stored<'_>>,
     writer: Writer,
     rows: &Rows,
-    alloc: std::alloc::Global,
     row_keys: &[Key],
     (last_root, rekey): (Option<Key>, Rekey),
     workers: core::num::NonZeroU32,
@@ -2756,7 +2747,7 @@ fn save<'m, D: Driver, S: Sharing>(
     let is_delta = kept.answer.work().is_some();
     let (mut encoded, page_crcs) = match (is_delta, last) {
         (true, Some(stored)) if stored.root.is_compact() => {
-            let mut tasks = stored.clone_task_table(alloc).map_err(page_error)?;
+            let mut tasks = stored.clone_task_table().map_err(page_error)?;
             let mut pool_err: Option<CliError> = None;
             let mut snap_err: Option<CliError> = None;
             let encoded = pages::encode_changes_compact(
@@ -2770,7 +2761,7 @@ fn save<'m, D: Driver, S: Sharing>(
                         None
                     }
                 },
-                |jobs| match run_jobs_par(workers, PAGE_PAR_MIN, "answer pages", jobs, alloc, |job| job.run()) {
+                |jobs| match run_jobs_par(workers, PAGE_PAR_MIN, "answer pages", jobs, |job| job.run()) {
                     Ok(built) => built,
                     Err(error) => {
                         keep_first(&mut pool_err, error);
@@ -2794,7 +2785,7 @@ fn save<'m, D: Driver, S: Sharing>(
                         None
                     }
                 },
-                |jobs| match run_jobs_par(workers, PAGE_PAR_MIN, "answer pages", jobs, alloc, |job| job.run()) {
+                |jobs| match run_jobs_par(workers, PAGE_PAR_MIN, "answer pages", jobs, |job| job.run()) {
                     Ok(built) => built,
                     Err(error) => {
                         keep_first(&mut pool_err, error);
@@ -2811,7 +2802,7 @@ fn save<'m, D: Driver, S: Sharing>(
         (false, _) => {
             let mut tasks = match last {
                 Some(stored) if pages::reuses_compact_paging(kept, Some(stored.root)) => {
-                    stored.clone_task_table(alloc).map_err(page_error)?
+                    stored.clone_task_table().map_err(page_error)?
                 }
                 _ => blaze_engine::TaskTable::new(),
             };
@@ -2834,7 +2825,7 @@ fn save<'m, D: Driver, S: Sharing>(
                 },
                 |part_jobs| {
 
-                    match run_jobs_par(workers, 2, "answer partition", part_jobs, alloc, |job| job.run()) {
+                    match run_jobs_par(workers, 2, "answer partition", part_jobs, |job| job.run()) {
                         Ok(built) => built,
                         Err(error) => {
                             keep_first(&mut part_err, error);
@@ -2844,7 +2835,7 @@ fn save<'m, D: Driver, S: Sharing>(
                 },
                 |jobs| {
 
-                    match run_jobs_par(workers, PAGE_PAR_MIN, "answer pages", jobs, alloc, |job| {
+                    match run_jobs_par(workers, PAGE_PAR_MIN, "answer pages", jobs, |job| {
                         job.run_in_with_crc(Some(drive_crc))
                     }) {
                         Ok(built) => built,
@@ -2871,7 +2862,7 @@ fn save<'m, D: Driver, S: Sharing>(
     };
 
     let verified_generation = lent.generation();
-    let mut verified = VerifiedRecords::new(alloc);
+    let mut verified = VerifiedRecords::new();
     verify_encoded_records(lent, &encoded, &mut verified)?;
     // The encoder's puts are task pages first (`..task_puts`), then radix/directory sub-records,
     // then the top root last (durable order: children before parent).
@@ -2901,7 +2892,6 @@ fn save<'m, D: Driver, S: Sharing>(
                 PAGE_PAR_MIN,
                 "answer page crc",
                 &chunk[known..],
-                alloc,
                 |(key, bytes)| blaze_cas::plain::record_crc(&key.0, drive_tag, bytes.as_slice()),
             )?)
         } else {
@@ -2953,7 +2943,7 @@ fn save<'m, D: Driver, S: Sharing>(
 
     #[cfg(test)]
     {
-        saved.pages_digest = Some(test_pages_digest(lent, &encoded, alloc)?);
+        saved.pages_digest = Some(test_pages_digest(lent, &encoded)?);
     }
 
     let headers_par = crate::store::CxPar::new();
@@ -3001,7 +2991,7 @@ fn save<'m, D: Driver, S: Sharing>(
     let header_result = Headers::after_with(last.map(|base| base.headers), kept, headers_writer, kept.answer.serial, HeadersPlant::None, |index| match last {
         Some(base) => base.headers_at(index),
         None => Ok(None),
-    }, |jobs| match run_jobs_par(workers, HEADER_PAR_MIN, "answer headers", jobs, alloc, |job| job.run_with_crc(Some(drive_crc))) {
+    }, |jobs| match run_jobs_par(workers, HEADER_PAR_MIN, "answer headers", jobs, |job| job.run_with_crc(Some(drive_crc))) {
         Ok(built) => built,
         Err(error) => {
             keep_first(&mut header_pool_err, error);
@@ -3092,13 +3082,12 @@ fn save<'m, D: Driver, S: Sharing>(
         "answer reach",
         &reach_par,
         Some(&mut toolchain_records),
-        alloc,
         &mut verified,
     )?;
     saved.puts += reach_puts;
     // Verify the selected source before replacing any of the destination's reach roots.
-    let mut answer_indexes = carried_beside_indexes(lent, hint.source, alloc)?;
-    extend_beside_indexes(lent, key, &mut answer_indexes, row_keys, alloc)?;
+    let mut answer_indexes = carried_beside_indexes(lent, hint.source)?;
+    extend_beside_indexes(lent, key, &mut answer_indexes, row_keys)?;
     let reach_name = format!("{name}.{REACH_ROOT}");
     let answer_name = format!("{name}.{ANSWER_ROOT}");
     let last_info = match (last, last_root) {
@@ -3111,7 +3100,7 @@ fn save<'m, D: Driver, S: Sharing>(
             (Some(base), Some(key)) if !base.root.is_radix() => Some((&base.root.pages[..], key)),
             _ => None,
         };
-        let (indexes, rekeyed) = page_indexes(lent, (reach_name.as_str(), answer_name.as_str()), last_pages, &encoded.pages, rekey, Some(&indexed_beside), alloc)?;
+        let (indexes, rekeyed) = page_indexes(lent, (reach_name.as_str(), answer_name.as_str()), last_pages, &encoded.pages, rekey, Some(&indexed_beside))?;
         let count = u32::try_from(indexes.len()).unwrap_or(u32::MAX);
         if !(rekeyed.whole.is_none()
             && rekeyed.pages == 0
@@ -3135,7 +3124,6 @@ fn save<'m, D: Driver, S: Sharing>(
             ReachSource::Radix { last: last_info, encoded: &encoded },
             rekey,
             Some(&indexed_beside),
-            alloc,
         )?
     };
     saved.pages = pages_live;
@@ -3173,7 +3161,7 @@ fn save<'m, D: Driver, S: Sharing>(
         ToolchainBaseSave::Immediate => {
 
             let fresh = toolchain_rows(store, kept, |row| row);
-            keep_toolchain_base(store, lent, toolchain, target, tools, kept.answer.serial, workers, alloc, &mut verified, &fresh)?;
+            keep_toolchain_base(store, lent, toolchain, target, tools, kept.answer.serial, workers, &mut verified, &fresh)?;
             None
         }
         ToolchainBaseSave::Defer => {
@@ -3215,7 +3203,6 @@ fn save<'m, D: Driver, S: Sharing>(
         unsharded_indexes.as_deref(),
         last_info,
         rekey,
-        alloc,
     )?;
 
     Ok((saved, deferred))
@@ -3335,7 +3322,6 @@ fn keep_base<'m, D: Driver, S: Sharing>(
     unsharded_indexes: Option<&[blaze_cas::Key]>,
     last_info: Option<(usize, Key)>,
     rekey: Rekey,
-    alloc: std::alloc::Global,
 ) -> Result<BaseKept, CliError> {
     let Some(layout) = layout_of(rows) else { return Ok(BaseKept::NoWorkspace) };
     let lock = rows.lock_id().unwrap_or(NO_LOCK);
@@ -3375,7 +3361,6 @@ fn keep_base<'m, D: Driver, S: Sharing>(
             ReachSource::Radix { last: last_info, encoded },
             rekey,
             Some(indexed_beside),
-            alloc,
         )?;
     }
     lent.root_through(base_answer.as_str(), answer_indexes, blaze_cas::plain::ROOT_LIFE_NS)
@@ -3480,7 +3465,6 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
     root_dir: &Root,
     aux: BaseAux,
     rows: &Rows,
-    alloc: std::alloc::Global,
 ) -> Result<Option<Key>, CliError> {
     let old_cas_ptr = blaze_cas::Key(pointer.key.0);
     let old_beside = blaze_cas::plain::beside_key(old_cas_ptr);
@@ -3508,7 +3492,7 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
         return Ok(None);
     }
 
-    let mut answer_indexes = carried_beside_indexes(lent, pointer.source(), alloc)?;
+    let mut answer_indexes = carried_beside_indexes(lent, pointer.source())?;
     let leaves = Leaves::bytes(rows)?;
     let mut ptr_bytes: std::vec::Vec<u8> = std::vec::Vec::with_capacity(POINTER_BYTES);
     ptr_bytes.extend_from_slice(POINTER_MAGIC);
@@ -3571,7 +3555,7 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
                 if shard_key == Key::default() {
                     continue;
                 }
-                let leaf = decode_lent_radix_shard(lent, shard_key, leaf_idx, root_dir.bits, alloc)?;
+                let leaf = decode_lent_radix_shard(lent, shard_key, leaf_idx, root_dir.bits)?;
                 scratch.extend(
                     leaf.keys
                         .iter()
@@ -3700,7 +3684,6 @@ pub(crate) fn verify_reach_roots<D: Driver>(
     prefix: &str,
     root: &Root,
     sharded: bool,
-    alloc: std::alloc::Global,
 ) -> Result<Result<(), Unreadable>, CliError> {
     let answer_name = format!("{prefix}.{ANSWER_ROOT}");
     if lent.root_named(answer_name.as_str()).is_none() {
@@ -3760,7 +3743,7 @@ pub(crate) fn verify_reach_roots<D: Driver>(
             }
             // A shard not there or not decoding is this answer unreadable; the store failing to
             // read it is the store's error, never "missing".
-            let leaf = match read_lent_radix_shard(lent, shard_key, leaf_idx, root.bits, alloc)? {
+            let leaf = match read_lent_radix_shard(lent, shard_key, leaf_idx, root.bits)? {
                 Ok(leaf) => leaf,
                 Err(why) => return Ok(Err(Unreadable::Pages(why))),
             };
@@ -3804,7 +3787,6 @@ pub(crate) fn open_named_base<'m: 'b, 'b, D: Driver, S: Sharing>(
     tools: &Tools,
     exclude: Option<Key>,
     require_current_tools: bool,
-    alloc: std::alloc::Global,
     storage: &'b crate::engine_lines::LineStorage,
 ) -> Result<Option<LoadedBase<'m, 'b>>, CliError> {
     let Some(Ok(mut pointer)) = load_pointer(store, name)? else { return Ok(None) };
@@ -3815,16 +3797,16 @@ pub(crate) fn open_named_base<'m: 'b, 'b, D: Driver, S: Sharing>(
         return Ok(None);
     }
     let Ok(lines) = load_lines(store, pointer.lines, storage)? else { return Ok(None) };
-    let Ok(root) = open_root(store, pointer.root, alloc)? else { return Ok(None) };
+    let Ok(root) = open_root(store, pointer.root)? else { return Ok(None) };
     match reach {
         ReachCheck::Sharded(prefix) => {
-            if verify_reach_roots(lent, prefix, &root, true, alloc)?.is_err() {
+            if verify_reach_roots(lent, prefix, &root, true)?.is_err() {
                 return Ok(None);
             }
             pointer.source = Some((prefix.to_owned(), pointer.key));
         }
         ReachCheck::Single(prefix) => {
-            if verify_reach_roots(lent, prefix, &root, false, alloc)?.is_err() {
+            if verify_reach_roots(lent, prefix, &root, false)?.is_err() {
                 return Ok(None);
             }
         }
@@ -3848,12 +3830,11 @@ pub(crate) fn open_base_for_tools<'m: 'b, 'b, D: Driver, S: Sharing>(
     tools: &Tools,
     exclude: Option<Key>,
     require_current_tools: bool,
-    alloc: std::alloc::Global,
     storage: &'b crate::engine_lines::LineStorage,
 ) -> Result<Option<LoadedBase<'m, 'b>>, CliError> {
     #[cfg(test)]
     if base_plant() == BasePlant::OnePointer {
-        return open_named_base(store, lent, LATEST_ROOT, ReachCheck::None, tools, exclude, require_current_tools, alloc, storage);
+        return open_named_base(store, lent, LATEST_ROOT, ReachCheck::None, tools, exclude, require_current_tools, storage);
     }
     let Some(Some(bases)) = read_bases(store)? else { return Ok(None) };
     let read = |name: &str| -> Result<Option<std::vec::Vec<u8>>, CliError> {
@@ -3889,9 +3870,9 @@ pub(crate) fn open_base_for_tools<'m: 'b, 'b, D: Driver, S: Sharing>(
             continue;
         }
         let Ok(lines) = load_lines(store, pointer.lines, storage)? else { continue };
-        let Ok(root) = open_root(store, pointer.root, alloc)? else { continue };
+        let Ok(root) = open_root(store, pointer.root)? else { continue };
         let prefix = base_slot_prefix(base.workspace, base.layout);
-        if verify_reach_roots(lent, prefix.as_str(), &root, true, alloc)?.is_err() {
+        if verify_reach_roots(lent, prefix.as_str(), &root, true)?.is_err() {
             continue;
         }
         let aux = read_base_aux(store, prefix.as_str())?;
@@ -3915,7 +3896,6 @@ pub(crate) fn open_toolchain_base<'m: 'b, 'b, D: Driver, S: Sharing>(
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
     tools: &Tools,
-    alloc: std::alloc::Global,
     storage: &'b crate::engine_lines::LineStorage,
 ) -> Result<Option<LoadedBase<'m, 'b>>, CliError> {
     let name = toolchain_base_root(toolchain, target, tools);
@@ -3926,7 +3906,6 @@ pub(crate) fn open_toolchain_base<'m: 'b, 'b, D: Driver, S: Sharing>(
         tools,
         None,
         false,
-        alloc,
         storage,
     )? else {
         return Ok(None);
@@ -4027,11 +4006,10 @@ pub(crate) fn publish_deferred_toolchain_base<'m, D: Driver, S: Sharing>(
     store: &mut CommandStore<'m, '_, D, S>,
     lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     deferred: DeferredToolchainBase,
-    alloc: std::alloc::Global,
 ) -> Result<(), CliError> {
 
     keep_toolchain_base(store, lent, deferred.toolchain, deferred.target, &deferred.tools, deferred.serial,
-        deferred.workers, alloc, &mut VerifiedRecords::new(alloc), &deferred.rows,
+        deferred.workers, &mut VerifiedRecords::new(), &deferred.rows,
     )
 }
 
@@ -4047,10 +4025,11 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
     tools: &Tools,
     serial: blaze_engine::Gen,
     workers: core::num::NonZeroU32,
-    alloc: std::alloc::Global,
     verified: &mut VerifiedRecords,
     fresh: &[ToolchainRow<R>],
 ) -> Result<(), CliError> {
+    let alloc = std::alloc::Global;
+
     for item in fresh {
         verified.verify(lent, item.name, item.record).map_err(|why| payload_error(item.name, item.record, why))?;
     }
@@ -4070,13 +4049,13 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
     // pre-fix `tool-base` lacks `root.files` ownership for its rows.
     let mut existing_reach_ok = false;
     if let Some((ptr_root, ref ptr_headers)) = existing_ptr
-        && let Ok(root) = open_root(store, ptr_root, alloc)?
-        && verify_reach_roots(lent, tc_root.as_str(), &root, false, alloc)?.is_ok()
+        && let Ok(root) = open_root(store, ptr_root)?
+        && verify_reach_roots(lent, tc_root.as_str(), &root, false)?.is_ok()
         && !root.files.is_empty()
     {
         existing_reach_ok = true;
         let snapshot = store.snapshot_in(alloc)?;
-        let existing = Stored::new(&root, &snapshot, ptr_headers, pages::Check::Store, alloc);
+        let existing = Stored::new(&root, &snapshot, ptr_headers, pages::Check::Store);
         let unchanged = fresh.iter().all(|item| {
             let name = &item.name;
             let new_row: &blaze_engine::Row = item.row.borrow();
@@ -4232,7 +4211,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
         &tc_kept,
         None,
         |_| None,
-        |part_jobs| match run_jobs_par(workers, 2, "toolchain base partition", part_jobs, alloc, |job| job.run()) {
+        |part_jobs| match run_jobs_par(workers, 2, "toolchain base partition", part_jobs, |job| job.run()) {
             Ok(built) => built,
             Err(error) => {
                 keep_first(&mut tc_part_err, error);
@@ -4240,7 +4219,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
             }
         },
         |jobs| {
-            match run_jobs_par(workers, PAGE_PAR_MIN, "toolchain base pages", jobs, alloc, |job| {
+            match run_jobs_par(workers, PAGE_PAR_MIN, "toolchain base pages", jobs, |job| {
                 job.run_in_with_crc(Some(drive_crc))
             }) {
                 Ok(built) => built,
@@ -4289,7 +4268,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
     drop(tc_page_crcs);
     let mut tc_hdr_err: Option<CliError> = None;
     let header_result = Headers::after_with(None, &tc_kept, Writer::Phases, tc_kept.answer.serial, HeadersPlant::None, |_| Ok(None), |jobs| {
-        match run_jobs_par(workers, HEADER_PAR_MIN, "toolchain base headers", jobs, alloc, |job| job.run_with_crc(Some(drive_crc))) {
+        match run_jobs_par(workers, HEADER_PAR_MIN, "toolchain base headers", jobs, |job| job.run_with_crc(Some(drive_crc))) {
             Ok(built) => built,
             Err(error) => {
                 keep_first(&mut tc_hdr_err, error);
@@ -4355,7 +4334,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
         if lent.generation() != verified_generation {
             verify_encoded_records(lent, &encoded, verified)?;
         }
-        publish_page_reach_par(store, lent, &encoded, workers, "toolchain base reach", &tc_batch_par, None, alloc, verified)
+        publish_page_reach_par(store, lent, &encoded, workers, "toolchain base reach", &tc_batch_par, None, verified)
     };
     let (indexed_beside, _) = match publish_reach() {
         Ok(indexed) => indexed,
@@ -4379,7 +4358,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
             if shard_key == Key::default() {
                 continue;
             }
-            let shard = decode_lent_radix_shard(lent, shard_key, shard_idx, encoded.bits, alloc)?;
+            let shard = decode_lent_radix_shard(lent, shard_key, shard_idx, encoded.bits)?;
             page_idx.extend(shard.keys.iter().filter(|p| **p != Key::default()).map(|p| index_of(*p)));
         }
     }
@@ -4428,9 +4407,8 @@ fn decode_lent_radix_shard<'a, D: Driver>(
     shard_key: Key,
     shard_idx: usize,
     bits: u8,
-    alloc: std::alloc::Global,
 ) -> Result<pages::RadixShard, CliError> {
-    read_lent_radix_shard(lent, shard_key, shard_idx, bits, alloc)?.map_err(page_error)
+    read_lent_radix_shard(lent, shard_key, shard_idx, bits)?.map_err(page_error)
 }
 
 /// [`decode_lent_radix_shard`] with the shard's own refusal apart from the store's: `Ok(Err(..))`
@@ -4441,7 +4419,6 @@ fn read_lent_radix_shard<'a, D: Driver>(
     shard_key: Key,
     shard_idx: usize,
     bits: u8,
-    alloc: std::alloc::Global,
 ) -> Result<Result<pages::RadixShard, PagesError>, CliError> {
     let shard_u32 = u32::try_from(shard_idx).unwrap_or(u32::MAX);
     let read = crate::store::plain_place::lent_with_checked(lent, shard_key, |bytes, proof| {
@@ -4457,7 +4434,6 @@ fn read_lent_radix_shard<'a, D: Driver>(
 fn test_pages_digest<D: Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
     encoded: &pages::Encoded,
-    alloc: std::alloc::Global,
 ) -> Result<ContentId, CliError> {
     if !encoded.is_radix() {
         let mut page_keys: std::vec::Vec<u8> = std::vec::Vec::with_capacity(encoded.pages.len() * 32);
@@ -4474,7 +4450,7 @@ fn test_pages_digest<D: Driver>(
                 h.update(&zeros);
             }
         } else {
-            let shard = decode_lent_radix_shard(lent, shard_key, shard_idx, encoded.bits, alloc)?;
+            let shard = decode_lent_radix_shard(lent, shard_key, shard_idx, encoded.bits)?;
             for key in shard.keys.iter() {
                 h.update(&key.0.0);
             }
@@ -4564,7 +4540,6 @@ fn merge_carried_indexes<'h>(
     now: &[Key],
     last_root: Key,
     known_beside: Option<&BesideCache<'_>>,
-    alloc: std::alloc::Global,
 ) -> Result<(std::vec::Vec<blaze_cas::Key>, u32), CliError> {
     let index_of = |page: Key| {
         known_beside
@@ -4621,7 +4596,6 @@ fn page_indexes<'h, D: Driver>(
     now: &[Key],
     rekey: Rekey,
     known_beside: Option<&BesideCache<'_>>,
-    alloc: std::alloc::Global,
 ) -> Result<(std::vec::Vec<blaze_cas::Key>, Rekeyed), CliError> {
     let index_of = |page: Key| {
         known_beside
@@ -4640,7 +4614,7 @@ fn page_indexes<'h, D: Driver>(
         Err(why) => return whole(why),
     };
     let Some(carried) = held_root_bytes(lent, names.0)? else { return whole(WhyWhole::NoRoot) };
-    let (indexes, pages) = merge_carried_indexes(carried, old, now, last_root, known_beside, alloc)?;
+    let (indexes, pages) = merge_carried_indexes(carried, old, now, last_root, known_beside)?;
     Ok((indexes, Rekeyed { pages, whole: None }))
 }
 
@@ -4652,7 +4626,7 @@ fn keys_equal_bytes(keys: &[blaze_cas::Key], bytes: &[u8]) -> bool {
 
 /// Merges sorted 32-byte keys from `carried` with sorted deduplicated `added` into one sorted
 /// deduplicated vector.
-fn merge_sorted_keys<'h>(carried: &[u8], added: &[blaze_cas::Key], alloc: std::alloc::Global) -> std::vec::Vec<blaze_cas::Key> {
+fn merge_sorted_keys<'h>(carried: &[u8], added: &[blaze_cas::Key]) -> std::vec::Vec<blaze_cas::Key> {
     let count = carried.len() / 32;
     let mut out = std::vec::Vec::with_capacity(count + added.len());
     let mut i = 0usize;
@@ -4751,7 +4725,6 @@ fn publish_reach_shards_from<D: Driver>(
     source: ReachSource<'_>,
     rekey: Rekey,
     known_beside: Option<&BesideCache<'_>>,
-    alloc: std::alloc::Global,
 ) -> Result<(u32, Rekeyed), CliError> {
     let index_of = |page: Key| {
         known_beside
@@ -4821,7 +4794,7 @@ fn publish_reach_shards_from<D: Driver>(
             if let Some(carried_delta) = held_root_bytes(lent, delta_name.as_str())? {
                 added.sort_unstable();
                 added.dedup();
-                let next_delta = merge_sorted_keys(carried_delta, &added, alloc);
+                let next_delta = merge_sorted_keys(carried_delta, &added);
                 if next_delta.len() <= REACH_DELTA_CAP {
                     let mut all_shards_live = true;
                     for shard in 0..num_shards {
@@ -4878,7 +4851,7 @@ fn publish_reach_shards_from<D: Driver>(
                     if shard_key == Key::default() {
                         continue;
                     }
-                    let leaf = decode_lent_radix_shard(lent, shard_key, leaf_idx, encoded.bits, alloc)?;
+                    let leaf = decode_lent_radix_shard(lent, shard_key, leaf_idx, encoded.bits)?;
                     scratch.extend(leaf.keys.iter().filter(|page| **page != Key::default()).map(|page| index_of(*page)));
                 }
             }
@@ -4942,9 +4915,8 @@ fn publish_reach_shards<D: Driver>(
     last: Option<(&[Key], Key)>,
     now: &[Key],
     rekey: Rekey,
-    alloc: std::alloc::Global,
 ) -> Result<(u32, Rekeyed), CliError> {
-    publish_reach_shards_from(lent, name, answer_name, ReachSource::Flat { last, now }, rekey, None, alloc)
+    publish_reach_shards_from(lent, name, answer_name, ReachSource::Flat { last, now }, rekey, None)
 }
 
 /// Appends any live sharded reach root names (`{name}.reach.00`..`{name}.reach.7f` and
@@ -5030,7 +5002,6 @@ mod reach_shard_tests {
     fn ready_beside_reuses_the_workspace_index_across_edits_and_folds() {
         use blaze_keyed::kind::{Namespace, ReservedTag};
         let (_dir, home) = test_home();
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 42 }, std::alloc::Global).expect("store");
         let put = |i: usize| {
@@ -5042,19 +5013,19 @@ mod reach_shard_tests {
         let mut rows = std::vec::Vec::new();
         rows.extend((0..1024).map(put));
         let mut indexes = std::vec::Vec::new();
-        extend_beside_indexes(&lent, rows[0], &mut indexes, &rows, alloc).expect("initial index");
+        extend_beside_indexes(&lent, rows[0], &mut indexes, &rows).expect("initial index");
         let base = indexes[0];
         lent.root_through("beside.answer", &indexes, blaze_cas::plain::ROOT_LIFE_NS).expect("root");
         lent.commit().expect("cold commit");
         for edit in 0..BESIDE_DELTA_CAP {
             let original = rows[edit];
             let count = indexes.len();
-            extend_beside_indexes(&lent, original, &mut indexes, &[original], alloc).expect("no change");
+            extend_beside_indexes(&lent, original, &mut indexes, &[original]).expect("no change");
             assert_eq!(indexes.len(), count);
             assert_eq!(lent.uncommitted_bytes(), 0);
             let fresh = put(rows.len());
             rows.push(fresh);
-            extend_beside_indexes(&lent, fresh, &mut indexes, &[original, fresh], alloc).expect("edit");
+            extend_beside_indexes(&lent, fresh, &mut indexes, &[original, fresh]).expect("edit");
             assert_eq!(indexes[0], base);
             let delta = lent.get(indexes.last().expect("delta")).unwrap().unwrap();
             let folded = edit + 1 == BESIDE_DELTA_CAP;
@@ -5062,7 +5033,7 @@ mod reach_shard_tests {
             lent.root_through("beside.answer", &indexes, blaze_cas::plain::ROOT_LIFE_NS).expect("root");
             lent.commit().expect("edit commit");
         }
-        extend_beside_indexes(&lent, rows[0], &mut indexes, &rows, alloc).expect("all still held");
+        extend_beside_indexes(&lent, rows[0], &mut indexes, &rows).expect("all still held");
         assert_eq!(indexes.len(), 2);
         assert_eq!(lent.uncommitted_bytes(), 0);
         // Each new batch reuses an old key. Overflow the fold budget and
@@ -5071,7 +5042,7 @@ mod reach_shard_tests {
             let mut batch = std::vec::Vec::new();
             batch.push(rows[1024]);
             batch.extend((0..160).map(|i| put(2048 + edit * 160 + i)));
-            extend_beside_indexes(&lent, rows[0], &mut indexes, &batch, alloc).expect("large edit");
+            extend_beside_indexes(&lent, rows[0], &mut indexes, &batch).expect("large edit");
         }
         assert_eq!(indexes.len(), 2);
         assert_eq!(indexes[0], base);
@@ -5079,7 +5050,7 @@ mod reach_shard_tests {
         assert_eq!(latest.bytes.len(), 161 * 32);
         assert!(latest.bytes.as_chunks::<32>().0.contains(&rows[1024].0.0));
         indexes.push(blaze_cas::Key(rows[0].0));
-        match extend_beside_indexes(&lent, rows[0], &mut indexes, &rows, alloc).expect_err("row used as an index") {
+        match extend_beside_indexes(&lent, rows[0], &mut indexes, &rows).expect_err("row used as an index") {
             CliError::EngineCheck(crate::engine_check::EngineCheckError::Engine(blaze_engine::EngineError::Last {
                 error: blaze_engine::last::LastError::Pages(PagesError::Reach { .. }),
             })) => {}
@@ -5093,10 +5064,9 @@ mod reach_shard_tests {
     #[test]
     fn sharded_reach_roots_renew_unchanged_shards_in_o1_and_keep_every_page_reachable() {
         let (_dir, home) = test_home();
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 41 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
 
         // 4 shards of REACH_SHARD_PAGES (2,048 pages total).
         let total_pages = REACH_SHARD_PAGES * 4;
@@ -5112,7 +5082,7 @@ mod reach_shard_tests {
         let first_root = Key(ContentId::of("reach shard test root", b"v1"));
         store.put(first_root, b"v1").expect("put first root");
         let answer_index = lent.index(&[blaze_cas::Key(first_root.0)]).expect("answer index");
-        let (live, rekeyed) = publish_reach_shards(&lent, "big", "big.answer", None, &pages, Rekey::Changed, alloc).expect("cold publish shards");
+        let (live, rekeyed) = publish_reach_shards(&lent, "big", "big.answer", None, &pages, Rekey::Changed).expect("cold publish shards");
         lent.root_through("big.answer", &[answer_index], blaze_cas::plain::ROOT_LIFE_NS).expect("pin big.answer");
         assert_eq!(live as usize, total_pages);
         assert_eq!(rekeyed.whole, Some(WhyWhole::NoLast));
@@ -5139,7 +5109,7 @@ mod reach_shard_tests {
         next_pages[7] = replacement;
 
         let probes_before = lent.put_tally().disk.root_probes;
-        let (live2, rekeyed2) = publish_reach_shards(&lent, "big", "big.answer", Some((&pages, first_root)), &next_pages, Rekey::Changed, alloc).expect("edit publish shards");
+        let (live2, rekeyed2) = publish_reach_shards(&lent, "big", "big.answer", Some((&pages, first_root)), &next_pages, Rekey::Changed).expect("edit publish shards");
         let probes_delta = lent.put_tally().disk.root_probes - probes_before;
         assert_eq!(live2 as usize, total_pages);
         assert_eq!(rekeyed2, Rekeyed { pages: 1, whole: None }, "only the 1 edited page re-keyed");
@@ -5164,7 +5134,7 @@ mod reach_shard_tests {
         assert!(!reach_roots_live_without_root(&lent, "big"), "partial reach must not be accepted");
         let (live3, rekeyed3) = publish_reach_shards(
             &lent, "big", "big.answer", Some((&next_pages, first_root)),
-            &next_pages, Rekey::Changed, alloc,
+            &next_pages, Rekey::Changed
         ).expect("rebuild missing shard");
         assert_eq!(live3 as usize, total_pages);
         assert!(rekeyed3.whole.is_some(), "missing shard must trigger a full rebuild");
@@ -5178,10 +5148,9 @@ mod reach_shard_tests {
     #[test]
     fn multi_page_edit_across_shards_probes_only_changed_pages_and_folds_cleanly() {
         let (_dir, home) = test_home();
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 43 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
 
         let shard_count = 16usize;
         let total_pages = REACH_SHARD_PAGES * shard_count;
@@ -5197,7 +5166,7 @@ mod reach_shard_tests {
         let root_v1 = Key(ContentId::of("reach shard test root", b"multi-v1"));
         store.put(root_v1, b"multi-v1").expect("put root v1");
         let answer_idx1 = lent.index(&[blaze_cas::Key(root_v1.0)]).expect("answer idx 1");
-        let (live1, rekeyed1) = publish_reach_shards(&lent, "multi", "multi.answer", None, &pages, Rekey::Changed, alloc).expect("cold publish");
+        let (live1, rekeyed1) = publish_reach_shards(&lent, "multi", "multi.answer", None, &pages, Rekey::Changed).expect("cold publish");
         lent.root_through("multi.answer", &[answer_idx1], blaze_cas::plain::ROOT_LIFE_NS).expect("pin answer 1");
         assert_eq!(live1 as usize, total_pages);
         assert_eq!(rekeyed1.whole, Some(WhyWhole::NoLast));
@@ -5224,7 +5193,7 @@ mod reach_shard_tests {
         let answer_idx2 = lent.index(&[blaze_cas::Key(root_v2.0)]).expect("answer idx 2");
 
         let probes_before = lent.put_tally().disk.root_probes;
-        let (live2, rekeyed2) = publish_reach_shards(&lent, "multi", "multi.answer", Some((&pages, root_v1)), &pages_v2, Rekey::Changed, alloc).expect("v2 publish");
+        let (live2, rekeyed2) = publish_reach_shards(&lent, "multi", "multi.answer", Some((&pages, root_v1)), &pages_v2, Rekey::Changed).expect("v2 publish");
         let probes_v2 = lent.put_tally().disk.root_probes - probes_before;
         lent.root_through("multi.answer", &[answer_idx2], blaze_cas::plain::ROOT_LIFE_NS).expect("pin answer 2");
         assert_eq!(live2 as usize, total_pages);
@@ -5268,7 +5237,7 @@ mod reach_shard_tests {
             lent.index_beside(cas, &[cas]).expect("index beside v3");
             pages_v3[slot] = key;
         }
-        let (live3, rekeyed3) = publish_reach_shards(&lent, "multi", "multi.answer", Some((&pages_v2, root_v2)), &pages_v3, Rekey::Changed, alloc).expect("v3 fold publish");
+        let (live3, rekeyed3) = publish_reach_shards(&lent, "multi", "multi.answer", Some((&pages_v2, root_v2)), &pages_v3, Rekey::Changed).expect("v3 fold publish");
         assert_eq!(live3 as usize, total_pages);
         assert_eq!(rekeyed3.whole, None, "bounded delta fold is incremental, not WhyWhole");
         lent.commit().expect("commit v3");
@@ -5308,11 +5277,10 @@ mod reach_shard_tests {
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
         let (_dir, home) = test_home();
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
 
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 47 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let tools = Tools([Tool(ContentId([9; 32])); blaze_drive::key::KINDS]);
         let phase = Phase::new(Stage::Bodies, 0);
 
@@ -5357,7 +5325,7 @@ mod reach_shard_tests {
         let (live1, rekey1) = publish_reach_shards_from(
             &lent, "big", "big.answer",
             ReachSource::Radix { last: None, encoded: &enc_v1 },
-            Rekey::Changed, None, alloc,
+            Rekey::Changed, None
         ).expect("publish cold radix reach shards");
         assert_eq!(live1, enc_v1.live_pages);
         assert_eq!(rekey1.whole, Some(WhyWhole::NoLast));
@@ -5373,11 +5341,11 @@ mod reach_shard_tests {
         lent.commit().expect("commit v1");
 
         // Open root lazily: 0 task pages read, 0 radix leaf shards loaded at open.
-        let dir_v1 = open_root(&mut store, enc_v1.root, alloc).expect("store").expect("valid radix root");
+        let dir_v1 = open_root(&mut store, enc_v1.root).expect("store").expect("valid radix root");
         assert!(dir_v1.is_radix());
         let snap_v1 = store.snapshot_in(alloc).expect("snapshot v1");
         let headers = Headers::Absent { since: Gen(1) };
-        let stored_v1 = Stored::new(&dir_v1, &snap_v1, &headers, pages::Check::Store, alloc);
+        let stored_v1 = Stored::new(&dir_v1, &snap_v1, &headers, pages::Check::Store);
         assert_eq!(stored_v1.pages_read(), 0, "open_root + Stored::new reads 0 task pages");
 
         // Pick 3 tasks in file 0 across 3 distinct leaf shards (distinct from file 0's own page)
@@ -5458,7 +5426,7 @@ mod reach_shard_tests {
         let (live2, rekey2) = publish_reach_shards_from(
             &lent, "big", "big.answer",
             ReachSource::Radix { last: Some((dir_v1.page_count(), enc_v1.root)), encoded: &enc_v2 },
-            Rekey::Changed, None, alloc,
+            Rekey::Changed, None
         ).expect("publish incremental radix reach shards");
         let probes_delta = lent.put_tally().disk.root_probes - probes_before;
         assert_eq!(live2, enc_v2.live_pages);
@@ -5481,8 +5449,8 @@ mod reach_shard_tests {
 
         // Reopen the persisted store and verify every row and indexed shard decodes cleanly.
         let lent2 = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 48 }, std::alloc::Global).expect("reopen");
-        let mut store2 = CommandStore::new(&lent2, false, 0, std::alloc::Global).expect("store2");
-        let (decoded_v2, root_v2) = load_answer(&mut store2, enc_v2.root, alloc).expect("store read").expect("radix answer reopens");
+        let mut store2 = CommandStore::new(&lent2, false, 0).expect("store2");
+        let (decoded_v2, root_v2) = load_answer(&mut store2, enc_v2.root).expect("store read").expect("radix answer reopens");
         assert!(root_v2.is_radix());
         assert_eq!(decoded_v2.answer.rows.len(), 200, "all 200 rows reopened");
         for &n in &picked {
@@ -5506,8 +5474,8 @@ mod reach_shard_tests {
         ).expect("reopen for GC");
         gc.fold_slice().expect("reach GC");
         gc.commit().expect("publish GC");
-        let mut after_gc = CommandStore::new(&gc, false, 0, std::alloc::Global).expect("reader after GC");
-        let (answer, _) = load_answer(&mut after_gc, enc_v2.root, alloc).expect("read after GC").expect("answer survived");
+        let mut after_gc = CommandStore::new(&gc, false, 0).expect("reader after GC");
+        let (answer, _) = load_answer(&mut after_gc, enc_v2.root).expect("read after GC").expect("answer survived");
         assert_eq!(answer.answer.rows.len(), 200, "radix task pages survived native reach GC");
         for key in enc_v2.tree_keys() {
             assert!(gc.get(&blaze_cas::Key(key.0)).expect("tree read").is_some(), "radix tree key {key:?} lost after GC");
@@ -5517,9 +5485,9 @@ mod reach_shard_tests {
             gc.unroot("big.reach.01");
             gc.commit().expect("evict one radix reach shard");
             assert!(!reach_roots_live_without_root(&gc, "big"), "partially evicted radix reach was accepted");
-            let root = open_root(&mut after_gc, enc_v2.root, alloc).expect("open").expect("stored root");
+            let root = open_root(&mut after_gc, enc_v2.root).expect("open").expect("stored root");
             assert!(matches!(
-                verify_reach_roots(&gc, "big", &root, true, alloc).expect("verify"),
+                verify_reach_roots(&gc, "big", &root, true).expect("verify"),
                 Err(Unreadable::MissingReach { what: MissingReachRoot::Shard(1) })
             ), "partial radix reach should identify its missing shard");
         }
@@ -5558,11 +5526,10 @@ mod reach_shard_tests {
             std::fs::write(checkout.join("Cargo.toml"), manifest_bytes).expect("write Cargo.toml");
             std::fs::write(checkout.join("Cargo.lock"), lock_bytes).expect("write Cargo.lock");
         }
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let line_storage = crate::engine_lines::LineStorage::new();
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 53 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let tools = Tools([Tool(ContentId([7; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::ToolchainId([2; 32]);
         let lines = crate::engine_lines::Lines::new().record();
@@ -5597,7 +5564,7 @@ mod reach_shard_tests {
         let file = Name::new(Kind::FileItems, ContentId::of("base aux test file", b"lib.rs"));
         let task = Name::new(Kind::BodyCheck, ContentId::of("base aux test body", b"f"));
         let src = ContentId::of("base aux test src", b"v1");
-        let payload = put_test_body(&mut store, task, src, alloc);
+        let payload = put_test_body(&mut store, task, src);
         cold.answer.by_file.entry(file).or_insert_with(|| std::vec::Vec::new()).push(task);
         cold.answer.rows.insert(task, Row {
             key: tools.key(task, &src),
@@ -5620,7 +5587,7 @@ mod reach_shard_tests {
         let wt_b_root = root_name(wt_b_dir.to_str().expect("path"));
         let saved = save_edit(&mut store, &lent, wt_a_root.as_str(), toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &cold,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, alloc, &[],
+            (lines.0, &lines.1), None, &rows, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::KeepWith(aux),
         ).expect("save wt_a");
         assert!(matches!(saved.base, BaseKept::Kept { entries: 1 }), "saved base: {:?}", saved.base);
@@ -5636,7 +5603,7 @@ mod reach_shard_tests {
         let target = crate::graph::TargetTriple::host().expect("host target");
         let printed = Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false };
         save_edit(&mut store, &lent, wt_a_root.as_str(), toolchain, target, &tools, &cold, printed,
-            (lines.0, &lines.1), None, &rows, alloc, &[listing],
+            (lines.0, &lines.1), None, &rows, &[listing],
             (None, core::num::NonZeroU32::MIN), SaveBase::KeepWith(aux),
         ).expect("save with auxiliary listing");
         lent.commit().expect("commit auxiliary listing");
@@ -5656,7 +5623,7 @@ mod reach_shard_tests {
         std::fs::create_dir(&empty).expect("empty checkout");
         for (path, bytes) in [("Cargo.lock", lock_bytes.as_slice()), ("Cargo.toml", manifest_bytes.as_slice())] {
             std::fs::write(empty.join(path), bytes).expect("workspace file");
-            let base = open_base_for_tools(&mut store, &lent, &empty, &tools, None, true, alloc, &line_storage)
+            let base = open_base_for_tools(&mut store, &lent, &empty, &tools, None, true, &line_storage)
                 .expect("open base")
                 .expect("base found from workspace file");
             assert_eq!(base.aux, aux, "{path}");
@@ -5664,14 +5631,14 @@ mod reach_shard_tests {
         }
 
         // Worktree B opens the workspace base from `BASES_ROOT` and recovers `BaseAux`.
-        let loaded = open_base_for_tools(&mut store, &lent, &wt_b_dir, &tools, None, true, alloc, &line_storage)
+        let loaded = open_base_for_tools(&mut store, &lent, &wt_b_dir, &tools, None, true, &line_storage)
             .expect("open base")
             .expect("found base for wt_b");
         assert_eq!(loaded.aux, aux, "open_base_for_tools must return standing members/grains keys");
         assert_listing(loaded.pointer.source().expect("workspace slot").0);
         let scoped = format!("{}.s.demo", wt_b_root.as_str());
         save_for_check(&mut store, &lent, scoped.as_str(), toolchain, target, &tools, &cold, Printed::default(),
-            (lines.0, &lines.1), None, &rows, alloc, &[],
+            (lines.0, &lines.1), None, &rows, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
             (Writer::Phases, LastSaveHint { source: loaded.pointer.source(), leaves: None }), ToolchainBaseSave::Immediate,
         ).expect("scoped phases save from another checkout");
@@ -5680,7 +5647,7 @@ mod reach_shard_tests {
 
         // Worktree B adopts the certified answer: its own `<wt_b>.members` and `<wt_b>.grains` are pinned.
         let adopted = adopt_certified(&mut store, &lent, wt_b_root.as_str(), &loaded.pointer, &loaded.root,
-            loaded.aux, &rows, alloc,
+            loaded.aux, &rows
         ).expect("adopt_certified");
         assert!(adopted.is_some(), "adopt_certified succeeded");
         lent.commit().expect("commit wt_b");
@@ -5696,7 +5663,7 @@ mod reach_shard_tests {
         drop(loaded);
         drop(store);
         unroot_checkout(&lent, wt_a_dir.to_str().expect("path")).expect("unroot wt_a");
-        let mut store2 = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("store2");
+        let mut store2 = CommandStore::new(&lent, false, 0).expect("store2");
         assert_eq!(read_base_aux(&mut store2, slot_prefix.as_str()).expect("slot aux"), BaseAux::default());
         assert_eq!(read_base_aux(&mut store2, wt_b_root.as_str()).expect("wt_b aux after clean"), aux);
         drop(store2);
@@ -5710,7 +5677,7 @@ mod reach_shard_tests {
         for key in [members_key, grains_key, listing] {
             assert!(gc.get(&blaze_cas::Key(key.0)).expect("read after GC").is_some(), "adopted/listed child {key:?} lost");
         }
-        let mut reader = CommandStore::new(&gc, false, 0, std::alloc::Global).expect("reader after GC");
+        let mut reader = CommandStore::new(&gc, false, 0).expect("reader after GC");
         assert_eq!(read_base_aux(&mut reader, wt_b_root.as_str()).expect("adopted aux"), aux);
     }
 
@@ -5741,20 +5708,19 @@ mod reach_shard_tests {
         );
 
         let (_dir, home) = test_home();
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 71 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let empty = Kept::new();
         let enc = pages::encode_at_bits(&empty, 1);
         for (k, b) in enc.puts.iter() {
             store.put(*k, b).expect("put empty root");
         }
         lent.commit().expect("commit empty root");
-        let root_dir = open_root(&mut store, enc.root, alloc).expect("open").expect("valid root");
+        let root_dir = open_root(&mut store, enc.root).expect("open").expect("valid root");
         let snap = store.snapshot_in(alloc).expect("snapshot");
         let headers = Headers::Absent { since: Gen(1) };
-        let stored = Stored::new(&root_dir, &snap, &headers, pages::Check::Store, alloc);
+        let stored = Stored::new(&root_dir, &snap, &headers, pages::Check::Store);
 
         // Spread 256 distinct BodyCheck names + repeated asks across shards.
         let mut shards_hit = [false; ASKED_SHARDS];
@@ -5841,10 +5807,9 @@ mod reach_shard_tests {
         use blaze_engine::{Answer, Cause, Done, Edit, Engine, Everything, Gen, Phase, Planned, Row, Stage};
 
         let (_dir, home) = test_home();
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 88 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let toolchain = blaze_toolchain::ToolchainId([2; 32]);
         let tools = Tools([Tool(ContentId([7; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new();
@@ -5858,8 +5823,8 @@ mod reach_shard_tests {
         let src_b = ContentId::of("compact-src", b"b");
         let cell_a = Cell([0x21; 16]);
         let phase = Phase::new(Stage::Bodies, 0);
-        let rec_a = put_test_body(&mut store, task_a, src_a, alloc);
-        let rec_b = put_test_body(&mut store, task_b, src_b, alloc);
+        let rec_a = put_test_body(&mut store, task_a, src_a);
+        let rec_b = put_test_body(&mut store, task_b, src_b);
 
         // 1. Cold compact commit via `save_edit`.
         let mut cold = Kept::new();
@@ -5896,7 +5861,6 @@ mod reach_shard_tests {
             (lines.0, &lines.1),
             None,
             &rows,
-            alloc,
             &[],
             (None, core::num::NonZeroU32::MIN),
             SaveBase::Skip,
@@ -5904,21 +5868,21 @@ mod reach_shard_tests {
         .expect("save_edit");
         lent.commit().expect("commit cold compact");
 
-        let root_cold = open_root(&mut store, saved_cold.root, alloc).expect("store").expect("valid compact root");
+        let root_cold = open_root(&mut store, saved_cold.root).expect("store").expect("valid compact root");
         assert!(root_cold.is_compact(), "cold compact root must set ROOT_FLAG_COMPACT");
         assert!(!root_cold.task_chunks.is_empty(), "compact root must reference persisted BEXT chunks");
-        verify_reach_roots(&lent, "compact.test", &root_cold, false, alloc)
+        verify_reach_roots(&lent, "compact.test", &root_cold, false)
             .expect("verify_reach")
             .expect("compact root + BEXT chunks must be live");
 
         let snap_cold = store.snapshot_in(alloc).expect("snap_cold");
         let headers_absent = Headers::Absent { since: Gen(1) };
-        let stored_hashed = Stored::new(&root_cold, &snap_cold, &headers_absent, pages::Check::Hashed, alloc);
+        let stored_hashed = Stored::new(&root_cold, &snap_cold, &headers_absent, pages::Check::Hashed);
         let tasks_loaded = stored_hashed.task_table().expect("task_table").expect("compact task table");
         assert!(tasks_loaded.id_of(task_a).is_some(), "TaskTable must contain task_a");
         let hdr_a = stored_hashed.header(task_a).expect("header").expect("task_a header");
         assert_eq!(hdr_a.record, Some(rec_a));
-        let pr_a = stored_hashed.row(task_a, alloc).expect("row").expect("task_a row");
+        let pr_a = stored_hashed.row(task_a).expect("row").expect("task_a row");
         assert_eq!(pr_a.out, rec_a.0);
 
         let mut visited_cold = std::vec::Vec::new();
@@ -5930,12 +5894,12 @@ mod reach_shard_tests {
             .expect("visit_rows cold");
         assert_eq!(visited_cold, std::vec![task_a]);
 
-        let (decoded_cold, _) = load_answer(&mut store, saved_cold.root, alloc).expect("store").expect("decode cold");
+        let (decoded_cold, _) = load_answer(&mut store, saved_cold.root).expect("store").expect("decode cold");
         assert_eq!(decoded_cold.answer.rows.len(), 1);
         assert_eq!(decoded_cold.records.get(&task_a).copied(), Some(rec_a));
 
         // 2. Incremental compact commit via `save_changes` adding a new file + task_b.
-        let stored_store = Stored::new(&root_cold, &snap_cold, &headers_absent, pages::Check::Store, alloc);
+        let stored_store = Stored::new(&root_cold, &snap_cold, &headers_absent, pages::Check::Store);
         let planned_b = [Planned { name: task_b, phase, file: file_b, source: src_b }];
         let edit = Edit { files: &[(file_b, &planned_b)] };
         let mut eng = Engine::new_in(tools, stored_store.answer(), &edit, Everything, blaze_engine::Plant::None).expect("engine");
@@ -5970,7 +5934,6 @@ mod reach_shard_tests {
             (lines.0, &lines.1),
             &stored_store,
             &rows,
-            alloc,
             &[],
             (Some(saved_cold.root), core::num::NonZeroU32::MIN),
             SaveBase::Skip,
@@ -5979,14 +5942,14 @@ mod reach_shard_tests {
         .expect("save_changes");
         lent.commit().expect("commit incremental compact");
 
-        let root_inc = open_root(&mut store, saved_inc.root, alloc).expect("store").expect("valid incremental compact root");
+        let root_inc = open_root(&mut store, saved_inc.root).expect("store").expect("valid incremental compact root");
         assert!(root_inc.is_compact());
-        verify_reach_roots(&lent, "compact.test", &root_inc, false, alloc)
+        verify_reach_roots(&lent, "compact.test", &root_inc, false)
             .expect("verify_reach inc")
             .expect("incremental compact root + BEXT chunks must be live");
 
         let snap_inc = store.snapshot_in(alloc).expect("snap_inc");
-        let stored_inc = Stored::new(&root_inc, &snap_inc, &headers_absent, pages::Check::Hashed, alloc);
+        let stored_inc = Stored::new(&root_inc, &snap_inc, &headers_absent, pages::Check::Hashed);
         let mut visited_inc = std::vec::Vec::new();
         stored_inc
             .visit_rows(&mut |name| {
@@ -5999,7 +5962,7 @@ mod reach_shard_tests {
         expected.sort_unstable();
         assert_eq!(visited_inc, expected);
 
-        let (decoded_inc, _) = load_answer(&mut store, saved_inc.root, alloc).expect("store").expect("decode inc");
+        let (decoded_inc, _) = load_answer(&mut store, saved_inc.root).expect("store").expect("decode inc");
         assert_eq!(decoded_inc.answer.rows.len(), 2);
         assert_eq!(decoded_inc.records.get(&task_a).copied(), Some(rec_a));
         assert_eq!(decoded_inc.records.get(&task_b).copied(), Some(rec_b));
@@ -6025,11 +5988,10 @@ mod reach_shard_tests {
             std::fs::write(checkout.join("Cargo.toml"), manifest_bytes).expect("write Cargo.toml");
             std::fs::write(checkout.join("Cargo.lock"), lock_bytes).expect("write Cargo.lock");
         }
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let line_storage = crate::engine_lines::LineStorage::new();
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 59 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let tools = Tools([Tool(ContentId([9; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::ToolchainId([3; 32]);
         let lines = crate::engine_lines::Lines::new().record();
@@ -6058,7 +6020,7 @@ mod reach_shard_tests {
         let file = Name::new(Kind::FileItems, ContentId::of("adopt compact file", b"lib.rs"));
         let task = Name::new(Kind::BodyCheck, ContentId::of("adopt compact body", b"f"));
         let src = ContentId::of("adopt compact src", b"v1");
-        let payload = put_test_body(&mut store, task, src, alloc);
+        let payload = put_test_body(&mut store, task, src);
         cold.answer.by_file.entry(file).or_insert_with(|| std::vec::Vec::new()).push(task);
         cold.answer.rows.insert(task, Row {
             key: tools.key(task, &src),
@@ -6081,12 +6043,12 @@ mod reach_shard_tests {
         let wt_b_root = root_name(wt_b_dir.to_str().expect("path"));
         let saved = save_edit(&mut store, &lent, wt_a_root.as_str(), toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &cold,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, alloc, &[],
+            (lines.0, &lines.1), None, &rows, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Keep,
         ).expect("save wt_a compact");
         lent.commit().expect("commit wt_a compact");
 
-        let mut loaded = open_base_for_tools(&mut store, &lent, &wt_b_dir, &tools, None, true, alloc, &line_storage)
+        let mut loaded = open_base_for_tools(&mut store, &lent, &wt_b_dir, &tools, None, true, &line_storage)
             .expect("open base")
             .expect("found base");
         assert!(loaded.root.is_compact() && !loaded.root.is_radix() && !loaded.root.task_chunks.is_empty());
@@ -6095,7 +6057,7 @@ mod reach_shard_tests {
         // `task_chunks` are omitted.
         loaded.pointer.key = Key(ContentId([0xaa; 32]));
         let adopted = adopt_certified(&mut store, &lent, wt_b_root.as_str(), &loaded.pointer, &loaded.root,
-            loaded.aux, &rows, alloc,
+            loaded.aux, &rows
         ).expect("adopt_certified without old_beside must match save's base_direct_index");
         assert_eq!(adopted, Some(saved.pointer_key));
     }
@@ -6171,10 +6133,9 @@ mod reach_shard_tests {
         use blaze_engine::{Answer, Cause, CellId, Done, Edit, Engine, Everything, Gen, ModBloom, Phase, Planned, Row, Stage};
 
         let (_dir, home) = test_home();
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 91 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let toolchain = blaze_toolchain::ToolchainId([4; 32]);
         let tools = Tools([Tool(ContentId([5; 32])); blaze_drive::key::KINDS]);
         let rows = Rows::new();
@@ -6184,8 +6145,8 @@ mod reach_shard_tests {
         let task_reader = Name::new(Kind::BodyCheck, ContentId::of("dp-task", b"reader"));
         let src_v1 = ContentId::of("dp-src", b"v1");
         let src_v2 = ContentId::of("dp-src", b"v2");
-        let rec_v1 = put_test_body(&mut store, task_reader, src_v1, alloc);
-        let rec_v2 = put_test_body(&mut store, task_reader, src_v2, alloc);
+        let rec_v1 = put_test_body(&mut store, task_reader, src_v1);
+        let rec_v2 = put_test_body(&mut store, task_reader, src_v2);
 
         // Create 16 distinct producer cells: half narrowed with a non-ALL bloom, half wildcard
         // (`ModBloom::ALL`, omitted on disk).
@@ -6252,15 +6213,15 @@ mod reach_shard_tests {
 
         let saved_cold = save_edit(&mut store, &lent, "dirty.pages.test", toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &cold,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, alloc, &[],
+            (lines.0, &lines.1), None, &rows, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
         ).expect("save cold");
         lent.commit().expect("commit cold");
 
-        let root_cold = open_root(&mut store, saved_cold.root, alloc).expect("store").expect("root_cold");
+        let root_cold = open_root(&mut store, saved_cold.root).expect("store").expect("root_cold");
         let snap_cold = store.snapshot_in(alloc).expect("snap_cold");
         let headers_absent = Headers::Absent { since: Gen(1) };
-        let stored = Stored::new(&root_cold, &snap_cold, &headers_absent, pages::Check::Store, alloc);
+        let stored = Stored::new(&root_cold, &snap_cold, &headers_absent, pages::Check::Store);
         assert_eq!(stored.reader_bloom(cell_ids[0], task_reader).expect("read narrow"), Some(ModBloom(1u128)));
         assert_eq!(stored.reader_bloom(cell_ids[8], task_reader).expect("read wildcard"), None);
         // Verify changed bloom (narrow -> narrower, narrow -> ALL, ALL -> narrow) returns true.
@@ -6319,7 +6280,7 @@ mod reach_shard_tests {
             let kept = Kept::after(std::collections::BTreeMap::new(), edit_answer, &edit_causes, inc_records);
             save_changes(&mut store, &lent, "dirty.pages.test", toolchain, crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin), &tools, &kept,
                 Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-                (lines.0, &lines.1), &stored, &rows, alloc, &[],
+                (lines.0, &lines.1), &stored, &rows, &[],
                 (Some(saved_cold.root), core::num::NonZeroU32::MIN), SaveBase::Skip, LastSaveHint::NONE,
             ).expect("save delta")
         };
@@ -6357,14 +6318,13 @@ mod reach_shard_tests {
 
     #[test]
     fn run_jobs_par_preserves_exact_order() {
-        let alloc = std::alloc::Global;
         let workers = core::num::NonZeroU32::new(4).expect("4 workers");
 
         // 1. Empty and below-min_par inline paths.
         let empty: [u32; 0] = [];
-        assert!(run_jobs_par(workers, 4, "test empty", &empty, alloc, |&x| x).expect("empty").is_empty());
+        assert!(run_jobs_par(workers, 4, "test empty", &empty, |&x| x).expect("empty").is_empty());
         let small = [10u32, 20, 30];
-        let small_out = run_jobs_par(workers, 4, "test small", &small, alloc, |&x| x * 2).expect("small");
+        let small_out = run_jobs_par(workers, 4, "test small", &small, |&x| x * 2).expect("small");
         assert_eq!(small_out.as_slice(), &[20, 40, 60]);
 
         // 2. Parallel execution preserves deterministic input order.
@@ -6372,7 +6332,7 @@ mod reach_shard_tests {
         for i in 0..128u32 {
             jobs.push(i);
         }
-        let par_out = run_jobs_par(workers, 4, "test par order", &jobs, alloc, |&x| x.wrapping_mul(31).wrapping_add(7))
+        let par_out = run_jobs_par(workers, 4, "test par order", &jobs, |&x| x.wrapping_mul(31).wrapping_add(7))
             .expect("par order");
         let mut expected = std::vec::Vec::with_capacity(128);
         for &x in jobs.iter() {
@@ -6382,14 +6342,14 @@ mod reach_shard_tests {
 
     }
 
-    pub(super) fn test_run_facts(alloc: std::alloc::Global) -> std::vec::Vec<u8> {
+    pub(super) fn test_run_facts() -> std::vec::Vec<u8> {
         let mut facts = std::vec::Vec::new();
         crate::engine_body_facts::write(crate::engine_body_facts::Class::Clean, &[], None, &mut facts).expect("encode run facts");
         facts
     }
 
-    pub(super) fn test_head_payload(alloc: std::alloc::Global) -> std::vec::Vec<u8> {
-        let mut payload = test_run_facts(alloc);
+    pub(super) fn test_head_payload() -> std::vec::Vec<u8> {
+        let mut payload = test_run_facts();
         let len = u32::try_from(payload.len()).expect("facts length");
         payload.extend_from_slice(&len.to_le_bytes());
         payload
@@ -6399,9 +6359,8 @@ mod reach_shard_tests {
         store: &mut CommandStore<'_, '_, blaze_core::Native>,
         name: Name,
         source: ContentId,
-        alloc: std::alloc::Global,
     ) -> Key {
-        let facts = test_run_facts(alloc);
+        let facts = test_run_facts();
         let bytes = blaze_drive::record::write_plain(name, source, source, &[], &facts);
         let record = blaze_drive::key::content_key(&bytes);
         store.put(record, &bytes).expect("put body facts");
@@ -6410,7 +6369,7 @@ mod reach_shard_tests {
 
     /// Minimal valid `CrateScope` whole drive record listing `expansions` in its expansion
     /// directory for the bottom-up Merkle test.
-    pub(super) fn test_scope_record<'a>(krate: Name, expansions: &[Key], alloc: std::alloc::Global) -> std::vec::Vec<u8> {
+    pub(super) fn test_scope_record<'a>(krate: Name, expansions: &[Key]) -> std::vec::Vec<u8> {
         use blaze_scope::expansion_records::{DIRECTORY_FORM, DIRECTORY_ROW};
         let count = u32::try_from(expansions.len()).expect("a u32 of calls");
         let mut dir = std::vec::Vec::new();
@@ -6446,10 +6405,9 @@ mod reach_shard_tests {
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
         let (_dir, home) = test_home();
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 92 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("store");
         let toolchain = blaze_toolchain::ToolchainId([1; 32]);
         let target = crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin);
         let tools = Tools([Tool(ContentId([31; 32])); blaze_drive::key::KINDS]);
@@ -6488,7 +6446,7 @@ mod reach_shard_tests {
         let before_bytes = lent.uncommitted_bytes();
         let err1 = save_edit(&mut store, &lent, "merkle.missing", toolchain, target, &tools, &make_kept(missing_scope),
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, alloc, &[],
+            (lines.0, &lines.1), None, &rows, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
         ).expect_err("missing CrateScope must fail save_edit");
         assert_eq!(lent.uncommitted_bytes(), before_bytes, "bottom-up check must write 0 orphan page/pointer bytes on missing CrateScope");
@@ -6504,13 +6462,13 @@ mod reach_shard_tests {
         // any answer page/root/pointer put, naming both owner and missing child.
         let scope_with_missing_exp = Key(ContentId::of("merkle scope with missing exp", b"rec2"));
         let missing_exp = Key(ContentId::of("merkle missing exp", b"exp2"));
-        let scope_bytes = test_scope_record(krate, &[missing_exp], alloc);
+        let scope_bytes = test_scope_record(krate, &[missing_exp]);
         store.put(scope_with_missing_exp, &scope_bytes).expect("put scope");
         lent.commit().expect("commit scope");
         let before_case2 = lent.uncommitted_bytes();
         let err2 = save_edit(&mut store, &lent, "merkle.missing.child", toolchain, target, &tools, &make_kept(scope_with_missing_exp),
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, alloc, &[],
+            (lines.0, &lines.1), None, &rows, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
         ).expect_err("missing expansion child must fail save_edit");
         assert_eq!(lent.uncommitted_bytes(), before_case2, "bottom-up check must write 0 orphan bytes on missing child");
@@ -6533,11 +6491,10 @@ mod reach_shard_tests {
         use blaze_drive::{Kind, Tool};
         use blaze_engine::{Cause, Gen, Phase, Row, Stage};
 
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let (_dir, home) = test_home();
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 1 }, std::alloc::Global).expect("open");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("store");
 
         let tools = Tools([Tool(ContentId([1; 32])); blaze_drive::key::KINDS]);
         let toolchain = blaze_toolchain::PINNED;
@@ -6557,7 +6514,7 @@ mod reach_shard_tests {
             place: 0,
         };
         let listed = blaze_drive::record::Listed { parts: &[part], paths: &[], findings: &[] };
-        let sig_bytes = blaze_drive::record::write_listed(sig, sig_src, sig_src, &[], &listed, &test_head_payload(alloc));
+        let sig_bytes = blaze_drive::record::write_listed(sig, sig_src, sig_src, &[], &listed, &test_head_payload());
         let sig_rec = blaze_drive::key::content_key(&sig_bytes);
         store.put(sig_rec, &sig_bytes).expect("put sig");
 
@@ -6590,20 +6547,20 @@ mod reach_shard_tests {
         let lines = crate::engine_lines::Lines::new().record();
         let _ = save_edit(&mut store, &lent, "sig.current", toolchain, target, &tools, &kept,
             Printed { names: true, bodies_whole: true, replayable: true, lints_skipped: false },
-            (lines.0, &lines.1), None, &rows, alloc, &[],
+            (lines.0, &lines.1), None, &rows, &[],
             (None, core::num::NonZeroU32::MIN), SaveBase::Skip,
         ).expect("save_edit");
         lent.commit().expect("commit");
 
         let ptr = load_pointer(&mut store, "sig.current").expect("load").expect("present").expect("valid");
         assert!(ptr.headers.current().is_some(), "phase commit must write Headers::Current");
-        let root = open_root(&mut store, ptr.root, alloc).expect("open").expect("valid");
+        let root = open_root(&mut store, ptr.root).expect("open").expect("valid");
         let page = root.pages[pages::content_page_of(sig, root.bits) as usize];
         let index = blaze_cas::plain::beside_key(blaze_cas::Key(page.0));
         let held = lent.get(&index).expect("read signature page index").expect("page index");
         assert!(held.bytes.as_chunks::<32>().0.contains(&deps_key.0.0), "signature page must pin its BSD1 part");
         let snap = store.snapshot_in(alloc).expect("snap");
-        let stored = Stored::new(&root, &snap, &ptr.headers, pages::Check::Store, alloc);
+        let stored = Stored::new(&root, &snap, &ptr.headers, pages::Check::Store);
 
         // Causal control: `Headers::planner_row` returns `Ok(None)` for `Kind::Signature`.
         assert!(
@@ -6613,7 +6570,7 @@ mod reach_shard_tests {
 
         // Unified `Stored::row` and `Stored::row_reads_any_of` must find the `Kind::Signature` row
         // and detect its `Kind::CrateScope` read under `Headers::Current`.
-        let got = stored.row(sig, alloc).expect("stored.row").expect("Kind::Signature row must be found");
+        let got = stored.row(sig).expect("stored.row").expect("Kind::Signature row must be found");
         assert_eq!(got.out, sig_rec.0);
         assert!(stored.row_reads_any_of(sig, &[scope]).expect("reads scope"));
         assert!(!stored.row_reads_any_of(sig, &[other_scope]).expect("does not read other_scope"));

@@ -79,7 +79,7 @@ fn a_rust_root_without_std_still_starts_at_main() {
     assert_eq!(start, RootStart::LangStart);
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let sources = [SourceFile { path: "src/main.rs", text: ROOT }];
-    let program = Front2Program::new(names, frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("a std-less Rust program is refused: {e}"));
+    let program = Front2Program::new(names, frame, &sources).unwrap_or_else(|e| panic!("a std-less Rust program is refused: {e}"));
     assert!(matches!(program.start(), Some(Entry2::Direct(_))), "a program that links no std starts at its `fn main`: {:?}", program.start());
 }
 
@@ -99,7 +99,7 @@ fn a_rust_root_with_std_starts_through_lang_start() {
     let names: Names<'_> = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let start = RootStart::of_names(&names).must("the names hold crate 0");
     assert_eq!(start, RootStart::LangStart, "an edition-2024 root with std");
-    let linked = linked_lang_start(&names, std::alloc::Global).unwrap_or_else(|e| panic!("the start rule: {e}"));
+    let linked = linked_lang_start(&names).unwrap_or_else(|e| panic!("the start rule: {e}"));
     let lib = linked.must("a program with std links `#[lang = \"start\"]`");
     let name = names.item_text(lib).and_then(|t| t.name).must("lang_start has a name");
     let krate = names.crate_of(lib).must("lang_start is in a crate");

@@ -2557,7 +2557,6 @@ fn a_cleaned_answer_group_is_no_answer() {
     let (first_ids, first) = engine_from(&io, 2, false);
     assert!(first.entered > 0, "cold check must enter tasks");
 
-    let heap = std::alloc::Global;
     let store_home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
     let lent = store_home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 39 }, std::alloc::Global).expect("open store");
     assert!(crate::engine_answer::unroot_checkout(&lent, "ws").expect("clean checkout") > 0);
@@ -2910,7 +2909,6 @@ fn scoped_check_and_export_reuse_prior_own_scoped_base() {
 /// Both successful and failing certificates must survive changes in profile output.
 #[test]
 fn stats_toggle_keeps_the_check_answer() {
-    let heap = std::alloc::Global;
     let io = TestWorld::new();
     let toolchain = shelf(io.home());
     let run = |stats: bool| {
@@ -2924,7 +2922,7 @@ fn stats_toggle_keeps_the_check_answer() {
         };
         let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
         let mut phases = boxed(Phases::new);
-        engine_check::check_options_with_toolchain_and_codes(&opts, &mut out, &mut err, &mut phases, heap, toolchain, None).expect("check completes")
+        engine_check::check_options_with_toolchain_and_codes(&opts, &mut out, &mut err, &mut phases, toolchain, None).expect("check completes")
     };
     typed_crates(&io, Typed::Wrong);
     assert_eq!(run(true), 1);
@@ -2978,7 +2976,6 @@ fn multi_target_check_reuses_outlines_and_preserves_each_cfg_answer() {
         (TargetTriple::X86_64UnknownLinuxGnu, LINUX_X64_CFG),
         (TargetTriple::Aarch64AppleDarwin, DARWIN_ARM64_CFG),
     ];
-    let heap = std::alloc::Global;
     let fixture = || {
         let io = TestWorld::new();
         let toolchain = install_shelf(
@@ -3029,7 +3026,7 @@ pub fn unsupported() -> u32 { "not-a-u32" }
         };
         let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
         let mut phases = boxed(Phases::new);
-        let status = engine_check::check_options_with_toolchain_and_codes(&opts, &mut out, &mut err, &mut phases, heap, toolchain, None).expect("check completes");
+        let status = engine_check::check_options_with_toolchain_and_codes(&opts, &mut out, &mut err, &mut phases, toolchain, None).expect("check completes");
         let stderr = std::string::String::from_utf8(err).expect("UTF-8 diagnostics");
         let target_names = targets.iter().map(|target| target.as_str()).collect::<std::vec::Vec<_>>().join(", ");
         assert_eq!(status, 0, "targets {target_names}\n{}\n{stderr}", std::string::String::from_utf8_lossy(&out));
@@ -3103,7 +3100,6 @@ fn corrupt_answer(
     use blaze_ids::ContentId;
     use crate::store::Store as _;
 
-    let heap = std::alloc::Global;
     let alloc = std::alloc::Global;
     let answer_root = crate::engine_answer::scoped_root_name("ws", scope);
     let reach_root = std::fmt::format(core::format_args!("{}.{}", answer_root.as_str(), crate::engine_answer::REACH_ROOT));
@@ -3112,7 +3108,7 @@ fn corrupt_answer(
     {
         let facts = crate::store::Facts { boot: Some(1), nonce: 97 };
         let lent = store_home.open_store(&Settings::default(), facts, std::alloc::Global).expect("open store");
-        let mut store = crate::store::CommandStore::new(&lent, false, 0, std::alloc::Global).expect("store");
+        let mut store = crate::store::CommandStore::new(&lent, false, 0).expect("store");
         let ptr = crate::engine_answer::load_pointer(&mut store, answer_root.as_str())
             .expect("load pointer")
             .expect("pointer exists")
@@ -3128,7 +3124,7 @@ fn corrupt_answer(
         .expect("decode stored answer");
         change(&mut decoded);
 
-        let encoded = try_encode_fixture(&decoded, alloc).expect("encode poisoned answer");
+        let encoded = try_encode_fixture(&decoded).expect("encode poisoned answer");
         for (k, b) in encoded.puts.iter() {
             store.put_local(*k, b).expect("put poisoned page");
         }
@@ -3205,8 +3201,7 @@ fn app_prefers_its_dependency_to_a_larger_unrelated_answer() {
 fn scoped_ready_requires_overlap_and_refuses_blocking_debt() {
     use crate::engine_ready_edit::{Chosen, DriverFacts, PhasesWhy, StoredBase, choose_driver};
     use blaze_engine::pages::{self, Kept, Sealed};
-    let alloc = std::alloc::Global;
-    let encoded = try_encode_fixture(&Kept::new(), alloc).expect("encode empty answer");
+    let encoded = try_encode_fixture(&Kept::new()).expect("encode empty answer");
     let get = |key| encoded.puts.iter().find(|(k, _)| *k == key).map(|(_, bytes)| Sealed::hashed(key, bytes));
     let mut root = pages::decode_root_with(get(encoded.root).expect("root").expect("seal"), get).expect("directory");
     let decide = |root: &pages::Root, overlap, lines| {

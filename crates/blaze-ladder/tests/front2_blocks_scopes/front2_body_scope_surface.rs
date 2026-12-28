@@ -149,7 +149,6 @@ struct Verdict {
 }
 
 fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, crates: &'static [CrateInput<'static>], texts: &'static WithDep<'static>, plant: Plant, bump: &'static blaze_scope::resolve::ScopeStorage<'static>) -> Verdict {
-    let alloc = std::alloc::Global;
     let (c_mod, c_bod) = (modules.crates()[0], bodies.crates()[0]);
     let root = bodies.root(0);
     let spans = [line_of(USER, "pub fn g"), line_of(USER, "pub fn h")];
@@ -158,7 +157,7 @@ fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, cra
         let owner = crate::must_some(crate::must_ok(bodies.path(root, Namespace::Values, path), "resolve body").whole(1), "root function").key;
         BodyAt { range, module: root }.with_owner(owner)
     });
-    let (_, record) = surface_of(bodies, 0, USER, &at, plant, alloc).unwrap_or_else(|e| panic!("{e}"));
+    let (_, record) = surface_of(bodies, 0, USER, &at, plant).unwrap_or_else(|e| panic!("{e}"));
 
     // Each held body of the user crate whose text is in a surface body's span gets its task.
     let deps = BodyDeps::of_names(bodies, 0);
@@ -253,7 +252,6 @@ fn a_renamed_emitting_macro_is_a_surface_body_and_the_oracle_catches_its_skip() 
 #[test]
 fn a_plain_format_call_in_a_block_writes_no_impl() {
     const PLAIN: &str = "pub fn g() { format!(\"x\"); }\npub fn main() {}\n";
-    let alloc = std::alloc::Global;
     let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (crates, sysroot, texts, _dep) = two_crates(PLAIN, DEP);
     let modules: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}"))));

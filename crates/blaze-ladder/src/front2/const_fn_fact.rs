@@ -324,8 +324,8 @@ mod tests {
         let caller = find_item(names, "caller");
         let callee = find_item(names, "callee");
         for (present, missing) in [(callee, caller), (caller, callee)] {
-            let mut keys = Keys::new_in(a());
-            let mut store = Store::new(sized, frame, a());
+            let mut keys = Keys::new_in();
+            let mut store = Store::new(sized, frame);
             crate::must_ok(store.ensure(names, &mut keys, Want::Fn(present)), "present head");
             assert_eq!(super::call_decision(names, &store, checker_of(caller), checker_of(callee)), Err(checker_of(missing)));
         }
@@ -342,8 +342,8 @@ mod tests {
         let caller = find_item(names, "C");
         let callee = find_item(names, "f");
         let index = crate::must_ok(Index::from_source(names, &[1]), "index");
-        let mut keys = Keys::new_in(a());
-        let mut store = Store::new(sized, frame, a());
+        let mut keys = Keys::new_in();
+        let mut store = Store::new(sized, frame);
         crate::must_ok(store.ensure(names, &mut keys, Want::Fn(caller)), "const head");
         let key = crate::must_ok(keys.item(callee), "callee key");
         assert_eq!(super::fn_fact(names, &keys, &index, &store, key), FnKind::Missing(Fact::Signature));
@@ -401,10 +401,10 @@ pub const fn allowed_unstable_call() -> u32 { unstable_helper() }
 pub const fn unchecked_const_fn() -> u32 { non_const() }
 "#;
         let (names, _, frame) = world_of(SRC);
-        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1], a()), "project world");
+        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
 
         for bad in ["bad_call", "bad_method", "BAD_CONST", "BAD_STATIC", "bad_const_block"] {
-            let v = world.check(BodyRef::Free(find_item(names, bad)), a());
+            let v = world.check(BodyRef::Free(find_item(names, bad)));
             assert!(v.refused.is_none(), "`{bad}` refused: {:?}", v.refused);
             assert!(
                 v.diagnostics.iter().any(|d| d.code == "E0015"),
@@ -414,7 +414,7 @@ pub const fn unchecked_const_fn() -> u32 { non_const() }
         }
 
         for good in ["good_calls", "GOOD_CONST", "GOOD_STATIC", "allowed_unstable_call", "unchecked_const_fn"] {
-            let v = world.check(BodyRef::Free(find_item(names, good)), a());
+            let v = world.check(BodyRef::Free(find_item(names, good)));
             assert!(
                 v.refused.is_none() && v.gaps.is_empty() && v.diagnostics.is_empty(),
                 "`{good}` expected clean, got {:?}",
@@ -422,7 +422,7 @@ pub const fn unchecked_const_fn() -> u32 { non_const() }
             );
         }
 
-        let u = world.check(BodyRef::Free(find_item(names, "bad_unstable_call")), a());
+        let u = world.check(BodyRef::Free(find_item(names, "bad_unstable_call")));
         assert!(u.refused.is_none(), "`bad_unstable_call` refused: {:?}", u.refused);
         assert!(
             u.diagnostics.iter().any(|d| d.text.contains("not yet stable as a const fn")),
@@ -442,8 +442,8 @@ pub const fn unstable_helper() -> u32 { 3 }
 pub const fn caller_with_feature() -> u32 { unstable_helper() }
 "#;
         let (names, _, frame) = world_of(SRC);
-        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1], a()), "project world");
-        let v = world.check(BodyRef::Free(find_item(names, "caller_with_feature")), a());
+        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
+        let v = world.check(BodyRef::Free(find_item(names, "caller_with_feature")));
         assert!(
             v.refused.is_none() && v.gaps.is_empty() && v.diagnostics.is_empty(),
             "`caller_with_feature` expected clean, got {:?}",
@@ -464,8 +464,8 @@ pub fn type_id_generics_stub() -> u32;
 pub fn caller() -> u32 { type_id_generics_stub() }
 "#;
         let (names, _, frame) = world_of(SRC);
-        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1], a()), "project world");
-        let v = world.check(BodyRef::Free(find_item(names, "caller")), a());
+        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
+        let v = world.check(BodyRef::Free(find_item(names, "caller")));
         assert!(
             v.refused.is_none() && v.gaps.is_empty() && v.diagnostics.is_empty(),
             "`caller` expected clean for #[rustc_comptime] intrinsic, got {:?}",

@@ -1399,7 +1399,6 @@ mod tests {
 
     pub(crate) fn try_encode_fixture<'a>(
         kept: &blaze_engine::pages::Kept<'_>,
-        alloc: std::alloc::Global,
     ) -> Result<blaze_engine::pages::Encoded, blaze_engine::pages::PagesError> {
         let built = blaze_engine::pages::try_encode_par(
             kept, None, |_| None,

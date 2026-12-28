@@ -98,7 +98,7 @@ fn show(o: Opts) -> u32 {
 fn run_head(head: &str, main: &str) -> Result<u8, String> {
     let text = [head, main].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}").replace('\n', " "))
+    run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// Two base-less literals of a three-field options struct, each unwritten field its default.
@@ -1778,7 +1778,7 @@ pub extern \"C\" fn main() -> i32 {
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
@@ -1790,7 +1790,7 @@ pub extern \"C\" fn main() -> i32 {
     let mut encoded_records = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     {
         let check_frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
+        let mut world = ProjectWorld::new(&names, &check_frame, &files).must("project world");
         let mut fn_items = CapVec::new();
         (&names).each_item(0, &mut |item, _| {
             if (&names).kind_of_item(item) == Some(blaze_surface::ItemKind::Function) {
@@ -1799,7 +1799,7 @@ pub extern \"C\" fn main() -> i32 {
         });
         for &item in &fn_items {
             let fn_name = (&names).name_of(item).unwrap_or("");
-            let (verdict, borrows) = world.check_borrows(BodyRef::Free(item), alloc);
+            let (verdict, borrows) = world.check_borrows(BodyRef::Free(item));
             assert!(verdict.diagnostics.is_empty(), "{fn_name}: check diagnostics: {:?}", verdict.diagnostics);
             assert!(verdict.gaps.is_empty(), "{fn_name}: check gaps: {:?}", verdict.gaps);
             assert!(verdict.refused.is_none(), "{fn_name}: check refused: {:?}", verdict.refused);
@@ -1841,7 +1841,7 @@ pub extern \"C\" fn main() -> i32 {
         type Grant = Fixture;
         fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
             if self.state.is_none() {
-                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic, self.alloc)?);
+                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic)?);
             }
             let Some(state) = self.state.as_mut() else {
                 return Err(RunError::OneBody { key: tabled, why: "maker state missing" });
@@ -1856,7 +1856,7 @@ pub extern \"C\" fn main() -> i32 {
         }
     }
 
-    let whole = Front2Program::new(&names, &frame, &files, alloc).must("whole program");
+    let whole = Front2Program::new(&names, &frame, &files).must("whole program");
     let entry = whole.function(whole.entry().must("entry")).must("indexed function row").key;
     let producer = Producers::for_tests(b"inline-for lazy").get::<CodeBuilder>();
     let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
@@ -1870,9 +1870,9 @@ pub extern \"C\" fn main() -> i32 {
     };
 
     let run_lazy_mode = |label: &str, use_records: bool| {
-        let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry), alloc).must("lazy program");
+        let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("decide_start");
-        let mut store = MemoryStore::new_in(alloc);
+        let mut store = MemoryStore::new_in();
         let walk: Walk = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
@@ -1885,7 +1885,7 @@ pub extern \"C\" fn main() -> i32 {
                 panic: Panic::Abort,
                 alloc,
             };
-            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker, alloc)
+            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
                 .0
         } else {
@@ -1900,7 +1900,7 @@ pub extern \"C\" fn main() -> i32 {
                 panic: Panic::Abort,
                 alloc,
             };
-            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker, alloc)
+            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
                 .0
         };
@@ -2050,15 +2050,14 @@ pub extern \"C\" fn main() -> i32 {
     ]
     .concat();
     let files = [SourceFile { path: "src/main.rs", text: &bad }];
-    let alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).must("names");
-    let mut world = ProjectWorld::new(&names, &frame, &files, alloc).must("project world");
+    let mut world = ProjectWorld::new(&names, &frame, &files).must("project world");
     let mut main_item = None;
     (&names).each_item(0, &mut |it, _| {
         if (&names).name_of(it) == Some("main") {
@@ -2066,7 +2065,7 @@ pub extern \"C\" fn main() -> i32 {
         }
     });
     let main_item = main_item.must("main item");
-    let (verdict, _) = world.check_borrows(BodyRef::Free(main_item), alloc);
+    let (verdict, _) = world.check_borrows(BodyRef::Free(main_item));
     assert!(
         !verdict.diagnostics.is_empty(),
         "expected type error inside concrete inline for body, got clean verdict"
@@ -2280,7 +2279,7 @@ pub extern \"C\" fn main() -> i32 {
     };
     let files = [SourceFile { path: "src/main.rs", text: text.as_str() }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let Ok(texts) = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort) else {
         assert!(false, "program texts");
         return;
@@ -2300,17 +2299,17 @@ pub extern \"C\" fn main() -> i32 {
     let mut encoded_records = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     {
         let check_frame = blaze_ladder::front2::locals::LocalSources::default();
-        let Ok(mut world) = ProjectWorld::new(&names, &check_frame, &files, alloc) else {
+        let Ok(mut world) = ProjectWorld::new(&names, &check_frame, &files) else {
             assert!(false, "project world");
             return;
         };
-        let bodies = world.bodies(alloc);
+        let bodies = world.bodies();
         for &(body_ref, _) in bodies.iter() {
             let key = match body_ref {
                 BodyRef::Free(item) => checker_of(item),
                 BodyRef::Member { container, kind, name, .. } => member_key_of(checker_of(container), kind, name),
             };
-            let (verdict, _) = world.check_borrows(body_ref, alloc);
+            let (verdict, _) = world.check_borrows(body_ref);
             assert!(verdict.diagnostics.is_empty(), "{body_ref:?}: check diagnostics: {:?}", verdict.diagnostics);
             assert!(verdict.gaps.is_empty(), "{body_ref:?}: check gaps: {:?}", verdict.gaps);
             assert!(verdict.refused.is_none(), "{body_ref:?}: check refused: {:?}", verdict.refused);
@@ -2352,7 +2351,7 @@ pub extern \"C\" fn main() -> i32 {
         type Grant = Fixture;
         fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
             if self.state.is_none() {
-                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic, self.alloc)?);
+                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic)?);
             }
             let Some(state) = self.state.as_mut() else {
                 return Err(RunError::OneBody { key: tabled, why: "maker state missing" });
@@ -2367,7 +2366,7 @@ pub extern \"C\" fn main() -> i32 {
         }
     }
 
-    let Ok(whole) = Front2Program::new(&names, &frame, &files, alloc) else {
+    let Ok(whole) = Front2Program::new(&names, &frame, &files) else {
         assert!(false, "whole program");
         return;
     };
@@ -2392,7 +2391,7 @@ pub extern \"C\" fn main() -> i32 {
     };
 
     let run_lazy_mode = |label: &str, use_records: bool| {
-        let Ok(mut lazy) = LazyProgram::new(&names, &frame, &files, Some(entry), alloc) else {
+        let Ok(mut lazy) = LazyProgram::new(&names, &frame, &files, Some(entry)) else {
             assert!(false, "{label}: lazy program");
             return;
         };
@@ -2400,7 +2399,7 @@ pub extern \"C\" fn main() -> i32 {
             assert!(false, "{label}: decide_start: {e:?}");
             return;
         }
-        let mut store = MemoryStore::new_in(alloc);
+        let mut store = MemoryStore::new_in();
         let walked = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
@@ -2413,7 +2412,7 @@ pub extern \"C\" fn main() -> i32 {
                 panic: Panic::Abort,
                 alloc,
             };
-            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker, alloc)
+            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
         } else {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
@@ -2426,7 +2425,7 @@ pub extern \"C\" fn main() -> i32 {
                 panic: Panic::Abort,
                 alloc,
             };
-            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker, alloc)
+            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
         };
         let Ok((walk, _)) = walked else {
             assert!(false, "{label}: walk_records failed: {:?}", walked.err());
@@ -2463,7 +2462,6 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
     use blaze_ladder::program_texts::ProgramTexts;
 
     let check_fn_fails = |label: &str, body_src: &str, target_fn: &str| {
-        let alloc = std::alloc::Global;
         let src = {
             let mut src = CapString::with_capacity(RECORDS_HEAD.len() + body_src.len());
             src.push_str(RECORDS_HEAD);
@@ -2472,7 +2470,7 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
         };
         let files = [SourceFile { path: "src/main.rs", text: src.as_str() }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let Ok(texts) = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort) else {
             assert!(false, "{label}: program texts");
             return;
@@ -2487,7 +2485,7 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
             assert!(false, "{label}: names");
             return;
         };
-        let Ok(mut world) = ProjectWorld::new(&names, &frame, &files, alloc) else {
+        let Ok(mut world) = ProjectWorld::new(&names, &frame, &files) else {
             assert!(false, "{label}: project world");
             return;
         };
@@ -2501,7 +2499,7 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
             assert!(false, "{label}: missing target fn `{target_fn}`");
             return;
         };
-        let (verdict, _) = world.check_borrows(BodyRef::Free(target_item), alloc);
+        let (verdict, _) = world.check_borrows(BodyRef::Free(target_item));
         assert!(
             !verdict.diagnostics.is_empty(),
             "{label}: expected diagnostics for `{target_fn}`, got clean verdict (refused: {:?})",
@@ -2712,7 +2710,7 @@ pub extern \"C\" fn main() -> i32 {
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
@@ -2722,7 +2720,7 @@ pub extern \"C\" fn main() -> i32 {
     let mut encoded_records = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     {
         let check_frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
+        let mut world = ProjectWorld::new(&names, &check_frame, &files).must("project world");
         let mut fn_items = CapVec::new();
         (&names).each_item(0, &mut |item, _| {
             if (&names).kind_of_item(item) == Some(blaze_surface::ItemKind::Function) {
@@ -2731,7 +2729,7 @@ pub extern \"C\" fn main() -> i32 {
         });
         for &item in &fn_items {
             let fn_name = (&names).name_of(item).unwrap_or("");
-            let (verdict, borrows) = world.check_borrows(BodyRef::Free(item), alloc);
+            let (verdict, borrows) = world.check_borrows(BodyRef::Free(item));
             assert!(verdict.diagnostics.is_empty(), "{fn_name}: check diagnostics: {:?}", verdict.diagnostics);
             assert!(verdict.gaps.is_empty(), "{fn_name}: check gaps: {:?}", verdict.gaps);
             assert!(verdict.refused.is_none(), "{fn_name}: check refused: {:?}", verdict.refused);
@@ -2773,7 +2771,7 @@ pub extern \"C\" fn main() -> i32 {
         type Grant = Fixture;
         fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
             if self.state.is_none() {
-                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic, self.alloc)?);
+                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic)?);
             }
             let Some(state) = self.state.as_mut() else {
                 return Err(RunError::OneBody { key: tabled, why: "maker state missing" });
@@ -2788,7 +2786,7 @@ pub extern \"C\" fn main() -> i32 {
         }
     }
 
-    let whole = Front2Program::new(&names, &frame, &files, alloc).must("whole program");
+    let whole = Front2Program::new(&names, &frame, &files).must("whole program");
     let entry = whole.function(whole.entry().must("entry")).must("indexed function row").key;
     let producer = Producers::for_tests(b"enum-reflect lazy").get::<CodeBuilder>();
     let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
@@ -2802,9 +2800,9 @@ pub extern \"C\" fn main() -> i32 {
     };
 
     let run_lazy_mode = |label: &str, use_records: bool| {
-        let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry), alloc).must("lazy program");
+        let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("decide_start");
-        let mut store = MemoryStore::new_in(alloc);
+        let mut store = MemoryStore::new_in();
         let walk: Walk = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
@@ -2817,7 +2815,7 @@ pub extern \"C\" fn main() -> i32 {
                 panic: Panic::Abort,
                 alloc,
             };
-            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker, alloc)
+            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
                 .0
         } else {
@@ -2832,7 +2830,7 @@ pub extern \"C\" fn main() -> i32 {
                 panic: Panic::Abort,
                 alloc,
             };
-            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker, alloc)
+            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
                 .0
         };
@@ -3240,7 +3238,7 @@ pub extern "C" fn main() -> i32 {
 
     // 1. Front2Program end-to-end native execution
     let files = [SourceFile { path: "src/main.rs", text: &src }];
-    let got = run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+    let got = run(&files, "src/main.rs", None, NEW)
         .map_err(|e| format!("{e}").replace('\n', " "));
     assert_eq!(got, Ok(60), "Front2Program enum traits failed");
 
@@ -3265,7 +3263,7 @@ pub extern "C" fn main() -> i32 {
 
     let alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
@@ -3275,7 +3273,7 @@ pub extern "C" fn main() -> i32 {
     let mut encoded_records = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     {
         let check_frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
+        let mut world = ProjectWorld::new(&names, &check_frame, &files).must("project world");
         let mut fn_items = CapVec::new();
         let mut impl_items = CapVec::new();
         (&names).each_item(0, &mut |item, _| {
@@ -3291,7 +3289,7 @@ pub extern "C" fn main() -> i32 {
             if fn_name.starts_with("blaze_") {
                 continue;
             }
-            let (verdict, _borrows) = world.check_borrows(BodyRef::Free(item), alloc);
+            let (verdict, _borrows) = world.check_borrows(BodyRef::Free(item));
             assert!(verdict.diagnostics.is_empty(), "{fn_name}: check diagnostics: {:?}", verdict.diagnostics);
             assert!(verdict.gaps.is_empty(), "{fn_name}: check gaps: {:?}", verdict.gaps);
             assert!(verdict.refused.is_none(), "{fn_name}: check refused: {:?}", verdict.refused);
@@ -3308,7 +3306,6 @@ pub extern "C" fn main() -> i32 {
             for &mname in &member_names {
                 let (verdict, _borrows) = world.check_borrows(
                     BodyRef::Member { container: imp, is_trait: false, kind: blaze_ladder::front2::keys::MemberKind::Fn, name: mname },
-                    alloc,
                 );
                 assert!(verdict.diagnostics.is_empty(), "impl member {mname}: check diagnostics: {:?}", verdict.diagnostics);
                 assert!(verdict.gaps.is_empty(), "impl member {mname}: check gaps: {:?}", verdict.gaps);
@@ -3350,7 +3347,7 @@ pub extern "C" fn main() -> i32 {
         type Grant = Fixture;
         fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
             if self.state.is_none() {
-                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic, self.alloc)?);
+                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic)?);
             }
             let Some(state) = self.state.as_mut() else {
                 return Err(RunError::OneBody { key: tabled, why: "maker state missing" });
@@ -3365,7 +3362,7 @@ pub extern "C" fn main() -> i32 {
         }
     }
 
-    let whole = Front2Program::new(&names, &frame, &files, alloc).must("whole program");
+    let whole = Front2Program::new(&names, &frame, &files).must("whole program");
     let entry = whole.function(whole.entry().must("entry")).must("indexed function row").key;
     let producer = Producers::for_tests(b"enum-traits lazy").get::<CodeBuilder>();
     let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
@@ -3379,9 +3376,9 @@ pub extern "C" fn main() -> i32 {
     };
 
     let run_lazy = |label: &str, use_records: bool| {
-        let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry), alloc).must("lazy program");
+        let mut lazy = LazyProgram::new(&names, &frame, &files, Some(entry)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("decide_start");
-        let mut store = MemoryStore::new_in(alloc);
+        let mut store = MemoryStore::new_in();
         let walk: Walk = if use_records {
             let mut maker = LazyWalkMaker {
                 program: &mut lazy,
@@ -3394,7 +3391,7 @@ pub extern "C" fn main() -> i32 {
                 panic: Panic::Abort,
                 alloc,
             };
-            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker, alloc)
+            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
                 .0
         } else {
@@ -3409,7 +3406,7 @@ pub extern "C" fn main() -> i32 {
                 panic: Panic::Abort,
                 alloc,
             };
-            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker, alloc)
+            walk_records(entry, &EveryItem, &mut store, &builder, &producer, &mut maker)
                 .unwrap_or_else(|e| panic!("{label}: walk_records failed: {e}"))
                 .0
         };
@@ -3490,7 +3487,7 @@ pub extern "C" fn main() -> i32 {
     for (label, body) in run_cases {
         let src = [ENUM_TRAITS_HARNESS, body].concat();
         let files = [SourceFile { path: "src/main.rs", text: &src }];
-        let res = run(&files, "src/main.rs", None, NEW, std::alloc::Global);
+        let res = run(&files, "src/main.rs", None, NEW);
         assert!(res.is_err(), "expected compile-time rejection for: {label}");
     }
 
@@ -3554,15 +3551,14 @@ pub extern "C" fn main() -> i32 { 0 }
     for (label, target_fn, body) in def_time_cases {
         let src = [ENUM_TRAITS_HARNESS, body].concat();
         let files = [SourceFile { path: "src/main.rs", text: &src }];
-        let alloc = std::alloc::Global;
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).must("inputs");
         let crates = inputs.crates();
         let names = inputs.resolve(&crates).must("names");
-        let mut world = ProjectWorld::new(&names, &frame, &files, alloc).must("project world");
+        let mut world = ProjectWorld::new(&names, &frame, &files).must("project world");
         let mut found = None;
         (&names).each_item(0, &mut |item, _| {
             if (&names).name_of(item) == Some(target_fn) {
@@ -3570,7 +3566,7 @@ pub extern "C" fn main() -> i32 { 0 }
             }
         });
         let target = found.unwrap_or_else(|| panic!("missing fn `{target_fn}`"));
-        let (verdict, _borrows) = world.check_borrows(BodyRef::Free(target), alloc);
+        let (verdict, _borrows) = world.check_borrows(BodyRef::Free(target));
         let rejected = !verdict.diagnostics.is_empty() || verdict.refused.is_some();
         assert!(rejected, "expected definition-time rejection with zero callers for: {label} (got clean verdict)");
     }

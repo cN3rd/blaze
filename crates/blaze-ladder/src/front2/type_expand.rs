@@ -84,7 +84,6 @@ pub(super) fn expand_type_text<'n, 't, S: NamesSource<'n>>(
     text: &'t str,
     marks: Option<blaze_scope::crate_roots::TextMarks<'t>>,
     r: Range,
-    alloc: std::alloc::Global,
 ) -> Result<Expanded<'t>, Why> {
     let krate = names.crate_of(module).ok_or_else(|| Why::TypeMacro(format!("`{text}`: the crate of module {module:x} is not read").into_boxed_str(), r))?;
     let atoms = names.cfg_atoms(krate).ok_or_else(|| Why::TypeMacro(format!("`{text}`: the cfg of the crate of module {module:x} is not read").into_boxed_str(), r))?;
@@ -115,7 +114,7 @@ pub(super) fn expand_type_text<'n, 't, S: NamesSource<'n>>(
     };
     let extensions = super::body_host::item_extensions(names, krate, owner);
     let mut cfg = CrateCfg::of(names, krate, atoms).for_parser();
-    let lowered = with_expander(&scoped, NoHost, alloc, |expand| {
+    let lowered = with_expander(&scoped, NoHost, |expand| {
         let lowered = match marked {
             Some(item) => blaze_zir::body::lower_type_text_expanding_marked_with_extensions(
                 item, edition, extensions, &mut cfg, expand,
@@ -180,7 +179,7 @@ mod tests {
             }
         }));
         for (owner, expected) in [(early, "u8"), (crate::must_some(member, "member"), "u16"), (late, "u32")] {
-            let x = crate::must_ok(expand_type_text(names, module, owner, "ty!()", None, Range::new(0, 5), a()), "type expansion");
+            let x = crate::must_ok(expand_type_text(names, module, owner, "ty!()", None, Range::new(0, 5)), "type expansion");
             let v = x.view();
             let range = crate::must_ok(v.type_range(x.root), "root type range");
             assert_eq!(crate::must_ok(v.text_at(range), "expanded type").trim(), expected);

@@ -65,7 +65,7 @@ fn build(edition: &str, text: &str) -> Result<(), String> {
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    build_stubbed(&names, &files, &texts, std::alloc::Global).map(|_| ()).map_err(|e| format!("{e}").replace('\n', " "))
+    build_stubbed(&names, &files, &texts).map(|_| ()).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// `P(3)` in a body static: a tuple struct's constructor is const.
@@ -143,8 +143,8 @@ fn ctors_without_rows_and_a_missing_fact() {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(&names, &frame, &files, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
+    let store = Store::new(front.index.lang("sized"), front.frame);
     let root = names.root(0);
     let lib = |name: &'static str| {
         names::path(&names, root, Namespace::Types, Written { kind: PathKind::Plain, segments: &[name] })

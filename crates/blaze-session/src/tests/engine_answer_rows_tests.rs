@@ -23,11 +23,11 @@ pub(super) fn with_store<R>(io: &TestWorld, f: impl for<'m, 'r, 's> FnOnce(&'s m
     let opts = super::engine_check_tests::opts(io, 2, false);
     let frame = opts.frame;
     let mut err = std::vec::Vec::new();
-    let opened = match crate::store::open_for_command(opts.place.home_root(), opts.place.max_store_bytes, io.root(), opts.place.checkout, &mut err, opts.heap) {
+    let opened = match crate::store::open_for_command(opts.place.home_root(), opts.place.max_store_bytes, io.root(), opts.place.checkout, &mut err) {
         Ok(v) => v,
         Err(e) => panic!("the store opens: {e:?}"),
     };
-    let mut store = match crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global) {
+    let mut store = match crate::store::CommandStore::new(&opened.lent, false, opened.open_ns) {
         Ok(v) => v,
         Err(e) => panic!("the command's store: {e:?}"),
     };
@@ -63,7 +63,6 @@ pub(super) struct Asked {
 
 /// Every question of the seam, asked of `form` for each of `names`, `cells` and `files`.
 pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], files: &[Name], tree: &TreeDigest, other: &TreeDigest) -> Asked {
-    let alloc = std::alloc::Global;
     let named = |task: L::Task| form.name(task).expect("every task a form lists has a name");
     let id_of = |cell: L::Cell| form.cell_id(cell).expect("every cell a form lists has an id");
     let mut asked = Asked::default();
@@ -232,7 +231,6 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
 fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     let io = TestWorld::new();
     let home = Home::of(Some(HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
-    let heap = std::alloc::Global;
     let alloc = std::alloc::Global;
     let settings = Settings { durable: true, ..Settings::default() };
     let open = |nonce| {
@@ -253,14 +251,14 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
             .ok_or_else(|| Broke::Oracle(format!("missing page for {name:?}")))
     };
     let save = |lent: &CommandLent, kept: &Kept<'_>, last: Option<&Stored<'_>>, root, replayable| {
-        let mut store = CommandStore::new(lent, false, 0, std::alloc::Global).expect("writer");
+        let mut store = CommandStore::new(lent, false, 0).expect("writer");
         engine_answer::save_edit(&mut store, lent, "cut", blaze_toolchain::ToolchainId([1; 32]),
             target, &tools, kept, Printed { names: true, bodies_whole: true, replayable, lints_skipped: false },
-            (lines.0, &lines.1), last, &rows, alloc, &[],
+            (lines.0, &lines.1), last, &rows, &[],
             (root, core::num::NonZeroU32::MIN), SaveBase::Skip).expect("stage answer")
     };
     let append = |lent: &CommandLent, kept: &mut Kept<'_>, revision: u8| {
-        let mut store = CommandStore::new(lent, false, 0, std::alloc::Global).expect("payload writer");
+        let mut store = CommandStore::new(lent, false, 0).expect("payload writer");
         let source = ContentId::of("page cut file", &[revision]);
         let name = Name::new(Kind::FileItems, source);
         let record = blaze_drive::key::content_key(&source.0);
@@ -295,9 +293,9 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
         writer.commit().expect("commit new payload");
         for carry in [false, true].into_iter().take(cut) {
             let pointer = engine_answer::load_pointer_from_lent(&writer, "cut").expect("read").expect("base").expect("pointer");
-            let root = engine_answer::open_root_from_lent(&writer, pointer.root, alloc).expect("read").expect("directory");
+            let root = engine_answer::open_root_from_lent(&writer, pointer.root).expect("read").expect("directory");
             let snapshot = writer.snapshot_in(alloc).expect("base snapshot");
-            let last = Stored::new(&root, &snapshot, &pointer.headers, pages::Check::Store, alloc);
+            let last = Stored::new(&root, &snapshot, &pointer.headers, pages::Check::Store);
             let saved = save(&writer, &kept, Some(&last), Some(pointer.root), !carry);
             if carry {
                 assert_eq!(saved.new_pages, 0, "unchanged pages must be carried");
@@ -329,8 +327,8 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     if pointer.key != acknowledged {
         return Err(Broke::Oracle("cut changed the acknowledged pointer".into()));
     }
-    let mut store = CommandStore::new(&reader, false, 0, std::alloc::Global).expect("reader");
-    let (decoded, root) = engine_answer::load_answer(&mut store, pointer.root, alloc).expect("read")
+    let mut store = CommandStore::new(&reader, false, 0).expect("reader");
+    let (decoded, root) = engine_answer::load_answer(&mut store, pointer.root).expect("read")
         .map_err(|why| Broke::Oracle(format!("unreadable pages: {why:?}")))?;
     let reach = reader.get_root(&reach_name).expect("read reach")
         .ok_or_else(|| Broke::Oracle("lost reach root".into()))?;

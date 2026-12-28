@@ -254,7 +254,9 @@ pub(crate) struct CompiledComptime {
 impl CompiledComptime {
     /// Compiles and places a pure `blaze_lir::View` through `Optimizer` into a sealed W^X [`Executable`],
     /// timing the compile on `clock`; the emitted code and its record live in `alloc` until placed.
-    pub(crate) fn compile(view: View<'_>, clock: &dyn Clock, alloc: std::alloc::Global) -> Result<Self, DirectExecError> {
+    pub(crate) fn compile(view: View<'_>, clock: &dyn Clock) -> Result<Self, DirectExecError> {
+    let alloc = std::alloc::Global;
+
         let start = clock.now();
         let os = if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux };
         let machine = Machine { arch: Arch::Arm64, os, features: Machine::LSE };
@@ -594,7 +596,9 @@ mod tests {
     }
 
     #[cfg(all(target_arch = "aarch64", unix))]
-    fn execute_loop(view: View<'_>, alloc: std::alloc::Global) {
+    fn execute_loop(view: View<'_>) {
+    let alloc = std::alloc::Global;
+
         let n_val: u64 = 10_000;
         let expected: u64 = (0..n_val).map(|k| k * 8 + n_val * 3).sum();
         let clock = blaze_core::wait::Monotonic::new();

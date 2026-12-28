@@ -158,7 +158,6 @@ pub(crate) const PGO_HOT_COVERAGE_DEN: u64 = 100;
 pub(crate) fn pgo_cumulative_hot_cutoff(
     pgo: &PgoSiteTable<std::alloc::Global>,
     min_pgo_weight: u64,
-    _alloc: std::alloc::Global,
 ) -> u64 {
     if min_pgo_weight == 0 {
         return 0;
@@ -494,7 +493,7 @@ impl fmt::Debug for InMemoryLirSlab {
 
 impl InMemoryLirSlab {
     /// Allocates an empty slab sized for `row_count` walk rows.
-    pub(crate) fn with_rows_in(row_count: usize, shared: std::alloc::Global) -> Self {
+    pub(crate) fn with_rows_in(row_count: usize) -> Self {
         let mut slab = Self {
             slots: Vec::with_capacity(row_count),
             size_hints: Vec::with_capacity(row_count),
@@ -641,7 +640,7 @@ pub trait ExportLtoCache {
         None
     }
     /// Fetches a previously stored LTO cache payload by its 32-byte key.
-    fn get(&self, _key: [u8; 32], _alloc: std::alloc::Global) -> Option<Vec<u8>> {
+    fn get(&self, _key: [u8; 32]) -> Option<Vec<u8>> {
         None
     }
     /// Zero-copy cache probe callback: returns `Some(true)` if `key` hit and `on_hit` ran,
@@ -878,8 +877,9 @@ fn scalar_float_op(verified: blaze_lir::Verified<'_>, at: usize, machine: Machin
 pub fn prepare_built_lir_in_place<A: Allocator>(
     built: &mut BuiltLir<A>,
     machine: Machine,
-    scratch: std::alloc::Global,
 ) -> Result<bool, VerifyError> {
+    let scratch = std::alloc::Global;
+
     if built.func.intrinsics.is_empty() {
         return Ok(false);
     }
@@ -1067,10 +1067,9 @@ pub fn encode_built_lir_in<'d, A: Allocator, B: Allocator>(
     built: &BuiltLir<A>,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> (ItemKey, &'d [u8]),
-    scratch: std::alloc::Global,
     out: &mut Vec<u8, B>,
 ) -> Option<()> {
-    match try_encode_built_lir_in(built, declared_len, declared_row, scratch, out) {
+    match try_encode_built_lir_in(built, declared_len, declared_row, out) {
         Ok(()) => Some(()),
         Err(_) => None,
     }
@@ -1081,10 +1080,9 @@ pub(crate) fn try_encode_built_lir_in<'d, A: Allocator, B: Allocator>(
     built: &BuiltLir<A>,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> (ItemKey, &'d [u8]),
-    scratch: std::alloc::Global,
     out: &mut Vec<u8, B>,
 ) -> Result<(), SectionWriteError> {
-    encode_built_lir_sections(built, declared_len, scratch, out, |bytes| {
+    encode_built_lir_sections(built, declared_len, out, |bytes| {
         codec::put_declared(bytes, declared_len, declared_row)
     })
 }
@@ -1093,10 +1091,9 @@ pub(super) fn encode_built_lir_checked_into<'d, A: Allocator, B: Allocator>(
     built: &BuiltLir<A>,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> Option<(ItemKey, &'d [u8])>,
-    scratch: std::alloc::Global,
     out: &mut Vec<u8, B>,
 ) -> Result<(), SectionWriteError> {
-    encode_built_lir_sections(built, declared_len, scratch, out, |bytes| {
+    encode_built_lir_sections(built, declared_len, out, |bytes| {
         codec::put_declared_checked(bytes, declared_len, declared_row)
     })
 }
@@ -1144,12 +1141,11 @@ fn write_section<B: Allocator>(
 fn encode_built_lir_sections<A: Allocator, B: Allocator>(
     built: &BuiltLir<A>,
     declared_len: usize,
-    scratch: std::alloc::Global,
     out: &mut Vec<u8, B>,
     write_declared: impl FnOnce(&mut SectionPayload<'_, B>) -> Option<()>,
 ) -> Result<(), SectionWriteError> {
     out.clear();
-    let result = try_encode_built_lir_sections(built, declared_len, scratch, out, write_declared);
+    let result = try_encode_built_lir_sections(built, declared_len, out, write_declared);
     if result.is_err() {
         out.clear();
     }
@@ -1159,10 +1155,11 @@ fn encode_built_lir_sections<A: Allocator, B: Allocator>(
 fn try_encode_built_lir_sections<A: Allocator, B: Allocator>(
     built: &BuiltLir<A>,
     declared_len: usize,
-    scratch: std::alloc::Global,
     out: &mut Vec<u8, B>,
     write_declared: impl FnOnce(&mut SectionPayload<'_, B>) -> Option<()>,
 ) -> Result<(), SectionWriteError> {
+    let scratch = std::alloc::Global;
+
     use codec::ByteSink;
 
     // blaze_lir::persist::to_bytes_in panics on scratch OOM until blaze-lir exposes
@@ -1221,9 +1218,8 @@ fn try_encode_built_lir_sections<A: Allocator, B: Allocator>(
 pub fn encode_built_lir(
     built: &BuiltLir<std::alloc::Global>,
     declared: &[DeclaredRow],
-    alloc: std::alloc::Global,
 ) -> Option<Vec<u8>> {
-    match try_encode_built_lir(built, declared, alloc) {
+    match try_encode_built_lir(built, declared) {
         Ok(bytes) => Some(bytes),
         Err(_) => None,
     }
@@ -1232,10 +1228,9 @@ pub fn encode_built_lir(
 pub(crate) fn try_encode_built_lir(
     built: &BuiltLir<std::alloc::Global>,
     declared: &[DeclaredRow],
-    alloc: std::alloc::Global,
 ) -> Result<Vec<u8>, SectionWriteError> {
     let mut out: Vec<u8> = Vec::new();
-    encode_built_lir_sections(built, declared.len(), alloc, &mut out, |bytes| {
+    encode_built_lir_sections(built, declared.len(), &mut out, |bytes| {
         codec::put_declared_rows(bytes, declared)
     })?;
     Ok(out)
@@ -1318,8 +1313,9 @@ pub fn decode_built_lir_body_in<A: Allocator + Copy>(
 
 pub fn decode_built_lir(
     bytes: &[u8],
-    alloc: std::alloc::Global,
 ) -> Result<(BuiltLir<std::alloc::Global>, Vec<DeclaredRow>), BuiltLirDecodeError> {
+    let alloc = std::alloc::Global;
+
     let view = BuiltLirView::open(bytes)?;
     // Verify `func` first so malformed LIR reports `BuiltLirDecodeError::Func` explicitly.
     let func = blaze_lir::persist::read_to_func_in(view.func_bytes(), alloc).map_err(BuiltLirDecodeError::Func)?;
@@ -1345,7 +1341,6 @@ fn hash_adj_callees_into(
     self_sym: Symbol,
     adj_callee_syms: &[Symbol],
     alias_map: Option<&Map<[u8; 32], Symbol, FixedState>>,
-    _alloc: std::alloc::Global,
 ) -> bool {
     let mut mapped = CapVec::with_capacity(adj_callee_syms.len());
     let mut used_alias = false;
@@ -1437,9 +1432,11 @@ impl<'a> DedupHasher<'a> {
         Some(())
     }
 
-    fn finish(mut self, adj_callee_syms: &[Symbol], scratch: std::alloc::Global) -> PreEmitLirHash {
-        let adj_used_alias = { let alloc = scratch;
-            hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map, alloc)
+    fn finish(mut self, adj_callee_syms: &[Symbol]) -> PreEmitLirHash {
+    let scratch = std::alloc::Global;
+
+        let adj_used_alias = {
+            hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map)
         };
         PreEmitLirHash {
             digest: self.h.finish().0,
@@ -1462,8 +1459,9 @@ pub(super) fn hash_built_lir_for_dedup(
     is_lir_only: bool,
     adj_callee_syms: &[Symbol],
     alias_map: Option<&Map<[u8; 32], Symbol, FixedState>>,
-    scratch: std::alloc::Global,
 ) -> Option<PreEmitLirHash> {
+    let scratch = std::alloc::Global;
+
     let func_bytes = blaze_lir::persist::to_bytes_in(&built.func.view(), scratch);
     let mut hash = DedupHasher::new(
         func_bytes.as_slice(), built.c_text.as_slice(), self_sym, is_workspace, is_lir_only, alias_map,
@@ -1504,7 +1502,7 @@ pub(super) fn hash_built_lir_for_dedup(
         hash.h.update(bytes);
     })?;
 
-    Some(hash.finish(adj_callee_syms, scratch))
+    Some(hash.finish(adj_callee_syms))
 }
 
 /// Zero-copy, zero-`BuiltLir`-decode canonical BLAKE3 pre-emit dedup hash directly over raw
@@ -1516,7 +1514,6 @@ pub(super) fn hash_blzlir02_bytes_for_dedup(
     is_lir_only: bool,
     adj_callee_syms: &[Symbol],
     alias_map: Option<&Map<[u8; 32], Symbol, FixedState>>,
-    scratch: std::alloc::Global,
 ) -> Option<PreEmitLirHash> {
     let view = BuiltLirView::open(bytes).ok()?;
     let mut hash = DedupHasher::new(
@@ -1547,7 +1544,7 @@ pub(super) fn hash_blzlir02_bytes_for_dedup(
     hash.h.update(view.vtable_data_bytes());
     hash.h.update(view.tls_bytes());
     hash.h.update(view.traps_bytes());
-    Some(hash.finish(adj_callee_syms, scratch))
+    Some(hash.finish(adj_callee_syms))
 }
 
 /// One LTO-optimized and re-emitted function record for `blaze export`.
@@ -1688,7 +1685,7 @@ fn is_dfs_descendant(dfs_in: &[u32], dfs_out: &[u32], ancestor: usize, node: usi
 
 /// Computes static loop nesting depth and loop block count over reachable `BlockKind::Normal`
 /// blocks of `view` using iterative DFS back-edge detection and bounded natural-loop reverse BFS.
-fn compute_loop_heat(view: blaze_lir::View<'_>, _alloc: std::alloc::Global) -> LoopHeat {
+fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat {
     let blocks = view.blocks();
     if blocks == 0 || view.block_kind(Block(0)) != BlockKind::Normal {
         return LoopHeat { max_depth: 0, loop_blocks: 0 };
@@ -2016,7 +2013,6 @@ mod tests {
     fn make_built_with_c_callees(
         func: blaze_lir::Func<std::alloc::Global>,
         c_names: &[&str],
-        alloc: std::alloc::Global,
     ) -> BuiltLir<std::alloc::Global> {
         // BuiltLir<A> shares A across the LIR function and all its movable reference tables.
         let mut funcs = Vec::with_capacity(c_names.len());
@@ -2045,8 +2041,9 @@ mod tests {
         param_tys: &[Ty],
         ret_ty: Ty,
         variadic: Variadic,
-        alloc: std::alloc::Global,
     ) -> BuiltLir<std::alloc::Global> {
+    let alloc = std::alloc::Global;
+
         let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
         let sig_params: std::vec::Vec<Param> = param_tys.iter().copied().map(Param::of).collect();
         let ret_params = [Param::of(ret_ty)];
@@ -2062,16 +2059,15 @@ mod tests {
         b.ret(&[res]);
 
         let func = crate::must_ok(b.finish_checked(), "valid initial LIR");
-        make_built_with_c_callees(func, &[c_name], alloc)
+        make_built_with_c_callees(func, &[c_name])
     }
 
     #[test]
     fn elf_arm64_preserves_underscored_foreign_sqrt() {
-        let alloc = std::alloc::Global;
         let linux = Machine { os: TierOs::Linux, ..arm64_machine() };
         for (name, ty) in [("_sqrt", Ty::F64), ("_sqrtf", Ty::F32)] {
-            let mut built = build_c_call_fn(name, &[ty], ty, Variadic::No, alloc);
-            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, linux, alloc), "valid call"));
+            let mut built = build_c_call_fn(name, &[ty], ty, Variadic::No);
+            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, linux), "valid call"));
             assert_eq!(built.func.view().op(1), Op::Call);
             assert_eq!(built.c_text.as_slice(), name.as_bytes());
         }
@@ -2079,18 +2075,19 @@ mod tests {
 
     #[test]
     fn darwin_preserves_unverified_names_and_rust_overrides() {
-        let alloc = std::alloc::Global;
         for name in ["sqrt", "_sqrt", "\x01_sqrt", "llvm.sqrt.f64", "user_sqrt"] {
-            let mut built = build_c_call_fn(name, &[Ty::F64], Ty::F64, Variadic::No, alloc);
-            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine(), alloc), "valid call"));
+            let mut built = build_c_call_fn(name, &[Ty::F64], Ty::F64, Variadic::No);
+            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid call"));
             assert_eq!(built.func.view().op(1), Op::Call);
             built.funcs[0] = BuiltCallee::Symbol(Symbol::of_name(name));
-            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine(), alloc), "valid override"));
+            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid override"));
             assert_eq!(built.func.view().op(1), Op::Call);
         }
     }
 
-    fn math_intrinsics(ty: Ty, first_name: &str, alloc: std::alloc::Global) -> BuiltLir<std::alloc::Global> {
+    fn math_intrinsics(ty: Ty, first_name: &str) -> BuiltLir<std::alloc::Global> {
+    let alloc = std::alloc::Global;
+
         use blaze_build::intrinsics::target::float;
 
         let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
@@ -2114,15 +2111,14 @@ mod tests {
         let result = b.call(Flags::NONE, foreign, unary, &[product]);
         b.ret(&[result]);
         let name = if ty == Ty::F32 { "sqrtf" } else { "sqrt" };
-        make_built_with_c_callees(crate::must_ok(b.finish_checked(), "valid intrinsic body"), &[name], alloc)
+        make_built_with_c_callees(crate::must_ok(b.finish_checked(), "valid intrinsic body"), &[name])
     }
 
     #[test]
     fn darwin_lowers_only_verified_scalar_math_in_a_mixed_body() {
-        let alloc = std::alloc::Global;
         for (ty, name) in [(Ty::F32, "llvm.sqrt.f32"), (Ty::F64, "llvm.sqrt.f64")] {
-            let mut built = math_intrinsics(ty, name, alloc);
-            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine(), alloc), "valid math"));
+            let mut built = math_intrinsics(ty, name);
+            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid math"));
             let view = built.func.view();
             assert_eq!(view.op(3), Op::Sqrt);
             assert_eq!(view.operands(3).value().0, 0);
@@ -2131,16 +2127,15 @@ mod tests {
             assert_eq!([args.value().0, args.value().0, args.value().0], [3, 1, 2]);
             assert_eq!(view.op(5), Op::Call);
             assert_eq!(view.operands(6).values().get(0).0, 5);
-            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine(), alloc), "idempotent"));
+            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "idempotent"));
         }
     }
 
     #[test]
     fn preserves_rounding_mode_reads_and_mismatched_intrinsic_types() {
-        let alloc = std::alloc::Global;
         for name in ["llvm.rint.f32", "llvm.nearbyint.f32", "llvm.sqrt.f64"] {
-            let mut built = math_intrinsics(Ty::F32, name, alloc);
-            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine(), alloc), "valid FMA"));
+            let mut built = math_intrinsics(Ty::F32, name);
+            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid FMA"));
             assert_eq!(built.func.view().op(3), Op::TargetIntrinsic);
             assert_eq!(built.func.view().op(4), Op::Fma);
         }
@@ -2193,16 +2188,15 @@ mod tests {
         b.resume(exc);
 
         let func = crate::must_ok(b.finish_checked(), "valid initial invoke LIR");
-        let mut built = make_built_with_c_callees(func, &["fmaf", "sqrtf"], alloc);
+        let mut built = make_built_with_c_callees(func, &["fmaf", "sqrtf"]);
 
         let before = built.func.clone();
-        assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine(), alloc), "valid invokes"));
+        assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid invokes"));
         assert_eq!(built.func.view(), before.view());
     }
 
     #[test]
     fn leaves_unknown_mismatched_variadic_and_unsupported_targets_untouched() {
-        let alloc = std::alloc::Global;
 
         // Unknown C functions and ops unsupported by `opt` (`copysignf`/`copysign`) stay untouched.
         for (name, params, ret, variadic) in [
@@ -2218,8 +2212,8 @@ mod tests {
             ("sqrt", &[Ty::F32][..], Ty::F32, Variadic::No),
             ("fmaf", &[Ty::F32, Ty::F32, Ty::F32][..], Ty::F32, Variadic::Yes),
         ] {
-            let mut built = build_c_call_fn(name, params, ret, variadic, alloc);
-            let lowered = crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine(), alloc), "valid call");
+            let mut built = build_c_call_fn(name, params, ret, variadic);
+            let lowered = crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid call");
             assert!(
                 !lowered,
                 "{name} ({params:?} -> {ret:?}, {variadic:?}) must not lower"
@@ -2234,7 +2228,6 @@ mod tests {
 
     #[test]
     fn x64_lowers_scalar_math_and_gates_fma() {
-        let alloc = std::alloc::Global;
         for (ty, name, op) in [
             (Ty::F32, "llvm.sqrt.f32", Op::Sqrt),
             (Ty::F64, "llvm.sqrt.f64", Op::Sqrt),
@@ -2248,8 +2241,8 @@ mod tests {
             (Ty::F64, "llvm.minnum.f64", Op::FminNum),
             (Ty::F32, "llvm.maxnum.f32", Op::FmaxNum),
         ] {
-            let mut built = math_intrinsics(ty, name, alloc);
-            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, x64_machine(0), alloc), "valid math"));
+            let mut built = math_intrinsics(ty, name);
+            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, x64_machine(0)), "valid math"));
             let view = built.func.view();
             assert_eq!(view.op(3), op);
             let mut args = view.operands(3);
@@ -2258,12 +2251,14 @@ mod tests {
                 assert_eq!(args.value().0, 1);
             }
             assert_eq!(view.op(4), Op::TargetIntrinsic);
-            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, x64_machine(Machine::FMA), alloc), "valid FMA"));
+            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, x64_machine(Machine::FMA)), "valid FMA"));
             assert_eq!(built.func.view().op(4), Op::Fma);
         }
     }
 
-    fn build_straight_line_fn(is_cold: bool, alloc: std::alloc::Global) -> blaze_lir::Func<std::alloc::Global> {
+    fn build_straight_line_fn(is_cold: bool) -> blaze_lir::Func<std::alloc::Global> {
+    let alloc = std::alloc::Global;
+
         let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -2279,7 +2274,9 @@ mod tests {
         crate::must_ok(b.finish_checked(), "valid straight-line LIR")
     }
 
-    fn build_single_loop_leaf(alloc: std::alloc::Global) -> blaze_lir::Func<std::alloc::Global> {
+    fn build_single_loop_leaf() -> blaze_lir::Func<std::alloc::Global> {
+    let alloc = std::alloc::Global;
+
         let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -2313,7 +2310,9 @@ mod tests {
         crate::must_ok(b.finish_checked(), "valid single-loop leaf LIR")
     }
 
-    fn build_nested_loop_leaf(alloc: std::alloc::Global) -> blaze_lir::Func<std::alloc::Global> {
+    fn build_nested_loop_leaf() -> blaze_lir::Func<std::alloc::Global> {
+    let alloc = std::alloc::Global;
+
         let mut b: Builder<std::alloc::Global, Full> = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -2363,24 +2362,22 @@ mod tests {
 
     #[test]
     fn compute_loop_heat_distinguishes_straight_line_single_and_nested_loops() {
-        let alloc = std::alloc::Global;
 
-        let fn_init = build_straight_line_fn(false, alloc);
-        let fn_shallow = build_single_loop_leaf(alloc);
-        let fn_nested = build_nested_loop_leaf(alloc);
+        let fn_init = build_straight_line_fn(false);
+        let fn_shallow = build_single_loop_leaf();
+        let fn_nested = build_nested_loop_leaf();
 
-        let heat = { compute_loop_heat(fn_init.view(), alloc) };
+        let heat = { compute_loop_heat(fn_init.view()) };
         assert_eq!(heat, LoopHeat { max_depth: 0, loop_blocks: 0 });
-        let heat = { compute_loop_heat(fn_shallow.view(), alloc) };
+        let heat = { compute_loop_heat(fn_shallow.view()) };
         assert_eq!(heat, LoopHeat { max_depth: 1, loop_blocks: 2 });
-        let heat = { compute_loop_heat(fn_nested.view(), alloc) };
+        let heat = { compute_loop_heat(fn_nested.view()) };
         assert_eq!(heat, LoopHeat { max_depth: 2, loop_blocks: 4 });
     }
     #[test]
     fn emit_code_record_with_abi_narrows_leaf_clobbers_and_supports_hot_and_cold_tiers() {
-        let alloc = std::alloc::Global;
-        let leaf = build_straight_line_fn(false, alloc);
-        let cold_leaf = build_straight_line_fn(true, alloc);
+        let leaf = build_straight_line_fn(false);
+        let cold_leaf = build_straight_line_fn(true);
         let verified_leaf = crate::must_ok(verify(leaf.view()), "leaf LIR must verify");
         let verified_cold = crate::must_ok(verify(cold_leaf.view()), "cold leaf LIR must verify");
         let names = InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
@@ -2402,7 +2399,6 @@ mod tests {
                 internal_fast: false,
                 internal_fast_callees: &[],
             },
-            alloc,
         ), "cold-fast leaf emission must succeed");
         let (hot_bytes, hot_decl, hot_clobbers) = crate::must_ok(emit_code_record_for_machine_with_abi(
             verified_leaf,
@@ -2418,7 +2414,6 @@ mod tests {
                 internal_fast: false,
                 internal_fast_callees: &[],
             },
-            alloc,
         ), "hot leaf emission must succeed");
 
         assert!(cold_decl.is_empty());
@@ -2448,7 +2443,6 @@ mod tests {
                 internal_fast: false,
                 internal_fast_callees: &[],
             },
-            alloc,
         ), "ColdPreserveAll cold leaf emission must succeed");
         let preserve_view = crate::must_ok(blaze_tier::record::read(preserve_bytes.as_slice()), "ColdPreserveAll record must decode as valid sealed bzcode10 record");
         assert!(!preserve_view.code().is_empty());
@@ -2498,8 +2492,7 @@ mod tests {
     #[test]
     fn built_lir_cache_codec_round_trip_and_corrupt_rejection() {
         let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
-        let func = build_single_loop_leaf(alloc).view().to_func_in(shared);
+        let func = build_single_loop_leaf().view().to_func_in(shared);
 
         let mut c_text: Vec<u8> = Vec::new();
         c_text.extend_from_slice(b"malloc_fnextern_stat");
@@ -2536,32 +2529,32 @@ mod tests {
         decl_name.extend_from_slice(&0u32.to_le_bytes());
         let mut declared: Vec<DeclaredRow> = Vec::new();
         declared.push((ItemKey(0x5566_7788), decl_name));
-        let encoded = crate::must_ok(try_encode_built_lir(&built, declared.as_slice(), shared), "encode BLZLIR03");
+        let encoded = crate::must_ok(try_encode_built_lir(&built, declared.as_slice()), "encode BLZLIR03");
         let mut partial = Vec::new();
         let (key, name) = crate::must_some(declared.as_slice().first(), "fixture has one declared row");
         crate::must_ok(
-            try_encode_built_lir_in(&built, 1, |_| (*key, name.as_slice()), alloc, &mut partial),
+            try_encode_built_lir_in(&built, 1, |_| (*key, name.as_slice()), &mut partial),
             "encode one declared row",
         );
         assert_eq!(partial.as_slice(), encoded.as_slice());
         assert!(matches!(
-            try_encode_built_lir_in(&built, usize::MAX, |_| (ItemKey(0), &[]), alloc, &mut partial),
+            try_encode_built_lir_in(&built, usize::MAX, |_| (ItemKey(0), &[]), &mut partial),
             Err(super::SectionWriteError::Allocation(error))
                 if blaze_typeck::AllocationCause::from(error.clone()) == blaze_typeck::AllocationCause::CapacityOverflow,
         ));
         assert!(partial.is_empty());
         assert!(matches!(
-            super::encode_built_lir_checked_into(&built, 1, |_| None, alloc, &mut partial),
+            super::encode_built_lir_checked_into(&built, 1, |_| None, &mut partial),
             Err(super::SectionWriteError::Payload { index: super::SEC_DECLARED }),
         ));
         assert!(partial.is_empty());
         // Exercise every metadata section, including C names, weak statics and trap subjects.
         let symbol = Symbol::of_name("callee_a");
-        let memory = crate::must_some(hash_built_lir_for_dedup(&built, symbol, true, false, &[], None, alloc), "hash in-memory body");
-        let wire = crate::must_some(hash_blzlir02_bytes_for_dedup(encoded.as_slice(), symbol, true, false, &[], None, alloc), "hash BLZLIR03 body");
+        let memory = crate::must_some(hash_built_lir_for_dedup(&built, symbol, true, false, &[], None), "hash in-memory body");
+        let wire = crate::must_some(hash_blzlir02_bytes_for_dedup(encoded.as_slice(), symbol, true, false, &[], None), "hash BLZLIR03 body");
         assert!(memory.is_self_recursive);
         assert_eq!(memory, wire);
-        let (decoded, dec_declared) = crate::must_ok(decode_built_lir(encoded.as_slice(), shared), "decode_built_lir succeeds");
+        let (decoded, dec_declared) = crate::must_ok(decode_built_lir(encoded.as_slice()), "decode_built_lir succeeds");
         assert_eq!(
             blaze_lir::persist::to_bytes_in(&built.func.view(), shared).as_slice(),
             blaze_lir::persist::to_bytes_in(&decoded.func.view(), shared).as_slice(),
@@ -2588,21 +2581,21 @@ mod tests {
         assert_eq!(encoded[first_tag], TrapKind::Discriminant.wire_byte());
         let mut bad_tag = encoded.as_slice().to_vec();
         bad_tag[first_tag] = u8::MAX;
-        assert!(matches!(decode_built_lir(&bad_tag, shared), Err(BuiltLirDecodeError::Framing { .. })));
+        assert!(matches!(decode_built_lir(&bad_tag), Err(BuiltLirDecodeError::Framing { .. })));
 
         // Rule 3: truncated or corrupted payloads are refused with their cause named.
         let short = encoded.len() - 1;
         assert!(matches!(
-            decode_built_lir(&encoded[..short], shared),
+            decode_built_lir(&encoded[..short]),
             Err(BuiltLirDecodeError::Framing { at, len }) if len == short && at <= short
         ));
         let mut bad_magic = encoded.as_slice().to_vec();
         bad_magic[0] ^= 0xFF;
-        assert!(matches!(decode_built_lir(&bad_magic, shared), Err(BuiltLirDecodeError::BadMagic)));
+        assert!(matches!(decode_built_lir(&bad_magic), Err(BuiltLirDecodeError::BadMagic)));
         // The function's own refusal is kept: its record's first header byte flipped reads as
         // `Func` (blaze-format's `open_as` refuses it), not as framing.
         let mut bad_func = encoded.as_slice().to_vec();
         bad_func[blaze_lir::persist::section_header_len(BUILT_LIR_SECTIONS)] ^= 0xFF;
-        assert!(matches!(decode_built_lir(&bad_func, shared), Err(BuiltLirDecodeError::Func(_))));
+        assert!(matches!(decode_built_lir(&bad_func), Err(BuiltLirDecodeError::Func(_))));
     }
 }

@@ -160,7 +160,7 @@ fn run(world: World, links: usize, side: Side) -> Run {
     let body_frame = BodyFrame { frame, alloc: a(), plant_drop: None, cost: Some(cost), needs: NeedsMet::First, heads, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
     let recorder = Recorder::new(RecorderOpts { alloc: a() });
     let tables = Tables::new(TablesOpts { records: names, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
-    let body = record_body_met(tables, &task_of(names, "chain"), &body_frame, a(), met).unwrap_or_else(|e| panic!("{side:?} on a chain of {links}: the chain's body task refused: {e}"));
+    let body = record_body_met(tables, &task_of(names, "chain"), &body_frame, met).unwrap_or_else(|e| panic!("{side:?} on a chain of {links}: the chain's body task refused: {e}"));
     let spent = cost.spent();
     Run { side, links, body, rounds: spent.rounds, again: spent.census.entered_again }
 }

@@ -122,7 +122,7 @@ pub(crate) fn crate_records<'n>(name: Name, payload: &[u8], key: CrateItemKey, s
     let names = blaze_scope::resolve::aligned(parts.names, storage);
     let items = blaze_scope::resolve::aligned(parts.items, storage);
     let expansions = blaze_scope::resolve::aligned(parts.expansions, storage);
-    checked_records(name, key, exports, names, items, expansions, std::alloc::Global)
+    checked_records(name, key, exports, names, items, expansions)
 }
 
 #[cfg(test)]
@@ -134,7 +134,7 @@ fn crate_records_in_place<'n>(name: Name, payload: &'n [u8], key: CrateItemKey, 
     let names = blaze_scope::resolve::aligned_ref(parts.names, storage);
     let items = blaze_scope::resolve::aligned_ref(parts.items, storage);
     let expansions = blaze_scope::resolve::aligned_ref(parts.expansions, storage);
-    checked_records(name, key, exports, names, items, expansions, std::alloc::Global)
+    checked_records(name, key, exports, names, items, expansions)
 }
 
 /// A crate's sections, each 16-aligned where it lies (copied by [`crate_records`], or in
@@ -146,7 +146,6 @@ pub(crate) fn checked_records<'n>(
     names: &'n [u8],
     items: &'n [u8],
     expansions: &'n [u8],
-    _alloc: std::alloc::Global,
 ) -> Result<CrateRecords<'n>, LoadError> {
     let exports_proof = blaze_scope::scope_record::Verified::check(exports).map_err(|error| LoadError::Exports { name, error })?;
     let expansions = ExpansionTexts::open(expansions).map_err(|error| LoadError::Expansions { name, error })?;
@@ -524,7 +523,7 @@ enum SlotError {
 impl SlotError {
     // Record readers retain a static reason. Cancellation and expiry are routine,
     // so retain formatted text only for an invalid state or a system error.
-    fn describe(self, heap: std::alloc::Global) -> &'static str {
+    fn describe(self) -> &'static str {
         match self {
             Self::Stopped => "singleflight wait interrupted",
             Self::TimedOut => "singleflight wait timed out",
@@ -698,7 +697,7 @@ pub(crate) struct OwnedPackRecord {
 }
 
 impl OwnedPackRecord {
-    pub(crate) fn from_record(file: u32, head: &[u8], raw: &[u8], alloc: std::alloc::Global) -> Result<Self, ItemsRecordError> {
+    pub(crate) fn from_record(file: u32, head: &[u8], raw: &[u8]) -> Result<Self, ItemsRecordError> {
         let head_len = head.len();
         let overflow = || ItemsRecordError::FileItemsUnavailable {
             file, what: "aligned pack record exceeds allocation limit", why: OpenRefusal::Found,
@@ -976,7 +975,7 @@ struct PackJournal {
 }
 
 impl PackJournal {
-    fn new(heap: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self { dirty: std::vec::Vec::new(), pins: std::vec::Vec::new() }
     }
 }
@@ -1015,7 +1014,9 @@ impl SharedPackOutlines {
         self.outlines.load(core::sync::atomic::Ordering::Relaxed)
     }
 
-    pub(crate) fn new(heap: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+    let heap = std::alloc::Global;
+
         Self {
             heap,
             buckets: SingleflightSlot::new(),
@@ -1053,7 +1054,7 @@ impl SharedPackOutlines {
         }
         let head = pack_file_items_head(key, digest, surface, encoded.len());
         let head = head.try_as_slice().map_err(|error| pack_head_refusal(file, error))?;
-        let owned = OwnedPackRecord::from_record(file, head, &encoded, std::alloc::Global)?;
+        let owned = OwnedPackRecord::from_record(file, head, &encoded)?;
         owned.file_items(file)?;
         let record = std::sync::Arc::new(owned);
         Ok(self.publish(owner, CachedPackFileItems::Owned {
@@ -1071,7 +1072,7 @@ impl SharedPackOutlines {
         krate: CrateItemKey,
         requests: impl Iterator<Item = Result<PackFile<'a>, ItemsRecordError>>,
     ) -> Result<(), ItemsRecordError> {
-        let mut cold = { let alloc = std::alloc::Global; std::vec::Vec::new() };
+        let mut cold = {  std::vec::Vec::new() };
         let mut prepared = Ok(());
         for (at, next) in requests.enumerate() {
             let prepare = || {
@@ -1091,7 +1092,7 @@ impl SharedPackOutlines {
                     node.slot.get_or_try_make(
                         "pack_file_items.snapshot", None, None,
                         || Ok(self.publish::<()>(Some(world_at), hit)),
-                        |error| file.unavailable(error.describe(self.heap)),
+                        |error| file.unavailable(error.describe()),
                     )?;
                     return Ok(None);
                 }
@@ -1118,7 +1119,7 @@ impl SharedPackOutlines {
                     }
                     Ok(())
                 }),
-                |error| file.unavailable(error.describe(self.heap)),
+                |error| file.unavailable(error.describe()),
             )?;
         }
         prepared
@@ -1129,7 +1130,7 @@ impl SharedPackOutlines {
             let mut buckets = std::vec::Vec::with_capacity(PACK_OUTLINE_BUCKETS);
             buckets.resize_with(PACK_OUTLINE_BUCKETS, std::sync::OnceLock::new);
             buckets
-        }).map_err(|error| error.describe(self.heap))?;
+        }).map_err(|error| error.describe())?;
         let mut slot = buckets.get(key.bucket()).ok_or("pack outline bucket outside table")?;
         let mut branches = key.branches();
         let mut pending: Option<std::boxed::Box<PackOutlineNode>> = None;
@@ -1320,7 +1321,7 @@ impl SharedPackOutlines {
                 })
             },
             |error| ItemsRecordError::FileItemsUnavailable {
-                file, what: error.describe(self.heap), why: OpenRefusal::Found,
+                file, what: error.describe(), why: OpenRefusal::Found,
             },
         );
         match got {
@@ -1371,7 +1372,6 @@ impl HeadsSnaps {
     pub(crate) fn push(
         &self,
         snap: crate::store::SharedSnapshot,
-        alloc: std::alloc::Global,
     ) -> &StoreSnapshot {
         let mut cur = &self.head;
         while let Some(node) = cur.get() {
@@ -1386,13 +1386,12 @@ impl HeadsSnaps {
     /// Returns the latest snapshot, or pushes `make()` when empty.
     pub(crate) fn latest_or_push(
         &self,
-        alloc: std::alloc::Global,
         make: impl FnOnce() -> crate::store::SharedSnapshot,
     ) -> &StoreSnapshot {
         if let Some(existing) = self.latest() {
             return existing;
         }
-        self.push(make(), alloc)
+        self.push(make())
     }
 }
 
@@ -1439,10 +1438,10 @@ pub(crate) struct ByNeedCounts {
 impl<'r> ScopeRecords<'r> {
     /// The lazy program has no BodiesStage merge. Keep a private journal until
     /// the program releases its borrow of the command store.
-    pub(crate) fn for_run(snapshot: &'r StoreSnapshot, crates: usize, heap: std::alloc::Global) -> Self {
-        let mut outlines = SharedPackOutlines::new(heap);
-        outlines.journal = Some(parking_lot::RwLock::new(PackJournal::new(heap)));
-        Self::with_pack_outlines(snapshot, crates, std::sync::Arc::new(outlines), None, heap)
+    pub(crate) fn for_run(snapshot: &'r StoreSnapshot, crates: usize) -> Self {
+        let mut outlines = SharedPackOutlines::new();
+        outlines.journal = Some(parking_lot::RwLock::new(PackJournal::new()));
+        Self::with_pack_outlines(snapshot, crates, std::sync::Arc::new(outlines), None)
     }
 
     /// Sort only new records, never the slot table. Validate the entire batch
@@ -1459,7 +1458,7 @@ impl<'r> ScopeRecords<'r> {
         let journal = self.pack_outlines.journal.as_ref().ok_or_else(|| CliError::Start(StartError::NoPackJournal))?;
         // Detach just this batch. Store and classification callbacks can open
         // another file, whose pin belongs to the next batch even on failure.
-        let mut log = core::mem::replace(&mut *journal.write(), PackJournal::new(self.heap));
+        let mut log = core::mem::replace(&mut *journal.write(), PackJournal::new());
         let result = Self::persist_batch(&mut log, store, lent, launch, toolchain, is_toolchain);
         if result.is_err() {
             let mut pending = journal.write();
@@ -1479,7 +1478,6 @@ impl<'r> ScopeRecords<'r> {
     ) -> Result<(), CliError> {
         use crate::engine_start::StartError;
         use blaze_cas::plain::ROOT_LIFE_NS;
-        let alloc = std::alloc::Global;
         // A launch lease is private, like member rows. Dependency keys must
         // never leak into the public toolchain root. An unopened warm launch
         // renews the previous lease without visiting a single cached file.
@@ -1592,9 +1590,9 @@ impl<'r> ScopeRecords<'r> {
     }
 
     /// No crate opened yet, for a crate list of `crates` crates, over the committed `snapshot`.
-    pub(crate) fn new(snapshot: &'r StoreSnapshot, crates: usize, heap: std::alloc::Global) -> ScopeRecords<'r> {
-        let pack_outlines = std::sync::Arc::new(SharedPackOutlines::new(heap));
-        Self::with_pack_outlines(snapshot, crates, pack_outlines, None, heap)
+    pub(crate) fn new(snapshot: &'r StoreSnapshot, crates: usize) -> ScopeRecords<'r> {
+        let pack_outlines = std::sync::Arc::new(SharedPackOutlines::new());
+        Self::with_pack_outlines(snapshot, crates, pack_outlines, None)
     }
 
     /// [`ScopeRecords::new`] sharing a command-scoped [`SharedPackOutlines`] cache (and optional
@@ -1604,8 +1602,9 @@ impl<'r> ScopeRecords<'r> {
         crates: usize,
         pack_outlines: std::sync::Arc<SharedPackOutlines>,
         clock: Option<&'r Monotonic>,
-        heap: std::alloc::Global,
     ) -> ScopeRecords<'r> {
+    let heap = std::alloc::Global;
+
         ScopeRecords {
             snapshot,
             live: None,
@@ -1706,7 +1705,7 @@ impl<'r> ScopeRecords<'r> {
             let mut slots = std::vec::Vec::with_capacity(self.crates);
             slots.resize_with(self.crates, SingleflightSlot::new);
             slots
-        }).map_err(|error| error.describe(self.heap))?;
+        }).map_err(|error| error.describe())?;
         let Some(slot) = slots.get(one.world_at) else {
             return Err("its place is past the request's crate list (front_load.rs `ScopeRecords`)");
         };
@@ -1725,7 +1724,7 @@ impl<'r> ScopeRecords<'r> {
                 drop(why);
                 said
             })
-        }).map_err(|error| error.describe(self.heap))?;
+        }).map_err(|error| error.describe())?;
         opened
             .as_ref()
             .map(|o| CrateRecords {
@@ -1752,7 +1751,7 @@ impl<'r> ScopeRecords<'r> {
         let bytes = self.snapshot.get(one.input.at).map_err(|error| ByNeedError::Snapshot { name, at: one.input.at, error })?;
         let bytes = bytes.ok_or_else(|| ByNeedError::Read(LoadError::NotInStore { name, at: one.input.at }.into()))?;
         let record = blaze_cas::plain::Aligned16::new(bytes).map_err(|why| ByNeedError::Read(crate::engine_records::ReadError::NotInPlace { name, why: blaze_cas::plain::NotInPlace::Misaligned(why) }))?;
-        crate::engine_records::open_record(name, record, one.key, counts, std::alloc::Global, crate::engine_records::InPlace).map_err(ByNeedError::Read)
+        crate::engine_records::open_record(name, record, one.key, counts, crate::engine_records::InPlace).map_err(ByNeedError::Read)
     }
 }
 
@@ -1782,7 +1781,7 @@ pub(crate) struct CrateRecordsCache<'r> {
 }
 
 impl<'r> CrateRecordsCache<'r> {
-    pub(crate) fn new(len: usize, alloc: std::alloc::Global) -> CrateRecordsCache<'r> {
+    pub(crate) fn new(len: usize) -> CrateRecordsCache<'r> {
         {
             let mut slots = std::vec::Vec::new();
             slots.resize(len, None);
@@ -1803,7 +1802,6 @@ impl<'r> CrateRecordsCache<'r> {
         names: crate::engine_names::NamesInputs<'_, '_>,
         list: &blaze_world::crate_list::CrateList<'static>,
         at: usize,
-        g: std::alloc::Global,
     ) -> Result<(Input, CrateRecords<'r>), crate::engine_bodies::ScopeRefusal> {
         if let Some(cached) = self.slots.get(at).copied().flatten() {
             return Ok(cached);
@@ -1814,7 +1812,7 @@ impl<'r> CrateRecordsCache<'r> {
             .input_of(name)
             .ok_or_else(|| crate::engine_bodies::ScopeRefusal::NoNamesRecord { krate, at, failed: names.failed(name) })?;
         let records = read
-            .scope_records(store, &input, list.key(at), krate, g)
+            .scope_records(store, &input, list.key(at), krate)
             .map_err(|error| crate::engine_bodies::ScopeRefusal::Records { krate, at, error })?;
         if let Some(slot) = self.slots.get_mut(at) {
             *slot = Some((input, records));
@@ -2075,7 +2073,9 @@ pub(crate) struct SharedExpansionCache {
 }
 
 impl SharedExpansionCache {
-    pub(crate) fn new(heap: std::alloc::Global) -> Self {
+    pub(crate) fn new() -> Self {
+    let heap = std::alloc::Global;
+
         Self {
             heap,
             clock: None,
@@ -2099,7 +2099,7 @@ impl SharedExpansionCache {
             buckets.resize_with(EXPANSION_CACHE_BUCKETS, std::sync::OnceLock::new);
             buckets
         }).map_err(|error| ExpansionRecordsError::Short {
-            what: error.describe(self.heap), len: 0, want: 1,
+            what: error.describe(), len: 0, want: 1,
         })?;
         let mut slot = buckets.get(Self::bucket_of(key)).ok_or(ExpansionRecordsError::Short {
             what: "expansion cache buckets", len: buckets.len(), want: EXPANSION_CACHE_BUCKETS,
@@ -2201,7 +2201,7 @@ impl SharedExpansionCache {
                 Ok(SlotBuild::Publish(std::sync::Arc::new(DecompressedExpansion { text, column })))
             },
             |error| ExpansionRecordsError::Short {
-                what: error.describe(self.heap), len: 0, want: 1,
+                what: error.describe(), len: 0, want: 1,
             },
         )?;
         match got {
@@ -2770,7 +2770,6 @@ use super::{
         use crate::{engine_tasks, run_names, sweep, work};
 
         let root = tempfile::Builder::new().tempdir_in(".").expect("workspace");
-        let heap = std::alloc::Global;
         let slot = "app/lib.rs";
         let path = root.path().join(slot);
         std::fs::create_dir_all(path.parent().expect("parent")).expect("source directory");
@@ -2788,7 +2787,7 @@ use super::{
         let source = engine_tasks::edition_source(expect, edition);
         let mut outlines = [engine_tasks::Outlined {
             name, edition, source, outline_source: engine_tasks::outline_source(source, flags, false),
-            path: engine_tasks::Outlined::path_in(slot, flags, std::alloc::Global), made: Ok(made),
+            path: engine_tasks::Outlined::path_in(slot, flags), made: Ok(made),
         }];
         let changed = "pub fn changed() {}\n";
         std::fs::write(&path, changed).expect("mutate checkout");
@@ -2852,7 +2851,7 @@ use super::{
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(root.path().to_str().expect("utf8 home")))).expect("the test home");
         let alloc = std::alloc::Global;
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 31 }, alloc).expect("the store");
-        let mut store = CommandStore::new(&lent, false, 0, alloc).expect("the command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("the command store");
         if texts {
             for krate in names.crates() {
                 let split = blaze_scope::expansion_records::write(krate).expect("the expansion records");
@@ -2870,7 +2869,6 @@ use super::{
 
     /// Each crate's `CrateScope` payload as names.rs `run` writes it.
     pub(super) fn payloads(names: &Names<'_>) -> std::vec::Vec<std::boxed::Box<[u8]>> {
-        let g = std::alloc::Global;
         let mut out = std::vec::Vec::new();
         for c in names.crates().iter() {
             let e = blaze_scope::crate_scope::error_record(c.key, c.name, c.edition).unwrap_or_else(|e| panic!("exports record of `{}`: {e:?}", c.name));
@@ -2917,7 +2915,6 @@ use super::{
         let keys: std::vec::Vec<CrateItemKey> = names.crates().iter().map(|c| c.key).collect();
         let payloads = payloads(&names);
         let scope_storage = &ScopeStorage::default();
-        let g = std::alloc::Global;
         let read: std::vec::Vec<_> = keys
             .iter()
             .zip(payloads.iter())
@@ -2928,10 +2925,10 @@ use super::{
         let load_storage = StoreLoadStorage::default();
         let load = StoreLoad::from_parts(&read, &packages, &Files, Some(&snapshot), None, None, &load_storage);
         let crate_names: std::vec::Vec<_> = names.crates().iter().map(|c| c.name).collect();
-        let log = Log::new(&crate_names, g);
+        let log = Log::new(&crate_names);
         let keys = load.keys();
         let record_storage = RecordsStorage::default();
-        let records = Records::new(&keys, &load, &log, &record_storage, g);
+        let records = Records::new(&keys, &load, &log, &record_storage);
         let over_store = answers(&records);
         let unserved = load.unserved().to_vec();
         (solved_answers, over_store, log.is_empty(), unserved)
@@ -3010,7 +3007,6 @@ use super::{
         let names = solved(&name_storage);
         let keys: std::vec::Vec<CrateItemKey> = names.crates().iter().map(|c| c.key).collect();
         let payloads = payloads(&names);
-        let g = std::alloc::Global;
         let (mut in_place, mut copying) = (ReadCounts::default(), ReadCounts::default());
         for (key, payload) in keys.iter().zip(payloads.iter()) {
             let name = scope_name(*key);
@@ -3023,11 +3019,11 @@ use super::{
             let laid = blaze_scope::resolve::aligned(&whole, &storage);
             let record = Aligned16::new(laid).unwrap_or_else(|e| panic!("the laid record: {e}"));
             // Both routes open the same directory without reading the records it names.
-            let read = match open_record(name, record, *key, &mut in_place, g, InPlace) {
+            let read = match open_record(name, record, *key, &mut in_place, InPlace) {
                 Ok(opened) => opened,
                 Err(e) => panic!("in place: {e}"),
             };
-            let copied = match open_record(name, record, *key, &mut copying, g, Copying(&storage)) {
+            let copied = match open_record(name, record, *key, &mut copying, Copying(&storage)) {
                 Ok(opened) => opened,
                 Err(e) => panic!("copying: {e}"),
             };
@@ -3128,7 +3124,6 @@ use super::{
             .unwrap_or_else(|e| panic!("the three crates' names: {e:?}"));
         let keys: std::vec::Vec<CrateItemKey> = names.crates().iter().map(|c| c.key).collect();
         let payloads = payloads(&names);
-        let g = std::alloc::Global;
         // The readers in the command's order (body_types.rs `prepare`): the owner, then its
         // dependencies, then the sysroot's crates; here app, core, std, not the world's order.
         let order = [0usize, 2, 1];
@@ -3140,10 +3135,10 @@ use super::{
         let load_storage = StoreLoadStorage::default();
         let load = StoreLoad::new(&read, &packages, &PreludeFiles, &load_storage);
         let crate_names = order.map(|at| names.crates()[at].name);
-        let log = Log::new(&crate_names, g);
+        let log = Log::new(&crate_names);
         let keys = load.keys();
         let record_storage = RecordsStorage::default();
-        let records = Records::new(&keys, &load, &log, &record_storage, g);
+        let records = Records::new(&keys, &load, &log, &record_storage);
         let app = names.crates().iter().position(|c| c.name == "app").expect("the app crate");
         let stored_app = order.iter().position(|at| *at == app).expect("app among the readers");
         for word in ["Result", "Option"] {
@@ -3162,9 +3157,7 @@ use super::{
     #[test]
     fn pack_file_items_cas_round_trips_zero_copy_and_checks_every_input() {
         use crate::store::{CommandStore, Facts, Home};
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let text = "pub fn add(a: u64, b: u64) -> u64 { a.wrapping_add(b) }\npub struct Pair(pub u64, pub u64);\n";
         let other_text = "pub fn add(a: u64, b: u64) -> u64 { a.wrapping_sub(b) }\n";
         let digest = ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes());
@@ -3215,7 +3208,7 @@ use super::{
         let root = tempfile::Builder::new().tempdir_in(".").expect("store home");
         let home = Home::of(Some(crate::store::HomeRoot::BlazeHome(root.path().to_str().expect("utf8 home")))).expect("test home");
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 71 }, alloc).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, alloc).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         store.put(k2021, &encoded_a).expect("put cached pack FileItems");
         let snapshot = store.commit_for_body_reads().expect("committed snapshot");
         let stored_bytes = snapshot.get_pack(k2021).expect("snapshot get").expect("present in snapshot");
@@ -3230,12 +3223,12 @@ use super::{
         assert_eq!(snapshot.pack_validations(), 1);
         let head = pack_file_items_head(k2021, digest, surface, raw.len());
         let Ok(head) = head.try_as_slice() else { panic!("encode record head") };
-        let Ok(owned) = OwnedPackRecord::from_record(0, head, &raw, shared) else { panic!("pack record") };
+        let Ok(owned) = OwnedPackRecord::from_record(0, head, &raw) else { panic!("pack record") };
         for _ in 0..3 {
             assert_eq!(owned.file_items(0).expect("owned pack").file(), digest);
         }
         assert_eq!(owned.check.validations(), 1);
-        let Ok(truncated) = OwnedPackRecord::from_record(0, head, &raw[..blaze_format::HEADER_LEN], shared) else { panic!("pack record") };
+        let Ok(truncated) = OwnedPackRecord::from_record(0, head, &raw[..blaze_format::HEADER_LEN]) else { panic!("pack record") };
         assert!(matches!(truncated.file_items(0), Err(ItemsRecordError::FileItemsRead { .. })));
         assert_eq!(truncated.check.validations(), 1);
 
@@ -3261,7 +3254,7 @@ use super::{
         }
 
         // Lazy `ScopeRecords::slots` stays unallocated until first crate ask.
-        let scope_records = ScopeRecords::new(&snapshot, 16, heap);
+        let scope_records = ScopeRecords::new(&snapshot, 16);
         assert!(scope_records.slots.get().is_none(), "unused ScopeRecords must not allocate slots");
     }
 
@@ -3278,9 +3271,7 @@ use super::{
     fn stale_pack_file_items_under_prior_producer_key_never_poisons_current_surface() {
         use crate::store::{CommandStore, Facts, Home};
 
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         // Mirrors `library/alloc/src/string.rs` and `library/core/src/clone.rs`: a type/trait
         // whose `impl` block has an associated method carrying `#[cfg_attr(...)]`.
         let text = "#![no_core]\npub struct String;\nimpl String {\n    #[cfg_attr(debug_assertions, track_caller)]\n    pub fn new() -> Self { String }\n}\n";
@@ -3311,11 +3302,11 @@ use super::{
         let root = tempfile::Builder::new().tempdir_in(".").expect("store home");
         let home = Home::of(Some(crate::store::HomeRoot::BlazeHome(root.path().to_str().expect("utf8 home")))).expect("test home");
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 72 }, alloc).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, alloc).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let stale_old_bytes = encode_with_surface(stale_key, stale_surface);
         store.put(stale_key, &stale_old_bytes).expect("put stale record under old producer key");
         let snap_pos = store.commit_for_body_reads().expect("commit positive snapshot");
-        let scope_pos = ScopeRecords::new(&snap_pos, 4, heap);
+        let scope_pos = ScopeRecords::new(&snap_pos, 4);
         let positive_storage = &ScopeStorage::default();
         let opened_pos = scope_pos
             .cached_pack_file_items(1, 2, 0, fresh_surface, Edition::E2024, text, false, positive_storage)
@@ -3332,11 +3323,11 @@ use super::{
         let root_neg = tempfile::Builder::new().tempdir_in(".").expect("store home");
         let home_neg = Home::of(Some(crate::store::HomeRoot::BlazeHome(root_neg.path().to_str().expect("utf8 home")))).expect("test home");
         let lent_neg = home_neg.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 73 }, alloc).expect("store");
-        let mut store_neg = CommandStore::new(&lent_neg, false, 0, alloc).expect("command store");
+        let mut store_neg = CommandStore::new(&lent_neg, false, 0).expect("command store");
         let stale_cur_bytes = encode_with_surface(current_key, stale_surface);
         store_neg.put(current_key, &stale_cur_bytes).expect("put stale record under current key");
         let snap_neg = store_neg.commit_for_body_reads().expect("commit negative snapshot");
-        let scope_neg = ScopeRecords::new(&snap_neg, 4, heap);
+        let scope_neg = ScopeRecords::new(&snap_neg, 4);
         let negative_storage = &ScopeStorage::default();
         match scope_neg
             .cached_pack_file_items(1, 2, 0, fresh_surface, Edition::E2024, text, false, negative_storage)
@@ -3385,7 +3376,7 @@ use super::{
         let mut places = blaze_run::guarded::GuardedVec::with_capacity(inputs.len());
         lang_places_of(&scope, &Graph, |place| places.push(place));
         assert_eq!(places.as_slice(), &[0, 1]);
-        let index = blaze_ladder::front2::index::Index::from_source_in(&names, places.as_slice(), std::alloc::Global).expect("lang index");
+        let index = blaze_ladder::front2::index::Index::from_source_in(&names, places.as_slice()).expect("lang index");
         assert!(index.lang("blaze_drop_with").is_some());
     }
 
@@ -3455,7 +3446,7 @@ use super::{
         };
         let index = |graph, owner, expected: &[usize]| {
             let places = select(graph, owner, expected);
-            Index::from_source_in(&names, places.as_slice(), std::alloc::Global)
+            Index::from_source_in(&names, places.as_slice())
         };
         let own = Graph { lib: "blaze_own", package: "blaze-own", app_deps: &[1, 2], extra_pinned: false };
         assert_eq!(select(Graph { lib: "blaze_machine", package: "blaze-machine", ..own }, 0, &[0, 2]).as_slice(), &[0, 2]);
@@ -3525,7 +3516,6 @@ use super::{
         let name_storage = ScopeStorage::default();
         let names = solved(&name_storage);
         let c = &names.crates()[0];
-        let g = std::alloc::Global;
         let scope_storage = &ScopeStorage::default();
         let mut exports = blaze_scope::crate_scope::error_record(c.key, c.name, c.edition).expect("exports");
         let names_sec = blaze_scope::names_record::encode(c).expect("names");
@@ -3558,7 +3548,7 @@ use super::{
         }
         let mut counts = ReadCounts::default();
         let current_aligned = Aligned16::new(wrap_record(&current_payload)).expect("aligned");
-        match open_record(scope_name(c.key), current_aligned, c.key, &mut counts, g, InPlace) {
+        match open_record(scope_name(c.key), current_aligned, c.key, &mut counts, InPlace) {
             Ok(_) => {}
             Err(error) => panic!("lazy InPlace must open current exports VERSION, got {error:?}"),
         }
@@ -3573,7 +3563,7 @@ use super::{
             other => panic!("stale exports VERSION {stale_ver} must be rejected as LoadError::Exports(NotThisRecord), got {other:?}"),
         }
         let stale_aligned = Aligned16::new(wrap_record(&stale_payload)).expect("aligned");
-        match open_record(scope_name(c.key), stale_aligned, c.key, &mut counts, g, InPlace) {
+        match open_record(scope_name(c.key), stale_aligned, c.key, &mut counts, InPlace) {
             Err(ReadError::Load(LoadError::Exports { error: RecordRead::NotThisRecord, .. })) => {}
             other => panic!("lazy InPlace must reject stale exports VERSION {stale_ver}, got {other:?}"),
         }
@@ -3582,7 +3572,6 @@ use super::{
     #[test]
     fn cached_pack_file_items_validates_surface_and_rejects_conflicting_cas_entry() {
         use crate::store::{CommandStore, Facts};
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let text = "pub fn surface_guard(x: u32) -> u32 { x + 7 }\n";
         let ed = Edition::E2021;
@@ -3605,7 +3594,7 @@ use super::{
 
         let (_root, home) = fresh_home();
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 79 }, alloc).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, alloc).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
 
         // Negative control: CAS holds a conflicting `FileItems` record with `stale_surface != real_surface`
         // under the current `pack_file_items_key`: must fail loudly with typed `FileItemsSurfaceConflict`
@@ -3613,7 +3602,7 @@ use super::{
         store.put(cas_key, &make_record(stale_surface)).expect("put stale record");
         let stale_snap = store.commit_for_body_reads().expect("stale snapshot");
         let scope_storage = &ScopeStorage::default();
-        let scope_records = ScopeRecords::new(&stale_snap, 4, heap);
+        let scope_records = ScopeRecords::new(&stale_snap, 4);
         match scope_records
             .cached_pack_file_items(0, 2, 0, real_surface, ed, text, false, scope_storage)
             .expect("must return Some(Err)")
@@ -3631,9 +3620,9 @@ use super::{
         // empty so a matching caller still populates the cell cleanly.
         let (_root_cold, home_cold) = fresh_home();
         let lent_cold = home_cold.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 81 }, alloc).expect("store cold");
-        let mut store_cold = CommandStore::new(&lent_cold, false, 0, alloc).expect("command store cold");
+        let mut store_cold = CommandStore::new(&lent_cold, false, 0).expect("command store cold");
         let empty_snap = store_cold.commit_for_body_reads().expect("empty snapshot");
-        let cold_records = ScopeRecords::new(&empty_snap, 4, heap);
+        let cold_records = ScopeRecords::new(&empty_snap, 4);
         let uncached_mismatch = cold_records
             .cached_pack_file_items(0, 2, 0, stale_surface, ed, text, false, scope_storage)
             .expect("cold mismatched surface must return Some(Ok(CurrentFile)) directly without falling back to None")
@@ -3653,10 +3642,10 @@ use super::{
         // Positive control: a fresh store holds a matching `real_surface` record and serves it directly.
         let (_root2, home2) = fresh_home();
         let lent2 = home2.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 80 }, alloc).expect("store 2");
-        let mut store2 = CommandStore::new(&lent2, false, 0, alloc).expect("command store 2");
+        let mut store2 = CommandStore::new(&lent2, false, 0).expect("command store 2");
         store2.put(cas_key, &make_record(real_surface)).expect("put fresh record");
         let fresh_snap = store2.commit_for_body_reads().expect("fresh snapshot");
-        let fresh_records = ScopeRecords::new(&fresh_snap, 4, heap);
+        let fresh_records = ScopeRecords::new(&fresh_snap, 4);
         let hit = fresh_records
             .cached_pack_file_items(0, 2, 0, real_surface, ed, text, false, scope_storage)
             .expect("matching CAS record")
@@ -3702,10 +3691,9 @@ use super::{
             &[app], Sysroot::default(), &files, &blaze_scope::task::Serial, storage,
         ).expect("resolve checkout");
         let bytes = payloads(&names);
-        let heap = std::alloc::Global;
         let (_root, home) = fresh_home();
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 95 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let digest = ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes());
         let key = pack_file_items_key(0, Edition::E2021, digest).expect("pack key");
         for warm in [false, true] {
@@ -3715,7 +3703,7 @@ use super::{
                 store.commit_for_body_reads().expect("initial snapshot")
             };
             assert_eq!(snapshot.get_pack(key).expect("checkout record").is_some(), warm);
-            let scope = ScopeRecords::for_run(&snapshot, 1, heap);
+            let scope = ScopeRecords::for_run(&snapshot, 1);
             let scope_storage = &ScopeStorage::default();
             let own = crate_records(scope_name(app.key), &bytes[0], app.key, scope_storage).expect("open app");
             let from = CratesFrom::ByNeed { own, own_world_at: 0, rest: &[], records: &scope };
@@ -3724,11 +3712,11 @@ use super::{
             let load = StoreLoad::from_crates(
                 from, &["/"], texts, Some(&snapshot), None, None, &load_storage,
             );
-            let log = Log::new(&["app"], std::alloc::Global);
+            let log = Log::new(&["app"]);
             let keys = load.keys();
             let record_storage = RecordsStorage::default();
             let sources = blaze_ladder::front2::locals::LocalSources::default();
-            let records = Records::new(&keys, &load, &log, &record_storage, std::alloc::Global);
+            let records = Records::new(&keys, &load, &log, &record_storage);
             ask(&records, app.key, &sources);
             assert!(log.is_empty());
             assert_eq!(scope.pack_outlines.outlines.load(Ordering::Relaxed), usize::from(!warm));
@@ -3747,9 +3735,8 @@ use super::{
     #[test]
     fn warm_run_roots_opens_the_checkout_record_without_outlining() {
         checkout_runs("#![no_core]\nfn main() {}\n", |records, _, sources| {
-            let alloc = std::alloc::Global;
             let roots = blaze_ladder::run::special::run_roots(
-                records, &[], blaze_ladder::code_records::PanicStrategy::Abort, &[], sources, alloc, alloc,
+                records, &[], blaze_ladder::code_records::PanicStrategy::Abort, &[], sources,
             ).expect("resolve the entry over stored names");
             assert_eq!(roots.len(), 1);
         });
@@ -3775,7 +3762,7 @@ use super::{
                 let mut local = blaze_scope::task::key_of(krate, parent, "written local fn", "local", 0);
                 local.0.0[8] |= ItemKey::INNER;
                 let line = 3 + 3 * u32::try_from(index).expect("line index");
-                assert_eq!(records.source_position(checker_of(local), 0, std::alloc::Global), Ok((line, 5)));
+                assert_eq!(records.source_position(checker_of(local), 0), Ok((line, 5)));
             }));
             assert!(seen.into_iter().all(|hit| hit));
         });
@@ -3785,11 +3772,10 @@ use super::{
     fn lazy_run_pack_windows_persist_and_reopen_without_outlining() {
         use core::sync::atomic::Ordering;
         use crate::store::{CommandStore, Facts};
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let (_root, home) = fresh_home();
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 94 }, alloc).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, alloc).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let empty = store.commit_for_body_reads().expect("empty snapshot");
         let launch = ContentId([44; 32]);
         let toolchain = blaze_toolchain::ToolchainId([46; 32]);
@@ -3802,8 +3788,8 @@ use super::{
         let a = make(0, Edition::E2021, "pub fn a() -> u32 { 1 }");
         let b = make(1, Edition::E2021, "pub fn b() -> u32 { 2 }");
         let count = |scope: &ScopeRecords<'_>| scope.pack_outlines.outlines.load(Ordering::Relaxed);
-        let first = ScopeRecords::for_run(&empty, 1, heap);
-        let second = ScopeRecords::for_run(&empty, 1, heap);
+        let first = ScopeRecords::for_run(&empty, 1);
+        let second = ScopeRecords::for_run(&empty, 1);
         for scope in [&first, &second] {
             scope.pack_outlines.outline_window(&empty, 0, krate, [Ok(a), Ok(b), Ok(a)].into_iter())
                 .expect("cold batch with a repeated file");
@@ -3824,7 +3810,7 @@ use super::{
         for run in 2..=3 {
             let snapshot = StoreSnapshot::from_lent(&lent).expect("fresh committed snapshot");
             assert!(lent.root_named(root.as_str()).is_some());
-            let scope = ScopeRecords::for_run(&snapshot, 1, heap);
+            let scope = ScopeRecords::for_run(&snapshot, 1);
             let scope_storage = &ScopeStorage::default();
             // A later run can demand a strict subset of the original index.
             for file in [a, b].into_iter().take(if run == 2 { 2 } else { 1 }) {
@@ -3849,7 +3835,7 @@ use super::{
         let other_root = std::format!("pack.{other:x}");
         for file in [a, b] {
             let before = lent.root_named(other_root.as_str());
-            let scope = ScopeRecords::for_run(&snapshot, 1, heap);
+            let scope = ScopeRecords::for_run(&snapshot, 1);
             scope.pack_outlines.outline_window(&snapshot, 0, krate, core::iter::once(Ok(file))).expect("shared hit");
             assert_eq!(count(&scope), 0);
             scope.persist_pack_outlines(&mut store, &lent, other, toolchain, |_| false).expect("retain shared hit");
@@ -3864,7 +3850,7 @@ use super::{
         let replacement = lent.root_through(other_root.as_str(), &[only_b], blaze_cas::plain::ROOT_LIFE_NS)
             .expect("stage replacement");
         assert_ne!(replacement, both);
-        let scope = ScopeRecords::for_run(&snapshot, 1, heap);
+        let scope = ScopeRecords::for_run(&snapshot, 1);
         scope.pack_outlines.outline_window(&snapshot, 0, krate, core::iter::once(Ok(a))).expect("shared hit");
         scope.persist_pack_outlines(&mut store, &lent, other, toolchain, |_| false).expect("retain a");
         lent.commit().expect("publish restored pin");
@@ -3877,7 +3863,7 @@ use super::{
             make(0, Edition::E2024, a.text),
             changed_producer,
         ] {
-            let scope = ScopeRecords::for_run(&snapshot, 1, heap);
+            let scope = ScopeRecords::for_run(&snapshot, 1);
             scope.pack_outlines.outline_window(&snapshot, 0, krate, [Ok(changed), Ok(b)].into_iter()).expect("one miss");
             assert_eq!(count(&scope), 1);
             let log = scope.pack_outlines.journal.as_ref().expect("journal").read();
@@ -3888,9 +3874,9 @@ use super::{
 
         // A scalar demand (one-file crate) and a different world slot sharing
         // the same record must agree byte for byte and merge into one CAS put.
-        let scalar = ScopeRecords::for_run(&empty, 2, heap);
+        let scalar = ScopeRecords::for_run(&empty, 2);
         let scope_storage = &ScopeStorage::default();
-        let checkout = ScopeRecords::for_run(&empty, 1, heap);
+        let checkout = ScopeRecords::for_run(&empty, 1);
         checkout.cached_pack_file_items(0, 1, 0, a.surface, a.edition, a.text, true, scope_storage)
             .expect("local slot").expect("local read");
         {
@@ -3903,7 +3889,7 @@ use super::{
         let edited = make(0, Edition::E2021, "pub fn a() -> u32 { 12345 }");
         assert_eq!(a.surface, edited.surface);
         assert!(checkout.cached_pack_file_items(0, 1, 0, edited.surface, edited.edition, edited.text, true, scope_storage).is_none());
-        let next = ScopeRecords::for_run(&snapshot, 1, heap);
+        let next = ScopeRecords::for_run(&snapshot, 1);
         let current = next.cached_pack_file_items(0, 1, 0, edited.surface, edited.edition, edited.text, true, scope_storage)
             .expect("edited checkout slot").expect("edited checkout read");
         assert_eq!(current.view.file(), edited.digest);
@@ -3923,7 +3909,7 @@ use super::{
         assert!(lent.root_named(tool_root.as_str()).is_some());
         assert!(tool_snapshot.get_pack(a.key).expect("pack lookup").is_some());
 
-        let stale = ScopeRecords::for_run(&empty, 1, heap);
+        let stale = ScopeRecords::for_run(&empty, 1);
         let bad = PackFile { surface: ContentId([99; 32]), ..a };
         let result = stale.pack_outlines.outline_window(&empty, 0, krate, [Ok(bad), Err(ItemsRecordError::Unaligned)].into_iter());
         assert!(matches!(result, Err(ItemsRecordError::Stale { file: Some(0), .. })));
@@ -3938,7 +3924,7 @@ use super::{
 
         // Plant two different payloads under the same key. Neither may win
         // by scheduling order or by being first in an unstable key sort.
-        let conflict = ScopeRecords::for_run(&empty, 1, heap);
+        let conflict = ScopeRecords::for_run(&empty, 1);
         let alias = PackFile { key: a.key, ..b };
         conflict.pack_outlines.outline_window(&empty, 0, krate, [Ok(a), Ok(alias)].into_iter()).expect("planted collision");
         let error = conflict.persist_pack_outlines(&mut store, &lent, launch, toolchain, |_| false)
@@ -4071,15 +4057,13 @@ use super::{
         use core::sync::atomic::{AtomicUsize, Ordering};
         use crate::store::{CommandStore, Facts};
 
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared_alloc = std::alloc::Global;
 
         let (_root, home) = fresh_home();
         let lent = home
             .open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 91 }, alloc)
             .expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, alloc)
+        let mut store = CommandStore::new(&lent, false, 0)
             .expect("command store");
         let empty_snap = store.commit_for_body_reads().expect("empty committed snapshot");
 
@@ -4096,7 +4080,7 @@ use super::{
         let expected_items = reference.items().len();
         let expected_raw = reference.to_file_items(text, digest).expect("reference to_file_items");
 
-        let shared_outlines = std::sync::Arc::new(SharedPackOutlines::new(heap));
+        let shared_outlines = std::sync::Arc::new(SharedPackOutlines::new());
         let outline_calls = AtomicUsize::new(0);
         let arrived = AtomicUsize::new(0);
         const THREADS: usize = 8;
@@ -4176,7 +4160,7 @@ use super::{
 
         // Cross-stage reuse (simulating `Heads` -> `Bodies` via a fresh `ScopeRecords` sharing
         // `SharedPackOutlines`): 0 additional outlines and identical `FileItemsView`.
-        let bodies_scope = ScopeRecords::with_pack_outlines(&empty_snap, 8, Clone::clone(&shared_outlines), None, heap);
+        let bodies_scope = ScopeRecords::with_pack_outlines(&empty_snap, 8, Clone::clone(&shared_outlines), None);
         let later_storage = &ScopeStorage::default();
         let reused = bodies_scope
             .cached_pack_file_items(3, 16, 7, expected_surface, ed, text, false, later_storage)
@@ -4197,22 +4181,20 @@ use super::{
         use core::sync::atomic::{AtomicUsize, Ordering};
         use crate::store::{CommandStore, Facts};
 
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared_alloc = std::alloc::Global;
 
         let (_root, home) = fresh_home();
         let lent = home
             .open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 92 }, alloc)
             .expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, alloc)
+        let mut store = CommandStore::new(&lent, false, 0)
             .expect("command store");
         let empty_snap = store.commit_for_body_reads().expect("empty committed snapshot");
 
         let text = "pub fn recover_me(v: u32) -> u32 { v.wrapping_mul(3) }\n";
         let ed = Edition::E2021;
         let expected_surface = blaze_zir::file_items::outline(text, ed).surface();
-        let shared_outlines = std::sync::Arc::new(SharedPackOutlines::new(heap));
+        let shared_outlines = std::sync::Arc::new(SharedPackOutlines::new());
 
         // First caller panics inside the singleflight claim.
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -4266,15 +4248,13 @@ use super::{
     #[test]
     fn shared_expansion_cache_caches_uncompressed_and_skips_snapshot_on_hit() {
         use core::sync::atomic::Ordering::Relaxed;
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
         let name_storage = ScopeStorage::default();
         let names = solved(&name_storage);
         let keys: std::vec::Vec<CrateItemKey> = names.crates().iter().map(|c| c.key).collect();
         let payloads = payloads(&names);
         let full_snap = kept(&names, true);
         let empty_snap = kept(&names, false);
-        let cache = std::sync::Arc::new(SharedExpansionCache::new(heap));
+        let cache = std::sync::Arc::new(SharedExpansionCache::new());
 
         let scope_storage = &ScopeStorage::default();
         let read: std::vec::Vec<_> = keys
@@ -4317,7 +4297,7 @@ use super::{
 
         // The second read against `empty_snap` (which lacks the expansion record!) hits `cache`
         //    directly without touching `StoreSnapshot` and returns identical `(text, origins)`.
-        let scope_records = ScopeRecords::new(&empty_snap, read.len(), heap)
+        let scope_records = ScopeRecords::new(&empty_snap, read.len())
             .with_expansion_cache(Clone::clone(&cache));
         assert!(scope_records.expansion_cache().is_some());
         let load2 = StoreLoad::from_parts(&read, &packages, &Files, Some(&empty_snap), None, None, &load_storage)
@@ -4364,17 +4344,16 @@ use super::{
         let payloads = payloads(&names);
         let empty = kept(&names, false);
         let scope_storage = &ScopeStorage::default();
-        let alloc = std::alloc::Global;
         let key = names.crates()[1].key;
         let read = [crate_records(scope_name(key), &payloads[1], key, scope_storage).expect("lib records")];
         let call = read[0].expansions.call_at(0).expect("write_two call");
         let expected = read[0].expansions.call(call).expect("directory").expect("entry").expect("call part").text;
         let load_storage = StoreLoadStorage::default();
         let load = StoreLoad::from_parts(&read, &["/"], &Files, Some(&empty), None, None, &load_storage);
-        let log = Log::new(&["lib"], alloc);
+        let log = Log::new(&["lib"]);
         let keys = load.keys();
         let record_storage = RecordsStorage::default();
-        let records = Records::new(&keys, &load, &log, &record_storage, alloc);
+        let records = Records::new(&keys, &load, &log, &record_storage);
         for _ in 0..256 {
             assert_eq!(records.call_text(0, call), Some(expected));
         }
@@ -4402,7 +4381,6 @@ use super::{
                 "#)
             }
         }
-        let heap = std::alloc::Global;
         let inputs = [input("lib", "/lib.rs", &[])];
         let name_storage = ScopeStorage::default();
         let names = blaze_scope::resolve::resolve_crates(
@@ -4410,15 +4388,14 @@ use super::{
         ).expect("macro fixture");
         let payloads = payloads(&names);
         // Force raw encoding independently of compression thresholds and origin formats.
-        let _alloc = std::alloc::Global;
         let mut raw = std::vec::Vec::new();
         ({ ExpansionRecord::write_raw("raw", &[], &mut raw) }).expect("raw record");
         let raw_key = blaze_scope::expansion_records::record_key(raw.as_slice());
         let snapshot = kept_with_extra(&names, true, Some(raw.as_slice()));
         let key = names.crates()[0].key;
-        let full = SharedExpansionCache::new(heap);
+        let full = SharedExpansionCache::new();
         full.entries.store(MOST_CACHED_EXPANSIONS, core::sync::atomic::Ordering::Relaxed);
-        let tight = SharedExpansionCache::new(heap);
+        let tight = SharedExpansionCache::new();
         tight.bytes.store(MOST_CACHED_EXPANSION_BYTES - 1, core::sync::atomic::Ordering::Relaxed);
         for stage in [Some(&full), Some(&tight), None] {
             let scope_storage = ScopeStorage::default();
@@ -4462,7 +4439,6 @@ use super::{
     #[test]
     fn heads_snaps_and_advance_snapshot_preserve_opened_crates_across_names_waves() {
         use crate::store::{CommandStore, Facts};
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let name_storage = ScopeStorage::default();
         let names = solved(&name_storage);
@@ -4472,7 +4448,7 @@ use super::{
 
         let (_root, home) = fresh_home();
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 37 }, alloc).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, alloc).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
 
         let make_unopened = |idx: usize, store: &mut CommandStore<'_, '_, blaze_core::Native>| -> Unopened {
             let krate = keys[idx];
@@ -4499,8 +4475,8 @@ use super::{
         let crate0 = make_unopened(0, &mut store);
         let snap1 = store.commit_for_body_reads().expect("snap1");
         let heads_snaps = HeadsSnaps::new();
-        let s1 = heads_snaps.push(snap1, alloc);
-        let mut scope_records = ScopeRecords::new(s1, keys.len(), heap);
+        let s1 = heads_snaps.push(snap1);
+        let mut scope_records = ScopeRecords::new(s1, keys.len());
 
         let opened0 = scope_records.open(&crate0).expect("crate 0 opens from snap1");
         assert_eq!(opened0.key, keys[0]);
@@ -4512,7 +4488,7 @@ use super::{
         // WITHOUT dropping `scope_records`!
         let crate1 = make_unopened(1, &mut store);
         let snap2 = store.commit_for_body_reads().expect("snap2");
-        let s2 = heads_snaps.push(snap2, alloc);
+        let s2 = heads_snaps.push(snap2);
         scope_records.advance_snapshot(s2);
 
         // Re-asking crate 0 must hit its already-opened slot with ZERO re-opens!

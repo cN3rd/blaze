@@ -83,7 +83,7 @@ fn item_cells_in<'a, A: core::alloc::Allocator + Copy>(
     scratch: A,
 ) -> Result<(), core::num::TryFromIntError> {
     use blaze_surface::ItemIndex;
-    let mut groups = { let alloc = std::alloc::Global; std::vec::Vec::with_capacity(member_hint) };
+    let mut groups = {  std::vec::Vec::with_capacity(member_hint) };
     let mut last_owner: Option<(ItemIndex, Name)> = None;
     for (index, entry) in view.items().enumerate() {
         let at = ItemIndex(u32::try_from(index)?);
@@ -217,7 +217,7 @@ pub(crate) struct Outlined {
 
 impl Outlined {
     /// Allocate the physical path directly in the shared record, without a frame copy.
-    pub(crate) fn path_in(slot: &str, flags: u8, alloc: std::alloc::Global) -> SVec<u8> {
+    pub(crate) fn path_in(slot: &str, flags: u8) -> SVec<u8> {
         let (stem, suffix) = crate::sweep::real_path_parts(slot, flags);
         let mut path = SVec::with_capacity(stem.len() + suffix.len());
         path.extend_from_slice(stem.as_bytes());
@@ -233,36 +233,40 @@ pub(crate) struct Tasks<'p> {
 
 impl Tasks<'_> {
     /// Runs `task` into `buffer`, its result's lists in `alloc`; a panic is the task's failure.
-    pub(crate) fn work<'a>(&self, _cx: &(), _view: View<'_, blaze_engine::Answer<'_>>, task: &Task, buffer: &mut Buffer, alloc: std::alloc::Global) {
+    pub(crate) fn work<'a>(&self, _cx: &(), _view: View<'_, blaze_engine::Answer<'_>>, task: &Task, buffer: &mut Buffer) {
+    let alloc = std::alloc::Global;
+
         let ran = work::unwinding(|| match task.planned.phase.stage {
-            Stage::Outlines => self.outline_in(task, alloc, alloc),
+            Stage::Outlines => self.outline_in(task, alloc),
             // Not planned yet (engine_check.rs `plan`): a task entered in a stage with no runner
             // here is a failure row, named, never skipped.
             // The units, scripts and names stages run on the coordinator (engine_units.rs,
             // engine_scripts.rs, engine_names.rs), never through this runner.
-            Stage::Units | Stage::Scripts | Stage::Names | Stage::Heads | Stage::Bodies | Stage::Lints => failed(task, alloc),
+            Stage::Units | Stage::Scripts | Stage::Names | Stage::Heads | Stage::Bodies | Stage::Lints => failed(task),
         });
         buffer.done.push(match ran {
             Ok(done) => done,
-            Err(work::Panicked) => failed(task, alloc),
+            Err(work::Panicked) => failed(task),
         });
     }
 
     /// The `Outlines` task: the planner's outline of the task's file, published. One code for
     /// both drivers: the phase path's [`Tasks::work`] and the `Ready` kind (engine_ready_check.rs).
-    pub(crate) fn outline<'a>(&self, task: &Task, alloc: std::alloc::Global) -> Done {
-        self.outline_in(task, alloc, alloc)
+    pub(crate) fn outline<'a>(&self, task: &Task) -> Done {
+    let alloc = std::alloc::Global;
+
+        self.outline_in(task, alloc)
     }
 
-    fn outline_in<'a, S: core::alloc::Allocator + Copy>(&self, task: &Task, alloc: std::alloc::Global, scratch: S) -> Done {
+    fn outline_in<'a, S: core::alloc::Allocator + Copy>(&self, task: &Task, scratch: S) -> Done {
         let Ok(at) = self.outlined.binary_search_by(|one| one.name.cmp(&task.planned.name)) else {
-            return failed(task, alloc);
+            return failed(task);
         };
         let Some(outlined) = self.outlined.get(at) else {
-            return failed(task, alloc);
+            return failed(task);
         };
         let Ok(record) = &outlined.made else {
-            return failed(task, alloc);
+            return failed(task);
         };
         let part_cells = record
             .parts
@@ -270,14 +274,14 @@ impl Tasks<'_> {
             .filter(|part| matches!(part.name.kind, blaze_drive::Kind::Signature | blaze_drive::Kind::BodyCheck))
             .count();
         let mut defines = if let Some(surface) = surface_of(record) {
-            let Ok(view) = outline_items(record) else { return failed(task, alloc) };
+            let Ok(view) = outline_items(record) else { return failed(task) };
             let member_count = view.items().filter(|entry| member_owner(view, entry).is_some()).count();
             let Some(cap) = view.len().checked_add(member_count)
                 .and_then(|count| count.checked_mul(2))
                 .and_then(|count| count.checked_add(4))
                 .and_then(|count| count.checked_add(part_cells))
             else {
-                return failed(task, alloc);
+                return failed(task);
             };
             let mut defines = SVec::with_capacity(cap);
             defines.push((WHOLE, record.out));
@@ -285,11 +289,11 @@ impl Tasks<'_> {
             defines.push((DATA, view.file()));
             let file = crate::signature::SignatureFile::new(&outlined.path);
             if item_cells_in(file, view, &mut defines, member_count, scratch).is_err() {
-                return failed(task, alloc);
+                return failed(task);
             }
             defines
         } else {
-            let Some(cap) = part_cells.checked_add(2) else { return failed(task, alloc) };
+            let Some(cap) = part_cells.checked_add(2) else { return failed(task) };
             let mut defines = SVec::with_capacity(cap);
             defines.push((WHOLE, record.out));
             defines
@@ -298,7 +302,7 @@ impl Tasks<'_> {
         for part in &record.parts {
             if matches!(part.name.kind, blaze_drive::Kind::Signature | blaze_drive::Kind::BodyCheck) {
                 let blaze_drive::Locate::Source(digest) = part.locate else {
-                    return failed(task, alloc);
+                    return failed(task);
                 };
                 if part.name.kind == blaze_drive::Kind::Signature {
                     heads_hasher.update(&part.name.subject.0).update(&digest.0);
@@ -311,9 +315,9 @@ impl Tasks<'_> {
             defines.sort_unstable_by_key(|(cell, _)| *cell);
         }
         if defines.windows(2).any(|pair| matches!(pair, [a, b] if a.0 == b.0)) {
-            return failed(task, alloc);
+            return failed(task);
         }
-        let Ok(findings) = u32::try_from(record.findings.len()) else { return failed(task, alloc) };
+        let Ok(findings) = u32::try_from(record.findings.len()) else { return failed(task) };
         Done {
             name: task.planned.name,
             key: task.key,
@@ -329,8 +333,8 @@ impl Tasks<'_> {
 /// A failed result: no cell, one finding (the failure itself), the failure's out. It reads
 /// nothing, so it is owed: entered again by every request (a panic, a machine fault, a task with
 /// no runner); a refusal that is a function of cells is [`failed_with`]'s (plan row A8).
-pub(crate) fn failed<'a>(task: &Task, alloc: std::alloc::Global) -> Done {
-    failed_with(task, SVec::new(), alloc)
+pub(crate) fn failed<'a>(task: &Task) -> Done {
+    failed_with(task, SVec::new())
 }
 
 /// A failed result that stands on what its failure saw (plan row A8): `reads`, each cell with
@@ -339,7 +343,7 @@ pub(crate) fn failed<'a>(task: &Task, alloc: std::alloc::Global) -> Done {
 /// read list names each cell once (rules 21, 25). The row stands until one of them moves, and is
 /// then entered again once (invariant 7); with no read it is [`failed`]'s, owed. No cell, one
 /// finding (the failure itself), the failure's out.
-pub(crate) fn failed_with<'a>(task: &Task, reads: SVec<(CellId, ContentId)>, alloc: std::alloc::Global) -> Done {
+pub(crate) fn failed_with<'a>(task: &Task, reads: SVec<(CellId, ContentId)>) -> Done {
     let mut reads = reads;
     if reads.len() > 1 {
         reads.sort_unstable_by_key(|(id, _)| *id);
@@ -366,7 +370,6 @@ mod item_text_tests {
 
     #[test]
     fn restored_outline_names_the_same_text_as_the_item_record() {
-        let heap = std::alloc::Global;
         let file = crate::signature::SignatureFile::new(b"src/order/mod.rs");
         let cells = |body: &str, padding: &str| {
             let text = format!("{padding}struct A; impl A {{ const fn r#width() -> usize {{ {body} }} }} impl From<A> for u8 {{ fn from(_: A) -> u8 {{ 0 }} }}");

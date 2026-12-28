@@ -400,7 +400,6 @@ fn bb_bin(b: &mut Bb, op: BinOp, lhs: ExprId, rhs: ExprId) -> ExprId {
 }
 
 fn check_fx(fx: &Fx, view: &BodyView<'_>) -> blaze_typeck::Checked<'static> {
-    let alloc = alloc::alloc::Global;
     let mut ty = InferCtx::new();
     match blaze_typeck::check(view, fx, &mut ty, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => {
@@ -494,7 +493,7 @@ fn do_suspension_lowers_to_lir_suspend_and_splits_with_zero_pin_proven() {
     let adts = do_fixture(&w, &lits);
 
     // 1. Pre-split LIR contains 2 `Op::Suspend` instructions and passes `blaze_lir::verify_in`.
-    let (pre_func, shape) = super::direct_lir::compare_machine(&view, &checked, &sig, &adts, alloc);
+    let (pre_func, shape) = super::direct_lir::compare_machine(&view, &checked, &sig, &adts);
     if let Err(err) = blaze_lir::verify_in(pre_func.view(), alloc) {
         panic!("pre-split `.do` body must verify: {err:?}");
     }

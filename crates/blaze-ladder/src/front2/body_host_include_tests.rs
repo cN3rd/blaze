@@ -157,7 +157,7 @@ impl<'a> Load<'a> for Kept<'a> {
     }
 }
 
-fn package_files<'a>(version: &'static str, alloc: std::alloc::Global) -> Files<'a> {
+fn package_files<'a>(version: &'static str) -> Files<'a> {
     Files {
         env: crate::must_ok(CrateEnv::of(EnvFacts {
             crate_name: "pkg", package: Some(("pkg", version)), bin: None,
@@ -225,7 +225,7 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
     let identity = |last: &'static str, version: &'static str| {
         let bump = &ScopeStorage::default();
         let alloc = std::alloc::Global;
-        let files = package_files(version, alloc);
+        let files = package_files(version);
         let sources = Sourced::new(&files);
         let pkg = package();
         let app = CrateInput {
@@ -242,25 +242,25 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
             assert!(pkg_names.bodies.iter().any(|body| body.src.text.contains("require_capability!")));
         }
         let kept = encode(bump, &solved, original);
-        let log = Log::new(&["pkg", "app"], alloc);
+        let log = Log::new(&["pkg", "app"]);
         let crates = [pkg.key, app.key];
         let scope_storage = ScopeStorage::default();
         let reader_storage = crate::front2::source::RecordsStorage::default();
-        let records_owner = Records::new(&crates, &kept, &log, &reader_storage, alloc);
+        let records_owner = Records::new(&crates, &kept, &log, &reader_storage);
         let records = &records_owner;
 
         // Separate caches force both paths to read the dependency and its host inputs.
         let heap = std::alloc::Global;
-        let keys = Keys::new_in(heap);
+        let keys = Keys::new_in();
         let item = checker_of(root.key);
         let expected = crate::must_ok(linked_code_id(
             &solved, Some(&sources), &keys, item, root.key, root.text, &[],
-            &mut hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), alloc,
+            &mut hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default())
         ), "solved closure");
         assert_eq!(files.reads.replace(0), 2);
         let actual = linked_code_id(
             records, Some(&sources), &keys, item, root.key, crate::must_some(records.text_of(root.key), "root text").text,
-            &[], &mut hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), alloc,
+            &[], &mut hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default())
         );
         assert!(records.errors().is_empty(), "{:?}", records.errors());
         assert_eq!(actual, Ok(expected));
@@ -271,7 +271,7 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         let tables = Tables::new(TablesOpts { records, reads: &recorder, impls: None, lang_crates: &[] });
         assert_eq!(linked_code_id(
             tables, Some(&sources), &keys, item, root.key, root.text, &[],
-            &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
+            &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap)
         ), Ok(expected));
         let reads = crate::must_ok(recorder.finish(), "complete code identity reads");
         assert!(reads.contains(&super::tables::recorder::TableRead::File { krate: pkg.key.prefix(), file: 1 }));
@@ -284,11 +284,11 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
             let refused = Err(DigestError::At("code_id_of host refused include", f.key));
             assert_eq!(linked_code_id(
                 &solved, None, &keys, item, root.key, root.text, &[],
-                &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
+                &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap)
             ), refused);
             assert_eq!(linked_code_id(
                 records, None, &keys, item, root.key, root.text, &[],
-                &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
+                &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap)
             ), refused);
             assert!(records.errors().iter().any(|error| matches!(error,
                 super::source::SourceError::Gap { question: "code_id_of host refused include", key: Some(key) }
@@ -299,15 +299,15 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         // Losing the trailing source must refuse the whole closure, even
         // though every item row still has its text.
         let missing = Kept { original: Original { last: None, ..original }, ..kept.clone() };
-        let missing_log = Log::new(&["pkg", "app"], alloc);
+        let missing_log = Log::new(&["pkg", "app"]);
         let missing_storage = ScopeStorage::default();
         let reader_storage = crate::front2::source::RecordsStorage::default();
-        let incomplete_owner = Records::new(&crates, &missing, &missing_log, &reader_storage, alloc);
+        let incomplete_owner = Records::new(&crates, &missing, &missing_log, &reader_storage);
         let incomplete = &incomplete_owner;
         let reason = items_record::IncompleteReason::MissingFileText;
         assert_eq!(linked_code_id(
             incomplete, Some(&sources), &keys, item, root.key, root.text, &[],
-            &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
+            &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap)
         ), Err(DigestError::Incomplete(reason)));
         assert!(incomplete.errors().iter().any(|error| matches!(error,
             super::source::SourceError::Gap { question, key: Some(key) }
@@ -338,7 +338,7 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
 
     let bump = &ScopeStorage::default();
     let alloc = std::alloc::Global;
-    let mut files = package_files("1.0.0", alloc);
+    let mut files = package_files("1.0.0");
     let mut script = Outputs::new_in("/out");
     let generated_files: &[(&str, &[u8])] = &[
         ("gen/outer.rs", br#"(include!("sub/inner.rs"), include_bytes!("blob"))"#),
@@ -363,21 +363,21 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
     let kept = encode(bump, &solved, original);
     let sources = Sourced::new(&files);
     {
-        let solved_host = BodyHost::of(&solved, Some(&sources), 0, generated, module, alloc);
+        let solved_host = BodyHost::of(&solved, Some(&sources), 0, generated, module);
         assert_eq!(solved_host.include("../assets/text", IncludeAs::Str), Ok(Included::Bytes(TEXT)));
     }
     files.reads.set(0);
     let keys = [input.key];
-    let log = Log::new(&["pkg"], alloc);
+    let log = Log::new(&["pkg"]);
     let reader_storage = crate::front2::source::RecordsStorage::default();
-    let records_owner = Records::new(&keys, &kept, &log, &reader_storage, alloc);
+    let records_owner = Records::new(&keys, &kept, &log, &reader_storage);
         let records = &records_owner;
     let place = crate::must_some(super::body_left::body_place(records, 0, item, LIB.len(), || Some("/7/pkg/src/lib.rs")), "record-backed diagnostic location");
     assert_eq!(place.from, "/7/pkg/src/lib.rs");
     assert!(LIB[crate::must_ok(usize::try_from(place.start), "start offset")..].starts_with("pub fn f"));
     let recorder = Recorder::new(RecorderOpts { alloc });
     let tables = Tables::new(TablesOpts { records, reads: &recorder, impls: None, lang_crates: &[] });
-    let host = BodyHost::of(tables, Some(&sources), 0, item, module, alloc);
+    let host = BodyHost::of(tables, Some(&sources), 0, item, module);
     assert_eq!(host.include("../assets/text", IncludeAs::Str), Ok(Included::Bytes(TEXT)));
     assert_eq!(host.include("blob", IncludeAs::Bytes), Ok(Included::Bytes(BLOB)));
     assert_eq!(host.include("missing", IncludeAs::Str), Ok(Included::Missing));
@@ -386,7 +386,7 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
 
     // The macro-made body over records: its include is relative to the file the `make!()` call
     // is written in, read from the call part of the expansion's origins (`call_text`).
-    let generated_records = BodyHost::of(tables, Some(&sources), 0, generated, module, alloc);
+    let generated_records = BodyHost::of(tables, Some(&sources), 0, generated, module);
     assert_eq!(generated_records.include("../assets/text", IncludeAs::Str), Ok(Included::Bytes(TEXT)), "a macro-made body over records");
     assert_eq!(generated_records.include("../../elsewhere", IncludeAs::Bytes), Ok(Included::Outside), "TWIN: a path out of the package from the macro-made body");
     assert_eq!(files.reads.get(), 4, "the macro-made body's include read once, the outside one never");
@@ -400,11 +400,11 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
 
     let source = crate::must_some(records.file_paths(0, 0), "the invocation's physical file");
     // The body stage's physical invocation file, given: the same answer.
-    let generated_host = BodyHost::of_with_file(tables, Some(&sources), 0, generated, module, source, alloc);
+    let generated_host = BodyHost::of_with_file(tables, Some(&sources), 0, generated, module, source);
     assert_eq!(generated_host.include("../assets/text", IncludeAs::Str), Ok(Included::Bytes(TEXT)));
     assert_eq!(files.reads.get(), 5, "the macro-made body's include is resolved against its invocation file");
 
-    let planted = BodyHost::planted_solved_file(tables, &sources, 0, item, module, alloc);
+    let planted = BodyHost::planted_solved_file(tables, &sources, 0, item, module);
     assert_eq!(planted.include("../assets/text", IncludeAs::Str), Err(HostError { ask: HostAsk::Include, why: HostWhy::Refused }));
     assert_eq!(files.reads.get(), 5, "the solved-only lookup refused before reading the file");
 
@@ -429,7 +429,7 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
     let paths = elsa::FrozenVec::new();
     let includes = super::body_host::IncludeFiles::new(&paths);
     let mut sites = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
-    let host = BodyHost::of_body(tables, Some(&sources), 0, item, None, module, Some(&includes), alloc);
+    let host = BodyHost::of_body(tables, Some(&sources), 0, item, None, module, Some(&includes));
     let mut expand = blaze_zir::body::by_name::ByName::new(&[], builtin, host);
     let text = r#"fn f() {
         let _ = (include!("sub/outer.rs"), include!(concat!(env!("OUT_DIR"), "/gen/outer.rs")), include_bytes!("blob"));

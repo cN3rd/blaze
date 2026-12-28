@@ -53,17 +53,17 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String, String)> {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
-    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let (mut buckets, mut consts) = (None, Consts::new_in());
     let mut got = Vec::new();
     for &n in fns {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
             .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         // Today's path, over a store with nothing made: the face this test is about.
-        let mut bare = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+        let mut bare = Store::new(front.index.lang("sized"), front.frame);
         let plain = match lower_fn(&names, prepared, &mut front.keys, &mut bare, k) {
             Err(BodyError::Generics { why: Why::Need(_) | Why::NeedConst(..), .. }) => "generics need".to_string(),
             Err(BodyError::Head { error, .. }) if error.need_const().is_some() => "generics need".to_string(),

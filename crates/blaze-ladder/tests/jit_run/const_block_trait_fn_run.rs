@@ -74,7 +74,7 @@ fn other(x: u8) -> u8 {
 fn run(rest: &str) -> Result<u8, String> {
     let text = [HEAD, rest].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}").replace('\n', " "))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// The site's shape: at `A` the block takes the trait's fn, selected to `A`'s impl (10 + 1);

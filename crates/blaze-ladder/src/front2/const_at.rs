@@ -226,7 +226,6 @@ pub(crate) fn needs_of(
     args: &[PTy],
     ground: &mut PortableTys<'_>,
     facts: &dyn LayoutFacts,
-    scratch: std::alloc::Global,
     out: &mut Needs,
 ) -> Result<(), BuildError> {
     out.clear();
@@ -242,7 +241,7 @@ pub(crate) fn needs_of(
         };
         grounded.clear();
         for &t in types.list(list).map_err(|_| malformed("a constant path's arguments past the record's types"))? {
-            grounded.push(blaze_build::ground_own(types, t, args, view, ground, scratch, facts)?);
+            grounded.push(blaze_build::ground_own(types, t, args, view, ground, facts)?);
         }
         out.push(ConstNeed::Item(item), &grounded)?;
     }
@@ -258,7 +257,7 @@ pub(crate) fn needs_of(
         };
         grounded.clear();
         for &t in types.list(list).map_err(|_| malformed("a constant pattern's arguments past the record's types"))? {
-            grounded.push(blaze_build::ground_own(types, t, args, view, ground, scratch, facts)?);
+            grounded.push(blaze_build::ground_own(types, t, args, view, ground, facts)?);
         }
         out.push(ConstNeed::Item(item), &grounded)?;
     }
@@ -270,7 +269,7 @@ pub(crate) fn needs_of(
     for (&e, &key) in done.default_fields.column::<0>().iter().zip(done.default_fields.column::<2>().iter()) {
         if last != Some(e) {
             let t = *usize::try_from(e.0).ok().and_then(|index| done.expr_ty.get(index)).ok_or(malformed("a struct expression with defaults past the record's types"))?;
-            let g = blaze_build::ground_own(types, t, args, view, ground, scratch, facts)?;
+            let g = blaze_build::ground_own(types, t, args, view, ground, facts)?;
             match ground.view().node(g).map_err(|_| malformed("a grounded type past the ground table"))? {
                 PNode::Adt(_, list) => {
                     grounded.clear();
@@ -473,7 +472,7 @@ impl fmt::Display for CopyFail {
 /// node's children have smaller indices, so a sparse DFS collecting only reachable nodes and
 /// mapping them in ascending index order needs no recursion and runs in `O(K log K)` in the
 /// reachable subgraph size `K` rather than `O(|args| · |from|)`), as one list of `into`.
-pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Result<List, CopyFail> {
+pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>) -> Result<List, CopyFail> {
     if args.is_empty() {
         return into.intern_list(&[]).map_err(|_| CopyFail::Full);
     }
@@ -579,7 +578,6 @@ mod tests {
     #[test]
     fn copy_ground_sparse_copies_high_index_and_shared_subtrees() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let mut from = PortableTys::new_in();
         let empty = from.intern_list(&[]).ok().unwrap_or_else(|| unreachable!());
         for i in 0..2048u128 {
@@ -593,7 +591,7 @@ mod tests {
         let adt = from.intern(PNode::Adt(ItemKey(99_999), adt_args)).ok().unwrap_or_else(|| unreachable!());
 
         let mut into = PortableTys::new_in();
-        let copied_list = copy_ground(from.view(), &[adt, tup, adt], &mut into, alloc).ok().unwrap_or_else(|| unreachable!());
+        let copied_list = copy_ground(from.view(), &[adt, tup, adt], &mut into).ok().unwrap_or_else(|| unreachable!());
         let copied = into.view().list(copied_list).ok().unwrap_or_else(|| unreachable!());
         assert_eq!(copied.len(), 3);
         assert_eq!(copied[0], copied[2], "duplicate args must map to identical interned PTy");
@@ -607,18 +605,17 @@ mod tests {
             other => panic!("unexpected copied root node: {other:?}"),
         }
 
-        let empty_copied = copy_ground(from.view(), &[], &mut into, alloc).ok().unwrap_or_else(|| unreachable!());
+        let empty_copied = copy_ground(from.view(), &[], &mut into).ok().unwrap_or_else(|| unreachable!());
         assert_eq!(into.view().list(empty_copied).ok(), Some(&[][..]));
 
         let param = from.intern(PNode::Param(0)).ok().unwrap_or_else(|| unreachable!());
-        assert_eq!(copy_ground(from.view(), &[param], &mut into, alloc), Err(CopyFail::NotGround { what: "a generic parameter" }));
-        assert_eq!(copy_ground(from.view(), &[PTy(999_999)], &mut into, alloc), Err(CopyFail::Malformed));
+        assert_eq!(copy_ground(from.view(), &[param], &mut into), Err(CopyFail::NotGround { what: "a generic parameter" }));
+        assert_eq!(copy_ground(from.view(), &[PTy(999_999)], &mut into), Err(CopyFail::Malformed));
     }
 
     #[test]
     fn needs_push_dedups_in_insertion_order() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let mut needs = Needs::new();
         let item = ConstNeed::Item(ItemKey(7));
         let promo_a = ConstNeed::Promoted { owner: ItemKey(1), borrow: ExprId(10) };

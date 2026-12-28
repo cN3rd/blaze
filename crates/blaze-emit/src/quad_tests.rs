@@ -118,7 +118,6 @@ fn an_f128_add_calls_addtf3_in_q_registers() {
 
     let mut places = RoutinePlaces::NONE;
     places.bind(SoftFloat::AddTf3, 0);
-    let alloc: ::alloc::alloc::Global = ::alloc::alloc::Global;
     let func = add_f128();
     let (legal, called) =
         legalized(func.view(), &places).unwrap_or_else(|why| panic!("an f128 add with `__addtf3` bound legalizes: {why}"));

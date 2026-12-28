@@ -17,7 +17,7 @@ impl Hash for Collision {
 
 #[test]
 fn zero_and_colliding_keys_survive_promotion_and_rehash() {
-    let mut index = DenseReadIndex::new(a());
+    let mut index = DenseReadIndex::new();
     for value in 0..256 {
         assert!(index.insert(Collision(value)));
         assert!(!index.insert(Collision(value)));
@@ -34,7 +34,7 @@ fn zero_and_colliding_keys_survive_promotion_and_rehash() {
 
 #[test]
 fn stale_probe_chains_cannot_resurrect_on_generation_wrap() {
-    let mut index = DenseReadIndex::new(a());
+    let mut index = DenseReadIndex::new();
     // Leave a long tail of first-generation slots untouched until generation one
     // recurs. A stale slot on our probe path would index beyond the new keys.
     for value in 0..32 {
@@ -51,7 +51,7 @@ fn stale_probe_chains_cannot_resurrect_on_generation_wrap() {
 
 #[test]
 fn worker_resets_spilled_words_and_reuses_dense_capacity() {
-    let mut scratch = BodyReadScratch::new(a());
+    let mut scratch = BodyReadScratch::new();
     let mut first = None;
     for _ in 0..3 {
         assert_eq!(scratch.seen.len(), 0);
@@ -76,7 +76,7 @@ fn worker_resets_spilled_words_and_reuses_dense_capacity() {
 
 #[test]
 fn a_macro_outlier_is_released_before_the_next_entry() {
-    let mut scratch = BodyReadScratch::new(a());
+    let mut scratch = BodyReadScratch::new();
     for file in 0..65_536 {
         assert!(scratch.mapped.insert(TableRead::File { krate: [0; 8], file }));
     }

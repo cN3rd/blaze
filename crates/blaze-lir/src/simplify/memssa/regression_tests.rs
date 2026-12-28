@@ -234,12 +234,10 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
 
     let after_sroa =
         must_ok_msg(crate::simplify::scalar_replace(scalarized.view(), alloc), "sroa succeeds");
-    let erased = alloc;
     let after_ae = must_ok_msg(
         crate::simplify::aegraph::aegraph_optimize(
             after_sroa.view(),
             crate::simplify::aegraph::AegraphOpts::new(true),
-            alloc::alloc::Global,
         ),
         "aegraph succeeds",
     )

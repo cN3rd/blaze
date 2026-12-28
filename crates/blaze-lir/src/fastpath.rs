@@ -343,8 +343,9 @@ fn flood<A: Allocator + Copy>(
     seen: &mut [bool],
     allowed: &[bool],
     reverse: bool,
-    scratch: alloc::alloc::Global,
 ) -> Option<()> {
+    let scratch = alloc::alloc::Global;
+
     let mut work = guard_vec(alloc::vec::Vec::new(), scratch);
     for (i, &seed) in seen.iter().enumerate() {
         if seed {
@@ -378,13 +379,14 @@ fn trivial_exit<A: Allocator + Copy>(
     v: View<'_>,
     cfg: &CfgAnalysis<A>,
     p: &Partition,
-    scratch: alloc::alloc::Global,
 ) -> Option<bool> {
+    let scratch = alloc::alloc::Global;
+
     let mut to_rest = guard_filled(v.blocks(), false, scratch);
     for &t in p.targets.iter() {
         *to_rest.get_mut(t)? = true;
     }
-    flood(cfg, &mut to_rest, &p.keep, true, scratch)?;
+    flood(cfg, &mut to_rest, &p.keep, true)?;
     let own = v.sig(SigId(v.head.sig)).params;
     let mut stored = false;
     let mut size = 0;
@@ -463,8 +465,9 @@ fn partition<'a, A: Allocator + Copy>(
     v: View<'_>,
     cfg: &CfgAnalysis<A>,
     opts: FastpathOpts,
-    scratch: alloc::alloc::Global,
 ) -> Option<Partition> {
+    let scratch = alloc::alloc::Global;
+
     let n = v.blocks();
     let mut clean = guard_filled(n, false, scratch);
     let mut frame = guard_filled(n, false, scratch);
@@ -480,12 +483,12 @@ fn partition<'a, A: Allocator + Copy>(
         }
         keep.fill(false);
         *keep.first_mut()? = true;
-        flood(cfg, &mut keep, &clean, false, scratch)?;
+        flood(cfg, &mut keep, &clean, false)?;
         let reachable = guard_vec({ <[_]>::to_vec(&keep) }, scratch);
         for b in 0..n {
             *keep.get_mut(b)? &= v.op(v.terminator(Block(u32::try_from(b).ok()?))) == Op::Return;
         }
-        flood(cfg, &mut keep, &reachable, true, scratch)?;
+        flood(cfg, &mut keep, &reachable, true)?;
         if !*keep.first()? {
             return None;
         }
@@ -545,7 +548,7 @@ fn partition<'a, A: Allocator + Copy>(
         return None;
     }
     clean.fill(true);
-    flood(cfg, &mut rest, &clean, false, scratch)?;
+    flood(cfg, &mut rest, &clean, false)?;
     if !rest.iter().zip(frame.iter()).any(|(&r, &f)| r && f) {
         return None;
     }
@@ -563,7 +566,7 @@ fn partition<'a, A: Allocator + Copy>(
     if opts.target_shrink_wrap
         && !opts.win64
         && stats.cold_targets != stats.targets
-        && trivial_exit(v, cfg, &p, scratch)?
+        && trivial_exit(v, cfg, &p)?
     {
         return None;
     }
@@ -615,8 +618,9 @@ fn layout<'a, A: Allocator + Copy>(
     cfg: &CfgAnalysis<A>,
     p: &Partition,
     opts: FastpathOpts,
-    scratch: alloc::alloc::Global,
 ) -> Option<Layout> {
+    let scratch = alloc::alloc::Global;
+
     let mut home = guard_filled(v.len(), NONE, scratch);
     for b in 0..v.blocks() {
         if *p.keep.get(b)? {
@@ -1216,9 +1220,8 @@ pub fn split_leaf_fastpath<A: Allocator + Copy>(
         });
     }
     let arena = &alloc;
-    let scratch = alloc::alloc::Global;
-    let Some(p) = partition(view, &cfg, opts, scratch) else { return Ok(None) };
-    let Some(layout) = layout(view, &cfg, &p, opts, scratch) else { return Ok(None) };
+    let Some(p) = partition(view, &cfg, opts) else { return Ok(None) };
+    let Some(layout) = layout(view, &cfg, &p, opts) else { return Ok(None) };
     let (fast, slow_ref) = fast_half(view, &p, &layout, slow_ref_sym, alloc)?;
     let slow = slow_half(view, &p, &layout, alloc)?;
     Ok(Some(FastpathSplit { fast, slow, slow_ref, stats: p.stats }))

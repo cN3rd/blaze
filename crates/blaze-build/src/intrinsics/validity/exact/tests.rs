@@ -31,7 +31,6 @@ use crate::layout::{IntRepr, LayoutCx, Layouts, ReprAttrs};
 ///   is not; `[!; 0]` is.
 #[test]
 fn validity_is_exact_for_every_type() {
-    let heap = alloc::alloc::Global;
     let mut w = World::default();
     let option = w.option();
     let nonzero = w.strukt(1, &[F::P(0)], ReprAttrs::RUST);
@@ -106,7 +105,6 @@ fn validity_is_exact_for_every_type() {
 
 #[test]
 fn union_validity_is_exact() {
-    let heap = alloc::alloc::Global;
     let w = World::default();
     let mut g = G::new();
     let u8_ = g.n(PNode::Uint(UintTy::U8));

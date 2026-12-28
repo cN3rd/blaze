@@ -253,8 +253,7 @@ fn view_types_end_to_end_parse_typeck_infer_and_borrowck() {
         SourceFile { path: "src/main.rs", text: &source },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
-    let alloc = std::alloc::Global;
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let new = NewFront {
         package: "view_types_e2e",
         edition: "2024",
@@ -268,8 +267,8 @@ fn view_types_end_to_end_parse_typeck_infer_and_borrowck() {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).must("fixture names");
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &files, alloc).must("body checker");
-    let bodies = world.bodies(alloc);
+    let mut world = ProjectWorld::new(&names, &frame, &files).must("body checker");
+    let bodies = world.bodies();
 
     let free_ref = |name: &'static str| -> BodyRef<'_> {
         bodies
@@ -310,7 +309,7 @@ fn view_types_end_to_end_parse_typeck_infer_and_borrowck() {
         "borrow_disjoint_private_transitive",
     ] {
         let mut shown = String::new();
-        let (types, borrows) = world.check_borrows_shown(method_ref(name), &mut shown, alloc);
+        let (types, borrows) = world.check_borrows_shown(method_ref(name), &mut shown);
         assert!(types.is_clean(), "method `{name}` typeck failed: {types:?}");
         assert!(
             borrows.findings.is_empty() && borrows.refused.is_none(),
@@ -325,7 +324,7 @@ fn view_types_end_to_end_parse_typeck_infer_and_borrowck() {
         "call_free_disjoint",
         "call_free_explicit_refs_disjoint",
     ] {
-        let (types, borrows) = world.check_borrows(free_ref(name), alloc);
+        let (types, borrows) = world.check_borrows(free_ref(name));
         assert!(types.is_clean(), "free fn `{name}` typeck failed: {types:?}");
         assert!(
             borrows.findings.is_empty() && borrows.refused.is_none(),
@@ -348,7 +347,7 @@ fn view_types_end_to_end_parse_typeck_infer_and_borrowck() {
         (free_ref("free_view_err_mut_shared"), "free_view_err_mut_shared", "a"),
     ];
     for &(bref, label, expected_substr) in typeck_negatives {
-        let types = world.check(bref, alloc);
+        let types = world.check(bref);
         assert!(
             !types.diagnostics.is_empty(),
             "expected typeck error for `{label}`, got clean verdict: {types:?}"
@@ -367,7 +366,7 @@ fn view_types_end_to_end_parse_typeck_infer_and_borrowck() {
         (free_ref("call_free_conflict"), "call_free_conflict"),
         (free_ref("call_free_explicit_refs_conflict"), "call_free_explicit_refs_conflict"),
     ] {
-        let (types, borrows) = world.check_borrows(bref, alloc);
+        let (types, borrows) = world.check_borrows(bref);
         assert!(types.is_clean(), "expected `{label}` types clean before borrowck, got {types:?}");
         assert!(
             !borrows.findings.is_empty(),

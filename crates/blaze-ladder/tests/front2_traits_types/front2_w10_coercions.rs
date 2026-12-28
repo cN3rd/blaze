@@ -61,7 +61,6 @@ fn main() {}
 
 #[test]
 fn closure_output_from_object_and_impl_trait_in_scope() {
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/w10/src/main.rs";
@@ -75,8 +74,8 @@ fn closure_output_from_object_and_impl_trait_in_scope() {
     let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
-    let bodies = world.bodies(alloc);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
+    let bodies = world.bodies();
     let named = |body: BodyRef<'_>| -> Option<String> {
         match body {
             BodyRef::Free(key) => names.item_text(key)?.name.map(str::to_owned),
@@ -99,7 +98,7 @@ fn closure_output_from_object_and_impl_trait_in_scope() {
         let matching: Vec<BodyRef<'_>> = bodies.iter().map(|&(b, _)| b).filter(|&b| named(b).as_deref() == Some(name)).collect();
         assert_eq!(matching.len(), count, "{name}: bodies of that name");
         for body in matching {
-            let v = world.check(body, alloc);
+            let v = world.check(body);
             assert!(v.reads.is_some() && v.gaps.is_empty() && v.refused.is_none() && v.undecided.is_empty(), "{name}: {v:?}");
             if error.is_empty() {
                 assert!(v.diagnostics.is_empty(), "{name}: {v:?}");

@@ -152,9 +152,9 @@ impl std::error::Error for BuiltinsRefused {}
 /// Reads that one crate's item rows once (`each_item`: no text), then lowers the signature of
 /// only the fns named one of the routines' symbols (two each in the pinned crate) to read their
 /// `no_mangle`. `alloc` holds the closure, the candidates and the lowerings, dropped on return.
-pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize], alloc: std::alloc::Global) -> Builtins {
+pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize]) -> Builtins {
     let all = |found: Found| Builtins { found: [found; COUNT], libs: [None; COUNT] };
-    let linked = match names.linked(roots, alloc) {
+    let linked = match names.linked(roots) {
         Some(Ok(linked)) => linked,
         Some(Err(_)) => return all(Found::Roots),
         None => return all(Found::Unanswered),
@@ -197,7 +197,7 @@ pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize], alloc: std::alloc
         let (Some(found), Some(lib)) = (out.found.get_mut(at), out.libs.get_mut(at)) else {
             return all(Found::Unanswered);
         };
-        let exported = match no_mangle(names, krate, key, atoms, edition, alloc) {
+        let exported = match no_mangle(names, krate, key, atoms, edition) {
             Ok(exported) => exported,
             Err(why) => {
                 *found = why;
@@ -227,7 +227,6 @@ fn no_mangle<'n, S: NamesSource<'n>>(
     key: blaze_id::ItemKey,
     atoms: &'n [(&'n str, Option<&'n str>)],
     edition: blaze_surface::Edition,
-    alloc: std::alloc::Global,
 ) -> Result<bool, Found> {
     let text = names.text_of(key).ok_or(Found::Unanswered)?.text;
     if !text.contains("no_mangle") {
@@ -256,7 +255,7 @@ pub struct Bound {
 impl Bound {
     /// Each found routine's instance: its fn with no generic arguments (`List::EMPTY`), named
     /// by symbols.rs `encode_instance_into` as every declared instance is.
-    pub fn new(found: Builtins, ground: &PortableTys<'_>, alloc: std::alloc::Global) -> Result<Bound, SymbolError> {
+    pub fn new(found: Builtins, ground: &PortableTys<'_>) -> Result<Bound, SymbolError> {
         let mut bound = Bound {
             found,
             symbols: [None; COUNT],
@@ -266,7 +265,7 @@ impl Bound {
         for r in SoftFloat::ALL {
             let Found::Key(item) = found.found(r) else { continue };
             let at = bound.text.len();
-            encode_instance_into(item, List::EMPTY, ground.view(), &mut bound.text, alloc)?;
+            encode_instance_into(item, List::EMPTY, ground.view(), &mut bound.text)?;
             let (Ok(start), Ok(len)) = (u32::try_from(at), u32::try_from(bound.text.len() - at)) else {
                 return Err(SymbolError::NotGround { what: "a soft-float routine's instance name past 4 GiB" });
             };
@@ -424,7 +423,9 @@ mod tests {
     use crate::code_records::{EntryView, InstanceNames, make_entry};
 
     /// `fn(a: f128, b: f128) -> f128 { a + b }`, calling nothing of its own.
-    fn add_f128(alloc: std::alloc::Global) -> Func<std::alloc::Global> {
+    fn add_f128() -> Func<std::alloc::Global> {
+    let alloc = std::alloc::Global;
+
         let mut b = Builder::<std::alloc::Global, Full>::new_in(64, alloc);
         let q = Param::of(Ty::F128);
         let sig = b.sig(Conv::C, Variadic::No, &[q, q], &[q]);
@@ -447,19 +448,18 @@ mod tests {
     /// (once un-ignored).
     #[test]
     fn one_f128_add_declares_addtf3_only() {
-        let alloc: std::alloc::Global = std::alloc::Global;
         let keys: [ItemKey; COUNT] = core::array::from_fn(|k| ItemKey(0xb0_0000 + ((k) as u128)));
         let ground = PortableTys::new_in();
-        let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground, alloc), "24 plain fns name their instances");
+        let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground), "24 plain fns name their instances");
         let mut funcs = super::CapVec::new();
         let routines = crate::must_ok({ bound.bind(&mut funcs) }, "24 places fit");
         assert_eq!(funcs.len(), COUNT, "one function reference per routine");
         let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
         let mut declared = super::CapVec::new();
         let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs };
-        let func = add_f128(alloc);
+        let func = add_f128();
         let verified = crate::must_ok(blaze_lir::verify(func.view()), "the f128 add is valid LIR");
-        let entry = make_entry(verified, &names, routines, &mut declared, isa, alloc)
+        let entry = make_entry(verified, &names, routines, &mut declared, isa)
             .unwrap_or_else(|why| panic!("an f128 add with every routine bound makes an entry: {why}"));
         let view = EntryView::read(&entry).unwrap_or_else(|why| panic!("the entry reads: {why}"));
         // At most one declared fn per routine: a fixed list, no allocator.

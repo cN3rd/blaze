@@ -82,7 +82,7 @@ fn consume_probe(p: Probe) -> u8 {
 fn run(rest: &str) -> Result<u8, String> {
     let text = std::fmt::format(format_args!("{HEAD}{rest}"));
     let files = [SourceFile { path: "src/main.rs", text: text.as_str() }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
         .map_err(|e| std::fmt::format(format_args!("{e}")))
 }
 

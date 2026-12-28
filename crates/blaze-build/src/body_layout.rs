@@ -314,7 +314,7 @@ pub fn build_checked_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
     adts: &dyn Adts,
     alloc: A,
 ) -> Result<AirStageB<A>, BuildError> {
-    let exec = crate::exec_body(body, checked, subst.scratch)?;
+    let exec = crate::exec_body(body, checked)?;
     let body = &exec.body();
     let air = lower_checked_direct(
         &exec, sig, subst, adts, alloc, LowerEntry::Build,
@@ -340,10 +340,9 @@ fn build_direct_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
     adts: &dyn Adts,
     alloc: A,
 ) -> Result<AirStageB<A>, BuildError> {
-    let scratch = alloc::alloc::Global;
     let mut lowering = air;
-    let stage = DirectStage::verify(&mut lowering, reject_do, scratch, alloc)?;
-    stage.build(subst, adts, None, None, None, scratch, alloc)
+    let stage = DirectStage::verify(&mut lowering, reject_do, alloc)?;
+    stage.build(subst, adts, None, None, None, alloc)
 }
 
 /// Coroutine layout and Stage B share this proof for the duration of the source guard.
@@ -357,7 +356,6 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> DirectStage<'b, A> {
     pub(crate) fn verify(
         air: &'b mut DirectAirLowering<A>,
         reject_do: Option<&BodyView<'_>>,
-        scratch: alloc::alloc::Global,
         alloc: A,
     ) -> Result<Self, BuildError> {
         // Move the mutable caches and borrow the completed bitset from the guarded AIR.
@@ -404,11 +402,10 @@ impl<'b, A: Allocator + Copy + core::alloc::AllocatorClone> DirectStage<'b, A> {
         coroutine: Option<AirCoroutine>,
         slots: Option<CoroutineSlotMap<'b>>,
         slot_locals_out: Option<&mut CapVec<(u32, Local)>>,
-        scratch: alloc::alloc::Global,
         alloc: A,
     ) -> Result<AirStageB<A>, BuildError> {
         let cx = self.context(subst, adts, coroutine, slots, alloc)?;
-        materialize_air_stage_b(cx, slot_locals_out, alloc, scratch)
+        materialize_air_stage_b(cx, slot_locals_out, alloc)
     }
 }
 
@@ -419,20 +416,21 @@ pub fn build_air_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     coroutine: Option<AirCoroutine>,
-    scratch: alloc::alloc::Global,
     alloc: A,
 ) -> Result<AirStageB<A>, BuildError> {
     let _ = core::any::type_name::<A>();
     let cx = LowerCx::owned(air, subst, adts, coroutine, alloc)?;
-    materialize_air_stage_b(cx, None, alloc, scratch)
+    materialize_air_stage_b(cx, None, alloc)
 }
 
 #[cfg(all(test, target_arch = "aarch64"))]
 pub(crate) fn build_owned_coroutine<A: Allocator + Copy>(
     air: &LoweredAir<A>, subst: &mut Subst<'_, '_>, adts: &dyn Adts,
     coroutine: AirCoroutine, slots: Option<CoroutineSlotMap<'_>>,
-    locals: &mut CapVec<(u32, Local)>, scratch: alloc::alloc::Global, alloc: A,
+    locals: &mut CapVec<(u32, Local)>, alloc: A,
 ) -> Result<AirStageB<A>, BuildError> {
+    let scratch = alloc::alloc::Global;
+
     let mut cx = LowerCx::owned(air, subst, adts, Some(coroutine), alloc)?;
     cx.coroutine_slots = slots;
     materialize_air_stage_b(cx, Some(locals), alloc, scratch)
@@ -442,13 +440,12 @@ fn materialize_air_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
     mut cx: LowerCx<'_, '_, '_, A>,
     slot_locals_out: Option<&mut CapVec<(u32, Local)>>,
     alloc: A,
-    scratch: alloc::alloc::Global,
 ) -> Result<AirStageB<A>, BuildError> {
     let body = cx.body;
     let opts = cx.stage_opts();
     let result = if let Some((plan, boundary)) = cx.split_boundary()? {
         abi_split_result::lower::<Result<VerifiedStageB<A>, StageBError>, A>(
-            body, plan, boundary, scratch, |overlay, transport, alias| {
+            body, plan, boundary, |overlay, transport, alias| {
                 cx.transport = Some(transport);
                 if let Some((reply, dest)) = alias {
                     // The existing CallPoly sets these flags only on success.
@@ -463,11 +460,11 @@ fn materialize_air_stage_b<A: Allocator + Copy + core::alloc::AllocatorClone>(
                     }
                 }
                 let hints = LoweringHints { root_places: None, ..cx.hints };
-                Ok::<_, BuildError>(lower_lowering_to_b_with_allocator(overlay, hints, &mut cx, opts, alloc, scratch))
+                Ok::<_, BuildError>(lower_lowering_to_b_with_allocator(overlay, hints, &mut cx, opts, alloc))
             },
         )?
     } else {
-        lower_lowering_to_b_with_allocator(body, cx.hints, &mut cx, opts, alloc, scratch)
+        lower_lowering_to_b_with_allocator(body, cx.hints, &mut cx, opts, alloc)
     };
     if let Some(out) = slot_locals_out {
         {  out.extend_from_slice(&cx.work.local_slots); }
@@ -570,7 +567,6 @@ impl PreparedAirStageB<'_> {
         &self,
         names: &'o dyn Names,
         opts: DirectIselOpts<'o>,
-        alloc: alloc::alloc::Global,
     ) -> Result<DirectIselOut, BuildError> {
         let prepared = self.opts;
         if opts.machine != prepared.machine || opts.call_mode != prepared.call_mode
@@ -658,7 +654,6 @@ fn symbolic_binding_preserves_target_indices_across_spaces() {
         fn routines(&self) -> RoutinePlaces { RoutinePlaces::NONE }
     }
 
-    let alloc = alloc::alloc::Global;
     let mut emitted = Emitted::new();
     for (space, outside) in [
         (Space::Func, Outside::Func(0x1234_5678)),
@@ -685,16 +680,17 @@ pub fn prepare_checked_stage_b_cold<'a>(
     selection: DirectIselOpts<'a>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: alloc::alloc::Global,
 ) -> Result<ColdAirStageB<'a>, BuildError> {
-    let exec = crate::exec_body(body, checked, subst.scratch)?;
+    let alloc = alloc::alloc::Global;
+
+    let exec = crate::exec_body(body, checked)?;
     let body = &exec.body();
     let air = lower_checked_direct(
         &exec, sig, subst, adts, alloc, LowerEntry::Build,
     )?;
     let mut lowering = air;
-    let stage = DirectStage::verify(&mut lowering, Some(body), alloc, alloc)?;
-    prepare_cold(stage.context(subst, adts, None, None, alloc)?, selection, alloc)
+    let stage = DirectStage::verify(&mut lowering, Some(body), alloc)?;
+    prepare_cold(stage.context(subst, adts, None, None, alloc)?, selection)
 }
 
 /// Select against symbolic directory indices while live lowering resolves
@@ -704,24 +700,26 @@ pub fn prepare_air_stage_b_cold<'a>(
     selection: DirectIselOpts<'a>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: alloc::alloc::Global,
 ) -> Result<ColdAirStageB<'a>, BuildError> {
+    let alloc = alloc::alloc::Global;
+
     let air = air;
     let cx = LowerCx::owned(&air, subst, adts, None, alloc)?;
-    prepare_cold(cx, selection, alloc)
+    prepare_cold(cx, selection)
 }
 
 fn prepare_cold<'a>(
     mut cx: LowerCx<'_, '_, '_, alloc::alloc::Global>,
     selection: DirectIselOpts<'a>,
-    alloc: alloc::alloc::Global,
 ) -> Result<ColdAirStageB<'a>, BuildError> {
+    let alloc = alloc::alloc::Global;
+
     if cx.needs_const_data()? || cx.split_boundary()?.is_some() {
-        return materialize_air_stage_b(cx, None, alloc, alloc)?.into_plain().map(ColdAirStageB::Materialized);
+        return materialize_air_stage_b(cx, None, alloc)?.into_plain().map(ColdAirStageB::Materialized);
     }
     let body = cx.body;
     let opts = cx.stage_opts();
-    let result = select_lowering_cold_direct_isel(body, cx.hints, &mut cx, opts, &DirectoryNames, selection, alloc);
+    let result = select_lowering_cold_direct_isel(body, cx.hints, &mut cx, opts, &DirectoryNames, selection);
     if let Some(error) = cx.failure.take() {
         return Err(error);
     }
@@ -746,11 +744,10 @@ pub(crate) fn build_pre_split_machine<A: Allocator + Copy + core::alloc::Allocat
     coroutine: AirCoroutine,
     alloc: A,
 ) -> Result<(blaze_lir::Func<A>, blaze_lir::coroutine_machine::MachineShape), BuildError> {
-    let scratch = alloc::alloc::Global;
-    let stage = DirectStage::verify(air, None, scratch, alloc)?;
+    let stage = DirectStage::verify(air, None, alloc)?;
     let mut cx = stage.context(subst, adts, Some(coroutine), None, alloc)?;
     let opts = cx.stage_opts();
-    let result = lower_do_machine_to_lir_with_allocator(cx.body, cx.hints, &mut cx, opts, alloc, scratch);
+    let result = lower_do_machine_to_lir_with_allocator(cx.body, cx.hints, &mut cx, opts, alloc);
     if let Some(error) = cx.failure {
         return Err(error);
     }
@@ -766,14 +763,16 @@ pub(crate) fn build_pre_split_machine<A: Allocator + Copy + core::alloc::Allocat
 #[cfg(test)]
 pub(crate) fn owned_pre_split<'a>(
     air: &LoweredAir<alloc::alloc::Global>, subst: &mut Subst<'_, '_>, adts: &dyn Adts,
-    coroutine: AirCoroutine, alloc: alloc::alloc::Global,
+    coroutine: AirCoroutine
 ) -> (VerifiedFunc<alloc::alloc::Global>, blaze_lir::coroutine_machine::MachineShape) {
+    let alloc = alloc::alloc::Global;
+
     let mut cx = match LowerCx::owned(air, subst, adts, Some(coroutine), alloc) {
         Ok(cx) => cx,
         Err(err) => panic!("prepare coroutine lowering: {err:?}"),
     };
     let opts = cx.stage_opts();
-    let result = lower_do_machine_to_lir_with_allocator(cx.body, cx.hints, &mut cx, opts, alloc, alloc);
+    let result = lower_do_machine_to_lir_with_allocator(cx.body, cx.hints, &mut cx, opts, alloc);
     assert!(cx.failure.is_none(), "{:?}", cx.failure);
     match result {
         Ok(machine) => machine,
@@ -1366,7 +1365,7 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
     }
 
     fn vtable_shape(&self, principal: ItemKey) -> Result<crate::vtable::Shape<'g>, BuildError> {
-        crate::vtable::Shape::of(principal, |t| self.adts.object_trait(t), self.layout_cx.scratch)
+        crate::vtable::Shape::of(principal, |t| self.adts.object_trait(t))
             .map_err(|error| BuildError::Vtable { at: None, error })
     }
 
@@ -1722,7 +1721,7 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
             copied.as_slice()
         };
         let index = u32::try_from(index).map_err(|_| Refusal::TooLarge)?;
-        ground(types, field, args, cx.ground, cx.scratch, facts).map_err(|error| match named {
+        ground(types, field, args, cx.ground, facts).map_err(|error| match named {
             Some((adt, name)) => Refusal::FieldGround { adt, field: index, name, error },
             None => Refusal::Ground(error),
         })
@@ -2220,7 +2219,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> StageBLowerCx for LowerC
                     }
                     crate::instance::closure_method_instance(
                         ground, crate::FnTrait::FnOnce, self.layout_cx.ground,
-                        self.adts, self.layout_cx.scratch,
+                        self.adts
                     )?
                 }
                 PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str

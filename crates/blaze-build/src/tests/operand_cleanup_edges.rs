@@ -94,7 +94,7 @@ fn build_main(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built<Global>,
 /// argument list of `drop_in_place::<T>` for a `T` interned again is the one the build made.
 fn build_main_in(w: &TestWorld, b: &BodyBuf, root: ExprId, ground: &mut PortableTys<'static>) -> Result<Built<Global>, BuildError> {
     let view = b.view(MAIN, root);
-    let checked = crate::tests::checked_fixture(&view, w, alloc::alloc::Global);
+    let checked = crate::tests::checked_fixture(&view, w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
     let mut subst = Subst { args: &[], ground, scratch: alloc::alloc::Global };

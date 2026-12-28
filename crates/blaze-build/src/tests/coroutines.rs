@@ -125,7 +125,7 @@ fn a_coroutine_is_named_by_owner_ordinal_and_arguments() {
     assert_ne!(t, second, "two async blocks of one body share a type");
 
     let mut out = PortableTys::new_in();
-    let copied = crate::ground(from.view(), t, &[], &mut out, alloc::alloc::Global, &world).unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
+    let copied = crate::ground(from.view(), t, &[], &mut out, &world).unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
     let Some(read) = coroutine_of(out.view(), copied) else {
         panic!("the copy is not a coroutine");
     };
@@ -135,7 +135,7 @@ fn a_coroutine_is_named_by_owner_ordinal_and_arguments() {
     let interior = fixture_ok(from.intern(PNode::Tuple(none)), "intern type");
     let raw = fixture_ok(from.intern(PNode::Future(ExprId(7), output, interior)), "intern type");
     assert_eq!(coroutine_of(from.view(), raw), None);
-    let refused = match crate::ground(from.view(), raw, &[], &mut out, alloc::alloc::Global, &world) {
+    let refused = match crate::ground(from.view(), raw, &[], &mut out, &world) {
         Ok(_) => panic!("a future named by its expression entered a ground table"),
         Err(error) => format!("{error}"),
     };
@@ -148,8 +148,6 @@ fn a_coroutine_is_named_by_owner_ordinal_and_arguments() {
 /// owning body) refuses it by name.
 #[test]
 fn ground_own_rewrites_nested_future_to_coroutine_identity() {
-    let heap = alloc::alloc::Global;
-    let alloc = alloc::alloc::Global;
     let world = coroutine_fixture();
     let mut from = PortableTys::new_in();
     let none = fixture_ok(from.intern_list(&[]), "intern type list");
@@ -160,7 +158,7 @@ fn ground_own_rewrites_nested_future_to_coroutine_identity() {
     let wrapped = fixture_ok(from.intern(PNode::Tuple(pair)), "intern type");
 
     let mut out = PortableTys::new_in();
-    let err = match crate::ground(from.view(), wrapped, &[], &mut out, alloc, &world) {
+    let err = match crate::ground(from.view(), wrapped, &[], &mut out, &world) {
         Err(err) => err,
         Ok(ty) => panic!("{}: got Ok({ty:?})", "`ground` without an owning body must refuse a nested PNode::Future"),
     };
@@ -171,7 +169,7 @@ fn ground_own_rewrites_nested_future_to_coroutine_identity() {
     assert_eq!(ab, ExprId(0));
     let view = b.view(OWNER, ab);
     let grounded = fixture_ok(
-        crate::ground_own(from.view(), wrapped, &[], &view, &mut out, alloc, &world),
+        crate::ground_own(from.view(), wrapped, &[], &view, &mut out, &world),
         "`ground_own` must rewrite nested PNode::Future to PNode::Coroutine",
     );
     let PNode::Tuple(gl) = fixture_ok(out.view().node(grounded), "read type") else {

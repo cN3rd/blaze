@@ -136,7 +136,6 @@ impl crate::engine_check::EarlyJit {
                         decl.tabled,
                         blaze_typeck::List::EMPTY,
                         blaze_typeck::PTys::EMPTY,
-                        std::alloc::Global,
                     )
                     .map_err(|why| words(format_args!("{why:?}")))?;
                     if ground == blaze_ladder::symbols::fn_symbol_of_name(decl.name) {
@@ -159,14 +158,12 @@ impl crate::engine_check::EarlyJit {
         &self,
         item: blaze_typeck::ItemKey,
         mut open: impl FnMut() -> Option<OrderRecords<'n>>,
-        heap: std::alloc::Global,
     ) {
         let Some(entry) = self.emitted.get() else { return };
         if !entry.calls.lock().orders.contains_key(&item) {
             return;
         }
         let mut pending = {
-            let alloc = std::alloc::Global;
             let mut pending = std::vec::Vec::new();
             pending.push(item);
             pending
@@ -188,7 +185,7 @@ impl crate::engine_check::EarlyJit {
             };
             let Some((names, load)) = open() else { return };
             let mut children = Vec::new();
-            let code = self.make_ready(callee, entry.item, &name, names, load, heap).map(|made| {
+            let code = self.make_ready(callee, entry.item, &name, names, load).map(|made| {
                 made.and_then(|bytes| {
                     children = Self::declarations(entry.item, &bytes)?;
                     Ok(bytes)
@@ -219,7 +216,6 @@ impl crate::engine_check::EarlyJit {
         item: blaze_typeck::ItemKey,
         lib: blaze_id::ItemKey,
         mut open: impl FnMut() -> Option<OrderRecords<'n>>,
-        heap: std::alloc::Global,
     ) {
         use crate::engine_check::{EarlyCalls, EarlyEntry};
         use blaze_ladder::front2::source::NamesSource;
@@ -238,15 +234,12 @@ impl crate::engine_check::EarlyJit {
             next: 0,
         };
         let mut pending = {
-            let alloc = std::alloc::Global;
             std::vec::Vec::new()
         };
         let result = (|| {
             let roots = blaze_ladder::run::special::roots(
                 names.records,
                 names.frame,
-                std::alloc::Global,
-                std::alloc::Global,
             )
             .map_err(|why| words(format_args!("{why}")))?;
             let entry = crate::run_parent::Start::maker_entry(&roots);
@@ -256,7 +249,7 @@ impl crate::engine_check::EarlyJit {
             }
             let row = roots.shim().map_or_else(|| roots.root(0), |shim| shim.main);
             symbol = Some(row.symbol.0);
-            let Some(code) = self.make_ready(item, item, row.name, names, load, heap) else {
+            let Some(code) = self.make_ready(item, item, row.name, names, load) else {
                 return Ok(None);
             };
             let bytes = code?;
@@ -283,7 +276,7 @@ impl crate::engine_check::EarlyJit {
             )
         });
         for &callee in pending.as_slice() {
-            self.emit_call(callee, &mut open, heap);
+            self.emit_call(callee, &mut open);
         }
     }
 
@@ -295,7 +288,6 @@ impl crate::engine_check::EarlyJit {
         name: &[u8],
         names: blaze_ladder::run::make_one::NamesRecords<'_>,
         load: &crate::front_load::StoreLoad<'_>,
-        heap: std::alloc::Global,
     ) -> Option<crate::engine_check::EarlyCode> {
         use blaze_ladder::front2::program::lazy::typed::TypedGap;
         let words = |args: core::fmt::Arguments<'_>| {
@@ -323,7 +315,6 @@ impl crate::engine_check::EarlyJit {
                 Some(&self.front),
                 None,
                 None,
-                std::alloc::Global,
             );
             // A ground entry never participates in generic poly-code reuse.
             let order = blaze_ladder::body_ids::Order {
@@ -407,11 +398,10 @@ impl JitRootBudget {
     pub(super) fn commit_boot_only<D: blaze_core::Driver>(
         self,
         lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-        heap: std::alloc::Global,
     ) -> Result<JitRootsCommitted, CliError> {
         crate::store::roots::keep_program(lent, &self.today, None, self.extra_keys.as_slice())
             .map_err(|why| {
-                box_err(ExportCliError::KeepRoots { class: "jit program", why }, heap)
+                box_err(ExportCliError::KeepRoots { class: "jit program", why })
             })?;
         Ok(JitRootsCommitted(()))
     }
@@ -444,7 +434,6 @@ fn failed_or_cancelled_frontend_cannot_publish_a_jit_root() {
     use blaze_cas::plain::{Liveness, Namespace, Settings};
     use blaze_ids::ContentId;
 
-    let heap = std::alloc::Global;
     let alloc = std::alloc::Global;
     for (refused, cancelled) in [(Some("missing crate tree"), false), (None, true), (None, false)] {
         let root = tempfile::tempdir_in(".").expect("store home");
@@ -468,7 +457,7 @@ fn failed_or_cancelled_frontend_cannot_publish_a_jit_root() {
             blaze_core::interrupt::CancelToken::active().cancel(blaze_core::run_signals::By::Interrupt);
             guard
         });
-        let result = publish_jit(refused, || budget.commit_boot_only(&lent, heap));
+        let result = publish_jit(refused, || budget.commit_boot_only(&lent));
         let success = refused.is_none() && !cancelled;
         match result {
             Ok(_) => assert!(success),
@@ -565,7 +554,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     let scope_records = crate::front_load::ScopeRecords::new(
         found.snapshot(),
         blaze_world::crate_list::CrateGraph::len(list),
-        heap,
     );
     let impl_shelf: Option<&dyn blaze_ladder::front2::buckets::ShelfSource> =
         Some(standing.impl_shelf);
@@ -580,7 +568,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         env,
         &pack_dirs,
         &run_storage,
-        heap,
     )
     .map_err(CliError::RunNames)?;
     let (packs, _) = facts
@@ -590,7 +577,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     let names_storage = run_names::NamesStorage::default();
     let names = run_names::names_in(root, crates, procs, seen, impl_shelf, &names_storage)
         .map_err(|why| CliError::RunNames(why.into()))?;
-    super::completeness::audit_jit_runnability(names, found, ids, std::alloc::Global)?;
+    super::completeness::audit_jit_runnability(names, found, ids)?;
 
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Roots));
     let native_export_items: &[blaze_id::ItemKey] = native_send.map_or(&[], |s| s.items);
@@ -600,13 +587,10 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         builder.settings.panic,
         native_export_items,
         names.frame,
-        std::alloc::Global,
-        std::alloc::Global,
     )
     .map_err(|why| {
         box_err(
-            ExportCliError::Roots { shown: owned_fmt(format_args!("{why}"), std::alloc::Global) },
-            heap,
+            ExportCliError::Roots { shown: owned_fmt(format_args!("{why}")) },
         )
     })?;
 
@@ -617,7 +601,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     });
     let backing_heads = standing.frozen_heads_for(list)?;
     let backing_poly_code =
-        crate::engine_seeds::StandingPolyCodeBacking::from_store(standing.store, std::alloc::Global)?;
+        crate::engine_seeds::StandingPolyCodeBacking::from_store(standing.store)?;
     let shared_front: SharedLazyFrontHandle = std::sync::Arc::new(
         front.with_backing_heads(backing_heads).with_backing_poly_code(backing_poly_code)
     );
@@ -628,32 +612,28 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         names,
         maker_entry,
         &roots,
-        SharedTyping::new(typed.over(ids), &shared_front, std::alloc::Global),
+        SharedTyping::new(typed.over(ids), &shared_front),
         &builder,
         Some(blaze_ladder::run::make_one::MakeWatch::silent()),
         Some(&shared_front),
         None,
         None,
-        std::alloc::Global,
         world,
     );
     let codes = HomeCodeStore::new(lent).with_flight_home(standing.place.home_root());
 
-    let (walk, _rust_inits) = seed_export_walk_roots(&roots, &[], heap)?;
-    let scratch = Scratch::new_in(std::alloc::Global);
+    let (walk, _rust_inits) = seed_export_walk_roots(&roots, &[])?;
+    let scratch = Scratch::new_in();
     let outcomes = {
-        let alloc = std::alloc::Global;
         std::vec::Vec::new()
     };
     let mut dep_typed_program = {
-        let alloc = std::alloc::Global;
         std::vec::Vec::new()
     };
     {
         dep_typed_program.extend_from_slice(budget.extra_keys.as_slice());
     }
     let dep_typed_toolchain = {
-        let alloc = std::alloc::Global;
         std::vec::Vec::new()
     };
 
@@ -662,11 +642,10 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         list,
         &ids,
         &standing.tools,
-        std::alloc::Global,
     );
     let export_verified_id =
         blaze_ids::ContentId::of(EXPORT_VERIFIED_DOMAIN, &budget.today.name.id().0);
-    let mut verified = crate::test_cache::VerifiedCache::new(std::alloc::Global);
+    let mut verified = crate::test_cache::VerifiedCache::new();
     verified
         .load_split(
             lent,
@@ -674,7 +653,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
             *budget.today.certificate.bytes(),
             closed_crates_digest,
         )
-        .map_err(|why| box_err(ExportCliError::VerifiedCache { at: "load", why }, heap))?;
+        .map_err(|why| box_err(ExportCliError::VerifiedCache { at: "load", why }))?;
     let counts = ExportWalkCounts::default();
     let root_count = walk.len();
 
@@ -687,8 +666,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         dev_producer_digest,
         &verified,
         &mut dep_typed_program,
-        std::alloc::Global,
-        heap,
     )?;
 
     let sync_typed_export =
@@ -700,7 +677,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         lent,
         codes,
         row_lir_keys: {
-            let alloc = std::alloc::Global;
             std::vec::Vec::new()
         },
         pending_typed_batches: Vec::new(),
@@ -713,7 +689,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         scratch,
         outcomes,
         counts,
-        top_stats: Some(CompileTopStats::new_in(std::alloc::Global)),
+        top_stats: Some(CompileTopStats::new_in()),
     };
 
     let mut walk_inputs = WalkInputs {
@@ -763,7 +739,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
             list,
             walk_inputs.err,
             watch,
-            heap,
         );
         watch.see(blaze_cli_core::status::Step::Says);
         let procs_res = end_procs(&maker_procs, walk_inputs.err, "build");
@@ -774,7 +749,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
             return Err(report_err);
         }
         procs_res?;
-        return Err(box_err(ExportCliError::UnbuiltStubs { count: walk_state.counts.stubs }, heap));
+        return Err(box_err(ExportCliError::UnbuiltStubs { count: walk_state.counts.stubs }));
     }
 
     end_procs(&maker_procs, walk_inputs.err, "build")?;
@@ -788,7 +763,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
             &roots,
             &builder,
             names,
-            heap,
             image,
         )?;
     }
@@ -888,22 +862,22 @@ impl LauncherPrefetchError {
         Self::JitLauncher(std::fmt::format(args))
     }
 
-    fn into_cli_error(self, heap: std::alloc::Global) -> CliError {
+    fn into_cli_error(self) -> CliError {
         let err = match self {
             Self::JitLauncher(shown) => {
-                ExportCliError::JitLauncher { shown: owned_str(shown.as_str(), std::alloc::Global) }
+                ExportCliError::JitLauncher { shown: owned_str(shown.as_str()) }
             }
             Self::RecomputeLauncherBeside(blaze_exe) => {
                 match crate::own_process::launcher_beside(blaze_exe.as_str()) {
                     Err(why) => ExportCliError::LauncherBeside(why),
                     Ok(_) => ExportCliError::JitLauncher {
-                        shown: owned_str("launcher_beside failed on prefetch worker", std::alloc::Global),
+                        shown: owned_str("launcher_beside failed on prefetch worker"),
                     },
                 }
             }
             Self::OutputPath(why) => ExportCliError::OutputPath(why),
         };
-        box_err(err, heap)
+        box_err(err)
     }
 }
 
@@ -914,7 +888,6 @@ impl LauncherPrefetchError {
 fn prepare_jit_launcher_geometry(
     home_root: crate::store::HomeRoot<'_>,
 ) -> Result<PrefetchedJitLauncher, LauncherPrefetchError> {
-    let alloc = std::alloc::Global;
     let blaze_exe = std::env::current_exe().map_err(|why| {
         LauncherPrefetchError::jit(
             format_args!("current blaze executable path unavailable: {why}"),
@@ -1073,7 +1046,7 @@ pub(super) fn build_jit_program<'f>(
 
     let front_began = phases.now();
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
-    let mut read = EngineRecords::new(std::alloc::Global);
+    let mut read = EngineRecords::new();
     let seen = TreesSeen::default();
     let root = standing.checkout;
     // The JIT build path does not run lints (`Standing::tools` already uses `Lints::NONE`);
@@ -1086,10 +1059,8 @@ pub(super) fn build_jit_program<'f>(
                 ExportCliError::JitLauncher {
                     shown: owned_str(
                         "HOME and BLAZE_HOME are unset; JIT executable requires a store home path",
-                        std::alloc::Global,
                     ),
                 },
-                heap,
             )
         })?)
     } else {
@@ -1133,7 +1104,7 @@ pub(super) fn build_jit_program<'f>(
                 let program_found =
                     found.program().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
                 let list = found.list().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
-                let closure = program_found.closure_in(alloc);
+                let closure = program_found.closure_in();
                 let native = crate::engine_start::native_image_for_cached(
                     &mut standing,
                     list,
@@ -1148,7 +1119,7 @@ pub(super) fn build_jit_program<'f>(
                     drop(error);
                     CliError::Start(StartError::Native { shown })
                 })?;
-                let workspace_id = crate::engine_start::workspace_anchor_id(list, alloc);
+                let workspace_id = crate::engine_start::workspace_anchor_id(list);
                 let build_shape = build_program_shape(picked, workspace_id, list.key(at));
                 (native, build_shape)
             };
@@ -1157,7 +1128,7 @@ pub(super) fn build_jit_program<'f>(
         let prepared = run_crates_and_native()?;
         let (prepared, prefetched_launcher) = if let Some(home_for_launcher) = launcher_home {
             let launcher = prepare_jit_launcher_geometry(home_for_launcher)
-                .map_err(|err| err.into_cli_error(heap))?;
+                .map_err(|err| err.into_cli_error())?;
             (prepared, Some(launcher))
         } else {
             (prepared, None)
@@ -1285,7 +1256,6 @@ pub(super) fn build_jit_program<'f>(
                 let scope_records = crate::front_load::ScopeRecords::new(
                     found.snapshot(),
                     blaze_world::crate_list::CrateGraph::len(list),
-                    heap,
                 );
                 let pack_dirs = SyncPackDirs::default();
                 let run_storage = run_names::RunStorage::default();
@@ -1304,10 +1274,9 @@ pub(super) fn build_jit_program<'f>(
                     &seen,
                     &run_storage,
                     &names_storage,
-                    heap,
                 )
                 .map_err(CliError::RunNames)?;
-                super::completeness::audit_jit_runnability(names, &found, readable, std::alloc::Global)?;
+                super::completeness::audit_jit_runnability(names, &found, readable)?;
             }
             let (ids_line, matched_ids_table) = match matched_ids {
                 Some((ids, matched_cert)) => (
@@ -1367,7 +1336,7 @@ pub(super) fn build_jit_program<'f>(
             committed
         } else {
             // Root JIT boot tables under `JIT_BUILD_SHAPE` once when no walk ran.
-            publish_jit(seen.refused(), || root_budget.commit_boot_only(lent, heap))?
+            publish_jit(seen.refused(), || root_budget.commit_boot_only(lent))?
         };
         // Pin this cert's `.answer`/`.reach*` roots so GC can never sweep its `UnitGraph` page, and
         // renew the launch descriptor and `toolchain` without reading their held keys. This preserves `blaze run` /
@@ -1375,7 +1344,7 @@ pub(super) fn build_jit_program<'f>(
         crate::engine_check::pin_jit_cert_roots(lent, standing.answer_root, standing.root)?;
         crate::store::roots::renew_program(lent, &run_list_name);
         crate::store::roots::keep_toolchain(lent, standing.toolchain, &[], &[])
-            .map_err(|why| box_err(ExportCliError::KeepRoots { class: "toolchain", why }, heap))?;
+            .map_err(|why| box_err(ExportCliError::KeepRoots { class: "toolchain", why }))?;
         let front_ns = phases.since(front_began);
         phases.mark("build_jit_roots");
         let ids_line =
@@ -1390,7 +1359,7 @@ pub(super) fn build_jit_program<'f>(
     report_build_activity(watch, "building", picked.bin, None, 1, "jit launcher", 0);
     let (bytes_written, unchanged) = match bundle_scope {
         Some(super::BundleScope::All) => {
-            (super::bundle::publish(output_path, image.as_slice(), heap)?, false)
+            (super::bundle::publish(output_path, image.as_slice())?, false)
         }
         None => {
             let scope_kind = match standing.scope {
@@ -1404,10 +1373,8 @@ pub(super) fn build_jit_program<'f>(
                         ExportCliError::JitLauncher {
                             shown: owned_str(
                                 "unexpected check scope for a JIT executable",
-                                std::alloc::Global,
                             ),
                         },
-                        heap,
                     ));
                 }
             };
@@ -1416,10 +1383,8 @@ pub(super) fn build_jit_program<'f>(
                     ExportCliError::JitLauncher {
                         shown: owned_str(
                             "checkout absolute path is unavailable for JIT executable",
-                            std::alloc::Global,
                         ),
                     },
-                    heap,
                 )
             })?;
             if let Some(prepared) = prefetched_launcher {
@@ -1455,10 +1420,8 @@ pub(super) fn build_jit_program<'f>(
                         ExportCliError::JitLauncher {
                             shown: owned_fmt(
                                 format_args!("launcher slot offset {}: {why}", geom.slot_off),
-                                std::alloc::Global,
                             ),
                         },
-                        heap,
                     )
                 })?;
                 crate::launcher_stub::patch_stub_slot(
@@ -1471,10 +1434,8 @@ pub(super) fn build_jit_program<'f>(
                         ExportCliError::JitLauncher {
                             shown: owned_fmt(
                                 format_args!("patching EMBEDDED_STUB_SLOT: {why}"),
-                                std::alloc::Global,
                             ),
                         },
-                        heap,
                     )
                 })?;
                 #[cfg(target_os = "macos")]
@@ -1509,10 +1470,8 @@ pub(super) fn build_jit_program<'f>(
                             ExportCliError::JitLauncher {
                                 shown: owned_fmt(
                                     format_args!("verifying launcher `{output_path}`: {why}"),
-                                    std::alloc::Global,
                                 ),
                             },
-                            heap,
                         )
                     })?;
                 let miss = match probe {
@@ -1529,7 +1488,7 @@ pub(super) fn build_jit_program<'f>(
                 };
                 if let Some(reason) = miss {
                     phases.mark(reason);
-                    ensure_output_parent_dir(output_path, heap)?;
+                    ensure_output_parent_dir(output_path)?;
                     match crate::launcher_stub::clone_and_patch_launcher(
                         launcher_path.as_str(),
                         output_path,
@@ -1542,7 +1501,7 @@ pub(super) fn build_jit_program<'f>(
                             | crate::launcher_stub::ClonePatchOutcome::CopiedFast,
                         ) => (geom.size, false),
                         Ok(crate::launcher_stub::ClonePatchOutcome::NeedsFullWrite) => {
-                            write_executable(output_path, launcher_bytes.as_slice(), heap)?;
+                            write_executable(output_path, launcher_bytes.as_slice())?;
                             ((launcher_bytes.len() as u64), false)
                         }
                         Err(why) => {
@@ -1553,10 +1512,8 @@ pub(super) fn build_jit_program<'f>(
                                             "cloning/patching `{}` -> `{output_path}`: {why}",
                                             launcher_path.as_str()
                                         ),
-                                        std::alloc::Global,
                                     ),
                                 },
-                                heap,
                             ));
                         }
                     }

@@ -46,7 +46,7 @@ fn every_rung_through_front2() {
         let shelf = rungs::x::on_shelf(&dir).then(rungs::x::shelf);
         let new = NewFront { package: "ladder", edition: &edition, shelf: shelf.as_deref(), overflow: rungs::x::overflow_of(&dir) };
         let mut failed = None;
-        let (status, out) = capture(|| match run(&views, "src/main.rs", None, new, std::alloc::Global) {
+        let (status, out) = capture(|| match run(&views, "src/main.rs", None, new) {
             Ok(status) => status,
             Err(error) => {
                 failed = Some(error.to_string());

@@ -73,7 +73,6 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 /// Each named body of [`USER`]: (clean, the diagnostics' codes, the verdict as printed).
 fn check_bodies(bodies: &[&str]) -> Vec<(bool, Vec<&'static str>, String)> {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/rpd/src/main.rs";
@@ -107,12 +106,12 @@ fn check_bodies(bodies: &[&str]) -> Vec<(bool, Vec<&'static str>, String)> {
     let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: USER }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
+    let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
     let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
     bodies
         .iter()
         .map(|&name| {
-            let v = world.check(BodyRef::Free(key_of(name)), alloc);
+            let v = world.check(BodyRef::Free(key_of(name)));
             (v.is_clean(), v.diagnostics.iter().map(|d| d.code).collect(), format!("{v:?}"))
         })
         .collect()

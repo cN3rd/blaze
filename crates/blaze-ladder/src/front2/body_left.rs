@@ -61,7 +61,7 @@ pub(crate) fn body_place<'p, 'n: 'p, S: NamesSource<'n>>(
 
 /// Files decision D111's findings of a body's calls (`calls`, over the body's read list
 /// `reads`), each at its place in `body`: see the module's doc. Returns how many were filed.
-pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calls: &[CallReads], reads: &Reads, alloc: std::alloc::Global) -> u32 {
+pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calls: &[CallReads], reads: &Reads) -> u32 {
     let mut filed = 0u32;
     for c in calls {
         let (from, at) = match body {
@@ -72,7 +72,7 @@ pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Optio
             None => ("", 0),
         };
         let call = CallAt { from, at, call: c.path.as_str(), shape: c.shape };
-        filed += sources.file_left_reads(krate, call, reads, c.reads.clone(), alloc);
+        filed += sources.file_left_reads(krate, call, reads, c.reads.clone());
     }
     filed
 }
@@ -93,7 +93,6 @@ pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Optio
 pub(crate) fn file_body_left_includes<'p>(
     sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calling: impl Fn() -> Option<&'p str>,
     included: &hashbrown::HashMap<u32, (&str, u32), foldhash::fast::FixedState>, calls: &[CallReads], reads: &Reads,
-    alloc: std::alloc::Global,
 ) -> u32 {
     use blaze_expand::ReadKind;
     let Some(package) = sources.folder(krate) else { return 0 };

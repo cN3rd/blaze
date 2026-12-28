@@ -117,7 +117,7 @@ fn retry(plant: Plant, rollover: bool) -> Retried {
     let mut layout = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     let withheld = Withheld { w: &w, adt: p };
-    let first = answer(value_of_planted(&withheld, &mut layout, &mut codes, c, &mut ground, plant, alloc));
+    let first = answer(value_of_planted(&withheld, &mut layout, &mut codes, c, &mut ground, plant));
     let waits_after_first = codes.waits(mk);
     let Some((&key, &slot)) = codes.table.by.iter()
         .find(|&(_, &i)| codes.table.list[crate::host_index(i)].item == mk)
@@ -128,7 +128,7 @@ fn retry(plant: Plant, rollover: bool) -> Retried {
         assert_eq!(codes.table.list[crate::host_index(slot)].compiled_in, 1);
         codes.table.evaluation = u64::MAX;
     }
-    let second = answer(value_of_planted(&w, &mut layout, &mut codes, c, &mut ground, plant, alloc));
+    let second = answer(value_of_planted(&w, &mut layout, &mut codes, c, &mut ground, plant));
     assert_eq!(codes.table.evaluation, if rollover { 1 } else { 2 });
     assert_eq!(codes.table.by.get(&key), Some(&slot), "call links keep the original mono key and code slot");
     assert_eq!(codes.table.list[crate::host_index(slot)].item, mk);
@@ -149,7 +149,7 @@ fn repeated_evaluations_rebuild_literal_provenance_and_reads() -> Result<(), Con
     let mut layout = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     for item in [text, number, text, text] {
-        let out = super::value_of(&world, &mut layout, &mut codes, item, super::List::EMPTY, &mut ground, super::Limits::DEFAULT, alloc);
+        let out = super::value_of(&world, &mut layout, &mut codes, item, super::List::EMPTY, &mut ground, super::Limits::DEFAULT);
         let Answer::Done(record) = out? else { panic!("missing fixture body") };
         let Ok(Some(body)) = world.body(item) else { panic!("missing fixture body") };
         assert_eq!(record.reads.as_slice(), &[body.hash]);
@@ -177,7 +177,7 @@ fn named_fields_share_a_value_in_declaration_order() {
     let mut layout = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
     for item in [a, b] {
-        let out = super::value_of(&world, &mut layout, &mut codes, item, super::List::EMPTY, &mut ground, super::Limits::DEFAULT, alloc);
+        let out = super::value_of(&world, &mut layout, &mut codes, item, super::List::EMPTY, &mut ground, super::Limits::DEFAULT);
         assert_eq!(answer(out), Ok(34));
     }
     let Some(first) = codes.table.list[0].builds[0].value else { panic!("expected pooled P") };
@@ -206,7 +206,7 @@ fn mixed_instances_keep_their_order_and_wide_bits_in_the_live_pool() -> Result<(
     let nt = ground.intern_list(&[n, t])?;
     let tl = ground.intern_list(&[t, low])?;
     for (args, expected) in [(tn, 1), (nt, 2), (tl, 3), (nt, 3), (tn, 3)] {
-        let out = super::value_of(&world, &mut layout, &mut codes, item, args, &mut ground, super::Limits::DEFAULT, alloc);
+        let out = super::value_of(&world, &mut layout, &mut codes, item, args, &mut ground, super::Limits::DEFAULT);
         assert_eq!(answer(out), Ok(37));
         assert_eq!(codes.len(), expected);
         assert_eq!(codes.table.by.len(), expected);

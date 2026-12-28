@@ -340,8 +340,8 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
         let alloc = self.store.work_alloc();
         let kept = &self.store.locals;
         let keys: &Keys = &*self.keys;
-        let blocks = self.blocks.get_or_insert_with(|| super::glob_uses::PatternBlocks::of(names, kept, keys, krate, item, owner, text, alloc));
-        let target = match super::glob_uses::by_uses(&Paths { names }, self.module, item, blocks, view, name, uses, locals, planted, alloc) {
+        let blocks = self.blocks.get_or_insert_with(|| super::glob_uses::PatternBlocks::of(names, kept, keys, krate, item, owner, text));
+        let target = match super::glob_uses::by_uses(&Paths { names }, self.module, item, blocks, view, name, uses, locals, planted) {
             Ok(Some(target)) => target,
             Ok(None) => return None,
             Err(gap) => {
@@ -376,7 +376,6 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
                 true,
                 Ns::Value,
                 None,
-                alloc,
             );
             enum Found<'r, 'n> {
                 None,
@@ -422,7 +421,6 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
                             self.module,
                             row,
                             &[],
-                            alloc,
                         ) {
                             Err(gap) => Err(ValuesFail::Head(HeadError::item(gap.item, Why::Unsupported(gap.form, gap.range)))),
                             Ok(expanded) => match (Paths { names: self.names }).path_with(
@@ -522,7 +520,6 @@ impl<'n> Body<'n> {
 pub(super) fn with_expander<'d, C: ExpandCx, R, E>(
     names: &'d dyn MacroNames<'d>,
     host: C,
-    alloc: std::alloc::Global,
     lower: impl FnOnce(&mut ByName<'d, 'd, C>) -> Result<R, E>,
 ) -> Result<R, E> {
     let mut expand = ByName::with_names(names, host);
@@ -566,7 +563,7 @@ struct BodyNeeds {
 }
 
 impl BodyNeeds {
-    fn new(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self { order: CapVec::new(), index: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
@@ -576,7 +573,6 @@ impl BodyNeeds {
     }
 
     fn insert(&mut self, key: LibKey) -> bool {
-        let alloc = std::alloc::Global;
         let added = if self.index.is_empty() {
             !self.order.contains(&key)
         } else {
@@ -723,10 +719,10 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                             };
                             let name = view.name_text(n)?;
                             let Ok(len) = u32::try_from(name.len()) else { break 'bare None };
-                            TypeMiss::of(names, name, *e, Range::new(0, len), std::alloc::Global).map(|miss| TypeMiss { at: *r, ..miss })
+                            TypeMiss::of(names, name, *e, Range::new(0, len)).map(|miss| TypeMiss { at: *r, ..miss })
                         }
                     } else {
-                        TypeMiss::of(names, self.text, *e, *r, std::alloc::Global)
+                        TypeMiss::of(names, self.text, *e, *r)
                     };
                     if let Some(miss) = miss {
                         self.misses.push(miss);
@@ -748,7 +744,7 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
         let at = view.expr_range(len)?;
         let range = view.site(at)?;
         let text = view.text_at(at)?.trim();
-        self.builder.array_len(&self.scope_env(), text, range, self.mark_alloc).map_err(|why| {
+        self.builder.array_len(&self.scope_env(), text, range).map_err(|why| {
             self.failed = Some(why);
             Refused::Form { what: "an array repeat length", range }
         })
@@ -1059,7 +1055,6 @@ enum WrittenPeel {
 fn written_region_kinds<'a>(
     slots: &[super::types::Slot],
     whole_record: bool,
-    alloc: std::alloc::Global,
 ) -> impl Fn(super::types::Slot) -> Option<blaze_typeck::WrittenRegion> + 'a {
     use hashbrown::HashMap as Map;
     use blaze_typeck::{WrittenRegion, regions::Region};
@@ -1140,7 +1135,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 }
             }
         }
-        let mut sink = super::types::RegionSink::new_in(self.mark_alloc);
+        let mut sink = super::types::RegionSink::new_in();
         sink.set_given(self.self_given);
         let made = match self.builder.ty_regions(tys, &env, view, t, &mut sink) {
             Ok(made) => made,
@@ -1164,7 +1159,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         let tys = tys.view();
         let arity = HeadsArity { heads: self.builder.heads, opaques: &[], names: self.builder.resolver.names };
         let mark_alloc = self.mark_alloc;
-        let slots_in = |ty: PTy| -> Option<usize> { super::types::subtree(tys, ty, &arity, mark_alloc).ok().and_then(|s| usize::try_from(s.slots).ok()) };
+        let slots_in = |ty: PTy| -> Option<usize> { super::types::subtree(tys, ty, &arity).ok().and_then(|s| usize::try_from(s.slots).ok()) };
         let root_path = blaze_typeck::ClosureParamRegion::ROOT;
         let mut cursor = 0usize;
         // Each frame: a type, its path, and whether its slots are skipped (no position of the
@@ -1373,7 +1368,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 end
             }
         };
-        let kind_of = written_region_kinds(slots, !matches!(peel, WrittenPeel::None), mark_alloc);
+        let kind_of = written_region_kinds(slots, !matches!(peel, WrittenPeel::None));
         let mut steps = 0u32;
         while let Some(top) = sp.checked_sub(1) {
             sp = top;
@@ -1481,7 +1476,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 }
                 blaze_typeck::PNode::Dynamic(_) => {
                     let arity = HeadsArity { heads: self.builder.heads, opaques: &[], names: self.builder.resolver.names };
-                    let Ok(sub) = super::types::subtree(tys, ty, &arity, self.mark_alloc) else { return false };
+                    let Ok(sub) = super::types::subtree(tys, ty, &arity) else { return false };
                     let Ok(total) = usize::try_from(sub.slots) else { return false };
                     if total > 0 {
                         let Some(&slot) = slots.get(cursor) else { return false };
@@ -1709,7 +1704,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         let mut through = None;
         if !abs {
             let (row, hit) = super::scope_table::value_prefix(
-                &self.builder.resolver, self.locals, self.owner, self.env.module, scope.map(|s| s.0), first, false, crate::resolve::Ns::Value, mark, self.mark_alloc,
+                &self.builder.resolver, self.locals, self.owner, self.env.module, scope.map(|s| s.0), first, false, crate::resolve::Ns::Value, mark
             ).map_err(|gap| Why::Unsupported(gap.form, range))?;
             if let Some(hit) = hit {
                 let mut path = hit.path;
@@ -1794,7 +1789,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             // can be made of it, refused by the expression's name.
             return Some(Err(Why::ConstPath(Box::from(text), range)));
         };
-        let ask = ask.attach_marks(marks, leading, self.mark_alloc);
+        let ask = ask.attach_marks(marks, leading);
         let need = ask.need;
         let bits = match super::anon::body_value(self.builder.heads, ask, range) {
             Ok(bits) => bits,
@@ -1893,7 +1888,6 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             upto,
             ns,
             mark,
-            self.mark_alloc,
         )
         .map_err(|gap| Why::Unsupported(gap.form, range))?
         else {
@@ -1996,7 +1990,7 @@ pub(super) fn trim_marks(
     tail.get(..keep).unwrap_or_default()
 }
 
-fn copy_scratch<'a, T: Copy>(src: &[T], alloc: std::alloc::Global) -> CapVec<T> {
+fn copy_scratch<'a, T: Copy>(src: &[T]) -> CapVec<T> {
     <[_]>::to_vec(src)
 }
 
@@ -2019,7 +2013,7 @@ pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     let alloc = store.work_alloc();
     let container = head.container;
     let at = Enclosing { item, owner, krate, module: head.module, text, marks: None };
-    let site = Site::from_head(at, head_key, head, alloc);
+    let site = Site::from_head(at, head_key, head);
     let subst_slice = param_subst.map(|(_, args)| args);
     let mut body = lower_at(names, prepared, keys, store, site, into, subst_slice, parser::Extensions::RECORDS)?;
     body.expanded_text = Some(text);
@@ -2055,7 +2049,7 @@ fn lower_fn_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &m
     let head = store.fns.get(&owner).ok_or(BodyError::NoHead(owner))?;
     let alloc = store.work_alloc();
     let at = Enclosing { item, owner, krate, module, text, marks };
-    let site = Site::from_head(at, owner, head, alloc);
+    let site = Site::from_head(at, owner, head);
     lower_at(names, prepared, keys, store, site, into, None, parser::Extensions::NONE)
 }
 
@@ -2127,7 +2121,7 @@ fn lower_member_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys
     };
     let alloc = store.work_alloc();
     let at = Enclosing { item: head.lib, owner: key, krate, module: head.module, text: head.text, marks };
-    let site = Site::from_head(at, key, head, alloc);
+    let site = Site::from_head(at, key, head);
     let container = head.container;
     let mut body = lower_at(names, prepared, keys, store, site, into, None, parser::Extensions::NONE)?;
     complete_member(names, keys, store, container, &mut body)?;
@@ -2160,7 +2154,7 @@ fn complete_member<'n, S: NamesSource<'n>>(names: S, keys: &mut Keys, store: &mu
     if let Some(own) = super::own_trait::of_member(names, keys, store, container).map_err(|e| BodyError::NoHead(e.0))? {
         if let Err(at) = body.traits.binary_search(&own) {
             body.traits.insert(at, own);
-            body.blocks.add(own, store.work_alloc());
+            body.blocks.add(own);
         }
     }
     Ok(())
@@ -2198,16 +2192,16 @@ struct Site<'n> {
 }
 
 impl<'n> Site<'n> {
-    fn from_head(at: Enclosing<'n>, regions_owner: ItemKey, head: &FnHead<'n>, alloc: std::alloc::Global) -> Self {
+    fn from_head(at: Enclosing<'n>, regions_owner: ItemKey, head: &FnHead<'n>) -> Self {
         Self {
             at,
             regions_owner,
             container: head.container,
             params: <[_]>::to_vec(&head.params),
-            consts: { copy_scratch(&head.consts, alloc) },
-            bounds: { copy_scratch(&head.bounds, alloc) },
+            consts: { copy_scratch(&head.consts) },
+            bounds: { copy_scratch(&head.bounds) },
             self_: head.self_,
-            self_assoc: { copy_scratch(&head.self_assoc, alloc) },
+            self_assoc: { copy_scratch(&head.self_assoc) },
         }
     }
 }
@@ -2342,8 +2336,8 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     // all resolve block-local items and macro imports.
     let (blocks, scope_body) = names.crate_key(krate).map_or((None, None), |crate_key| {
         let nested = { blaze_zir::nested::scan(text) };
-        let (hand, body) = store.locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested, alloc);
-        (hand.map(|hand| super::scoped::body_blocks_from(crate_key, nested, hand, alloc)), body)
+        let (hand, body) = store.locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested);
+        (hand.map(|hand| super::scoped::body_blocks_from(crate_key, nested, hand)), body)
     });
     // Only solved names have no read recorder or record error log. Over records, repeat
     // seeded_text_of, each_member and every candidate's read_member_body at their old sites.
@@ -2392,10 +2386,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     let mut included_sites = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let observed = store.observed_sources.clone();
     let body_sources = observed.as_deref().map(|s| s as &dyn super::body_host::BodySources).or(store.sources);
-    let host = super::body_host::BodyHost::of_body(names, body_sources, krate, item, at, module, Some(&includes), alloc);
+    let host = super::body_host::BodyHost::of_body(names, body_sources, krate, item, at, module, Some(&includes));
     let record = |why: Why| BodyError::Record { item, owner, why };
     let malformed = |cause| record(Why::body_source(item, cause));
-    let (lowered, mut findings, calls) = with_expander(&scoped, host, alloc, |expand| {
+    let (lowered, mut findings, calls) = with_expander(&scoped, host, |expand| {
         let mut values = ModuleValues { names, module, store: &mut *store, keys: &mut *keys, failed: None, krate, item, owner, text, blocks: None };
         let extensions = super::body_host::item_extensions(names, krate, item).with(extra_extensions);
         let context = if matches!(self_, SelfTy::Trait(_)) {
@@ -2429,8 +2423,8 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
             } else {
                 None
             };
-            super::body_left::file_body_left_reads(sources, krate, place, expand.call_reads(), expand.reads(), alloc);
-            super::body_left::file_body_left_includes(sources, krate, place, calling, &included_sites, expand.call_reads(), expand.reads(), alloc);
+            super::body_left::file_body_left_reads(sources, krate, place, expand.call_reads(), expand.reads());
+            super::body_left::file_body_left_includes(sources, krate, place, calling, &included_sites, expand.call_reads(), expand.reads());
         }
         match values.failed {
             Some(ValuesFail::Resolve(error)) => return Err(BodyError::PatternName { item, error }),
@@ -2509,7 +2503,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
         return Err(BodyError::Lowered { item, findings });
     }
     // The items declared in the body: kept for the command (their text, keys and blocks).
-    store.locals.keep(names, keys, enclosing, &view, alloc).map_err(|error| BodyError::Head { item, error })?;
+    store.locals.keep(names, keys, enclosing, &view).map_err(|error| BodyError::Head { item, error })?;
 
     // An `async fn`'s coroutine output is its written return type in RETURN position (the
     // Reference, "Async functions": `async fn f() -> T` is `fn f() -> impl Future<Output = T>`;
@@ -2537,9 +2531,9 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     let mut last = item;
     let mut typeck = None;
     let mut given_param_bounds: Vec<ContainerParamBound> = Vec::new();
-    let mut seen_needs = BodyNeeds::new(alloc);
-    let mut head_needs = BodyNeeds::new(alloc);
-    let mut region_needs = BodyNeeds::new(alloc);
+    let mut seen_needs = BodyNeeds::new();
+    let mut head_needs = BodyNeeds::new();
+    let mut region_needs = BodyNeeds::new();
     let mut type_misses = Vec::new();
     for round in 0..MOST_PROGRESS_ROUNDS {
         head_needs.clear();
@@ -2552,10 +2546,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
             if let Some(cr) = store.container_regions.get(&c) {
                 if matches!(self_, SelfTy::Ty(..)) {
                     if let Some(sr) = cr.self_regions.as_deref() {
-                        given_self = Some({ copy_scratch(sr, alloc) });
+                        given_self = Some({ copy_scratch(sr) });
                     }
                     if let Some(tr) = cr.trait_regions.as_deref() {
-                        given_impl_trait = Some({ copy_scratch(tr, alloc) });
+                        given_impl_trait = Some({ copy_scratch(tr) });
                     }
                 }
                 if let Some(filed) = store.regions.made(c) {
@@ -2566,7 +2560,6 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                         &arity,
                         &filed.regions().clauses,
                         &mut given_param_bounds,
-                        alloc,
                     );
                 } else {
                     for pb in &cr.param_bounds {
@@ -2583,9 +2576,9 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                 if let SelfTy::Ty(self_ty, _) = self_ {
                     if let Some((self_col, trait_col)) = h.impl_header.as_ref() {
                         if self_col.ty() == self_ty {
-                            given_self = Some({ copy_scratch(self_col.as_slice(), alloc) });
+                            given_self = Some({ copy_scratch(self_col.as_slice()) });
                             if let Some(tc) = trait_col.as_ref() {
-                                given_impl_trait = Some({ copy_scratch(tc.as_slice(), alloc) });
+                                given_impl_trait = Some({ copy_scratch(tc.as_slice()) });
                             }
                         }
                     }
@@ -2597,7 +2590,6 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                     &arity,
                     &h.clauses,
                     &mut given_param_bounds,
-                    alloc,
                 );
             }
         }
@@ -2609,7 +2601,6 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                 &arity,
                 &filed.regions().clauses,
                 &mut given_param_bounds,
-                alloc,
             );
         }
         let self_given = SelfGiven {
@@ -2776,7 +2767,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     }
     let Some((typeck, tys)) = typeck else { return Err(BodyError::Rounds { item, last }) };
     defaults_gate(names, krate, &typeck).map_err(|why| BodyError::Record { item, owner, why })?;
-    let in_scope = names.traits_in_scope(module, alloc).map_err(|error| BodyError::Traits { item, error })?;
+    let in_scope = names.traits_in_scope(module).map_err(|error| BodyError::Traits { item, error })?;
     let mut traits = Vec::with_capacity(in_scope.len());
     for &k in in_scope.iter() {
         let _ = keys.item(k);
@@ -2786,7 +2777,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     traits.dedup();
     // The traits a block's `use` brings into scope there (tracing's `use
     // $crate::__macro_support::Callsite as _;` in the block its macros expand to).
-    let blocks = super::block_traits::of(names, &store.locals, owner, module, krate, &traits, alloc);
+    let blocks = super::block_traits::of(names, &store.locals, owner, module, krate, &traits);
 
     if Store::view_has_record_type(&view) {
         let rec_owner = store
@@ -3073,8 +3064,8 @@ mod legacy_const_read_tests {
         let module = crate::must_some(names.root_module(0), "app module");
         let edition = crate::front2::const_words::module_edition(names, module);
         let prepared = &Prepares::new();
-        let mut keys = Keys::new_in(a());
-        let mut store = Store::new(sized, frame, a());
+        let mut keys = Keys::new_in();
+        let mut store = Store::new(sized, frame);
         for name in ["late", "early"] {
             let mut found = None;
             names.each_item(0, &mut |key, _| {
@@ -3088,7 +3079,7 @@ mod legacy_const_read_tests {
             let owner = HeadOwner { item, offset, len: 4, expansion: None };
             let ty = PNode::Uint(UintTy::Usize);
             let head = crate::must_some(Ask::of(module, ty, edition, "n!()"), "length")
-                .in_head_item(owner, None, None, super::CapVec::new(), a());
+                .in_head_item(owner, None, None, super::CapVec::new());
             let body = crate::must_some(Ask::in_body(module, ty, edition, "n!()", crate::must_ok(keys.item(item), "fn"), 0, None), "length");
             for ask in [head, body] {
                 let key = checker_of(ask.need);
@@ -3129,8 +3120,8 @@ mod legacy_const_read_tests {
         });
         let item = crate::must_some(found, "fixture function");
         let prepared = &Prepares::new();
-        let mut keys = Keys::new_in(a());
-        let mut store = Store::new(sized, frame, a());
+        let mut keys = Keys::new_in();
+        let mut store = Store::new(sized, frame);
         let mut seen = [false; 2];
         for _ in 0..2 {
             let Err(error) = lower_fn(names, &prepared, &mut keys, &mut store, item) else {
@@ -3196,8 +3187,8 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
         {
             let rec = Recorder::new(RecorderOpts { alloc: a() });
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
-            let mut keys = Keys::new_in(a());
-            let mut store = Store::new(sized, frame, a());
+            let mut keys = Keys::new_in();
+            let mut store = Store::new(sized, frame);
             let body = crate::must_ok(lower_fn(tables, &prepared, &mut keys, &mut store, caller_plain), "lower caller_plain");
             assert!(body.typeck.legacy_args.is_empty());
             let reads = crate::must_ok(rec.keys(), "recorded reads");
@@ -3217,8 +3208,8 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
         {
             let rec = Recorder::new(RecorderOpts { alloc: a() });
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
-            let mut keys = Keys::new_in(a());
-            let mut store = Store::new(sized, frame, a());
+            let mut keys = Keys::new_in();
+            let mut store = Store::new(sized, frame);
             let body = crate::must_ok(lower_fn(tables, &prepared, &mut keys, &mut store, caller_legacy), "lower caller_legacy");
             assert_eq!(body.typeck.legacy_args.len(), 1, "expected 1 lowered legacy const arg");
             let reads = crate::must_ok(rec.keys(), "recorded reads");
@@ -3263,14 +3254,13 @@ mod closure_param_regions_tests {
         let single = Slot::written(SlotKind::Elided(7));
         let repeated = Slot::written(SlotKind::Elided(u32::MAX));
         let slots = [late, given, inner, single, repeated, repeated, repeated];
-        let alloc = std::alloc::Global;
-        let param = super::written_region_kinds(&slots, false, alloc);
+        let param = super::written_region_kinds(&slots, false);
         assert_eq!(param(late), Some(WrittenRegion::Late(7)));
         assert_eq!(param(given), Some(WrittenRegion::Late(7)));
         assert_eq!(param(inner), None);
         assert_eq!(param(single), None);
         assert_eq!(param(repeated), Some(WrittenRegion::Elided(u32::MAX)));
-        let whole = super::written_region_kinds(&slots, true, alloc);
+        let whole = super::written_region_kinds(&slots, true);
         assert_eq!(whole(single), Some(WrittenRegion::Elided(7)));
         assert_eq!(whole(inner), None);
     }
@@ -3286,7 +3276,7 @@ mod closure_param_regions_tests {
 
     #[test]
     fn body_needs_preserve_first_request_order_across_promotion_and_reset() {
-        let mut needs = super::BodyNeeds::new(std::alloc::Global);
+        let mut needs = super::BodyNeeds::new();
         let key = |n: u8| {
             let mut bytes = [0; 32];
             bytes[31] = n;
@@ -3305,7 +3295,7 @@ mod closure_param_regions_tests {
         }
     }
 
-    fn region_rows<'a>(body: &TypeckBody, alloc: std::alloc::Global) -> CapVec<RegionRow> {
+    fn region_rows<'a>(body: &TypeckBody) -> CapVec<RegionRow> {
         let mut out = CapVec::with_capacity(body.closure_param_regions.len());
         for r in body.closure_param_regions.iter() {
             out.push((r.param, r.path, r.own, r.kind));
@@ -3313,10 +3303,11 @@ mod closure_param_regions_tests {
         out
     }
 
-    fn lower_regions<'a>(source: &str, fn_name: &str, alloc: std::alloc::Global) -> CapVec<RegionRow> {
+    fn lower_regions<'a>(source: &str, fn_name: &str) -> CapVec<RegionRow> {
+    let alloc = std::alloc::Global;
+
         let frame = crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
-        let store_alloc = std::alloc::Global;
         let input = CrateInput {
             name: "fnptr_test",
             key: CrateItemKey(ContentId::of("closure_param_regions_fnptr_test", b"fnptr_test")),
@@ -3332,20 +3323,21 @@ mod closure_param_regions_tests {
         let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(source), &Serial, bump), "resolve");
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: source }];
-        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
+        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
         let prepared = &Prepares::new();
-        let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         let (item, _, _) = crate::must_some(names
             .items(0)
             .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some(fn_name)), "target fn");
         let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, item), "lower_fn");
-        region_rows(&body.typeck, alloc)
+        region_rows(&body.typeck)
     }
 
-    fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: std::alloc::Global) -> CapVec<RegionRow> {
+    fn lower_member_regions<'a>(source: &str, method_name: &str) -> CapVec<RegionRow> {
+    let alloc = std::alloc::Global;
+
         let frame = crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
-        let store_alloc = std::alloc::Global;
         let input = CrateInput {
             name: "fnptr_test",
             key: CrateItemKey(ContentId::of("closure_param_regions_member_test", b"member_test")),
@@ -3361,9 +3353,9 @@ mod closure_param_regions_tests {
         let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(source), &Serial, bump), "resolve");
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: source }];
-        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
+        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
         let prepared = &Prepares::new();
-        let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         let mut target = None;
         let needle = std::format!("fn {method_name}(");
         for (item, _, _) in names.items(0) {
@@ -3376,12 +3368,11 @@ mod closure_param_regions_tests {
         }
         let key = crate::must_some(target, "target member fn");
         let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
-        region_rows(&body.typeck, alloc)
+        region_rows(&body.typeck)
     }
 
     #[test]
     fn front2_closure_param_regions_descend_into_fn_ptr_for_and_aliases() {
-        let alloc = std::alloc::Global;
         let src = r#"#![no_core]
 pub struct Tx;
 pub type Edit<'x> = for<'b> fn(&'b mut Tx, &'x u8) -> &'static u8;
@@ -3405,12 +3396,12 @@ pub fn hrtb_alias_and_tuple<'a>() {
 
         // Elided `fn(&mut Tx)` (Tempo `retired_root_error_order_and_access_gas` shape):
         // its parameter lifetime is late-bound by the fn pointer, so 0 free entries.
-        assert_eq!(&lower_regions(src, "elided_fn_ptr", alloc)[..], &[]);
+        assert_eq!(&lower_regions(src, "elided_fn_ptr")[..], &[]);
 
         // Return-type lifetime elision on bare fn pointers inherits the single input lifetime
         // (`'static` or outer named `'a`) via `RegionSink::fn_ptr`.
         assert_eq!(
-            &lower_regions(src, "elided_ret_from_static_and_named", alloc)[..],
+            &lower_regions(src, "elided_ret_from_static_and_named")[..],
             &[
                 (0, step(root, 0), 0, WrittenRegion::Static),
                 (0, step(root, 1), 0, WrittenRegion::Static),
@@ -3422,7 +3413,7 @@ pub fn hrtb_alias_and_tuple<'a>() {
         // Higher-ranked `for<'b> fn(...)`, type alias expanding to `for<'b> fn(...)`, and tuple
         // containing a `for<'b> fn(...)` followed by an outer `&'a u8`.
         assert_eq!(
-            &lower_regions(src, "hrtb_alias_and_tuple", alloc)[..],
+            &lower_regions(src, "hrtb_alias_and_tuple")[..],
             &[
                 (0, step(root, 0), 0, WrittenRegion::Late(0)),
                 (0, step(root, 1), 0, WrittenRegion::Named),
@@ -3436,7 +3427,6 @@ pub fn hrtb_alias_and_tuple<'a>() {
 
     #[test]
     fn front2_closure_param_regions_self_alias_and_dyn() {
-        let alloc = std::alloc::Global;
         let src = r#"#![no_core]
 pub trait Tr {}
 pub trait Pool<'a> {
@@ -3469,7 +3459,7 @@ pub fn use_dyn<'a>() {
         // `|me: &Self, out: &'a u8|` in `impl<'a> Writer<'a>`:
         // outer `&` on `me` is elided (per-call late), while `Self`'s `'a` is `Named`.
         assert_eq!(
-            &lower_member_regions(src, "use_self", alloc)[..],
+            &lower_member_regions(src, "use_self")[..],
             &[
                 (0, step(root, 0), 0, WrittenRegion::Named),
                 (1, root, 0, WrittenRegion::Named),
@@ -3478,14 +3468,14 @@ pub fn use_dyn<'a>() {
 
         // `|me: &Self|` in `impl Writer<'_>`: elided impl lifetime is an owner lifetime of `Self`.
         assert_eq!(
-            &lower_member_regions(src, "use_elided_self", alloc)[..],
+            &lower_member_regions(src, "use_elided_self")[..],
             &[(0, step(root, 0), 0, WrittenRegion::Named)]
         );
 
         // `|cx: &P::Cx, x: &'a u8|` in `fn use_proj<'a, P: Pool<'a>>()`:
         // outer `&` on `cx` is elided (late), while `P::Cx`'s trait lifetime `'a` is `Named`.
         assert_eq!(
-            &lower_regions(src, "use_proj", alloc)[..],
+            &lower_regions(src, "use_proj")[..],
             &[
                 (0, step(root, 0), 0, WrittenRegion::Named),
                 (1, root, 0, WrittenRegion::Named),
@@ -3496,7 +3486,7 @@ pub fn use_dyn<'a>() {
         // explicit `'a` / `'static` object bounds emit `Named` / `Static`; `&dyn Tr` ties the
         // outer `&` and default trait object lifetime together via shared `Elided(0)`.
         assert_eq!(
-            &lower_regions(src, "use_dyn", alloc)[..],
+            &lower_regions(src, "use_dyn")[..],
             &[
                 (0, step(root, 0), 0, WrittenRegion::Named),
                 (1, step(root, 0), 0, WrittenRegion::Static),
@@ -3508,7 +3498,6 @@ pub fn use_dyn<'a>() {
 
     #[test]
     fn closure_param_regions_records_fn_ptr_shared_late_and_static() {
-        let alloc = std::alloc::Global;
         let src = r#"#![no_core]
 pub struct Wrap<'a>(&'a u8);
 pub fn use_pick() {
@@ -3520,7 +3509,7 @@ pub fn use_pick() {
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
         let root = ClosureParamRegion::ROOT;
         assert_eq!(
-            &lower_regions(src, "use_pick", alloc)[..],
+            &lower_regions(src, "use_pick")[..],
             &[
                 (0, step(root, 0), 0, WrittenRegion::Late(0)),
                 (0, step(root, 1), 0, WrittenRegion::Late(0)),
@@ -3571,7 +3560,6 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
         let run_frozen = |method_name: &str| {
             let frame = crate::front2::locals::LocalSources::default();
             let bump = &blaze_scope::resolve::ScopeStorage::default();
-            let store_alloc = std::alloc::Global;
             let input = CrateInput {
                 name: "frozen_self_test",
                 key: CrateItemKey(ContentId::of("closure_param_regions_frozen_self_test", b"frozen_self_test")),
@@ -3587,9 +3575,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
             let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump), "resolve");
             let front_frame = crate::front2::locals::LocalSources::default();
             let files = [SourceFile { path: "src/lib.rs", text: src }];
-            let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
+            let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
             let prepared = &Prepares::new();
-            let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
+            let mut store = Store::new(front.index.lang("sized"), front.frame);
             let mut target = None;
             for (item, _, _) in names.items(0) {
                 if matches!(super::NamesSource::detail_of(&names, item), Some(blaze_surface::ItemDetail::Impl)) {
@@ -3614,7 +3602,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
             }
             let key = crate::must_some(target, "target member");
             let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
-            region_rows(&body.typeck, alloc)
+            region_rows(&body.typeck)
         };
 
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
@@ -3671,7 +3659,6 @@ pub fn make_from() {
 "#;
         let frame = crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
-        let store_alloc = std::alloc::Global;
         let input = CrateInput {
             name: "seeded_defarg_test",
             key: CrateItemKey(ContentId::of("closure_param_regions_seeded_defarg_test", b"seeded_defarg_test")),
@@ -3687,9 +3674,9 @@ pub fn make_from() {
         let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump), "resolve");
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: src }];
-        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
+        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
         let prepared = &Prepares::new();
-        let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
 
         let mut names_key = None;
         let mut records_key = None;
@@ -3717,7 +3704,7 @@ pub fn make_from() {
 
         let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, fn_key), "lower_fn");
         assert!(store.maps.generics.contains_key(&names_key), "lower_at must ensure Names for closure_param_regions");
-        let out = { region_rows(&body.typeck, alloc) };
+        let out = { region_rows(&body.typeck) };
 
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
         let root = ClosureParamRegion::ROOT;
@@ -3746,7 +3733,6 @@ pub fn make_from() {
     /// projection then refuses the record). UNSURE (not run): the late variables' numbers.
     #[test]
     fn let_closure_regions_record_object_and_fn_ptr_kinds() {
-        let alloc = std::alloc::Global;
         let src = r#"#![no_core]
 #[lang = "pointee_sized"]
 pub trait PointeeSized {}
@@ -3795,7 +3781,7 @@ pub fn hrtb_output<'a>() {
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
         let root = ClosureParamRegion::ROOT;
         let lets = |name: &str| -> std::vec::Vec<(u64, u32, WrittenRegion)> {
-            lower_regions(src, name, alloc).iter().filter(|r| r.0 == u32::MAX).map(|r| (r.1, r.2, r.3)).collect()
+            lower_regions(src, name).iter().filter(|r| r.0 == u32::MAX).map(|r| (r.1, r.2, r.3)).collect()
         };
         let (in0, out_at) = (step(root, 0), step(root, 1));
 
@@ -3824,7 +3810,7 @@ pub fn f<'a>(a: Alloc<'a>) {
     let _g = |k: &str, v: Value<_>| { let _ = (k, v, a); };
 }
 "#;
-        let got = lower_regions(src, "f", std::alloc::Global);
+        let got = lower_regions(src, "f");
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
         let root = ClosureParamRegion::ROOT;
         assert_eq!(&got[..], &[(1, step(root, 0), 0, WrittenRegion::Inferred)]);
@@ -3852,7 +3838,6 @@ pub fn use_bit_array() {
 "#;
         let frame = crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
-        let store_alloc = std::alloc::Global;
         let input = CrateInput {
             name: "alias_const_arg_test",
             key: CrateItemKey(ContentId::of("alias_path_const_arg_test", b"alias_const_arg")),
@@ -3868,9 +3853,9 @@ pub fn use_bit_array() {
         let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump), "resolve");
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: src }];
-        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
+        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
         let prepared = &Prepares::new();
-        let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         let (fn_key, _, _) = crate::must_some(names
             .items(0)
             .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some("use_bit_array")), "use_bit_array");
@@ -3953,7 +3938,6 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
 
         let frame = crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
-        let store_alloc = std::alloc::Global;
         let inputs = [
             CrateInput {
                 name: "user",
@@ -3983,9 +3967,9 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
         let names = crate::must_ok(resolve_crates(&inputs, Sysroot::default(), &AssocAttrRunner, &Serial, bump), "resolve");
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: USER }];
-        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files, store_alloc), "front2");
+        let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
         let prepared = &Prepares::new();
-        let mut store = Store::new(front.index.lang("sized"), front.frame, store_alloc);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
 
         // Locate `impl<'a> S<'a>` and ensure its head + `S::new` member fn head.
         let user = crate::must_some(names.try_krate(0), "user crate");

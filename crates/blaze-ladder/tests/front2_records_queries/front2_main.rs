@@ -83,7 +83,7 @@ fn shared_records_hold_no_body_type() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: BODY }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let key = |n: &str| {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
             .unwrap_or_else(|e| panic!("`{n}`: {e}"));
@@ -94,7 +94,7 @@ fn shared_records_hold_no_body_type() {
     let sized = front.index.lang("sized");
     // Each fn of `order` lowered and checked in turn over one store; the outcomes by fn.
     let mut run = |order: &[blaze_id::ItemKey]| -> Vec<(blaze_id::ItemKey, String)> {
-        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
+        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new_in());
         let mut got = Vec::new();
         for &k in order {
             let body = lower_fn(&names, prepared, &mut front.keys, &mut store, k).unwrap_or_else(|e| panic!("lowering {k:x}: {e}"));
@@ -137,19 +137,19 @@ fn a_macro_written_member_checks() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: BODY }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     assert!(names.notes(0).is_empty(), "crate 0's notes: {:?}", names.notes(0));
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["most"] })
         .unwrap_or_else(|e| panic!("`most`: {e}"));
     let main = found.whole(1).unwrap_or_else(|| panic!("`most` not named")).key;
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
     let prepared = &Prepares::new();
     let body = lower_fn(&names, prepared, &mut front.keys, &mut store, main).unwrap_or_else(|e| panic!("lowering `most`: {e}"));
     let view = body.lowered.view();
     let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `most`: {e:?}"));
     let scope = body.scope(&spell);
-    let mut consts = Consts::new_in(std::alloc::Global);
+    let mut consts = Consts::new_in();
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
     let checked = check_body(&mut records, &body, &scope);
     let line = format!("u32::MAX through front2: {}", outcome(&checked));
@@ -242,7 +242,7 @@ fn his_main_through_the_checker() {
     let world = World { names: &names, frame: &frame, survey_frame: &survey_frame, prepared, sources: &sources, crate_names: &crate_names, body_sources: None, receivers: Receivers::NotLookedUp };
     let ask = Ask { roots: &[main], build_from: BuildFrom::Main, read: RootRead::Callees, label: "his main" };
     let mut his = HisMain { names: &names, crate_names: &crate_names, frame: &frame, sources: &sources, main, ok };
-    walk(&world, &ask, &mut his, &mut out, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+    walk(&world, &ask, &mut his, &mut out).unwrap_or_else(|e| panic!("{e}"));
     report(out, start);
 }
 
@@ -272,14 +272,14 @@ impl<'n> WalkHooks<'n> for HisMain<'n> {
         let first = outcome(checked);
         {
             // The command's one frame (the names' lifetime is the frame's).
-            let mut front_r = Front2::new(names, self.frame, self.sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2 (reversed): {e}"));
-            let mut store_r = Store::new(front_r.index.lang("sized"), front_r.frame, std::alloc::Global);
+            let mut front_r = Front2::new(names, self.frame, self.sources).unwrap_or_else(|e| panic!("front2 (reversed): {e}"));
+            let mut store_r = Store::new(front_r.index.lang("sized"), front_r.frame);
             let mut buckets_r = None;
             let body_r = lower_fn(names, prepared, &mut front_r.keys, &mut store_r, main).unwrap_or_else(|e| panic!("lowering main again: {e}"));
             let view_r = body_r.lowered.view();
             let spell_r = Spelling::of(&view_r).unwrap_or_else(|e| panic!("spelling his main's names again: {e:?}"));
             let scope_r = body_r.scope(&spell_r);
-            let mut consts_r = Consts::new_in(std::alloc::Global);
+            let mut consts_r = Consts::new_in();
             let mut records_r = Records { names, keys: &mut front_r.keys, index: &front_r.index, store: &mut store_r, buckets: &mut buckets_r, order: BuildOrder::Reversed, consts: Some((&mut consts_r, prepared)) };
             let again = outcome(&check_body(&mut records_r, &body_r, &scope_r));
             assert_eq!(first, again, "his main's check depends on the order its records were made in");
@@ -593,7 +593,7 @@ fn second() {
 }
 ";
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -613,7 +613,7 @@ fn second() {
     let world = World { names: &names, frame: &frame, survey_frame: &survey_frame, prepared, sources: &files, crate_names: &crate_names, body_sources: None, receivers: Receivers::Found };
     let ask = Ask { roots: &[first, second, first], build_from: BuildFrom::Roots, read: RootRead::Callees, label: "two roots" };
     let mut out = String::new();
-    let counts = walk(&world, &ask, &mut blaze_ladder::front2::program::walk_report::NoHooks, &mut out, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+    let counts = walk(&world, &ask, &mut blaze_ladder::front2::program::walk_report::NoHooks, &mut out).unwrap_or_else(|e| panic!("{e}"));
     let line = out.lines().find(|l| l.starts_with("REACHABLE:")).unwrap_or_else(|| panic!("no REACHABLE line in:\n{out}"));
     println!("{line}");
     assert_eq!((counts.roots, counts.walked, counts.roots_checked), (2, 2, 2), "`first` given twice is one root; both check:\n{out}");
@@ -655,7 +655,6 @@ fn the_entry_programs_as_far_as_each_gets() {
     ];
     let mut out = String::from("ENTRY PROGRAMS (D104, edition 2024):\n");
     // Every row runs and is printed; what each missed is said at the end, all together.
-    let alloc = std::alloc::Global;
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let mut missed = CapVec::<String>::new();
     thread::scope(|s| {
@@ -673,7 +672,7 @@ fn the_entry_programs_as_far_as_each_gets() {
                     let names = inputs
                         .resolve(&crates)
                         .map_err(|e| blaze_ladder::run::RunError::Names { shown: format!("{e}").into_boxed_str() })?;
-                    build_stubbed(&names, &files, &texts, std::alloc::Global)
+                    build_stubbed(&names, &files, &texts)
                 });
                 let line = match &got {
                     Ok(_) => "BUILT (front, checker and builder: no refusal)".to_string(),

@@ -35,7 +35,7 @@ fn fixture_ok<T, E: core::fmt::Debug>(result: Result<T, E>, message: &str) -> T 
 
 /// A fixture must answer every query. Keep pending questions distinct from checker errors.
 fn check_fixture<'a>(
-    view: &BodyView<'_>, world: &impl World, alloc: alloc::alloc::Global,
+    view: &BodyView<'_>, world: &impl World
 ) -> Result<blaze_typeck::Checked<'a>, String> {
     let mut ty = InferCtx::new();
     match blaze_typeck::check(view, world, &mut ty, &Needs::new_in()) {
@@ -46,8 +46,8 @@ fn check_fixture<'a>(
 }
 
 #[track_caller]
-fn checked_fixture<'a>(view: &BodyView<'_>, world: &impl World, alloc: alloc::alloc::Global) -> blaze_typeck::Checked<'a> {
-    fixture_ok(check_fixture(view, world, alloc), "type check")
+fn checked_fixture<'a>(view: &BodyView<'_>, world: &impl World) -> blaze_typeck::Checked<'a> {
+    fixture_ok(check_fixture(view, world), "type check")
 }
 
 /// A body under construction, with the literal values its form does not hold.
@@ -595,7 +595,6 @@ impl TestWorld {
     }
 
     fn generic_func(&mut self, key: u128, name: &str, generics: u32, inputs: &[PNode], output: PNode) {
-        let alloc = alloc::alloc::Global;
         {
             let mut ins = CapVec::with_capacity(inputs.len());
             ins.extend(inputs.iter().map(|&node| self.ty(node)));
@@ -619,7 +618,6 @@ impl TestWorld {
     }
 
     fn generic_strukt(&mut self, key: u128, name: &str, generics: u32, fields: &[(&str, PNode)]) {
-        let alloc = alloc::alloc::Global;
         {
             let mut fs = CapVec::with_capacity(fields.len());
             fs.extend(fields.iter().map(|&(n, t)| Field { name: Name::of(n), ty: self.ty(t) }));
@@ -642,7 +640,6 @@ impl TestWorld {
     }
 
     fn generic_enum(&mut self, key: u128, generics: u32, variants: &[(&str, CtorKind, &[(&str, PNode)])]) {
-        let alloc = alloc::alloc::Global;
         {
             let mut fs = CapVec::new();
             let mut vs = CapVec::with_capacity(variants.len());
@@ -669,7 +666,7 @@ impl TestWorld {
     }
 
     fn check(&self, view: &BodyView<'_>) -> Result<blaze_typeck::Checked<'static>, String> {
-        check_fixture(view, self, alloc::alloc::Global)
+        check_fixture(view, self)
     }
 
     fn sig(&self, key: ItemKey) -> Option<FnSig<'_>> {
@@ -914,8 +911,8 @@ fn world_facts<T>(world: &TestWorld, body: T) -> Fixture<(&TestWorld, T)> {
                 return Err(refused);
             }
             for &(self_, target) in f.data.0.projs.iter() {
-                if crate::ground(f.data.0.types.view(), self_, &[], ground, alloc::alloc::Global, f)? == *receiver {
-                    return crate::ground(f.data.0.types.view(), target, &[], ground, alloc::alloc::Global, f)
+                if crate::ground(f.data.0.types.view(), self_, &[], ground, f)? == *receiver {
+                    return crate::ground(f.data.0.types.view(), target, &[], ground, f)
                         .map(crate::NormStep::Reduced);
                 }
             }
@@ -1159,7 +1156,7 @@ fn checked_body_streams_through_the_air_stage_b_entry() {
     );
     let air = air;
     let stage = fixture_ok(
-        crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, Global),
+        crate::build_air_stage_b(&air, &mut subst, &adts, None, Global),
         "the AIR literal lowers to verified Stage B",
     );
     let (func, coroutine) = stage.lir.into_parts();
@@ -1209,7 +1206,7 @@ fn air_stage_b_drops_only_on_the_initializing_branch() {
     );
     let air = air;
     let stage = fixture_ok(
-        crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, Global),
+        crate::build_air_stage_b(&air, &mut subst, &adts, None, Global),
         "conditional drop lowers to verified LIR",
     );
     assert_eq!(stage.refs.len(), 1);
@@ -1293,7 +1290,7 @@ fn union_widen_lowers_and_remaps_tags_via_air_interp() {
         );
         let air = air;
         let stage = fixture_ok(
-            crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, Global),
+            crate::build_air_stage_b(&air, &mut subst, &adts, None, Global),
             "UnionWiden lowers cleanly to verified Stage B LIR",
         );
 
@@ -1328,13 +1325,12 @@ fn union_widen_lowers_and_remaps_tags_via_air_interp() {
         for cond_val in [1u128, 0u128] {
             let mut mem = EvalMem::new();
             let sret_buf = [0u8; 16];
-            let sret = mem.alloc_bytes(&sret_buf[..abc_size], false, abc_align, alloc);
+            let sret = mem.alloc_bytes(&sret_buf[..abc_size], false, abc_align);
             let report = eval(
                 stage.lir.view(),
                 &[SimVal::Ptr { alloc: sret.0, offset: 0 }, SimVal::Scalar(cond_val)],
                 &mut mem,
                 &NoCallees,
-                alloc,
             );
             assert!(
                 matches!(report.outcome, EvalOutcome::Returned(_, 0)),
@@ -1427,25 +1423,25 @@ fn cold_air_binds_generated_references_and_streams_the_same_record() {
     );
     let air = lower(&mut subst);
     let crate::ColdAirStageB::Direct(prepared) =
-        fixture_ok(crate::prepare_air_stage_b_cold(air, opts, &mut subst, &adts, alloc), "prepare cold AIR")
+        fixture_ok(crate::prepare_air_stage_b_cold(air, opts, &mut subst, &adts), "prepare cold AIR")
     else {
         panic!("forward-only scalar calls must be cold-stream eligible");
     };
     assert_eq!(prepared.refs().len(), 2);
-    assert!(prepared.select(&Resolved(&[]), opts, alloc).is_err());
+    assert!(prepared.select(&Resolved(&[]), opts).is_err());
     assert!(prepared.refs().iter().any(|reference| reference.item == PANIC_CONST));
     assert!(prepared.refs().iter().any(|reference| reference.item == DROP_IN_PLACE));
 
     let names = Resolved(prepared.refs());
-    let streamed = fixture_ok(prepared.select(&names, opts, alloc), "select prepared AIR");
+    let streamed = fixture_ok(prepared.select(&names, opts), "select prepared AIR");
     let materialized_air = lower(&mut subst);
     let stage = fixture_ok(
-        crate::build_air_stage_b(&materialized_air, &mut subst, &adts, None, alloc, alloc),
+        crate::build_air_stage_b(&materialized_air, &mut subst, &adts, None, alloc),
         "materialize reference AIR",
     );
     assert_eq!(prepared.refs(), stage.refs.as_slice());
     let replayed = fixture_ok(
-        select_stage_b_cold_direct_isel(&stage.lir.verified(), &names, opts, alloc),
+        select_stage_b_cold_direct_isel(&stage.lir.verified(), &names, opts),
         "select verified LIR",
     );
     let stage_stats = stage.lir.stats();
@@ -2355,7 +2351,7 @@ fn question_mark_adjusts_only_the_error_payload() -> Result<(), BuildError> {
             }
         }
         assert_eq!(actual.as_slice(), tags);
-        let stage = crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, Global)?;
+        let stage = crate::build_air_stage_b(&air, &mut subst, &adts, None, Global)?;
         assert!(stage.refs.iter().any(|r| r.item == fx.key_of("branch")));
         assert!(stage.refs.iter().all(|r| r.item != fx.key_of("from_residual")));
     }
@@ -2740,7 +2736,7 @@ fn instance_keys_follow_the_arguments_not_the_table() {
     let b = fixture_ok(second.intern_list(&[adt2, u8_2]), "intern");
     let other = fixture_ok(second.intern_list(&[u8_2, adt2]), "intern");
     let key = |table: &PortableTys<'_>, args, code| {
-        fixture_ok(crate::instance_key(code, args, table.view(), alloc::alloc::Global), "a key")
+        fixture_ok(crate::instance_key(code, args, table.view()), "a key")
     };
     assert_eq!(key(&first, a, code), key(&second, b, code));
     assert_ne!(key(&second, b, code), key(&second, other, code));
@@ -4125,7 +4121,7 @@ fn four_locals_drop_in_reverse_order_when_run() {
     let g2 = g_lit(&mut b, 2);
     let b_path = b.path("B");
     let start = fixture_ok(u32::try_from(b.field_inits.0.len()), "fixture row fits u32");
-    { let alloc = alloc::alloc::Global;
+    {
         b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: seven });
         b.field_inits.0.push(FieldInit { name: Name::of("g"), expr: g2 });
     }
@@ -4148,7 +4144,7 @@ fn four_locals_drop_in_reverse_order_when_run() {
 
     let mut gb = BodyBuf::new();
     let p = gb.bind("to_drop");
-    { let alloc = alloc::alloc::Global;
+    {
         gb.params.0.push(p);
     }
     let groot = gb.block(&[], None);
@@ -4247,7 +4243,7 @@ fn a_match_through_a_reference_binds_by_reference() {
     {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        { let alloc = alloc::alloc::Global;
+        {
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
@@ -4724,7 +4720,7 @@ fn g_drops(w: &TestWorld, b: &BodyBuf, root: ExprId, types: [PNode; 3]) -> Resul
         let text = blaze_lir::print(main.func.view());
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        { let alloc = alloc::alloc::Global;
+        {
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
@@ -4913,7 +4909,7 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     {
         let mut gb = BodyBuf::new();
         let gp = gb.bind("to_drop");
-        { let alloc = alloc::alloc::Global;
+        {
             gb.params.0.push(gp);
         }
         let groot = gb.block(&[], None);
@@ -4978,7 +4974,7 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     {
         let mut gb = BodyBuf::new();
         let gp = gb.bind("to_drop");
-        { let alloc = alloc::alloc::Global;
+        {
             gb.params.0.push(gp);
         }
         let groot = gb.block(&[], None);

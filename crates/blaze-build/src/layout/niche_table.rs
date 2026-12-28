@@ -102,7 +102,9 @@ fn wrong<A: Allocator + Clone>(name: &str, ls: &Layouts<A>, id: LayoutId, w: &Wa
     out
 }
 
-fn lay_in<A: Allocator + Clone>(facts: &dyn LayoutFacts, g: &mut G, ls: &mut Layouts<A>, scratch: alloc::alloc::Global, t: PTy) -> Result<LayoutId, LayoutError> {
+fn lay_in<A: Allocator + Clone>(facts: &dyn LayoutFacts, g: &mut G, ls: &mut Layouts<A>, t: PTy) -> Result<LayoutId, LayoutError> {
+    let scratch = alloc::alloc::Global;
+
     let mut cx = LayoutCx { ground: &mut g.t, facts, scratch };
     ls.of(t, &mut cx)
 }
@@ -407,7 +409,7 @@ fn table(niche_off: bool) -> (Vec<String>, bool) {
     let mut failures = Vec::new();
     let mut transmute_row_failed = false;
     for (name, t, want) in rows {
-        let found = match lay_in(&w, &mut g, &mut ls, alloc::alloc::Global, t) {
+        let found = match lay_in(&w, &mut g, &mut ls, t) {
             Ok(id) => wrong(name, &ls, id, &want),
             Err(e) => vec![format!("{name}: refused: {e}")],
         };

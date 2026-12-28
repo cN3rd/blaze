@@ -104,7 +104,6 @@ impl TlsVars {
         program: &P,
         values: &[(ItemKey, DataRecord<Global>)],
     ) -> Result<(DataRecord<Global>, Vec<(ItemKey, DataRecord<Global>)>), RunError> {
-        let _alloc = std::alloc::Global;
         let mut found = CapVec::new();
         for (key, record) in values.iter().chain(program.static_records()) {
             if program.static_item(*key).is_some_and(|s| s.thread_local) {
@@ -311,12 +310,14 @@ pub(crate) fn ender_parts() -> KeyParts {
 /// The ender's entry: its LIR emitted with its calls named as the C functions they are,
 /// declaring no instance. Keep the buffer written by `blaze_tier::record::encode`
 /// intact for the CLI emission window.
-pub fn make_ender_entry<'a>(isa: blaze_emit::Isa, alloc: std::alloc::Global) -> Result<EncodedRecord<'a>, CodeRecordError> {
+pub fn make_ender_entry<'a>(isa: blaze_emit::Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
+    let alloc = std::alloc::Global;
+
     let func = index::ender(alloc).map_err(CodeRecordError::Ender)?;
     let funcs = index::ENDER_IMPORTS.map(Callee::C);
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = CapVec::new();
-    make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa, alloc)
+    make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa)
 }
 
 impl RecordRun<'_> {
@@ -324,9 +325,9 @@ impl RecordRun<'_> {
     /// met as [`ENDER_NAME`]. Nothing calls it by a site: the run's key names it as its
     /// destructor ([`create_key`]). `alloc` is the caller's scratch for the entry until it is
     /// put.
-    pub fn ender(&mut self, alloc: std::alloc::Global) -> Result<(), CodeRecordError> {
+    pub fn ender(&mut self) -> Result<(), CodeRecordError> {
         // The one find-or-make of the run's special records (run/special.rs).
-        self.special(crate::run::special::Special::Ender, alloc)
+        self.special(crate::run::special::Special::Ender)
     }
 }
 

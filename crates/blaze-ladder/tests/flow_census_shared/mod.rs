@@ -159,7 +159,7 @@ impl Groups {
         Groups { by: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
-    fn file(&mut self, name: Text, example: impl FnOnce() -> Text, alloc: std::alloc::Global) {
+    fn file(&mut self, name: Text, example: impl FnOnce() -> Text) {
         let slot = self.by.entry(name).or_insert_with(|| (0, Vec::new()));
         slot.0 += 1;
         if slot.1.len() < EXAMPLES {
@@ -172,7 +172,7 @@ impl Groups {
     }
 
     /// `{title} ({forms}), largest first:` then each name with its count and examples; ties by name.
-    fn print(&self, title: &str, out: &mut Text, alloc: std::alloc::Global) {
+    fn print(&self, title: &str, out: &mut Text) {
         let mut sorted = Vec::new();
         for (name, (n, ex)) in self.by.iter() {
             sorted.push((name.as_str(), *n, ex.as_slice()));
@@ -219,7 +219,7 @@ fn first_word(debug: &str) -> &str {
 /// The form a refusal is counted under: the lowering's form by its name (as the census before
 /// this one named it), every other refusal by its variant, a call's or a fact's with what it
 /// lacked. The callee, the ADT and the range are in the example, not the name.
-fn form_name(r: &BorrowRefused, alloc: std::alloc::Global) -> Text {
+fn form_name(r: &BorrowRefused) -> Text {
     use blaze_borrow::lower::{Form, OneRuleWhy};
 
     let class = |prefix: &str, value: &dyn core::fmt::Debug| {
@@ -272,7 +272,7 @@ fn why_untyped(types: &BodyVerdict) -> &'static str {
 
 /// Every fn body of crate `krate` with a body text, in key order: free fns (a declaration
 /// ending in `;` has none), then, at each impl's or trait's key, its fn members.
-fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc: std::alloc::Global) -> Vec<Entry<'n>> {
+fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize) -> Vec<Entry<'n>> {
     let resolver = world.front.resolver;
     let mut items = Vec::new();
     for (k, _, _) in names.items(krate) {
@@ -359,7 +359,7 @@ struct Tally {
 
 impl Tally {
     /// One body's verdicts filed.
-    fn file(&mut self, e: &Entry<'_>, at: usize, types: &BodyVerdict, borrows: &BorrowVerdict, took: Duration, spent: &Spent, alloc: std::alloc::Global) {
+    fn file(&mut self, e: &Entry<'_>, at: usize, types: &BodyVerdict, borrows: &BorrowVerdict, took: Duration, spent: &Spent) {
         if matches!(types.refused, Some(Refused::NoBody)) {
             self.no_body += 1;
             return;
@@ -386,15 +386,14 @@ impl Tally {
                     (None, None, None) => {}
                 }
                 x
-            },
-            alloc);
+            });
             return;
         }
         let borrows_part = spent.ns[blaze_ladder::front2::tables::cost::Part::Borrows.index()];
         self.borrows_ns += borrows_part;
         self.slowest.push((took, borrows_part, at));
         match &borrows.refused {
-            Some(r) => self.refused.file(form_name(r, alloc), || {
+            Some(r) => self.refused.file(form_name(r), || {
                 let mut x = e.path.clone();
                 match r.range() {
                     Some((s, end)) => {
@@ -410,8 +409,7 @@ impl Tally {
                 x.push_str("; ");
                 clipped(std::fmt::format(format_args!("{r:?}")).as_str(), DETAIL, &mut x);
                 x
-            },
-            alloc),
+            }),
             None => {
                 self.whole += 1;
                 if borrows.findings.is_empty() {
@@ -435,8 +433,10 @@ impl Tally {
 /// The census of crate `krate` (named `cname`) over `world`, at most `cap` bodies: each checked
 /// by `world.check_borrows`, its verdicts made in a frame reset after it. `frame` is the test's
 /// (the cost meter is placed in it), `alloc` its handle; `start` when the test began.
-pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, krate: usize, cname: &str, cap: usize, frame: &'static blaze_ladder::front2::locals::LocalSources, start: Instant, alloc: std::alloc::Global) -> Report {
-    let entries = list(names, world, krate, alloc);
+pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, krate: usize, cname: &str, cap: usize, frame: &'static blaze_ladder::front2::locals::LocalSources, start: Instant) -> Report {
+    let alloc = std::alloc::Global;
+
+    let entries = list(names, world, krate);
     let clock: &'static Clock = &*std::boxed::Box::leak(std::boxed::Box::new(Clock { base: Instant::now() }));
     let cost: &'static Cost<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(clock)));
     world.set_cost(Some(cost));
@@ -466,20 +466,19 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
         }
         taken += 1;
         {
-            let body_alloc = std::alloc::Global;
             let before = cost.spent();
             let t0 = Instant::now();
-            let got = catch_unwind(AssertUnwindSafe(|| world.check_borrows(e.body, body_alloc)));
+            let got = catch_unwind(AssertUnwindSafe(|| world.check_borrows(e.body)));
             let took = t0.elapsed();
             let spent = cost.spent().since(&before);
             match got {
-                Ok((types, borrows)) => t.file(e, at, &types, &borrows, took, &spent, alloc),
+                Ok((types, borrows)) => t.file(e, at, &types, &borrows, took, &spent),
                 Err(_) => {
                     // A panic is no verdict: the body counts as refused (never as whole), named.
                     t.checked += 1;
                     t.spent.add(&spent);
                     t.panics.push(at);
-                    t.refused.file(std::fmt::format(format_args!("Panic (the engine's check panicked)")), || e.path.clone(), alloc);
+                    t.refused.file(std::fmt::format(format_args!("Panic (the engine's check panicked)")), || e.path.clone());
                 }
             }
         }
@@ -524,8 +523,8 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
         "time per clean body in the borrow check (facts, every flow lowered, moves and loans checked): {:?}; not split into flow lowering, move check, tier one and tier two, and which tier accepted not said (blaze-flow `check` runs them in one call)\n",
         per(t.borrows_ns, clean)
     ).expect("write to the census report");
-    t.not_clean.print("NOT CLEAN in the type checker by why", &mut out, alloc);
-    t.refused.print("REFUSED by form", &mut out, alloc);
+    t.not_clean.print("NOT CLEAN in the type checker by why", &mut out);
+    t.refused.print("REFUSED by form", &mut out);
     write!(&mut out, "FINDINGS by kind: {:?}\n", t.kinds).expect("write to the census report");
     for f in t.findings.iter() {
         write!(&mut out, "  {f}\n").expect("write to the census report");

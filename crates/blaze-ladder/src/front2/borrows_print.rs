@@ -32,9 +32,9 @@ pub enum NotPrinted {
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Writes `body`'s flow and its findings to `out`: the lines `flow:`, the flow, `stats:`
     /// and the lowering's counts, then `finding: <Debug>` per finding, then `findings N`.
-    pub fn print_borrows(&mut self, body: BodyRef<'n>, alloc: std::alloc::Global, out: &mut impl Write) -> Result<(), NotPrinted> {
+    pub fn print_borrows(&mut self, body: BodyRef<'n>, out: &mut impl Write) -> Result<(), NotPrinted> {
         let mut result: Result<(), NotPrinted> = Err(NotPrinted::Untyped);
-        let _verdict = self.check_then(body, super::stalled_goals::Stalls::Gap, alloc, |r, lowered, done| {
+        let _verdict = self.check_then(body, super::stalled_goals::Stalls::Gap, |r, lowered, done| {
             result = (|| {
                 if !done.diags.is_empty() {
                     return Err(NotPrinted::Untyped);
@@ -42,9 +42,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 if lowered.typeck.fn_mode != blaze_typeck::FnMode::Exec {
                     return writeln!(out, "no runtime flow for a verification function").map_err(|_| NotPrinted::Write);
                 }
-                let facts = gather_facts(r, lowered.owner, done, BorrowLangs::of(r.index), alloc);
+                let facts = gather_facts(r, lowered.owner, done, BorrowLangs::of(r.index));
                 // Every fn's signature regions are its head record's, read in place (D148).
-                let reader = r.store.regions.reader(r.store.work_alloc());
+                let reader = r.store.regions.reader();
                 let facts = facts.read_by(&reader, r.store.tys.view());
                 if let Some(&(adt, fact)) = facts.facts.unknown().first() {
                     return Err(NotPrinted::FactUnknown { adt, fact });

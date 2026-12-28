@@ -91,11 +91,12 @@ pub(super) struct Unwinds {
 pub(super) fn unwinds<'s>(
     view: &View<'_>,
     defined_in: &mut [u32],
-    alloc: alloc::alloc::Global,
 ) -> Result<Unwinds, CoroutineError> {
+    let alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let mut landings = guard_vec(alloc::vec::Vec::new(), alloc);
-    let mut invoked = try_filled(blocks, NONE, alloc)?;
+    let mut invoked = try_filled(blocks, NONE)?;
     for b in 0..blocks {
         let at = view.terminator(Block(super::index_word(b)?));
         let op = view.op(at);

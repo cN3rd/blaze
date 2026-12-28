@@ -381,7 +381,7 @@ pub(crate) struct QAsk {
 /// are a member key under the TRAIT's checker key (the form of an anonymous constant's key,
 /// keys.rs `anon_const_key`, so the names library finds its crate by the prefix), the rest a
 /// hash under this module's own domain: no library item and no anonymous constant has it.
-pub(crate) fn need_key(trait_: LibKey, self_: QSelf, name: &str, scratch: std::alloc::Global) -> LibKey {
+pub(crate) fn need_key(trait_: LibKey, self_: QSelf, name: &str) -> LibKey {
     fn hex_pair(byte: u8) -> [u8; 2] {
         let mut digits = [0u8; 2];
         const_hex::encode_to_slice([byte], &mut digits).expect("one byte takes two hex digits");
@@ -432,7 +432,7 @@ pub struct Table {
 }
 
 impl Table {
-    pub(crate) fn new_in(_alloc: std::alloc::Global) -> Table {
+    pub(crate) fn new_in() -> Table {
         Table { asked: Vec::new(), tys: Vec::new(), running: [None; MOST_NESTED] }
     }
 
@@ -636,7 +636,6 @@ pub(crate) fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
     resolve: &dyn Fn(bool, &[&str]) -> Result<Target, ResolveError>,
     self_ty: Option<QSelf>,
     text: &str,
-    alloc: std::alloc::Global,
     mut edits: Option<&mut std::vec::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String>, Stop<'h>> {
     let mut out = String::new();
@@ -663,7 +662,7 @@ pub(crate) fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
             let Some(s) = self_of(heads, st, sn) else { return Ok(None) };
             s
         };
-        let need = need_key(tr.key, self_, leaf.name, alloc);
+        let need = need_key(tr.key, self_, leaf.name);
         if let Some(bits) = heads.const_bits(need) {
             let Some((ty, layout)) = heads.qpath_ty(need) else { return Ok(None) };
             let Some(before) = text.get(copied..leaf.start) else { return Ok(None) };

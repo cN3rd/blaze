@@ -233,7 +233,7 @@ fn fixture(text: &str) -> Fixture {
     let a = alloc();
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
@@ -254,9 +254,9 @@ fn fixture(text: &str) -> Fixture {
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -298,16 +298,16 @@ impl BodyIds for EveryItem {
 fn walk_text(text: &str) -> Result<String, String> {
     let f = fixture(text);
     let main = fn_named(&f, "main");
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f), Some(main), &builder(), alloc());
-    walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker, alloc()).map(|(_, counts)| counts.to_string()).map_err(|e| e.to_string())
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f), Some(main), &builder());
+    walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).map(|(_, counts)| counts.to_string()).map_err(|e| e.to_string())
 }
 
 /// `text` built by the new front end and run whole: its status, or the refusal's text.
 fn run_whole(text: &str) -> Result<u8, String> {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global).map_err(|e| e.to_string())
+    blaze_ladder::run::run(&files, "src/main.rs", None, new).map_err(|e| e.to_string())
 }
 
 /// The row `name`: `HEAD` + `tail` walked over names records (every instance made, the stop's
@@ -719,10 +719,10 @@ fn row_with_caller_found(name: &str, tail: &str, generic: &str, want: u8) {
     let f = fixture(&text);
     let main = fn_named(&f, "main");
     let callee = fn_named(&f, generic);
-    let mut store = MemoryStore::new_in(alloc());
-    let (_, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder(), alloc()), alloc())
+    let mut store = MemoryStore::new_in();
+    let (_, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder()))
         .unwrap_or_else(|e| panic!("{name}: the control (main checked in this process) refused: {e}"));
-    let (_, second) = walk_records(main, &Rekeyed(callee), &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder(), alloc()), alloc())
+    let (_, second) = walk_records(main, &Rekeyed(callee), &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder()))
         .unwrap_or_else(|e| panic!("{name}: the walk with main's record found and `{generic}` made refused: {e}"));
     assert_eq!(second.made, 1, "{name}: only `{generic}`'s instance is made the second time: {second}");
     assert!(second.found >= 1, "{name}: main's record is found the second time: {second}");

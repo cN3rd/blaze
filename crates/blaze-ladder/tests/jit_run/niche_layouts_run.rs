@@ -194,7 +194,7 @@ fn run_whole(rest: &str) -> (String, Result<u8, String>) {
     let text = format!("{HEAD}{rest}");
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: &text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
-    let ran = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global).map_err(|e| e.to_string());
+    let ran = blaze_ladder::run::run(&files, "src/main.rs", None, new).map_err(|e| e.to_string());
     (text, ran)
 }
 

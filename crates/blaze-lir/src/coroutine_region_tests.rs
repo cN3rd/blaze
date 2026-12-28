@@ -220,7 +220,6 @@ fn a_region_with_another_tag_width_is_refused() {
 fn a_zero_suspend_invoke_cleanup_keeps_stack_slot_and_value_without_crossing() {
     use crate::builder::{Param, Variadic};
     use crate::func::{Conv, RefKind};
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
     let mut b = Builder::<_, Full>::new_in(64, a);
     own_sig(&mut b);
@@ -269,7 +268,6 @@ fn a_zero_suspend_invoke_cleanup_keeps_stack_slot_and_value_without_crossing() {
 /// post-suspend `Cleanup` block is still refused as `ValueAcrossSuspend`.
 #[test]
 fn a_post_suspend_cleanup_accepts_post_suspend_values_and_refuses_pre_suspend_values() {
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
     let build = |use_pre_suspend: bool| {
         let mut b = Builder::<_, Full>::new_in(64, a);
@@ -338,7 +336,6 @@ fn a_post_suspend_cleanup_accepts_post_suspend_values_and_refuses_pre_suspend_va
 /// escape either slot's address: neither counts as reached after the suspend.
 #[test]
 fn a_memcpy_between_scratch_slots_before_suspend_is_not_escaped() {
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
     let mut b = Builder::<_, Full>::new_in(64, a);
     own_sig(&mut b);
@@ -387,7 +384,6 @@ fn a_memcpy_between_scratch_slots_before_suspend_is_not_escaped() {
 /// untouched bytes is still refused as `UnnamedAcrossSuspend`.
 #[test]
 fn a_loop_slot_overwritten_after_resume_is_not_reached_unless_partial() {
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
     let build = |partial: bool| {
         let mut b = Builder::<_, Full>::new_in(64, a);
@@ -471,7 +467,6 @@ fn a_loop_slot_overwritten_after_resume_is_not_reached_unless_partial() {
 /// agreeing with direct execution on every resume and cancel schedule.
 #[test]
 fn pure_rematerializable_dags_cross_suspend_without_state_fields() {
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
     let mut b = Builder::<_, Full>::new_in(64, a);
     own_sig(&mut b);
@@ -525,7 +520,6 @@ fn pure_rematerializable_dags_cross_suspend_without_state_fields() {
 /// (positive), and refused with `NamesOverlap` when both slots are live simultaneously (control).
 #[test]
 fn overlapping_named_slots_allowed_when_disjoint_and_refused_when_conflicting() {
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
 
     // Positive: `s0` lives across suspend 0 and ends via `slot_dead` before `s1` starts across

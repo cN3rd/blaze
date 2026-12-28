@@ -303,7 +303,7 @@ fn world_rows<T>(names_wanted: &[&str], mut each: impl for<'n, 'a> FnMut(&str, &
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for &name in names_wanted {
         let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
@@ -314,7 +314,7 @@ fn world_rows<T>(names_wanted: &[&str], mut each: impl for<'n, 'a> FnMut(&str, &
 
 fn verdicts(names_wanted: &[&str]) -> Vec<(String, Verdict)> {
     world_rows(names_wanted, |name, world, body, alloc| {
-        let (types, borrows) = world.check_borrows(body, alloc);
+        let (types, borrows) = world.check_borrows(body);
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         let codes: Vec<(&'static str, &'static str)> = borrows.findings.iter().map(|d| (d.code, d.text)).collect();
         let refused = borrows.refused.as_ref().map(|r: &BorrowRefused| std::format!("{r}"));
@@ -436,7 +436,7 @@ fn nested_closures_and_returns() {
 fn the_rows_dump_shows_each_statement() {
     let rows = world_rows(&["map_err_wild"], |name, world, body, alloc| {
         let mut shown = String::new();
-        let (types, _) = world.check_borrows_shown(body, &mut shown, alloc);
+        let (types, _) = world.check_borrows_shown(body, &mut shown);
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         shown
     });

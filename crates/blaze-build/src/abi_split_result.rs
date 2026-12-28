@@ -211,7 +211,6 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
         let mut types = CapVec::new();
         ({  layouts.field_types(result, cx, &mut types) }).map_err(crate::shims::layout_error)?;
         let owner = layouts.alloc();
-        let arena = alloc::alloc::Global;
         let mut arms = { 
             CapVec::with_capacity(adt.variants.len())
         };
@@ -714,7 +713,7 @@ fn extend_types<P: Allocator>(
 }
 
 pub(crate) fn lower<R, P: Allocator>(
-    body: VerifiedLowering<'_>, plan: SplitColdVariantPlan<P>, boundary: Boundary, scratch: alloc::alloc::Global,
+    body: VerifiedLowering<'_>, plan: SplitColdVariantPlan<P>, boundary: Boundary,
     emit: impl FnOnce(VerifiedLowering<'_>, Transport<P>, Option<(PlaceId, PlaceId)>) -> Result<R, BuildError>,
 ) -> Result<R, BuildError> {
     if plan.returns().len() > 2 {
@@ -1378,7 +1377,7 @@ mod tests {
                 using_caps: UsingCapList::EMPTY, refs, callees, ground_types,
             };
             let mut subst = Subst { args: &[], ground: &mut g.t, scratch: alloc };
-            let stage = match crate::build_air_stage_b(&air, &mut subst, facts, None, alloc, alloc) {
+            let stage = match crate::build_air_stage_b(&air, &mut subst, facts, None, alloc) {
                 Ok(stage) => stage,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };

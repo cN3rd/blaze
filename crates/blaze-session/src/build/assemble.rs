@@ -58,9 +58,8 @@ pub(super) fn crate_name_of_item<'a>(
 pub(super) fn crate_of_item(
     list: &blaze_world::crate_list::CrateList<'_>,
     item: ItemKey,
-    alloc: std::alloc::Global,
 ) -> super::error::ErrorText {
-    owned_str(crate_name_of_item(list, item), alloc)
+    owned_str(crate_name_of_item(list, item))
 }
 
 pub(super) fn build_crate_name_map<'c, A: core::alloc::Allocator + Copy>(
@@ -105,7 +104,6 @@ where
         instance_name,
         item_paths,
         buf,
-        std::alloc::Global,
         spellings,
     ) {
         return formatted;
@@ -148,7 +146,6 @@ pub(super) fn datum_to_export<'a>(
     target: Target,
     view: &DatumView<'a>,
     storage: &'a ExportStorage<'a>,
-    heap: std::alloc::Global,
 ) -> Result<Data<'a>, ExportCliError> {
     let place = match view.place() {
         DatumPlace::ReadOnly => DataPlace::ReadOnly,
@@ -158,7 +155,7 @@ pub(super) fn datum_to_export<'a>(
     let align = u32::try_from(view.align()).map_err(|_| ExportCliError::Decode {
         symbol: target.symbol.0,
         what: "datum alignment",
-        shown: owned_str("datum alignment exceeds u32", std::alloc::Global),
+        shown: owned_str("datum alignment exceeds u32"),
     })?;
     let word_count = view.words();
     let mut words = Vec::with_capacity(word_count);
@@ -172,7 +169,7 @@ pub(super) fn datum_to_export<'a>(
             let idx = usize::try_from(word.target).map_err(|_| ExportCliError::Decode {
                 symbol: target.symbol.0,
                 what: "datum word target index",
-                shown: owned_str("word target index exceeds usize", std::alloc::Global),
+                shown: owned_str("word target index exceeds usize"),
             })?;
             let t = view.target(idx);
             if t.space.is_outside() && named.insert(t.symbol) {
@@ -204,7 +201,6 @@ pub(super) fn materialize_positionless<'a, E: core::fmt::Display>(
     what: &'static str,
     mut source: impl FnMut(ItemKey, u32) -> Result<(u32, u32), E>,
     storage: &'a ExportStorage<'_>,
-    _heap: std::alloc::Global,
 ) -> Result<RecordView<'a>, ExportCliError> {
     let mut encoded = Vec::new();
     let out = materialize_record_bytes(bytes, |item, site| source(ItemKey(item), site), &mut encoded)
@@ -212,26 +208,25 @@ pub(super) fn materialize_positionless<'a, E: core::fmt::Display>(
         MaterializeRecordError::Decode(why) => ExportCliError::Decode {
             symbol: symbol.0,
             what,
-            shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+            shown: owned_fmt(format_args!("{why}")),
         },
         MaterializeRecordError::Source { row, error } => ExportCliError::Position {
             symbol: symbol.0,
-            shown: owned_fmt(format_args!("{row:?}: {error}"), std::alloc::Global),
+            shown: owned_fmt(format_args!("{row:?}: {error}")),
         },
         MaterializeRecordError::ZeroPosition { row } => ExportCliError::Position {
             symbol: symbol.0,
-            shown: owned_fmt(format_args!("{row:?}: resolved to 0"), std::alloc::Global),
+            shown: owned_fmt(format_args!("{row:?}: resolved to 0")),
         },
         MaterializeRecordError::PositionOutOfBounds { at } => ExportCliError::Position {
             symbol: symbol.0,
             shown: owned_fmt(
                 format_args!("position offset {at} out of bounds"),
-                std::alloc::Global,
             ),
         },
         MaterializeRecordError::Seal(why) => ExportCliError::Materialize {
             symbol: symbol.0,
-            shown: owned_fmt(format_args!("seal: {why}"), std::alloc::Global),
+            shown: owned_fmt(format_args!("seal: {why}")),
         },
     })?;
     match out {
@@ -240,7 +235,7 @@ pub(super) fn materialize_positionless<'a, E: core::fmt::Display>(
             let copied = storage.records.push_get(encoded);
             read_record(copied).map_err(|why| ExportCliError::Materialize {
                 symbol: symbol.0,
-                shown: owned_fmt(format_args!("read back: {why}"), std::alloc::Global),
+                shown: owned_fmt(format_args!("read back: {why}")),
             })
         }
     }
@@ -259,7 +254,6 @@ pub(super) fn push_datum<'a>(
     target: Target,
     datum_bytes: &'a [u8],
     storage: &'a ExportStorage<'a>,
-    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     let first_datum = { seen_data.insert(target) };
     if first_datum {
@@ -268,12 +262,11 @@ pub(super) fn push_datum<'a>(
                 ExportCliError::Decode {
                     symbol: target.symbol.0,
                     what: "datum record",
-                    shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+                    shown: owned_fmt(format_args!("{why}")),
                 },
-                heap,
             )
         })?;
-        let datum = datum_to_export(target, &view, storage, heap).map_err(|e| box_err(e, heap))?;
+        let datum = datum_to_export(target, &view, storage).map_err(|e| box_err(e))?;
         {
             data.push(datum);
         }
@@ -335,7 +328,6 @@ impl AssemblePayload<'_> {
 /// so straggler functions and vtable-heavy records launch at `t = 0 ms`.
 pub(super) fn lpt_assemble_dispatch_order<'a>(
     inputs: &[AssembleRowInput<'_>],
-    alloc: std::alloc::Global,
 ) -> std::vec::Vec<usize> {
     let mut order = std::vec::Vec::with_capacity(inputs.len());
     for idx in 0..inputs.len() {
@@ -403,7 +395,7 @@ pub(super) enum AssembleWorkerError {
 }
 
 impl AssembleWorkerError {
-    pub(super) fn into_cli_error(self, heap: std::alloc::Global) -> CliError {
+    pub(super) fn into_cli_error(self) -> CliError {
         let err = match self {
             AssembleWorkerError::Runner(error) => {
                 ExportCliError::Export(blaze_export::ExportError::Runner {
@@ -414,21 +406,21 @@ impl AssembleWorkerError {
             AssembleWorkerError::Decode { symbol, what, shown } => ExportCliError::Decode {
                 symbol,
                 what,
-                shown: owned_str(shown.as_str(), std::alloc::Global),
+                shown: owned_str(shown.as_str()),
             },
             AssembleWorkerError::Position { symbol, shown } => {
-                ExportCliError::Position { symbol, shown: owned_str(shown.as_str(), std::alloc::Global) }
+                ExportCliError::Position { symbol, shown: owned_str(shown.as_str()) }
             }
             AssembleWorkerError::Materialize { symbol, shown } => ExportCliError::Materialize {
                 symbol,
-                shown: owned_str(shown.as_str(), std::alloc::Global),
+                shown: owned_str(shown.as_str()),
             },
             AssembleWorkerError::Names { worker, why } => {
                 ExportCliError::WorkerNames { worker, why }
             }
             AssembleWorkerError::Row { row, what } => ExportCliError::AssembleRow { row, what },
         };
-        box_err(err, heap)
+        box_err(err)
     }
 }
 
@@ -437,7 +429,6 @@ impl AssembleWorkerError {
 pub(super) fn datum_to_export_shared<'a>(
     target: Target,
     view: &DatumView<'a>,
-    shared: std::alloc::Global,
 ) -> Result<AssembledDatum<'a>, AssembleWorkerError> {
     let place = match view.place() {
         DatumPlace::ReadOnly => DataPlace::ReadOnly,
@@ -447,7 +438,7 @@ pub(super) fn datum_to_export_shared<'a>(
     let align = u32::try_from(view.align()).map_err(|_| AssembleWorkerError::Decode {
         symbol: target.symbol.0,
         what: "datum alignment",
-        shown: export_err_string(format_args!("datum alignment exceeds u32"), shared),
+        shown: export_err_string(format_args!("datum alignment exceeds u32")),
     })?;
     let word_count = view.words();
     let mut words: Vec<DataWord> = Vec::with_capacity(word_count);
@@ -461,7 +452,7 @@ pub(super) fn datum_to_export_shared<'a>(
             let idx = usize::try_from(word.target).map_err(|_| AssembleWorkerError::Decode {
                 symbol: target.symbol.0,
                 what: "datum word target index",
-                shown: export_err_string(format_args!("word target index exceeds usize"), shared),
+                shown: export_err_string(format_args!("word target index exceeds usize")),
             })?;
             let t = view.target(idx);
             if t.space.is_outside() && named.insert(t.symbol) {
@@ -485,8 +476,6 @@ pub(super) fn materialize_positionless_shared<'a, E: core::fmt::Display>(
     bytes: &'a [u8],
     what: &'static str,
     mut source: impl FnMut(ItemKey, u32) -> Result<(u32, u32), E>,
-    _scratch: std::alloc::Global,
-    shared: std::alloc::Global,
 ) -> Result<AssembledRecord<'a>, AssembleWorkerError> {
     let mut encoded = Vec::new();
     let out = materialize_record_bytes(bytes, |item, site| source(ItemKey(item), site), &mut encoded)
@@ -494,23 +483,23 @@ pub(super) fn materialize_positionless_shared<'a, E: core::fmt::Display>(
         MaterializeRecordError::Decode(why) => AssembleWorkerError::Decode {
             symbol: symbol.0,
             what,
-            shown: export_err_string(format_args!("{why}"), shared),
+            shown: export_err_string(format_args!("{why}")),
         },
         MaterializeRecordError::Source { row, error } => AssembleWorkerError::Position {
             symbol: symbol.0,
-            shown: export_err_string(format_args!("{row:?}: {error}"), shared),
+            shown: export_err_string(format_args!("{row:?}: {error}")),
         },
         MaterializeRecordError::ZeroPosition { row } => AssembleWorkerError::Position {
             symbol: symbol.0,
-            shown: export_err_string(format_args!("{row:?}: resolved to 0"), shared),
+            shown: export_err_string(format_args!("{row:?}: resolved to 0")),
         },
         MaterializeRecordError::PositionOutOfBounds { at } => AssembleWorkerError::Position {
             symbol: symbol.0,
-            shown: export_err_string(format_args!("position offset {at} out of bounds"), shared),
+            shown: export_err_string(format_args!("position offset {at} out of bounds")),
         },
         MaterializeRecordError::Seal(why) => AssembleWorkerError::Materialize {
             symbol: symbol.0,
-            shown: export_err_string(format_args!("seal: {why}"), shared),
+            shown: export_err_string(format_args!("seal: {why}")),
         },
     })?;
     match out {
@@ -531,7 +520,6 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
         Option<String>,
         foldhash::fast::FixedState,
     >,
-    shared: std::alloc::Global,
 ) -> String {
     let cached = {
         lib_paths.entry(tabled).or_insert_with(|| {
@@ -585,8 +573,6 @@ pub(super) fn assemble_one_row<'a, 'n>(
         foldhash::fast::FixedState,
     >,
     pos_cache: &mut CapMap<(ItemKey, u32), (u32, u32), foldhash::fast::FixedState>,
-    row_alloc: std::alloc::Global,
-    shared: std::alloc::Global,
 ) -> Result<AssembledRow<'a>, AssembleWorkerError> {
     let symbol = input.symbol;
     if matches!(input.payload, AssemblePayload::DeadStripped) {
@@ -604,7 +590,6 @@ pub(super) fn assemble_one_row<'a, 'n>(
             records,
             crate_names,
             lib_paths,
-            shared,
         ))
     } else {
         None
@@ -615,7 +600,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
             if let Some(&ans) = pos_cache.get(&(item, site)) {
                 return Ok(ans);
             }
-            let ans = records.source_position(item, site, row_alloc)?;
+            let ans = records.source_position(item, site)?;
             {
                 pos_cache.insert((item, site), ans);
             }
@@ -628,9 +613,9 @@ pub(super) fn assemble_one_row<'a, 'n>(
         let view = DatumView::read(datum_bytes).map_err(|why| AssembleWorkerError::Decode {
             symbol: target.symbol.0,
             what: "datum record",
-            shown: export_err_string(format_args!("{why}"), shared),
+            shown: export_err_string(format_args!("{why}")),
         })?;
-        datums.push(datum_to_export_shared(target, &view, shared)?);
+        datums.push(datum_to_export_shared(target, &view)?);
         Ok(())
     };
 
@@ -640,7 +625,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
                 AssembleWorkerError::Decode {
                     symbol: symbol.0,
                     what: "BLZOLT01 header",
-                    shown: export_err_string(format_args!("corrupt BLZOLT01 record"), shared),
+                    shown: export_err_string(format_args!("corrupt BLZOLT01 record")),
                 }
             })?;
             let rec = materialize_positionless_shared(
@@ -648,8 +633,6 @@ pub(super) fn assemble_one_row<'a, 'n>(
                 hdr.record,
                 "LTO code record",
                 &mut resolve_pos,
-                row_alloc,
-                shared,
             )?;
             hdr.each_vtable(|vtable_sym, datum_bytes| {
                 decode_datum(
@@ -666,8 +649,6 @@ pub(super) fn assemble_one_row<'a, 'n>(
                 record,
                 "LTO code record",
                 &mut resolve_pos,
-                row_alloc,
-                shared,
             )?;
             for (vtable_sym, datum_bytes) in vtable_data.iter() {
                 decode_datum(
@@ -684,8 +665,6 @@ pub(super) fn assemble_one_row<'a, 'n>(
                 stub_bytes,
                 "stub code record",
                 &mut resolve_pos,
-                row_alloc,
-                shared,
             )?;
             Some((symbol, rec, Tier::Fast))
         }
@@ -695,7 +674,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
                 statics::entry_record(entry_bytes).map_err(|why| AssembleWorkerError::Decode {
                     symbol: symbol.0,
                     what: "code entry",
-                    shown: export_err_string(format_args!("{why}"), shared),
+                    shown: export_err_string(format_args!("{why}")),
                 })?;
             let func_opt = match input.kind {
                 RowKind::Instance => {
@@ -704,8 +683,6 @@ pub(super) fn assemble_one_row<'a, 'n>(
                         rec_bytes,
                         "code record",
                         &mut resolve_pos,
-                        row_alloc,
-                        shared,
                     )?;
                     Some((symbol, rec, Tier::Fast))
                 }
@@ -730,7 +707,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
                 |why| AssembleWorkerError::Decode {
                     symbol: symbol.0,
                     what: "vtable entry",
-                    shown: export_err_string(format_args!("{why}"), shared),
+                    shown: export_err_string(format_args!("{why}")),
                 },
             )?;
             func_opt
@@ -785,24 +762,21 @@ pub(super) struct AssembledProgram<'p> {
 fn emit_tls_specials_into_codes<D: blaze_core::Driver>(
     codes: &mut HomeCodeStore<'_, D>,
     builder: &blaze_ladder::code_records::Builder,
-    heap: std::alloc::Global,
 ) -> Result<(CodeKey, CodeKey), CliError> {
-    let getter = make_special(Special::Getter, builder, codes, std::alloc::Global).map_err(|why| {
+    let getter = make_special(Special::Getter, builder, codes).map_err(|why| {
         box_err(
             ExportCliError::Special {
                 what: "TLS getter",
-                shown: owned_fmt(format_args!("{why:?}"), std::alloc::Global),
+                shown: owned_fmt(format_args!("{why:?}")),
             },
-            heap,
         )
     })?;
-    let ender = make_special(Special::Ender, builder, codes, std::alloc::Global).map_err(|why| {
+    let ender = make_special(Special::Ender, builder, codes).map_err(|why| {
         box_err(
             ExportCliError::Special {
                 what: "TLS ender",
-                shown: owned_fmt(format_args!("{why:?}"), std::alloc::Global),
+                shown: owned_fmt(format_args!("{why:?}")),
             },
-            heap,
         )
     })?;
     Ok((getter.key, ender.key))
@@ -818,10 +792,9 @@ pub(super) fn emit_tls_specials_if_row_present<D: blaze_core::Driver>(
     outcomes_len: usize,
     codes: &mut HomeCodeStore<'_, D>,
     builder: &blaze_ladder::code_records::Builder,
-    heap: std::alloc::Global,
 ) -> Result<Option<(CodeKey, CodeKey)>, CliError> {
     if (0..outcomes_len).any(|row| walk.kind(row) == RowKind::ThreadLocal) {
-        Ok(Some(emit_tls_specials_into_codes(codes, builder, heap)?))
+        Ok(Some(emit_tls_specials_into_codes(codes, builder)?))
     } else {
         Ok(None)
     }
@@ -858,14 +831,11 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
     tls_count: &mut usize,
     detected_tls: &mut bool,
     storage: &'p ExportStorage<'p>,
-    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
-    let shared = std::alloc::Global;
     let inputs_slice = assemble_inputs;
     let row_count = inputs_slice.len();
     let dispatch_order = {
-        let alloc = std::alloc::Global;
-        lpt_assemble_dispatch_order(inputs_slice, alloc)
+        lpt_assemble_dispatch_order(inputs_slice)
     };
     let dispatch_slice = dispatch_order.as_slice();
     let format_symbols_in_workers = maker.program().is_none();
@@ -899,7 +869,6 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     Ok(n) => n,
                     Err(why) => return Err(AssembleWorkerError::Names { worker, why }),
                 };
-                let alloc = std::alloc::Global;
                 let mut lib_paths = {
                     CapMap::with_capacity_and_hasher(
                             256,
@@ -937,8 +906,6 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                             crate_names_ref,
                             &mut lib_paths,
                             &mut pos_cache,
-                            std::alloc::Global,
-                            shared,
                         );
                         local.push((row_idx, res));
                     }
@@ -986,7 +953,6 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     row_count / 4,
                     FixedState::default()
                 );
-            let alloc = std::alloc::Global;
             let mut lib_paths = {
                 CapMap::with_capacity_and_hasher(
                         row_count / 8,
@@ -1066,7 +1032,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
             }
         }
         if let Some(err) = infra_err {
-            return Err(err.into_cli_error(heap));
+            return Err(err.into_cli_error());
         }
 
         // Fast deterministic linear merge in exact ascending `0..N` order (Rule 25).
@@ -1076,10 +1042,9 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
             let Some(res) = slot else {
                 return Err(box_err(
                     ExportCliError::AssembleRow { row: row_idx, what: "missing result" },
-                    heap,
                 ));
             };
-            let assembled = res.map_err(|err| err.into_cli_error(heap))?;
+            let assembled = res.map_err(|err| err.into_cli_error())?;
             if assembled.touches_tls {
                 *detected_tls = true;
             }
@@ -1087,7 +1052,6 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                 let Some(input) = inputs_slice.get(row_idx) else {
                     return Err(box_err(
                         ExportCliError::AssembleRow { row: row_idx, what: "missing symbol input" },
-                        heap,
                     ));
                 };
                 {
@@ -1105,10 +1069,8 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                                     symbol: sym.0,
                                     shown: owned_fmt(
                                         format_args!("read back: {why}"),
-                                        std::alloc::Global,
                                     ),
                                 },
-                                heap,
                             )
                         })?;
                         if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
@@ -1173,7 +1135,6 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
     tls_count: &mut usize,
     detected_tls: &mut bool,
     storage: &'p ExportStorage<'p>,
-    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     let mut sym_name_buf = String::new();
     let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState> =
@@ -1181,7 +1142,6 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
             assemble_inputs.len() / 4,
             FixedState::default()
         );
-    let alloc = std::alloc::Global;
     let mut lib_paths = {
         CapMap::with_capacity_and_hasher(
                 assemble_inputs.len() / 8,
@@ -1232,20 +1192,18 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                         ExportCliError::Decode {
                             symbol: symbol.0,
                             what: "BLZOLT01 header",
-                            shown: owned_str("corrupt BLZOLT01 record", std::alloc::Global),
+                            shown: owned_str("corrupt BLZOLT01 record"),
                         },
-                        heap,
                     )
                 })?;
                 let view = materialize_positionless(
                     symbol,
                     hdr.record,
                     "LTO code record",
-                    |item, site| records.source_position(item, site, std::alloc::Global),
+                    |item, site| records.source_position(item, site),
                     storage,
-                    heap,
                 )
-                .map_err(|e| box_err(e, heap))?;
+                .map_err(|e| box_err(e))?;
                 if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                     *detected_tls = true;
                 }
@@ -1260,7 +1218,6 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                         Target { space: Space::Vtable, symbol: vtable_sym },
                         datum_bytes,
                         storage,
-                        heap,
                     )
                 })?;
             }
@@ -1269,11 +1226,10 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                     symbol,
                     record,
                     "LTO code record",
-                    |item, site| records.source_position(item, site, std::alloc::Global),
+                    |item, site| records.source_position(item, site),
                     storage,
-                    heap,
                 )
-                .map_err(|e| box_err(e, heap))?;
+                .map_err(|e| box_err(e))?;
                 if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                     *detected_tls = true;
                 }
@@ -1288,7 +1244,6 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                         Target { space: Space::Vtable, symbol: *vtable_sym },
                         datum_bytes.as_slice(),
                         storage,
-                        heap,
                     )?;
                 }
             }
@@ -1297,11 +1252,10 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                     symbol,
                     stub_bytes,
                     "stub code record",
-                    |item, site| records.source_position(item, site, std::alloc::Global),
+                    |item, site| records.source_position(item, site),
                     storage,
-                    heap,
                 )
-                .map_err(|e| box_err(e, heap))?;
+                .map_err(|e| box_err(e))?;
                 if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                     *detected_tls = true;
                 }
@@ -1316,9 +1270,8 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                         ExportCliError::Decode {
                             symbol: symbol.0,
                             what: "code entry",
-                            shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+                            shown: owned_fmt(format_args!("{why}")),
                         },
-                        heap,
                     )
                 })?;
                 match input.kind {
@@ -1327,11 +1280,10 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                             symbol,
                             rec_bytes,
                             "code record",
-                            |item, site| records.source_position(item, site, std::alloc::Global),
+                            |item, site| records.source_position(item, site),
                             storage,
-                            heap,
                         )
-                        .map_err(|e| box_err(e, heap))?;
+                        .map_err(|e| box_err(e))?;
                         if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                             *detected_tls = true;
                         }
@@ -1352,7 +1304,6 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                                     Target { space: Space::Vtable, symbol: vtable_sym },
                                     datum_bytes,
                                     storage,
-                                    heap,
                                 )
                             },
                             |why| {
@@ -1362,10 +1313,8 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                                         what: "vtable entry",
                                         shown: owned_fmt(
                                             format_args!("{why}"),
-                                            std::alloc::Global,
                                         ),
                                     },
-                                    heap,
                                 )
                             },
                         )?;
@@ -1378,7 +1327,6 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                             Target { space: Space::Static, symbol },
                             rec_bytes,
                             storage,
-                            heap,
                         )?;
                         statics::each_vtable_datum(
                             entry_bytes,
@@ -1390,7 +1338,6 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                                     Target { space: Space::Vtable, symbol: vtable_sym },
                                     datum_bytes,
                                     storage,
-                                    heap,
                                 )
                             },
                             |why| {
@@ -1400,10 +1347,8 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                                         what: "vtable entry",
                                         shown: owned_fmt(
                                             format_args!("{why}"),
-                                            std::alloc::Global,
                                         ),
                                     },
-                                    heap,
                                 )
                             },
                         )?;
@@ -1416,7 +1361,6 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                             Target { space: Space::Tls, symbol },
                             rec_bytes,
                             storage,
-                            heap,
                         )?;
                         statics::each_vtable_datum(
                             entry_bytes,
@@ -1428,7 +1372,6 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                                     Target { space: Space::Vtable, symbol: vtable_sym },
                                     datum_bytes,
                                     storage,
-                                    heap,
                                 )
                             },
                             |why| {
@@ -1438,10 +1381,8 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                                         what: "vtable entry",
                                         shown: owned_fmt(
                                             format_args!("{why}"),
-                                            std::alloc::Global,
                                         ),
                                     },
-                                    heap,
                                 )
                             },
                         )?;
@@ -1484,19 +1425,15 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
     watch: &(dyn blaze_cli_core::status::Watch + Sync),
     bin_label: &str,
     storage: &'p ExportStorage<'p>,
-    heap: std::alloc::Global,
 ) -> Result<AssembledProgram<'p>, CliError> {
     let mut functions = {
-        let alloc = std::alloc::Global;
         std::vec::Vec::with_capacity(outcomes.len() + 2)
     };
     let mut symbol_names = {
-        let alloc = std::alloc::Global;
         std::vec::Vec::with_capacity(outcomes.len() + 2)
     };
     let crate_names = build_crate_name_map(list, std::alloc::Global);
     let mut data = {
-        let alloc = std::alloc::Global;
         std::vec::Vec::new()
     };
     let alloc = std::alloc::Global;
@@ -1519,10 +1456,10 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                 let rec = lent
                     .get(cas_key)
                     .map_err(|why| {
-                        box_err(ExportCliError::StoreRead { symbol: symbol.0, why }, heap)
+                        box_err(ExportCliError::StoreRead { symbol: symbol.0, why })
                     })?
                     .ok_or_else(|| {
-                        box_err(ExportCliError::MissingEntry { symbol: symbol.0 }, heap)
+                        box_err(ExportCliError::MissingEntry { symbol: symbol.0 })
                     })?;
                 AssemblePayload::LtoCached { raw_lto_bytes: rec.bytes }
             }
@@ -1539,13 +1476,12 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                         box_err(
                             ExportCliError::Store {
                                 symbol: symbol.0,
-                                shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+                                shown: owned_fmt(format_args!("{why}")),
                             },
-                            heap,
                         )
                     })?
                     .ok_or_else(|| {
-                        box_err(ExportCliError::MissingEntry { symbol: symbol.0 }, heap)
+                        box_err(ExportCliError::MissingEntry { symbol: symbol.0 })
                     })?;
                 AssemblePayload::Entry { entry_bytes }
             }
@@ -1558,10 +1494,8 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                         what: "failed walk row",
                         shown: owned_str(
                             "failed walk row reached assemble phase (Rule 3)",
-                            std::alloc::Global,
                         ),
                     },
-                    heap,
                 ));
             }
             RowOutcome::LirStub { .. } | RowOutcome::LirStubKeyed(_) => {
@@ -1569,9 +1503,8 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                     ExportCliError::Decode {
                         symbol: symbol.0,
                         what: "unemitted LIR-only walk stub",
-                        shown: owned_str("BLZLRS01 stub remained at assemble time", std::alloc::Global),
+                        shown: owned_str("BLZLRS01 stub remained at assemble time"),
                     },
-                    heap,
                 ));
             }
         };
@@ -1602,7 +1535,6 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
             &mut tls_count,
             &mut detected_tls,
             storage,
-            heap,
         )?;
     } else {
         assemble_rows_serial(
@@ -1622,18 +1554,15 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
             &mut tls_count,
             &mut detected_tls,
             storage,
-            heap,
         )?;
     }
     drop(assemble_inputs);
     drop(seen_data);
 
     let mut late_tls_program_roots = {
-        let alloc = std::alloc::Global;
         std::vec::Vec::new()
     };
     let mut late_tls_toolchain_roots = {
-        let alloc = std::alloc::Global;
         std::vec::Vec::new()
     };
     let tls_runtime = match tls_keys {
@@ -1650,20 +1579,18 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                         box_err(
                             ExportCliError::Store {
                                 symbol: sym.0,
-                                shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+                                shown: owned_fmt(format_args!("{why}")),
                             },
-                            heap,
                         )
                     })?
-                    .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: sym.0 }, heap))?;
+                    .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: sym.0 }))?;
                 let rec_bytes = statics::entry_record(entry_bytes).map_err(|why| {
                     box_err(
                         ExportCliError::Decode {
                             symbol: sym.0,
                             what,
-                            shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+                            shown: owned_fmt(format_args!("{why}")),
                         },
-                        heap,
                     )
                 })?;
                 let view = materialize_positionless(
@@ -1672,9 +1599,8 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                     what,
                     |_, _| Err("TLS runtime record must not carry source positions"),
                     storage,
-                    heap,
                 )
-                .map_err(|e| box_err(e, heap))?;
+                .map_err(|e| box_err(e))?;
                 {
                     functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast });
                 }
@@ -1691,7 +1617,7 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
             // hand back their CAS keys for post-link GC rooting.
             let mut tls_codes = HomeCodeStore::new(lent);
             let (getter_key, ender_key) =
-                emit_tls_specials_into_codes(&mut tls_codes, builder, heap)?;
+                emit_tls_specials_into_codes(&mut tls_codes, builder)?;
             let tls_getter_sym = blaze_ladder::symbols::tls_getter_symbol();
             let tls_desc_sym = blaze_ladder::symbols::tls_desc_symbol();
             let tls_ender_sym = blaze_ladder::tls_index::tls_ender_symbol();
@@ -1704,20 +1630,18 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                         box_err(
                             ExportCliError::Store {
                                 symbol: sym.0,
-                                shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+                                shown: owned_fmt(format_args!("{why}")),
                             },
-                            heap,
                         )
                     })?
-                    .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: sym.0 }, heap))?;
+                    .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: sym.0 }))?;
                 let rec_bytes = statics::entry_record(entry_bytes).map_err(|why| {
                     box_err(
                         ExportCliError::Decode {
                             symbol: sym.0,
                             what,
-                            shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+                            shown: owned_fmt(format_args!("{why}")),
                         },
-                        heap,
                     )
                 })?;
                 let copied_rec = storage.records.push_get(rec_bytes.to_vec());
@@ -1727,9 +1651,8 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                     what,
                     |_, _| Err("TLS runtime record must not carry source positions"),
                     storage,
-                    heap,
                 )
-                .map_err(|e| box_err(e, heap))?;
+                .map_err(|e| box_err(e))?;
                 {
                     functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast });
                 }

@@ -134,14 +134,14 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::loca
     // The lang index is read before any cell is entered (once a job, as the engine's): through
     // a plain recorder of its own, or its reads would be no one's.
     let lang = Recorder::new(RecorderOpts { alloc: g });
-    let index = Index::from_source_in(eval_view.reading_into(&lang), LANG, a()).unwrap_or_else(|_| panic!("the fixture's lang index"));
+    let index = Index::from_source_in(eval_view.reading_into(&lang), LANG).unwrap_or_else(|_| panic!("the fixture's lang index"));
     let mut consts = Counted { names: eval_view, index: &index, asked: Vec::new() };
     // No receiver pointers looked up (as `plain`'s): the lookup's names reads are a job's, not a
     // cell's, and these runs compare cells' reads alone.
     let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: g, alloc: g, consts: Some(&mut consts), known: None, owners: Some(&both) });
     for w in order.iter().copied() {
         both.enter(w);
-        let made = head_task(view, &mut source, w, tool(), g);
+        let made = head_task(view, &mut source, w, tool());
         both.leave();
         if let Some(e) = &made.failed {
             panic!("the head task of {w:?} failed: {e}");
@@ -149,7 +149,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::loca
     }
     let own: u32 = source.cells().map(own_wants).sum();
     let (lowered, reentered, eval_lowered) = (source.lowered, source.reentered, source.eval_lowered);
-    let (past_own, made) = { let _alloc = g;
+    let (past_own, made) = {
         let mut past_own = Vec::new();
         past_own.extend(source.lowered_each().filter(|(w, n)| *n > own_wants(*w)).map(|(w, n)| (w, n, own_wants(w))));
         let mut made = Vec::new();
@@ -157,7 +157,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::loca
         (past_own, made)
     };
     let mut bytes = Vec::new();
-    { let _alloc = g;
+    {
         for (w, record) in source.frozen_from(0) {
             bytes.push((w, <[_]>::to_vec(record)));
         }
@@ -192,10 +192,10 @@ fn plain(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::local
     let evals = Recorder::new(RecorderOpts { alloc: g });
     let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });
     let eval_view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
-    let index = Index::from_source_in(eval_view, LANG, a()).unwrap_or_else(|_| panic!("the fixture's lang index"));
+    let index = Index::from_source_in(eval_view, LANG).unwrap_or_else(|_| panic!("the fixture's lang index"));
     let mut consts = Counted { names: eval_view, index: &index, asked: Vec::new() };
     let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: g, alloc: g, consts: Some(&mut consts), known: None, owners: None });
-    let made = head_task(view, &mut source, w, tool(), g);
+    let made = head_task(view, &mut source, w, tool());
     assert!(made.failed.is_none(), "{w:?} alone failed");
     drop(source);
     rec.finish().unwrap_or_else(|e| panic!("the plain reads of {w:?}: {e}"))

@@ -153,11 +153,9 @@ type ItemSummary = BTreeMap<(u8, String), Vec<ItemFingerprint>>;
 fn summarize_rust(
     bytes: &[u8],
     rust: RustFile<'_>,
-    heap: std::alloc::Global,
     validate: bool,
 ) -> Result<ItemSummary, SourceError> {
     let parse = |error| SourceError::Rust { crate_name: rust.crate_name.to_owned(), error };
-    let alloc = std::alloc::Global;
     let text = match core::str::from_utf8(bytes) {
         Ok(text) => text,
         // An existing Git blob can contain arbitrary bytes; it has no Rust items to compare.
@@ -260,7 +258,6 @@ impl WorkspaceOverlay {
         path: &str,
         bytes: Option<&[u8]>,
         rust: Option<RustFile<'_>>,
-        heap: std::alloc::Global,
     ) -> Result<bool, SourceError> {
         let old_bytes = self.lookup(path);
         let old_state = self.state.get(path);
@@ -273,7 +270,7 @@ impl WorkspaceOverlay {
             return Ok(false);
         }
         let after = bytes.map(|bytes| -> Result<FileState, SourceError> {
-            let items = rust.map(|rust| summarize_rust(bytes, rust, heap, true)).transpose()?;
+            let items = rust.map(|rust| summarize_rust(bytes, rust, true)).transpose()?;
             Ok(FileState { contribution: file_contribution(path, bytes, edition.is_some()), edition, items })
         }).transpose()?;
         // Base files start with no item summary. Only parse one after a live edit touches it.
@@ -284,7 +281,7 @@ impl WorkspaceOverlay {
                 None
             } else {
                 rust.edition = *edition;
-                Some(summarize_rust(old, rust, heap, false)?)
+                Some(summarize_rust(old, rust, false)?)
             }
         } else {
             None
@@ -414,8 +411,9 @@ impl SourceTree {
     fn from_base(
         base: BaseTree,
         has_disk_backing: bool,
-        heap: std::alloc::Global,
     ) -> Self {
+    let heap = std::alloc::Global;
+
         let BaseTree { index, overlay } = base;
         Self {
             heap,
@@ -430,13 +428,13 @@ impl SourceTree {
     }
 
     /// A complete empty workspace populated by a generated or watched source stream.
-    pub(crate) fn new_virtual(heap: std::alloc::Global) -> Self {
-        Self::from_base(BaseTree::from_files(BTreeMap::new()), false, heap)
+    pub(crate) fn new_virtual() -> Self {
+        Self::from_base(BaseTree::from_files(BTreeMap::new()), false)
     }
 
     /// Opens a disk-backed checkout. Disk reads do not populate the live edit overlay.
-    pub(crate) fn open_local(_root: &std::path::Path, heap: std::alloc::Global) -> Self {
-        Self::from_base(BaseTree::from_files(BTreeMap::new()), true, heap)
+    pub(crate) fn open_local(_root: &std::path::Path) -> Self {
+        Self::from_base(BaseTree::from_files(BTreeMap::new()), true)
     }
 
     pub(crate) fn apply_workspace_edit(
@@ -459,7 +457,7 @@ impl SourceTree {
         let rust = inferred_rust_file(norm).map(|inferred| rust.unwrap_or(inferred));
         let mut guard = self.overlay.write();
         let before = guard.overlay.stats.hash_updates;
-        let changed = guard.overlay.edit(norm, Some(bytes), rust, self.heap)?;
+        let changed = guard.overlay.edit(norm, Some(bytes), rust)?;
         let content_id = if changed {
             ContentId::of(sweep::FILE_DOMAIN, bytes)
         } else {
@@ -485,7 +483,7 @@ impl SourceTree {
         let path = normalize_rel(path);
         let mut guard = self.overlay.write();
         let before = guard.overlay.stats.hash_updates;
-        guard.overlay.edit(path, None, None, self.heap)?;
+        guard.overlay.edit(path, None, None)?;
         if self.has_disk_backing || self.base.files.contains_key(path) {
             guard.entries.insert(path.to_owned(), None);
         } else {
@@ -976,7 +974,7 @@ mod tests {
             let mut live: BTreeMap<&str, &[u8]> =
                 paths.iter().map(|name| (name.as_str(), original.as_slice())).collect();
             let base = BaseTree::from_files(live.iter().map(|(&path, &bytes)| (path.to_owned(), bytes.to_vec())).collect());
-            let tree = SourceTree::from_base(base, false, std::alloc::Global);
+            let tree = SourceTree::from_base(base, false);
             let rust = Some(RustFile { crate_name: "demo", edition: Edition::CURRENT });
             let changes = [
                 ("src/extra.rs", Some(original.as_slice())),
@@ -1025,7 +1023,7 @@ mod tests {
 
     #[test]
     fn duplicate_names_have_independent_deltas_and_noop_saves_do_no_hash_work() {
-        let tree = SourceTree::new_virtual(std::alloc::Global);
+        let tree = SourceTree::new_virtual();
         let original = b"fn value() -> u32 { 1 } fn value() -> u32 { 2 }";
         let modified = b"fn value() -> u32 { 2 } fn value() -> u32 { 3 }";
         tree.apply_workspace_edit("lib.rs", original, None).expect("insert duplicate names");
@@ -1068,7 +1066,7 @@ mod tests {
             files.iter().map(|&(path, bytes)| (path.to_owned(), bytes.to_vec())).collect(),
         );
 
-        let tree = Arc::new(SourceTree::from_base(base, false, std::alloc::Global));
+        let tree = Arc::new(SourceTree::from_base(base, false));
         assert_eq!(tree.base_file_count(), 3);
         // Layer a modified file + an untracked file in DirtyOverlay.
         tree.apply_workspace_edit("src/helper.rs", b"pub fn value() -> u32 { 99 }\n", None).expect("edit helper");
@@ -1077,7 +1075,6 @@ mod tests {
         // An empty real checkout ensures every read comes from the virtual tree.
         let root = tempfile::Builder::new().tempdir_in(".").unwrap();
         let stamps = sweep::FromMeta::now();
-        let heap = std::alloc::Global;
 
         let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));
 
@@ -1169,7 +1166,7 @@ mod tests {
         let root = tempfile::Builder::new().tempdir_in(".").unwrap();
         std::fs::write(root.path().join("Cargo.toml"), b"[package]\nname = \"plain\"\nversion = \"0.1.0\"\n").unwrap();
 
-        let tree = Arc::new(SourceTree::open_local(root.path(), std::alloc::Global));
+        let tree = Arc::new(SourceTree::open_local(root.path()));
         assert_eq!(tree.base_file_count(), 0);
 
         let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));

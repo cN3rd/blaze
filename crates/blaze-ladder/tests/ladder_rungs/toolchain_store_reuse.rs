@@ -35,7 +35,6 @@ const MAIN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {
 fn the_second_program_reads_the_toolchain_from_the_test_store() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let alloc = std::alloc::Global;
     let files: &'static [(String, String)] = Vec::leak(vec![("/hello-world/src/main.rs".to_string(), MAIN.to_string())]);
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
     let user: &'static UserCrate<'static> = Box::leak(Box::new(UserCrate {
@@ -49,13 +48,13 @@ fn the_second_program_reads_the_toolchain_from_the_test_store() {
 
     let start = Instant::now();
     // Matched, not `unwrap_or_else`: that discards the must-handle error by its kind.
-    let first = match front_over_records(&shelf, user, alloc) {
+    let first = match front_over_records(&shelf, user) {
         Ok(over) => over,
         Err(e) => panic!("the first program: {e}"),
     };
     let first_ms = start.elapsed().as_millis();
     let start = Instant::now();
-    let second = match front_over_records(&shelf, user, alloc) {
+    let second = match front_over_records(&shelf, user) {
         Ok(over) => over,
         Err(e) => panic!("the second program: {e}"),
     };

@@ -291,8 +291,9 @@ fn collect_dup_arms_csr(
 fn build_promoted_csr<'a>(
     blocks: usize,
     prom_pairs: &mut [(u32, u32)],
-    alloc: alloc::alloc::Global,
 ) -> (crate::GuardedVec<u32>, crate::GuardedVec<u32>) {
+    let alloc = alloc::alloc::Global;
+
     prom_pairs.sort_unstable();
     let mut prom_off = super::scratch_vec(blocks.saturating_add(1), alloc);
     let mut prom_data = super::scratch_vec(prom_pairs.len(), alloc);
@@ -581,7 +582,7 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
                 continue;
             }
 
-            let (prom_off, prom_data) = build_promoted_csr(blocks, &mut prom_pairs, wave_alloc);
+            let (prom_off, prom_data) = build_promoted_csr(blocks, &mut prom_pairs);
             plan = Some(DispatchPlan {
                 kind: DispatchKind::Direct { disp: b },
                 prom_off,
@@ -769,7 +770,7 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
                     continue;
                 }
 
-                let (prom_off, prom_data) = build_promoted_csr(blocks, &mut prom_pairs, wave_alloc);
+                let (prom_off, prom_data) = build_promoted_csr(blocks, &mut prom_pairs);
                 matched_bounded = Some(DispatchPlan {
                     kind: DispatchKind::Bounded { guard, decode: dec, decode_is_then },
                     prom_off,
@@ -1383,7 +1384,6 @@ mod tests {
         b.set_signature(sig);
 
         let entry = b.create_block(BlockKind::Normal);
-        let wave_allocator_decoys = alloc;
         let wave_alloc_decoys = alloc::alloc::Global;
         let mut decoys = { alloc::vec::Vec::with_capacity(32) };
         for _ in 0..32 {

@@ -235,7 +235,7 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
     let local_exprs = local_exprs;
     let upvar_identities = upvar_identities;
     let mut air = air;
-    let direct = DirectStage::verify(&mut air, None, scratch, alloc)?;
+    let direct = DirectStage::verify(&mut air, None, alloc)?;
     let air_view = direct.body.view();
     let (prefix_size, prefix_align, local_offsets, flag_offsets, rest_bases) = {
         let mut layouts = Layouts::with_target_layout_in(adts.target_layout(), alloc);
@@ -370,7 +370,7 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
     let coroutine = AirCoroutine { ty: state_pointer, plan };
     let result = match stage {
         Stage::Direct => direct.build(
-            subst, adts, Some(coroutine), slot_map, Some(&mut slot_locals), scratch, alloc,
+            subst, adts, Some(coroutine), slot_map, Some(&mut slot_locals), alloc,
         ),
         #[cfg(all(test, target_arch = "aarch64"))]
         Stage::Owned => {
@@ -459,7 +459,7 @@ fn build_poll_entry<A: Allocator + Copy>(
             BuildError::UnsupportedSig { what: "a Pin receiver without its state pointer field" },
         )?;
     let context = Pass::Scalar { ty: Ty::PTR, ext: blaze_lir::func::Ext::None, agg: false };
-    let (params, returns) = abi::sig_scratch(&[pin_pass, context], &[], poll_pass, cx.scratch);
+    let (params, returns) = abi::sig_scratch(&[pin_pass, context], &[], poll_pass);
     let mut builder = Builder::new_in(target.ptr_bits(), alloc);
     let sig = builder.sig(Conv::C, Variadic::No, &params, &returns);
     builder.set_signature(sig);
@@ -579,7 +579,6 @@ pub fn coroutine_facts(
     ordinal: u32,
     generics: u32,
     out: &mut PortableTys<'_>,
-    scratch: alloc::alloc::Global,
 ) -> Result<(PTy, PTy), BuildError> {
     let body = &exec.body();
     let checked = exec.checked();
@@ -624,8 +623,8 @@ pub fn coroutine_facts(
             .split_last()
             .ok_or(BuildError::Malformed { what: "an async closure signature with no output" })?;
         let out_ty = if let PNode::Future(_, out, _) = from.node(ret).map_err(BuildError::Erasure)? { out } else { ret };
-        let output = crate::copy_written(from, out_ty, &params, body, out, scratch)?;
-        let cap_env = crate::layout::environment(body, checked, e, &params, out, scratch)?;
+        let output = crate::copy_written(from, out_ty, &params, body, out)?;
+        let cap_env = crate::layout::environment(body, checked, e, &params, out)?;
         let env = if inputs.is_empty() {
             cap_env
         } else {
@@ -650,7 +649,7 @@ pub fn coroutine_facts(
             })?;
             {  fields.extend_from_slice(cap_elems); }
             for &inp in inputs {
-                {  fields.push(crate::copy_written(from, inp, &params, body, out, scratch)?); }
+                {  fields.push(crate::copy_written(from, inp, &params, body, out)?); }
             }
             let list = out.intern_list(&fields).map_err(BuildError::Erasure)?;
             out.intern(PNode::Tuple(list)).map_err(BuildError::Erasure)?
@@ -666,8 +665,8 @@ pub fn coroutine_facts(
     };
     // As written (`copy_written`): an output or an upvar of `impl Trait`, projection or
     // another block's future type is settled where an instance grounds it.
-    let output = crate::copy_written(from, output, &params, body, out, scratch)?;
-    let env = crate::layout::environment(body, checked, e, &params, out, scratch)?;
+    let output = crate::copy_written(from, output, &params, body, out)?;
+    let env = crate::layout::environment(body, checked, e, &params, out)?;
     Ok((env, output))
 }
 

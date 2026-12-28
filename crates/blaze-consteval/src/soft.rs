@@ -342,7 +342,7 @@ impl Format {
     /// bits before scaling by a power of two. Negative exponents need at most 16,495
     /// factors of five, so even the longest midpoint has fewer than 12,000 significant
     /// decimal digits. A discarded nonzero tail can only break a tie upward.
-    pub(crate) fn parse(self, text: &str, alloc: alloc::alloc::Global) -> Result<u128, Refusal> {
+    pub(crate) fn parse(self, text: &str) -> Result<u128, Refusal> {
         let text = text.trim();
         // A float suffix, if any (none is a tail of another).
         let digits_text = ["f128", "f16", "f32", "f64"].iter().find_map(|s| text.strip_suffix(*s)).unwrap_or(text);
@@ -419,7 +419,7 @@ impl Format {
         if total <= QUAD_UNDER {
             return Ok(0);
         }
-        let (q, k, sticky) = { quotient(&mut d, e10, alloc) }?;
+        let (q, k, sticky) = { quotient(&mut d, e10) }?;
         // `|k|` is under 16,600 + 117 after the clamps above.
         let e = i32::try_from(-k).map_err(LitError::from)?;
         Ok(round_pack(self, false, q, e, sticky || tail))
@@ -519,7 +519,7 @@ const EXP_CAP: i64 = 5_000_000_000;
 
 /// `(q, k, sticky)` with `d * 10^e10 = (q + f) * 2^-k`, `0 <= f < 1`, `sticky` = `f != 0`,
 /// and `2^(Q_BITS - 2) <= q < 2^Q_BITS`. `d` is nonzero.
-fn quotient(n: &mut Big, e10: i64, alloc: alloc::alloc::Global) -> Result<(u128, i64, bool), Refusal> {
+fn quotient(n: &mut Big, e10: i64) -> Result<(u128, i64, bool), Refusal> {
     let mut m = Big::new();
     m.mul_add_small(1, 1)?;
     let power = u32::try_from(e10.unsigned_abs()).map_err(LitError::from)?;
@@ -691,7 +691,7 @@ mod tests {
     const D: Format = Format::of(FloatTy::F64);
 
     fn parse(f: Format, text: &str) -> u128 {
-        f.parse(text, alloc::alloc::Global).unwrap_or_else(|e| panic!("{text}: {e:?}"))
+        f.parse(text).unwrap_or_else(|e| panic!("{text}: {e:?}"))
     }
 
     /// The literals of the pinned library's core/src/num/f128.rs and f16.rs round to the bit
@@ -727,8 +727,8 @@ mod tests {
         assert_eq!(parse(H, "65520"), 0x7c00, "a tie with an odd significand rounds up, past MAX: infinity");
         assert_eq!(parse(H, "3.14159265358979323846264338327950288_f16"), 0x4248);
         assert_eq!(parse(D, "0.1"), u128::from(0.1f64.to_bits()));
-        assert!(Q.parse(".5", alloc::alloc::Global).is_err());
-        assert!(Q.parse("1e", alloc::alloc::Global).is_err());
+        assert!(Q.parse(".5").is_err());
+        assert!(Q.parse("1e").is_err());
     }
 
     /// The arithmetic the constants of core/src/num/f128.rs and f16.rs use: `NAN = 0.0 / 0.0`

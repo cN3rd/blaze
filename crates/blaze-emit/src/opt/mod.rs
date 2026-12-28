@@ -1141,7 +1141,7 @@ fn run_opt_loop_and_late_passes_with_loops(
         st.counters.aegraph_runs = st.counters.aegraph_runs.saturating_add(1);
         let out = st.ran(
             MidendPass::OptOptimizeFixpoint,
-            aegraph_optimize(st.view(), AegraphOpts::new(reg_budget.hardware_fma), ::alloc::alloc::Global),
+            aegraph_optimize(st.view(), AegraphOpts::new(reg_budget.hardware_fma)),
         )?;
         if out.stats.any_change() || st.plants(MidendPass::OptOptimizeFixpoint) {
             st.take(MidendPass::OptOptimizeFixpoint, out.func)?;
@@ -1273,7 +1273,7 @@ fn run_opt_loop_and_late_passes_with_loops(
                 st.counters.aegraph_runs = st.counters.aegraph_runs.saturating_add(1);
                 let out = st.ran(
                     MidendPass::OptOptimizeFixpoint,
-                    aegraph_optimize(st.view(), AegraphOpts::new(reg_budget.hardware_fma), ::alloc::alloc::Global),
+                    aegraph_optimize(st.view(), AegraphOpts::new(reg_budget.hardware_fma)),
                 )?;
                 if out.stats.any_change() || st.plants(MidendPass::OptOptimizeFixpoint) {
                     st.take(MidendPass::OptOptimizeFixpoint, out.func)?;
@@ -1590,7 +1590,7 @@ pub(crate) fn optimize_midopt_midend_with_verify<'i>(
     st.counters.aegraph_runs = st.counters.aegraph_runs.saturating_add(1);
     let aegraph_out = st.ran(
         MidendPass::OptOptimizeFixpoint,
-        aegraph_optimize(st.view(), AegraphOpts::new(reg_budget.hardware_fma), ::alloc::alloc::Global),
+        aegraph_optimize(st.view(), AegraphOpts::new(reg_budget.hardware_fma)),
     )?;
     let has_loops = aegraph_out.stats.natural_loops > 0;
     if !views_equal(aegraph_out.func.view(), st.view()) || st.plants(MidendPass::OptOptimizeFixpoint) {
@@ -1809,7 +1809,7 @@ fn optimize_opt_midend_inner<'i>(
     st.counters.aegraph_runs = st.counters.aegraph_runs.saturating_add(1);
     let aegraph_out = st.ran(
         MidendPass::OptOptimizeFixpoint,
-        aegraph_optimize(st.view(), AegraphOpts::new(reg_budget.hardware_fma), ::alloc::alloc::Global),
+        aegraph_optimize(st.view(), AegraphOpts::new(reg_budget.hardware_fma)),
     )?;
     let has_loops = aegraph_out.stats.natural_loops > 0;
     if !views_equal(aegraph_out.func.view(), st.view()) || st.plants(MidendPass::OptOptimizeFixpoint) {

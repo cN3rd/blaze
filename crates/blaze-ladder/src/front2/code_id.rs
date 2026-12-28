@@ -63,7 +63,6 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
     definition: &str,
     dependencies: &[blaze_typeck::ItemKey],
     inputs: &mut CodeInputs,
-    alloc: std::alloc::Global,
 ) -> Result<ContentId, DigestError> {
     use DigestError::{Allocation, At, InvalidDependency, Unit};
     // Keep the failing crate for unit-wide diagnostics. Only resolve its
@@ -91,11 +90,10 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
         let linked = super::linked::Linked::closure(
             names.crate_count(),
             roots.as_slice(),
-            alloc,
             |at, link| -> Result<(), DigestError> {
                 current = Some(at);
                 if !inputs.contains_key(&at) {
-                    let unit = source_digest(names, sources, at, *inputs.allocator(), alloc)?;
+                    let unit = source_digest(names, sources, at, )?;
                     inputs.try_reserve(1).map_err(|_| Allocation("code_id_of cannot allocate unit cache", None))?;
                     inputs.insert(at, unit);
                 }
@@ -108,7 +106,7 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
             |_| Ok(false),
         )?.map_err(DigestError::Roots)?;
         let mut crates = Vec::new();
-        let mut deferred = DeferredReads::new(*inputs.allocator());
+        let mut deferred = DeferredReads::new();
         for krate in linked.crates() {
             current = Some(krate);
             let unit = inputs.get(&krate).ok_or(Unit("code_id_of missing linked unit"))?;
@@ -118,7 +116,7 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
         }
         deferred.complete().ok_or(At("code_id_of could not close the linked macros' deferred reads", owner))?;
         let key = names.crate_key(home).ok_or(At("code_id_of missing defining crate key", owner))?;
-        blaze_consteval::code_id::closure(item, definition, key.0, crates.as_mut_slice(), alloc)
+        blaze_consteval::code_id::closure(item, definition, key.0, crates.as_mut_slice())
             .ok_or(At("code_id_of invalid closure or insufficient scratch", owner))
     };
     digest().map_err(|error| {
@@ -152,13 +150,11 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
     names: S,
     sources: Option<&dyn super::body_host::BodySources>,
     krate: usize,
-    kept: std::alloc::Global,
-    alloc: std::alloc::Global,
 ) -> Result<UnitInputs, DigestError> {
     use blaze_scope::items_record::{CodeBody, CodeUnit, Inventory};
     use DigestError::{Allocation, At, Incomplete, Unit};
     let CodeUnit { name, runner, prelude, injected, deps: externs, aliases, mut expansions, files, macros, bodies } =
-        match names.code_unit(krate, alloc) {
+        match names.code_unit(krate) {
             Inventory::Complete(unit) => unit,
             Inventory::Unavailable(reason) => return Err(Incomplete(reason)),
         };
@@ -168,7 +164,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
     let cfg = names.cfg_atoms(krate).ok_or(Unit("code_id_of unreadable crate cfg"))?;
     let mut inputs = blaze_consteval::code_id::CrateInputs::new(key.0, cfg)
         .ok_or(Unit("code_id_of zero crate key"))?;
-    let mut deferred = DeferredReads::new(kept);
+    let mut deferred = DeferredReads::new();
     let mut deps = Vec::new();
     inputs.edition(edition.byte());
     inputs.environment("crate", name);
@@ -198,7 +194,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
     for file in files.iter() {
         inputs.digested_file(file.package, file.id);
     }
-    inputs.expansions(&mut expansions, alloc)
+    inputs.expansions(&mut expansions)
         .ok_or(Unit("code_id_of invalid expansion digests or insufficient scratch"))?;
     let syntax = blaze_zir::parser_edition(edition);
     for (key, definition) in macros.iter() {
@@ -233,11 +229,11 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
         if !text.contains('!') && !(text.contains("use") && text.contains("as")) {
             continue;
         }
-        let requests = macro_inputs(text, syntax, environment, key, &mut deferred, alloc)?;
+        let requests = macro_inputs(text, syntax, environment, key, &mut deferred)?;
         if requests.is_empty() {
             continue;
         }
-        let host = super::body_host::BodyHost::of(names, sources, krate, owner, module, host_alloc);
+        let host = super::body_host::BodyHost::of(names, sources, krate, owner, module);
         let mut digest = Hasher::new("blaze code identity body host reads 1");
         for request in requests.iter() {
             match request {
@@ -256,7 +252,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
                     if matches!(request, MacroInput::Source(_)) {
                         let source = core::str::from_utf8(bytes)
                             .map_err(|_| At("code_id_of included source is not UTF-8", key))?;
-                        if !macro_inputs(source, syntax, environment, key, &mut deferred, alloc)?.is_empty() {
+                        if !macro_inputs(source, syntax, environment, key, &mut deferred)?.is_empty() {
                             return Err(At("code_id_of nested host read in included source", key));
                         }
                     }
@@ -268,7 +264,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
             rows.push((key.0, digest.finish()));
         }
     }
-    inputs.expansions(rows.as_mut_slice(), alloc)
+    inputs.expansions(rows.as_mut_slice())
         .ok_or(Unit("code_id_of invalid body read digests or insufficient scratch"))?;
     let digest = inputs.finish().ok_or(Unit("code_id_of empty unit or zero input digest"))?;
     Ok(UnitInputs { digest, reads: deferred, deps })
@@ -284,7 +280,6 @@ fn macro_inputs<'a>(
     environment: Option<blaze_consteval::code_id::HashedEnvironment>,
     key: blaze_id::ItemKey,
     deferred: &mut DeferredReads,
-    alloc: std::alloc::Global,
 ) -> Result<blaze_consteval::code_id::MacroInputs, DigestError> {
     use DigestError::At;
     let lexed = parser::LexedStr::new(syntax, text);
@@ -295,7 +290,7 @@ fn macro_inputs<'a>(
         Some(proof) => deferred.body_with_environment(tokens(&lexed), proof),
         None => deferred.body(tokens(&lexed)),
     }.ok_or(At("code_id_of cannot verify forwarded macro inputs", key))?;
-    blaze_consteval::code_id::macro_inputs(tokens(&lexed), alloc)
+    blaze_consteval::code_id::macro_inputs(tokens(&lexed))
         .ok_or(At("code_id_of invalid or computed include path or environment name", key))
 }
 
@@ -518,9 +513,8 @@ pub(crate) fn compute_fn_code_id<P: CodeGraphProvider>(
     provider: &P,
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
-    alloc: std::alloc::Global,
 ) -> Result<[u8; 32], CodeIdError> {
-    compute_fn_code_id_with_limit(provider, env, root_symbol, MAX_REACHABLE_NODES, alloc)
+    compute_fn_code_id_with_limit(provider, env, root_symbol, MAX_REACHABLE_NODES)
 }
 
 #[cfg(test)]
@@ -530,9 +524,8 @@ pub(crate) fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
     max_nodes: usize,
-    alloc: std::alloc::Global,
 ) -> Result<[u8; 32], CodeIdError> {
-    compute_closure_id(provider, env, root_symbol, max_nodes, alloc)
+    compute_closure_id(provider, env, root_symbol, max_nodes)
 }
 
 #[cfg(test)]
@@ -541,13 +534,12 @@ fn compute_closure_id<P: CodeGraphProvider>(
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
     max_nodes: usize,
-    alloc: std::alloc::Global,
 ) -> Result<[u8; 32], CodeIdError> {
     let mut visited = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut worklist = Vec::new();
     let mut reached = Vec::new();
 
-    enqueue_symbol(root_symbol, max_nodes, &mut visited, &mut worklist, alloc)?;
+    enqueue_symbol(root_symbol, max_nodes, &mut visited, &mut worklist)?;
 
     while let Some(sym) = worklist.pop() {
         if provider.is_active_const(sym) {
@@ -570,7 +562,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
                 });
             };
             for &target in targets {
-                enqueue_symbol(target, max_nodes, &mut visited, &mut worklist, alloc)?;
+                enqueue_symbol(target, max_nodes, &mut visited, &mut worklist)?;
             }
         }
         for ffi in node.ffi_calls {
@@ -582,7 +574,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
             }
         }
         for &callee in node.direct_callees {
-            enqueue_symbol(callee, max_nodes, &mut visited, &mut worklist, alloc)?;
+            enqueue_symbol(callee, max_nodes, &mut visited, &mut worklist)?;
         }
         reached.push(node);
     }
@@ -676,7 +668,6 @@ fn enqueue_symbol(
     max_nodes: usize,
     visited: &mut Set<[u8; 32], foldhash::fast::FixedState>,
     worklist: &mut Vec<[u8; 32]>,
-    _alloc: std::alloc::Global,
 ) -> Result<(), CodeIdError> {
     if symbol == [0; 32] {
         return Err(CodeIdError::MissingNode { symbol });
@@ -763,7 +754,7 @@ use hashbrown::HashSet as Set;
     }
 
     impl<'a> MockGraph<'a> {
-        fn new(alloc: std::alloc::Global) -> Self {
+        fn new() -> Self {
             MockGraph {
                 nodes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
                 active_consts: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -771,19 +762,19 @@ use hashbrown::HashSet as Set;
         }
 
         fn insert(&mut self, node: CodeNode<'a>) {
-            { let _alloc = std::alloc::Global;
+            {
                 self.nodes.insert(node.canonical_symbol, Ok(node));
             }
         }
 
         fn insert_err(&mut self, symbol: [u8; 32], err: CodeIdError) {
-            { let _alloc = std::alloc::Global;
+            {
                 self.nodes.insert(symbol, Err(err));
             }
         }
 
         fn mark_active_const(&mut self, symbol: [u8; 32]) {
-            { let _alloc = std::alloc::Global;
+            {
                 self.active_consts.insert(symbol);
             }
         }
@@ -816,14 +807,13 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn unreached_sibling_edit_does_not_change_root_code_id() {
-        let alloc = std::alloc::Global;
         let env = default_env();
         let root = sym(1);
         let helper = sym(2);
         let sibling = sym(3);
         let root_callees = [helper];
 
-        let mut g = MockGraph::new(alloc);
+        let mut g = MockGraph::new();
         g.insert(CodeNode {
             canonical_symbol: root,
             local_digest: hash_local_node(root, b"fn root() { helper() }", Some(sym(10)), &[], &[]),
@@ -835,7 +825,7 @@ use hashbrown::HashSet as Set;
         g.insert(leaf_node(helper, b"fn helper() -> u64 { 42 }"));
         g.insert(leaf_node(sibling, b"fn sibling() -> u64 { 1 }"));
 
-        let before = crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "root code id");
+        let before = crate::must_ok(compute_fn_code_id(&g, &env, root), "root code id");
 
         // Edit the unreached sibling's body and reads — root's transitive closure is untouched.
         g.insert(CodeNode {
@@ -853,13 +843,12 @@ use hashbrown::HashSet as Set;
             has_opaque_indirect: true,
         });
 
-        let after = crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "root code id after sibling edit");
+        let after = crate::must_ok(compute_fn_code_id(&g, &env, root), "root code id after sibling edit");
         assert_eq!(before, after, "editing an unreached sibling must not move root code_id");
     }
 
     #[test]
     fn transitive_callee_three_hops_deep_invalidates_only_reaching_root() {
-        let alloc = std::alloc::Global;
         let env = default_env();
         let root_a = sym(1);
         let hop1 = sym(2);
@@ -873,7 +862,7 @@ use hashbrown::HashSet as Set;
         let h2_edges = [hop3];
         let b_edges = [leaf_b];
 
-        let mut g = MockGraph::new(alloc);
+        let mut g = MockGraph::new();
         g.insert(CodeNode {
             canonical_symbol: root_a,
             local_digest: hash_local_node(root_a, b"root_a", None, &[], &[]),
@@ -909,14 +898,14 @@ use hashbrown::HashSet as Set;
         });
         g.insert(leaf_node(leaf_b, b"leaf_b"));
 
-        let a_before = crate::must_ok(compute_fn_code_id(&g, &env, root_a, alloc), "root_a before");
-        let b_before = crate::must_ok(compute_fn_code_id(&g, &env, root_b, alloc), "root_b before");
+        let a_before = crate::must_ok(compute_fn_code_id(&g, &env, root_a), "root_a before");
+        let b_before = crate::must_ok(compute_fn_code_id(&g, &env, root_b), "root_b before");
 
         // Edit the 3-hop-deep callee.
         g.insert(leaf_node(hop3, b"hop3_v2"));
 
-        let a_after = crate::must_ok(compute_fn_code_id(&g, &env, root_a, alloc), "root_a after");
-        let b_after = crate::must_ok(compute_fn_code_id(&g, &env, root_b, alloc), "root_b after");
+        let a_after = crate::must_ok(compute_fn_code_id(&g, &env, root_a), "root_a after");
+        let b_after = crate::must_ok(compute_fn_code_id(&g, &env, root_b), "root_b after");
 
         assert_ne!(a_before, a_after, "3-hop transitive callee edit must move root_a code_id");
         assert_eq!(b_before, b_after, "independent root_b code_id must stay byte-identical");
@@ -947,7 +936,6 @@ use hashbrown::HashSet as Set;
             }
         }
 
-        let alloc = std::alloc::Global;
         let ids = |last: &'static str| {
             let frame = crate::front2::locals::LocalSources::default();
             let frame: &'static crate::front2::locals::LocalSources = &*std::boxed::Box::leak(std::boxed::Box::new(frame));
@@ -971,10 +959,10 @@ use hashbrown::HashSet as Set;
             let root = crate::must_some(user.tables.texts.values().find(|(row, _)| row.name == Some("root")), "root function").0;
             let item = checker_of(root.key);
             let symbol = item_code_id(names, item, Some(root.text));
-            let keys = Keys::new_in(alloc);
+            let keys = Keys::new_in();
             let mut inputs = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
             let mut code = |deps: &[blaze_typeck::ItemKey]| {
-                super::linked_code_id(names, None, &keys, item, root.key, root.text, deps, &mut inputs, alloc)
+                super::linked_code_id(names, None, &keys, item, root.key, root.text, deps, &mut inputs)
             };
             let behavior = crate::must_ok(code(&[]), "resolved unit closure");
             assert_eq!(code(&[item, item]), Ok(behavior));
@@ -993,7 +981,6 @@ use hashbrown::HashSet as Set;
     fn shared_dependency_below_recursive_helpers_moves_both_roots() {
         use blaze_ids::producer::{Producers, Row, SubsystemCodeIds};
 
-        let alloc = std::alloc::Global;
         let env = default_env();
         let [names, emit, a, b, ty, ids] = [sym(1), sym(2), sym(3), sym(4), sym(5), sym(6)];
         let names_edges = [a];
@@ -1002,7 +989,7 @@ use hashbrown::HashSet as Set;
         let a_edges = [b, ty];
         let b_edges = [a];
         let ty_edges = [ids];
-        let mut g = MockGraph::new(alloc);
+        let mut g = MockGraph::new();
         g.insert(CodeNode { direct_callees: &names_edges, ..leaf_node(names, b"names") });
         g.insert(CodeNode { direct_callees: &emit_edges, ..leaf_node(emit, b"emit") });
         g.insert(CodeNode { direct_callees: &a_edges, ..leaf_node(a, b"a") });
@@ -1014,7 +1001,7 @@ use hashbrown::HashSet as Set;
             let mut roots = SubsystemCodeIds::new();
             for row in Row::SUBSYSTEMS {
                 let root = if row == Row::CodeBuilder { emit } else { names };
-                roots = roots.with(row, crate::must_ok(compute_fn_code_id(graph, &env, root, alloc), "compute code ID"));
+                roots = roots.with(row, crate::must_ok(compute_fn_code_id(graph, &env, root), "compute code ID"));
             }
             crate::must_ok(Producers::of_subsystems(b"same image", b"same config", &roots), "subsystem producers")
         };
@@ -1028,19 +1015,19 @@ use hashbrown::HashSet as Set;
                 "backend change at {row:?}",
             );
         }
-        let before = [names, emit].map(|root| crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "compute code ID"));
+        let before = [names, emit].map(|root| crate::must_ok(compute_fn_code_id(&g, &env, root), "compute code ID"));
         g.insert(leaf_node(ids, b"second"));
         let shared = table(&g);
         for row in Row::ALL {
             assert_eq!(emitted.row(row) != shared.row(row), row != Row::Whole, "shared change at {row:?}");
         }
         for (root, old) in [names, emit].into_iter().zip(before) {
-            assert_ne!(old, crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "compute code ID"));
+            assert_ne!(old, crate::must_ok(compute_fn_code_id(&g, &env, root), "compute code ID"));
         }
         g.insert(CodeNode { local_digest: [0; 32], ..leaf_node(ids, b"") });
         for root in [names, emit] {
             assert_eq!(
-                compute_fn_code_id(&g, &env, root, alloc),
+                compute_fn_code_id(&g, &env, root),
                 Err(CodeIdError::MissingNode { symbol: ids }),
             );
         }
@@ -1048,7 +1035,6 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn mutual_recursion_terminates_and_is_edge_order_independent() {
-        let alloc = std::alloc::Global;
         let env = default_env();
         let a = sym(10);
         let b = sym(20);
@@ -1057,7 +1043,7 @@ use hashbrown::HashSet as Set;
         let a_edges_1 = [b, c, a, b];
         let b_edges_1 = [a, c];
 
-        let mut g1 = MockGraph::new(alloc);
+        let mut g1 = MockGraph::new();
         g1.insert(CodeNode {
             canonical_symbol: a,
             local_digest: hash_local_node(a, b"fn a()", None, &[], &[]),
@@ -1079,7 +1065,7 @@ use hashbrown::HashSet as Set;
         let a_edges_2 = [c, a, b];
         let b_edges_2 = [c, a, a];
 
-        let mut g2 = MockGraph::new(alloc);
+        let mut g2 = MockGraph::new();
         g2.insert(CodeNode {
             canonical_symbol: a,
             local_digest: hash_local_node(a, b"fn a()", None, &[], &[]),
@@ -1098,10 +1084,10 @@ use hashbrown::HashSet as Set;
         });
         g2.insert(leaf_node(c, b"fn c()"));
 
-        let id_a1 = crate::must_ok(compute_fn_code_id(&g1, &env, a, alloc), "a in g1");
-        let id_a2 = crate::must_ok(compute_fn_code_id(&g2, &env, a, alloc), "a in g2");
-        let id_b1 = crate::must_ok(compute_fn_code_id(&g1, &env, b, alloc), "b in g1");
-        let id_b2 = crate::must_ok(compute_fn_code_id(&g2, &env, b, alloc), "b in g2");
+        let id_a1 = crate::must_ok(compute_fn_code_id(&g1, &env, a), "a in g1");
+        let id_a2 = crate::must_ok(compute_fn_code_id(&g2, &env, a), "a in g2");
+        let id_b1 = crate::must_ok(compute_fn_code_id(&g1, &env, b), "b in g1");
+        let id_b2 = crate::must_ok(compute_fn_code_id(&g2, &env, b), "b in g2");
 
         assert_eq!(id_a1, id_a2, "edge order and duplicates must not change code_id(A)");
         assert_eq!(id_b1, id_b2, "edge order and duplicates must not change code_id(B)");
@@ -1110,7 +1096,6 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn dyn_calls_closed_world_tracks_vtable_targets_and_open_world_refuses() {
-        let alloc = std::alloc::Global;
         let env = default_env();
         let root = sym(1);
         let trait_id = sym(40);
@@ -1123,7 +1108,7 @@ use hashbrown::HashSet as Set;
         let dyn_2 = [DynCallSite { trait_id, vtable_targets: Some(&targets_order_2) }];
         let open_dyn = [DynCallSite { trait_id, vtable_targets: None }];
 
-        let mut g = MockGraph::new(alloc);
+        let mut g = MockGraph::new();
         g.insert(CodeNode {
             canonical_symbol: root,
             local_digest: hash_local_node(root, b"dyn_caller", None, &[], &[]),
@@ -1135,7 +1120,7 @@ use hashbrown::HashSet as Set;
         g.insert(leaf_node(impl1, b"impl1_v1"));
         g.insert(leaf_node(impl2, b"impl2_v1"));
 
-        let id1 = crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "closed-world dyn order 1");
+        let id1 = crate::must_ok(compute_fn_code_id(&g, &env, root), "closed-world dyn order 1");
 
         // Reversed vtable target order must yield the exact same digest.
         g.insert(CodeNode {
@@ -1146,12 +1131,12 @@ use hashbrown::HashSet as Set;
             ffi_calls: &[],
             has_opaque_indirect: false,
         });
-        let id2 = crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "closed-world dyn order 2");
+        let id2 = crate::must_ok(compute_fn_code_id(&g, &env, root), "closed-world dyn order 2");
         assert_eq!(id1, id2, "closed-world dyn vtable target order must not change digest");
 
         // Editing a closed-world vtable method target must move the digest.
         g.insert(leaf_node(impl2, b"impl2_v2"));
-        let id_after_edit = crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "closed-world after edit");
+        let id_after_edit = crate::must_ok(compute_fn_code_id(&g, &env, root), "closed-world after edit");
         assert_ne!(id1, id_after_edit, "editing a closed-world dyn target must move root code_id");
 
         // Open-world dyn (`None`) must be refused with `UnidentifiedDyn`.
@@ -1163,13 +1148,12 @@ use hashbrown::HashSet as Set;
             ffi_calls: &[],
             has_opaque_indirect: false,
         });
-        let err = crate::must_err(compute_fn_code_id(&g, &env, root, alloc), "open-world dyn must refuse");
+        let err = crate::must_err(compute_fn_code_id(&g, &env, root), "open-world dyn must refuse");
         assert_eq!(err, CodeIdError::UnidentifiedDyn { caller: root, trait_id });
     }
 
     #[test]
     fn ffi_calls_unpinned_refuses_and_pinned_tracks_c_unit_digest() {
-        let alloc = std::alloc::Global;
         let env = default_env();
         let root = sym(1);
         let c_digest_1 = sym(70);
@@ -1214,7 +1198,7 @@ use hashbrown::HashSet as Set;
         ];
 
         // Unpinned ambient FFI symbol must refuse.
-        let mut g = MockGraph::new(alloc);
+        let mut g = MockGraph::new();
         g.insert(CodeNode {
             canonical_symbol: root,
             local_digest: hash_local_node(root, b"ffi_caller", None, &[], &[]),
@@ -1224,7 +1208,7 @@ use hashbrown::HashSet as Set;
             has_opaque_indirect: false,
         });
 
-        let err = crate::must_err(compute_fn_code_id(&g, &env, root, alloc), "unpinned FFI must refuse");
+        let err = crate::must_err(compute_fn_code_id(&g, &env, root), "unpinned FFI must refuse");
         match err {
             CodeIdError::UnpinnedFfi { caller, symbol } => {
                 assert_eq!(caller, root);
@@ -1243,7 +1227,7 @@ use hashbrown::HashSet as Set;
             has_opaque_indirect: false,
         });
         let long_err =
-            crate::must_err(compute_fn_code_id(&g, &env, root, alloc), "long unpinned FFI must refuse");
+            crate::must_err(compute_fn_code_id(&g, &env, root), "long unpinned FFI must refuse");
         match long_err {
             CodeIdError::UnpinnedFfi { caller, symbol } => {
                 assert_eq!(caller, root);
@@ -1262,7 +1246,7 @@ use hashbrown::HashSet as Set;
             ffi_calls: &pinned_a,
             has_opaque_indirect: false,
         });
-        let id_a = crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "pinned FFI A");
+        let id_a = crate::must_ok(compute_fn_code_id(&g, &env, root), "pinned FFI A");
 
         g.insert(CodeNode {
             canonical_symbol: root,
@@ -1272,7 +1256,7 @@ use hashbrown::HashSet as Set;
             ffi_calls: &pinned_a_reordered,
             has_opaque_indirect: false,
         });
-        let id_a_reordered = crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "pinned FFI A reordered");
+        let id_a_reordered = crate::must_ok(compute_fn_code_id(&g, &env, root), "pinned FFI A reordered");
         assert_eq!(id_a, id_a_reordered, "FFI call order must not affect code_id");
 
         g.insert(CodeNode {
@@ -1283,20 +1267,19 @@ use hashbrown::HashSet as Set;
             ffi_calls: &pinned_b,
             has_opaque_indirect: false,
         });
-        let id_b = crate::must_ok(compute_fn_code_id(&g, &env, root, alloc), "pinned FFI B");
+        let id_b = crate::must_ok(compute_fn_code_id(&g, &env, root), "pinned FFI B");
         assert_ne!(id_a, id_b, "changing pinned FFI c_unit_digest must move code_id");
     }
 
     #[test]
     fn opaque_indirect_call_and_active_const_self_cycle_refuse() {
-        let alloc = std::alloc::Global;
         let env = default_env();
         let root = sym(1);
         let callee = sym(2);
         let edges = [callee];
 
         // 1. Opaque indirect call on a transitive callee refuses naming the offending caller.
-        let mut g = MockGraph::new(alloc);
+        let mut g = MockGraph::new();
         g.insert(CodeNode {
             canonical_symbol: root,
             local_digest: hash_local_node(root, b"root", None, &[], &[]),
@@ -1315,18 +1298,18 @@ use hashbrown::HashSet as Set;
         });
 
         let opaque_err =
-            crate::must_err(compute_fn_code_id(&g, &env, root, alloc), "opaque indirect must refuse");
+            crate::must_err(compute_fn_code_id(&g, &env, root), "opaque indirect must refuse");
         assert_eq!(opaque_err, CodeIdError::OpaqueIndirectCall { caller: callee });
 
         // 2. Active const self-cycle on root refuses with `SelfCycle { node: root }`.
         g.insert(leaf_node(callee, b"clean_callee"));
         g.mark_active_const(root);
         let root_cycle =
-            crate::must_err(compute_fn_code_id(&g, &env, root, alloc), "root active const must refuse");
+            crate::must_err(compute_fn_code_id(&g, &env, root), "root active const must refuse");
         assert_eq!(root_cycle, CodeIdError::SelfCycle { node: root });
 
         // 3. Active const cycle on a transitive callee also refuses with `SelfCycle { node: callee }`.
-        let mut g2 = MockGraph::new(alloc);
+        let mut g2 = MockGraph::new();
         g2.insert(CodeNode {
             canonical_symbol: root,
             local_digest: hash_local_node(root, b"root", None, &[], &[]),
@@ -1338,42 +1321,41 @@ use hashbrown::HashSet as Set;
         g2.insert(leaf_node(callee, b"clean_callee"));
         g2.mark_active_const(callee);
         let callee_cycle =
-            crate::must_err(compute_fn_code_id(&g2, &env, root, alloc), "transitive active const must refuse");
+            crate::must_err(compute_fn_code_id(&g2, &env, root), "transitive active const must refuse");
         assert_eq!(callee_cycle, CodeIdError::SelfCycle { node: callee });
     }
 
     #[test]
     fn build_env_changes_invalidate_digest() {
-        let alloc = std::alloc::Global;
         let root = sym(1);
-        let mut g = MockGraph::new(alloc);
+        let mut g = MockGraph::new();
         g.insert(leaf_node(root, b"fn pure(x: u64) -> u64 { x + 1 }"));
 
         let base_env = default_env();
-        let base_id = crate::must_ok(compute_fn_code_id(&g, &base_env, root, alloc), "base id");
+        let base_id = crate::must_ok(compute_fn_code_id(&g, &base_env, root), "base id");
 
         let debug_env = BuildEnv { debug_assertions: true, ..base_env };
-        let debug_id = crate::must_ok(compute_fn_code_id(&g, &debug_env, root, alloc), "debug id");
+        let debug_id = crate::must_ok(compute_fn_code_id(&g, &debug_env, root), "debug id");
         assert_ne!(base_id, debug_id, "debug_assertions change must move code_id");
 
         let arch_env = BuildEnv { target_arch: "x86_64", ..base_env };
-        let arch_id = crate::must_ok(compute_fn_code_id(&g, &arch_env, root, alloc), "arch id");
+        let arch_id = crate::must_ok(compute_fn_code_id(&g, &arch_env, root), "arch id");
         assert_ne!(base_id, arch_id, "target_arch change must move code_id");
 
         let os_env = BuildEnv { target_os: "linux", ..base_env };
-        let os_id = crate::must_ok(compute_fn_code_id(&g, &os_env, root, alloc), "os id");
+        let os_id = crate::must_ok(compute_fn_code_id(&g, &os_env, root), "os id");
         assert_ne!(base_id, os_id, "target_os change must move code_id");
 
         let abi_env = BuildEnv { target_env: "gnu", ..base_env };
-        let abi_id = crate::must_ok(compute_fn_code_id(&g, &abi_env, root, alloc), "target_env id");
+        let abi_id = crate::must_ok(compute_fn_code_id(&g, &abi_env, root), "target_env id");
         assert_ne!(base_id, abi_id, "target_env change must move code_id");
 
         let overflow_env = BuildEnv { overflow_checks: false, ..base_env };
-        let overflow_id = crate::must_ok(compute_fn_code_id(&g, &overflow_env, root, alloc), "overflow id");
+        let overflow_id = crate::must_ok(compute_fn_code_id(&g, &overflow_env, root), "overflow id");
         assert_ne!(base_id, overflow_id, "overflow_checks change must move code_id");
 
         let unwind_env = BuildEnv { panic_strategy: PanicStrategy::Unwind, ..base_env };
-        let unwind_id = crate::must_ok(compute_fn_code_id(&g, &unwind_env, root, alloc), "unwind id");
+        let unwind_id = crate::must_ok(compute_fn_code_id(&g, &unwind_env, root), "unwind id");
         assert_ne!(base_id, unwind_id, "panic_strategy change must move code_id");
     }
 
@@ -1399,7 +1381,6 @@ use hashbrown::HashSet as Set;
 
     #[test]
     fn node_limit_missing_not_a_fn_and_oom_refuse_cleanly() {
-        let alloc = std::alloc::Global;
         let env = default_env();
         let n1 = sym(1);
         let n2 = sym(2);
@@ -1409,7 +1390,7 @@ use hashbrown::HashSet as Set;
         let e2 = [n3];
         let e3 = [n4];
 
-        let mut g = MockGraph::new(alloc);
+        let mut g = MockGraph::new();
         g.insert(CodeNode {
             canonical_symbol: n1,
             local_digest: hash_local_node(n1, b"n1", None, &[], &[]),
@@ -1437,19 +1418,19 @@ use hashbrown::HashSet as Set;
         g.insert(leaf_node(n4, b"n4"));
 
         // Exact cap passes; smaller cap refuses with `NodeLimitExceeded`.
-        let ok = compute_fn_code_id_with_limit(&g, &env, n1, 4, alloc);
+        let ok = compute_fn_code_id_with_limit(&g, &env, n1, 4);
         assert!(ok.is_ok(), "4-node graph must succeed under limit 4: {ok:?}");
-        let over = compute_fn_code_id_with_limit(&g, &env, n1, 3, alloc);
+        let over = compute_fn_code_id_with_limit(&g, &env, n1, 3);
         assert_eq!(over, Err(CodeIdError::NodeLimitExceeded { limit: 3 }));
 
         // Missing node refuses cleanly.
-        let missing = compute_fn_code_id(&g, &env, sym(99), alloc);
+        let missing = compute_fn_code_id(&g, &env, sym(99));
         assert_eq!(missing, Err(CodeIdError::MissingNode { symbol: sym(99) }));
 
         // Non-function item error propagates from provider.
         let struct_sym = sym(88);
         g.insert_err(struct_sym, CodeIdError::NotAFnItem);
-        assert_eq!(compute_fn_code_id(&g, &env, struct_sym, alloc), Err(CodeIdError::NotAFnItem));
+        assert_eq!(compute_fn_code_id(&g, &env, struct_sym), Err(CodeIdError::NotAFnItem));
 
     }
 }

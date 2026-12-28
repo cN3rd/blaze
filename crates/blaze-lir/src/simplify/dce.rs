@@ -204,8 +204,9 @@ pub(super) fn for_each_operand_use(view: &View<'_>, inst: usize, mut f: impl FnM
 pub(super) fn reachable<'a>(
     view: &View<'_>,
     jump: &[u32],
-    wave_alloc: alloc::alloc::Global,
 ) -> crate::GuardedVec<bool> {
+    let wave_alloc = alloc::alloc::Global;
+
     let mut seen = super::scratch_filled(view.blocks(), false, wave_alloc);
     let mut work = super::scratch_vec(view.blocks(), wave_alloc);
     let Some(entry) = seen.first_mut() else { return seen };
@@ -254,8 +255,9 @@ pub(crate) fn incoming<'a>(
     view: &View<'_>,
     reached: &[bool],
     jump: &[u32],
-    alloc: alloc::alloc::Global,
 ) -> Result<Incoming, SimplifyError> {
+    let alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     if reached.len() != blocks || jump.len() != view.len() {
         return Err(SimplifyError::Refused { inst: 0, what: "incomplete incoming edge inputs" });
@@ -356,8 +358,9 @@ pub(crate) fn incoming<'a>(
 /// Per instruction, its block.
 pub(super) fn scratch_owners<'a>(
     view: &View<'_>,
-    alloc: alloc::alloc::Global,
 ) -> crate::GuardedVec<u32> {
+    let alloc = alloc::alloc::Global;
+
     let mut owner = super::scratch_filled(view.len(), NONE, alloc);
     for b in 0..view.blocks() {
         if let Some(slots) = owner.get_mut(view.block(Block(to_u32(b)))) {
@@ -1278,9 +1281,9 @@ fn dead_inner<A: Allocator + Copy>(
             any_jump = true;
         }
     }
-    let reached = reachable(&view, &jump, wave_alloc);
-    let into = incoming(&view, &reached, &jump, wave_alloc)?;
-    let owner = scratch_owners(&view, wave_alloc);
+    let reached = reachable(&view, &jump);
+    let into = incoming(&view, &reached, &jump)?;
+    let owner = scratch_owners(&view);
     let mut live = super::scratch_filled(len, false, wave_alloc);
     let mut live_count = 0usize;
     let mut work = super::scratch_vec(len, wave_alloc);
@@ -1398,8 +1401,8 @@ pub fn coalesce_cfg<A: Allocator + Copy>(
     let blocks = view.blocks();
     let len = view.len();
     let no_jumps = super::scratch_filled(len, NONE, wave_alloc);
-    let reached = reachable(&view, &no_jumps, wave_alloc);
-    let into = incoming(&view, &reached, &no_jumps, wave_alloc)?;
+    let reached = reachable(&view, &no_jumps);
+    let into = incoming(&view, &reached, &no_jumps)?;
     let mut merge_next = super::scratch_filled(blocks, NONE, wave_alloc);
     let mut any_merge = false;
     let poll_params = if view.has_suspend() { view.params(Block(0)).len() } else { 0 };
@@ -2344,11 +2347,10 @@ mod tests {
         b.ret(&[]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        let provider = alloc::alloc::Global;
-        assert!(incoming(&view, &[true], &[NONE; 2], provider).is_err());
+        assert!(incoming(&view, &[true], &[NONE; 2]).is_err());
         let mut bad = view;
         bad.extra = &[2, 0, 0];
-        assert!(incoming(&bad, &[true; 2], &[NONE; 2], provider).is_err());
+        assert!(incoming(&bad, &[true; 2], &[NONE; 2]).is_err());
     }
 
     #[test]
@@ -2406,7 +2408,6 @@ mod tests {
         let view = input.view();
         let mut out = view.to_func_in(alloc::alloc::Global);
         let start = out.extra.len();
-        let scratch = alloc::alloc::Global;
         let mut sites = super::super::scratch_vec(0, alloc::alloc::Global);
         must_ok(copy_remapped_impl::<_, core::convert::Infallible>(
             &view,

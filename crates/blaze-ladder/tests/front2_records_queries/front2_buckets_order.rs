@@ -212,9 +212,9 @@ fn records() -> &'static Records<'static> {
         keys.push(c.key);
     }
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names), g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 /// The impl of crate `krate` whose self path is `self_path` and whose trait path is `trait_path`
@@ -255,7 +255,7 @@ fn ask_of<B: BucketSource>(source: &B, records: &'static Records<'static>, keys:
         Ask::Trait(t, shape) => trait_home(records, keys, store, t, shape).unwrap_or_else(|e| panic!("{ask:?}: trait home: {e}")),
         Ask::Inherent(shape) => inherent_home(records, keys, store, shape).unwrap_or_else(|e| panic!("{ask:?}: inherent home: {e}")),
     };
-    source.admit(b, records, keys, home, ask, std::alloc::Global).unwrap_or_else(|e| panic!("{ask:?}: {e}"));
+    source.admit(b, records, keys, home, ask).unwrap_or_else(|e| panic!("{ask:?}: {e}"));
     let (mut candidates, mut negatives, reads) = match ask {
         Ask::Trait(t, shape) => (b.trait_candidates(t, shape, home).to_vec(), b.negative_of(t, shape, home).to_vec(), b.trait_reads(t, shape).to_vec()),
         Ask::Inherent(shape) => (b.inherent_candidates(shape, home).to_vec(), Vec::new(), b.inherent_reads(shape).to_vec()),
@@ -295,11 +295,11 @@ fn row_fits(shape: blaze_surface::SelfShape, asked: Shape) -> bool {
 }
 
 fn fixture_tables(records: &'static Records<'static>, crates: &[usize]) -> &'static TableSet<'static> {
-    let mut tables = TableSet::new(a());
+    let mut tables = TableSet::new();
     for &krate in crates {
         let mut rows = Vec::new();
         assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)), "crate {krate} has impl rows");
-        tables.put(write_impl_tables(records, krate, &rows, a()).must("fixture impl tables"));
+        tables.put(write_impl_tables(records, krate, &rows).must("fixture impl tables"));
     }
     Box::leak(Box::new(tables))
 }
@@ -323,7 +323,7 @@ fn ten_thousand_negative_goals_offer_each_dependency_once_and_derive_one_probe_i
     let root = NamesSource::root_module(records, CORE_AT).must("core's root");
     let lib = walk(records, root, "Tr");
     let tr = checker_of(lib);
-    let keys = Keys::new_in(std::alloc::Global);
+    let keys = Keys::new_in();
     let in_core = Home::In(CORE_AT, None);
     let home = Homes { all: in_core, bare: in_core, blanket: in_core, ..Homes::ANY };
     let core = NamesSource::crate_key(records, CORE_AT).must("core's key");
@@ -333,14 +333,14 @@ fn ten_thousand_negative_goals_offer_each_dependency_once_and_derive_one_probe_i
     for _body in 0..2 {
         let sink = ImplOffers::default();
         let view = Tables::new(TablesOpts { records, impls: Some(tables), lang_crates: &[CORE_AT], reads: &sink });
-        let buckets = Buckets::lazy_in(view, std::alloc::Global);
+        let buckets = Buckets::lazy_in(view);
         for _ in 0..10_000 {
-            assert_eq!(buckets.admit_shared(view, &keys, home, Ask::Trait(tr, Shape::Bool), a()), Ok(0));
+            assert_eq!(buckets.admit_shared(view, &keys, home, Ask::Trait(tr, Shape::Bool)), Ok(0));
         }
         // These distinct questions pass the per-question cache and consult the same
         // negative trait probe and unread-impl flag. Neither needs a second offer.
         for shape in [Shape::Char, Shape::Uint(UintTy::U8), Shape::Tuple(2), Shape::AnyInt] {
-            assert_eq!(buckets.admit_shared(view, &keys, home, Ask::Trait(tr, shape), a()), Ok(0));
+            assert_eq!(buckets.admit_shared(view, &keys, home, Ask::Trait(tr, shape)), Ok(0));
         }
         assert_ne!(absent, unread);
         assert_eq!(sink.0.borrow().as_slice(), &[absent, unread]);
@@ -371,7 +371,7 @@ fn a_question_with_no_library_key_is_its_own_refusal_and_the_next_still_answers(
     // A checker key no row of the key map holds and no crate's records begin (the fixture's
     // crate keys are content digests, none all ones).
     let nowhere = blaze_typeck::ItemKey(u128::MAX);
-    let keys = Keys::new_in(std::alloc::Global);
+    let keys = Keys::new_in();
     let no_key = |got: &Result<usize, AdmitError>| matches!(got, Err(AdmitError::Question(ImplQuestionError::NoLibraryKey { key, .. })) if *key == nowhere);
 
     // The impl tables.
@@ -379,17 +379,17 @@ fn a_question_with_no_library_key_is_its_own_refusal_and_the_next_still_answers(
     let tables = fixture_tables(records, &crates);
     let sink = ImplOffers::default();
     let view = Tables::new(TablesOpts { records, impls: Some(tables), lang_crates: &[CORE_AT], reads: &sink });
-    let buckets = Buckets::lazy_in(view, std::alloc::Global);
-    let by_type = buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(tr, Shape::Adt(nowhere)), a());
+    let buckets = Buckets::lazy_in(view);
+    let by_type = buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(tr, Shape::Adt(nowhere)));
     assert!(no_key(&by_type), "tables: a self type with no library key is the question's refusal: {by_type:?}");
-    let by_trait = buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(nowhere, Shape::Adt(type_a)), a());
+    let by_trait = buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(nowhere, Shape::Adt(type_a)));
     assert!(no_key(&by_trait), "tables: a trait with no library key is the question's refusal: {by_trait:?}");
-    buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(tr, Shape::Adt(type_a)), a()).unwrap_or_else(|e| panic!("tables: `A: Tr` after the refused questions: {e}"));
+    buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(tr, Shape::Adt(type_a))).unwrap_or_else(|e| panic!("tables: `A: Tr` after the refused questions: {e}"));
     let candidates = buckets.trait_candidates(tr, Shape::Adt(type_a), Homes::ANY);
     assert!(candidates.contains(&a_tr), "tables: `A: Tr` still answers `impl Tr for A`: {candidates:?}");
 
     // The items records' bucket index.
-    let mut index = Buckets::lazy_in(records, std::alloc::Global);
+    let mut index = Buckets::lazy_in(records);
     let by_type = index.admit_asked(records, &keys, Homes::ANY, Ask::Trait(tr, Shape::Adt(nowhere)));
     assert!(no_key(&by_type), "bucket index: a self type with no library key is the question's refusal: {by_type:?}");
     index.admit(records, Homes::ANY);
@@ -401,8 +401,8 @@ fn a_question_with_no_library_key_is_its_own_refusal_and_the_next_still_answers(
     let without_a = fixture_tables(records, &[APP_AT, CORE_AT, B_AT]);
     let sink = ImplOffers::default();
     let view = Tables::new(TablesOpts { records, impls: Some(without_a), lang_crates: &[CORE_AT], reads: &sink });
-    let buckets = Buckets::lazy_in(view, std::alloc::Global);
-    let unwritten = buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(tr, Shape::Adt(type_a)), a());
+    let buckets = Buckets::lazy_in(view);
+    let unwritten = buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(tr, Shape::Adt(type_a)));
     assert!(matches!(unwritten, Err(AdmitError::Tables(_))), "a crate whose tables were not written is the tables' fault: {unwritten:?}");
     println!("no library key: the question's refusal on both paths, the next question answers; tables not written: {}", unwritten.err().map(|e| e.to_string()).unwrap_or_default());
 }
@@ -450,16 +450,16 @@ fn a_bodys_distinct_impl_reads_equal_the_physical_lookup_read_set() {
     let expected: BTreeSet<_> = notes.iter().filter_map(cells_of).collect();
     assert!(expected.len() > 1 && notes.iter().filter_map(cells_of).count() > expected.len(), "fixture has distinct and repeated cells");
 
-    let keys = Keys::new_in(std::alloc::Global);
+    let keys = Keys::new_in();
     let sink = ImplOffers::default();
     let view = Tables::new(TablesOpts { records, impls: Some(tables), lang_crates: &[CORE_AT], reads: &sink });
-    let buckets = Buckets::lazy_in(view, std::alloc::Global);
+    let buckets = Buckets::lazy_in(view);
     for (trait_, ty) in goals {
         let shape = Shape::Adt(checker_of(ty));
         let ask = trait_.map_or(Ask::Inherent(shape), |t| Ask::Trait(checker_of(t), shape));
-        buckets.admit_shared(view, &keys, Homes::ANY, ask, a()).must("the body's fixture lookup");
+        buckets.admit_shared(view, &keys, Homes::ANY, ask).must("the body's fixture lookup");
     }
-    buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(checker_of(show), Shape::AnyFloat), a()).must("the numeric survey");
+    buckets.admit_shared(view, &keys, Homes::ANY, Ask::Trait(checker_of(show), Shape::AnyFloat)).must("the numeric survey");
     let offers = sink.0.borrow();
     assert_eq!(offers.iter().copied().collect::<BTreeSet<_>>(), expected);
     assert_eq!(offers.len(), expected.len(), "each distinct bucket reaches the sink once per body");
@@ -471,8 +471,8 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
     let records = records();
     // Keep the synthetic store frame alive for the `'static` records used by this test.
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut store: Store<'static> = Store::new(None, frame, a());
-    let mut keys = Keys::new_in(std::alloc::Global);
+    let mut store: Store<'static> = Store::new(None, frame);
+    let mut keys = Keys::new_in();
 
     // The impls, by their rows; the traits and types, walked in the impl's module.
     let (a_tr, a_mod) = impl_key(records, A_AT, "A", Some("Tr"));
@@ -516,14 +516,14 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
     let alone: Vec<Answer> = asks
         .iter()
         .map(|q| {
-            let mut b = Buckets::lazy_in(records, std::alloc::Global);
+            let mut b = Buckets::lazy_in(records);
             ask(records, &mut keys, &mut store, &mut b, *q)
         })
         .collect();
     // FORWARD and REVERSED: all in one index each.
-    let mut forward_index = Buckets::lazy_in(records, std::alloc::Global);
+    let mut forward_index = Buckets::lazy_in(records);
     let forward: Vec<Answer> = asks.iter().map(|q| ask(records, &mut keys, &mut store, &mut forward_index, *q)).collect();
-    let mut reversed_index = Buckets::lazy_in(records, std::alloc::Global);
+    let mut reversed_index = Buckets::lazy_in(records);
     let mut reversed: Vec<Answer> = asks.iter().rev().map(|q| ask(records, &mut keys, &mut store, &mut reversed_index, *q)).collect();
     reversed.reverse();
     for (i, q) in asks.iter().enumerate() {
@@ -581,15 +581,15 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
     // records by `write_impl_tables`, read through blaze-impls' lookups. Equal bytes for the
     // rows in either order; then every question answers as the index above answers it.
     let g = a();
-    let mut tables = TableSet::new(g);
+    let mut tables = TableSet::new();
     let mut crate_keys: Vec<CrateItemKey> = Vec::new();
     for krate in [APP_AT, CORE_AT, A_AT, B_AT] {
         let mut rows = Vec::new();
         assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)), "crate {krate} has impl rows");
-        let written = write_impl_tables(records, krate, &rows, g).unwrap_or_else(|e| panic!("crate {krate}'s impl tables: {e}"));
+        let written = write_impl_tables(records, krate, &rows).unwrap_or_else(|e| panic!("crate {krate}'s impl tables: {e}"));
         assert!(written.records.refused.is_empty(), "crate {krate}'s impl tables refused rows: {:?}", written.records.refused);
         rows.reverse();
-        let again = write_impl_tables(records, krate, &rows, g).unwrap_or_else(|e| panic!("crate {krate}'s impl tables, rows reversed: {e}"));
+        let again = write_impl_tables(records, krate, &rows).unwrap_or_else(|e| panic!("crate {krate}'s impl tables, rows reversed: {e}"));
         assert_eq!(again.key, written.key, "crate {krate}: the tables' key depends on the rows' order");
         assert_eq!(again.records.directory, written.records.directory, "crate {krate}: the directory depends on the rows' order");
         assert_eq!(again.records.no_impls_of, written.records.no_impls_of, "crate {krate}: NoImplsOf depends on the rows' order");
@@ -602,7 +602,7 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
             let chunk = blaze_ladder::front2::buckets::file_impl_rows_chunk(records, krate, slice, g).unwrap_or_else(|e| panic!("crate {krate} chunk: {e}"));
             {  chunks.push(chunk); }
         }
-        let chunked = blaze_ladder::front2::buckets::finish_impl_tables(written.krate, &chunks, g).unwrap_or_else(|e| panic!("crate {krate} finish: {e}"));
+        let chunked = blaze_ladder::front2::buckets::finish_impl_tables(written.krate, &chunks).unwrap_or_else(|e| panic!("crate {krate} finish: {e}"));
         assert_eq!(chunked.key, written.key, "crate {krate}: chunked key differs");
         assert_eq!(chunked.records.directory, written.records.directory, "crate {krate}: chunked directory differs");
         assert_eq!(chunked.records.no_impls_of, written.records.no_impls_of, "crate {krate}: chunked NoImplsOf differs");
@@ -652,14 +652,14 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
     let tables_alone: Vec<(Answer, u32)> = asks
         .iter()
         .map(|q| {
-            let mut b = Buckets::lazy_in(records, std::alloc::Global);
+            let mut b = Buckets::lazy_in(records);
             let answer = ask_of(&tables, records, &mut keys, &mut store, &mut b, *q);
             (answer, b.bucket_lookups())
         })
         .collect();
-    let mut tables_forward_index = Buckets::lazy_in(records, std::alloc::Global);
+    let mut tables_forward_index = Buckets::lazy_in(records);
     let tables_forward: Vec<Answer> = asks.iter().map(|q| ask_of(&tables, records, &mut keys, &mut store, &mut tables_forward_index, *q)).collect();
-    let mut tables_reversed_index = Buckets::lazy_in(records, std::alloc::Global);
+    let mut tables_reversed_index = Buckets::lazy_in(records);
     let mut tables_reversed: Vec<Answer> = asks.iter().rev().map(|q| ask_of(&tables, records, &mut keys, &mut store, &mut tables_reversed_index, *q)).collect();
     tables_reversed.reverse();
     for (i, q) in asks.iter().enumerate() {

@@ -636,7 +636,7 @@ impl Looked {
                 return Ok(Looked::Closed { shown, miss: if error.kind() == io::ErrorKind::NotFound { Miss::Absent } else { Miss::Unreadable } });
             }
         };
-        let mut folders = { let alloc = global; std::vec::Vec::new() };
+        let mut folders = {  std::vec::Vec::new() };
         // In the listing's order: sorted by the names' bytes (`Dir::entries`).
         let mut names = entries.filter_map(Result::ok).filter_map(|entry| {
             entry.file_type().ok().filter(|kind| kind.is_dir())?;
@@ -726,7 +726,7 @@ fn adopt_local_crate<'c>(
                 continue;
             }
         };
-        match local::adopt(unit, &bytes, &blaze_fetch::fetch::Limits::REAL.unpack, std::alloc::Global) {
+        match local::adopt(unit, &bytes, &blaze_fetch::fetch::Limits::REAL.unpack) {
             Ok((record, _)) => {
                 write_record(root, &record_path(&unit.key()), record.as_slice()).map_err(CliError::Fs)?;
                 return Ok(true);
@@ -830,8 +830,7 @@ mod net {
             }
             let mut limits = Limits::REAL;
             limits.peer_race = lan.enabled;
-            let alloc = std::alloc::Global;
-            let machine = Machine::wanting(units, limits, alloc);
+            let machine = Machine::wanting(units, limits);
             let (to, answers) = mpsc::channel::<FetchEvent>();
             // The sources store beneath the home (`sources_native`). Empty with no home: then
             // every reservation fails as the store's, though `run` has stopped the command
@@ -909,7 +908,7 @@ mod net {
                 if let Some(untrusted) = &scope.io.untrusted {
                     return Ok(Err(untrusted.clone()));
                 }
-                budget.check(&self.machine, at, env.heap)?;
+                budget.check(&self.machine, at)?;
                 blaze_fetch::drive::step(&mut self.machine, &mut scope, STEP_MOST_NS);
                 budget.after_step(&self.machine);
                 match scope.failed {
@@ -941,7 +940,6 @@ mod net {
             &self,
             machine: &Machine<'_>,
             at: u32,
-            heap: std::alloc::Global,
         ) -> Result<(), CliError> {
             if self.stalled_steps >= self.limit {
                 let mut unit = String::new();
@@ -970,7 +968,6 @@ mod net {
         at: u32,
         wait_most_ns: u64,
         limit: u64,
-        heap: std::alloc::Global,
     ) -> Result<Outcome, CliError> {
         machine.want(at);
         let mut budget = StepBudget::new(machine, limit);
@@ -978,7 +975,7 @@ mod net {
             if !matches!(machine.outcome(at), Outcome::Pending) {
                 return Ok(machine.outcome(at).clone());
             }
-            budget.check(machine, at, heap)?;
+            budget.check(machine, at)?;
             blaze_fetch::drive::step(machine, io, wait_most_ns);
             budget.after_step(machine);
         }

@@ -454,7 +454,6 @@ pub(super) struct ArenaView {
 impl ArenaView {
     pub(super) fn of_slabs(
         slabs: &[Arc<Arena>],
-        alloc: Global,
     ) -> Result<Option<Self>, LentError> {
         let slabs = match slabs {
             [] => return Ok(None),

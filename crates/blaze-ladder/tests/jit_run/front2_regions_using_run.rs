@@ -234,7 +234,7 @@ pub struct ArenaNode {
 fn run_main(body: &str) -> Result<u8, String> {
     let text = [HEAD, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+    run(&files, "src/main.rs", None, NEW)
         .map_err(|e| format!("{e}").replace('\n', " "))
 }
 

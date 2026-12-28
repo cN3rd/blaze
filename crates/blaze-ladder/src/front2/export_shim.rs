@@ -42,16 +42,16 @@ use super::keys::Keys;
 use super::reach::Reached;
 use super::source::NamesSource;
 
-fn own_str<'a>(s: &str, _alloc: std::alloc::Global) -> String {
+fn own_str<'a>(s: &str) -> String {
     String::from(s)
 }
 
-fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey, alloc: std::alloc::Global) -> String {
+fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey) -> String {
     std::fmt::format(format_args!("{}", super::item_shown::ItemShown::of_lib(names, key)))
 }
 
 /// Formats `why` into `alloc` without naming ambient `std::string::ToString`.
-pub(crate) fn format_refused<'a>(why: &ExportRefused, alloc: std::alloc::Global) -> String {
+pub(crate) fn format_refused<'a>(why: &ExportRefused) -> String {
     std::fmt::format(format_args!("{why}"))
 }
 
@@ -131,7 +131,6 @@ fn read_decl_attrs<'n, 'a, S: NamesSource<'n>>(
     krate: usize,
     values_at: LibKey,
     text: &str,
-    alloc: std::alloc::Global,
 ) -> Result<DeclAttrs, ()> {
     if !text.contains("link_name") && !text.contains("rustc_intrinsic") {
         return Ok(DeclAttrs::Plain);
@@ -154,7 +153,7 @@ fn read_decl_attrs<'n, 'a, S: NamesSource<'n>>(
                     Some(values_at),
                     |item| names.attr_value(item, "link_name"),
                     edition,
-                    |res| res.map(|s| own_str(s, alloc)).map_err(|_| ()),
+                    |res| res.map(|s| own_str(s)).map_err(|_| ()),
                 )?;
                 link_name = Some(sym);
             }
@@ -176,7 +175,6 @@ pub(crate) fn declares<'n, 'a, S: NamesSource<'n>>(
     names: S,
     store: &Store<'n>,
     key: ItemKey,
-    alloc: std::alloc::Global,
 ) -> Result<Option<Declared>, ExportRefused> {
     let Some(h) = store.fns.get(&key) else { return Ok(None) };
     if h.has_body || h.container.is_some() {
@@ -185,7 +183,7 @@ pub(crate) fn declares<'n, 'a, S: NamesSource<'n>>(
     let local_abi = super::panic_entry::local_abi(store, key);
     let raw_name = if local_abi.is_some() {
         super::panic_entry::local_name(store, key)
-            .map_err(|_| ExportRefused::Attrs { symbol: shown_lib(names, h.lib, alloc) })?
+            .map_err(|_| ExportRefused::Attrs { symbol: shown_lib(names, h.lib) })?
     } else {
         names.name_of(h.lib)
     };
@@ -202,7 +200,7 @@ pub(crate) fn declares<'n, 'a, S: NamesSource<'n>>(
             if names.is_wasm_import(h.lib).unwrap_or(false) {
                 return Ok(None);
             }
-            names.extern_abi(h.lib).ok_or_else(|| ExportRefused::Unplaced { symbol: own_str(ident, alloc) })?
+            names.extern_abi(h.lib).ok_or_else(|| ExportRefused::Unplaced { symbol: own_str(ident) })?
         }
     };
     let Some(abi) = abi else { return Ok(None) };
@@ -210,24 +208,24 @@ pub(crate) fn declares<'n, 'a, S: NamesSource<'n>>(
         return Ok(None);
     }
     // Defer to dedicated binding seams that own these declarations.
-    if super::panic_entry::declares(names, store, key, alloc).unwrap_or(false) {
+    if super::panic_entry::declares(names, store, key).unwrap_or(false) {
         return Ok(None);
     }
-    if super::alloc_shim::declares(names, store, key, alloc).is_ok_and(|s| s.is_some()) {
+    if super::alloc_shim::declares(names, store, key).is_ok_and(|s| s.is_some()) {
         return Ok(None);
     }
-    if super::internal_symbol::declares(names, store, key, alloc).is_ok_and(|d| d.is_some()) {
+    if super::internal_symbol::declares(names, store, key).is_ok_and(|d| d.is_some()) {
         return Ok(None);
     }
-    let attrs_err = || ExportRefused::Attrs { symbol: own_str(ident, alloc) };
+    let attrs_err = || ExportRefused::Attrs { symbol: own_str(ident) };
     let krate = names.crate_of(h.lib).ok_or_else(attrs_err)?;
     let values_at = super::links::values_key(names, store, h.lib);
     let params = h.inputs.len();
     let c_variadic = h.c_variadic;
-    match read_decl_attrs(names, krate, values_at, h.text, alloc).map_err(|()| attrs_err())? {
+    match read_decl_attrs(names, krate, values_at, h.text).map_err(|()| attrs_err())? {
         DeclAttrs::Intrinsic => Ok(None),
         DeclAttrs::LinkName(symbol) => Ok(Some(Declared { lib: h.lib, symbol, params, c_variadic })),
-        DeclAttrs::Plain => Ok(Some(Declared { lib: h.lib, symbol: own_str(ident, alloc), params, c_variadic })),
+        DeclAttrs::Plain => Ok(Some(Declared { lib: h.lib, symbol: own_str(ident), params, c_variadic })),
     }
 }
 
@@ -258,10 +256,9 @@ fn exports_symbol<'n, 'a, S: NamesSource<'n>>(
     symbol: &str,
     sig_shape: Option<(usize, bool)>,
     allow_weak: bool,
-    alloc: std::alloc::Global,
 ) -> Result<bool, ExportRefused> {
-    let unread = || ExportRefused::Unread { symbol: own_str(symbol, alloc), krate };
-    let attrs_err = || ExportRefused::Attrs { symbol: own_str(symbol, alloc) };
+    let unread = || ExportRefused::Unread { symbol: own_str(symbol), krate };
+    let attrs_err = || ExportRefused::Attrs { symbol: own_str(symbol) };
     let text = names.text_of(key).ok_or_else(unread)?.text;
     let atoms = names.cfg_atoms(krate).ok_or_else(unread)?;
     let edition = names.edition_of(krate).ok_or_else(unread)?;
@@ -338,21 +335,20 @@ pub(crate) fn linked_crates<'n, 'a, S: NamesSource<'n>>(
     names: S,
     roots: &[usize],
     symbol: &str,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<usize>, ExportRefused> {
-    let linked = match names.linked(roots, alloc) {
+    let linked = match names.linked(roots) {
         Some(Ok(linked)) => linked,
-        Some(Err(_)) => return Err(ExportRefused::Roots { symbol: own_str(symbol, alloc) }),
+        Some(Err(_)) => return Err(ExportRefused::Roots { symbol: own_str(symbol) }),
         None => {
             return Err(ExportRefused::Unread {
-                symbol: own_str(symbol, alloc),
+                symbol: own_str(symbol),
                 krate: roots.first().copied().unwrap_or(0),
             });
         }
     };
     let mut out = Vec::new();
     for krate in linked.crates() {
-        let unread = || ExportRefused::Unread { symbol: own_str(symbol, alloc), krate };
+        let unread = || ExportRefused::Unread { symbol: own_str(symbol), krate };
         if names.proc_macro(krate).ok_or_else(unread)? {
             continue;
         }
@@ -376,7 +372,6 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
     symbol: &str,
     sig_shape: Option<(usize, bool)>,
     compiler_builtins_weak: bool,
-    alloc: std::alloc::Global,
 ) -> Result<Option<LibKey>, ExportRefused> {
     let mut found: Option<LibKey> = None;
     let mut second: Option<LibKey> = None;
@@ -384,7 +379,7 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
         if skip.contains(&krate) {
             continue;
         }
-        let unread = || ExportRefused::Unread { symbol: own_str(symbol, alloc), krate };
+        let unread = || ExportRefused::Unread { symbol: own_str(symbol), krate };
         if names.proc_macro(krate).ok_or_else(unread)? {
             continue;
         }
@@ -392,7 +387,7 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
             continue;
         }
         let mut candidates = Vec::new();
-        let listed = names.each_export_candidate(krate, alloc, &mut |key, name, has_no_mangle, has_export_name| {
+        let listed = names.each_export_candidate(krate, &mut |key, name, has_no_mangle, has_export_name| {
             // Fast pre-filter: a `#[no_mangle]`-only item can only export its own identifier, so
             // skip it without opening its source file unless its name matches `symbol`.
             if !has_export_name {
@@ -410,7 +405,7 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
             return Err(unread());
         }
         for &key in candidates.iter() {
-            if !exports_symbol(names, krate, key, symbol, sig_shape, compiler_builtins_weak, alloc)? {
+            if !exports_symbol(names, krate, key, symbol, sig_shape, compiler_builtins_weak)? {
                 continue;
             }
             // Keep the two smallest keys: the refusal names the same pair in any walk order.
@@ -431,9 +426,9 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
     }
     if let (Some(first), Some(second)) = (found, second) {
         return Err(ExportRefused::DefinedTwice {
-            symbol: own_str(symbol, alloc),
-            first: shown_lib(names, first, alloc),
-            second: shown_lib(names, second, alloc),
+            symbol: own_str(symbol),
+            first: shown_lib(names, first),
+            second: shown_lib(names, second),
         });
     }
     Ok(found)
@@ -460,18 +455,17 @@ pub(crate) fn definition_in<'n, 'a, S: NamesSource<'n>>(
     override_crates: &[usize],
     symbol: &str,
     sig_shape: Option<(usize, bool)>,
-    alloc: std::alloc::Global,
 ) -> Result<Option<LibKey>, ExportRefused> {
     if !override_crates.is_empty() {
-        if let Some(found) = definition_in_tier(names, override_crates, &[], symbol, sig_shape, false, alloc)? {
+        if let Some(found) = definition_in_tier(names, override_crates, &[], symbol, sig_shape, false)? {
             return Ok(Some(found));
         }
     }
-    if let Some(found) = definition_in_tier(names, crates, override_crates, symbol, sig_shape, false, alloc)? {
+    if let Some(found) = definition_in_tier(names, crates, override_crates, symbol, sig_shape, false)? {
         return Ok(Some(found));
     }
     if is_compiler_builtins_runtime_symbol(symbol) {
-        return definition_in_tier(names, crates, &[], symbol, sig_shape, true, alloc);
+        return definition_in_tier(names, crates, &[], symbol, sig_shape, true);
     }
     Ok(None)
 }
@@ -482,10 +476,9 @@ pub fn definition<'n, 'a, S: NamesSource<'n>>(
     roots: &[usize],
     symbol: &str,
     sig_shape: Option<(usize, bool)>,
-    alloc: std::alloc::Global,
 ) -> Result<Option<LibKey>, ExportRefused> {
-    let crates = linked_crates(names, roots, symbol, alloc)?;
-    definition_in(names, crates.as_slice(), &[], symbol, sig_shape, alloc)
+    let crates = linked_crates(names, roots, symbol)?;
+    definition_in(names, crates.as_slice(), &[], symbol, sig_shape)
 }
 
 /// Resolves a declared foreign fn to its same-program Rust export's checker key, if any.
@@ -494,12 +487,11 @@ pub(crate) fn bound<'n, 'a, S: NamesSource<'n>>(
     keys: &Keys,
     roots: &[usize],
     d: &Declared,
-    alloc: std::alloc::Global,
 ) -> Result<Option<ItemKey>, ExportRefused> {
-    let Some(lib) = definition(names, roots, d.symbol.as_str(), Some((d.params, d.c_variadic)), alloc)? else {
+    let Some(lib) = definition(names, roots, d.symbol.as_str(), Some((d.params, d.c_variadic)))? else {
         return Ok(None);
     };
-    let key = keys.item(lib).map_err(|_| ExportRefused::KeyClash { symbol: own_str(d.symbol.as_str(), alloc) })?;
+    let key = keys.item(lib).map_err(|_| ExportRefused::KeyClash { symbol: own_str(d.symbol.as_str()) })?;
     Ok(Some(key))
 }
 
@@ -511,12 +503,11 @@ pub(crate) fn bound_in<'n, 'a, S: NamesSource<'n>>(
     crates: &[usize],
     override_crates: &[usize],
     d: &Declared,
-    alloc: std::alloc::Global,
 ) -> Result<Option<ItemKey>, ExportRefused> {
-    let Some(lib) = definition_in(names, crates, override_crates, d.symbol.as_str(), Some((d.params, d.c_variadic)), alloc)? else {
+    let Some(lib) = definition_in(names, crates, override_crates, d.symbol.as_str(), Some((d.params, d.c_variadic)))? else {
         return Ok(None);
     };
-    let key = keys.item(lib).map_err(|_| ExportRefused::KeyClash { symbol: own_str(d.symbol.as_str(), alloc) })?;
+    let key = keys.item(lib).map_err(|_| ExportRefused::KeyClash { symbol: own_str(d.symbol.as_str()) })?;
     Ok(Some(key))
 }
 
@@ -538,7 +529,7 @@ pub(crate) fn record_search<'n>(
 ) {
     use super::reads::FactKind;
     let searches = facts.rows.iter().filter(|r| r.fact.kind == FactKind::Head).any(|r| {
-        !matches!(declares(tables, store, ItemKey(r.fact.key), store.work_alloc()), Ok(None))
+        !matches!(declares(tables, store, ItemKey(r.fact.key)), Ok(None))
     });
     if searches {
         for k in 0..tables.crate_count() {
@@ -551,10 +542,10 @@ pub(crate) fn record_search<'n>(
     }
 }
 
-fn failed(why: &ExportRefused, alloc: std::alloc::Global) -> Reached {
+fn failed(why: &ExportRefused) -> Reached {
     Reached::Failed {
         class: why.class().into(),
-        detail: format_refused(why, alloc).as_str().into(),
+        detail: format_refused(why).as_str().into(),
         refusal: None,
     }
 }
@@ -563,15 +554,15 @@ fn failed(why: &ExportRefused, alloc: std::alloc::Global) -> Reached {
 /// `extern` declaration bound to a same-program Rust export: `Some((Reached::NoBody, Some(def)))`
 /// (queueing `def` as its callee), `Some((Reached::Failed { .. }, None))` on refusal, or `None`
 /// when `k` is not bound to a same-program Rust export (staying an external C symbol).
-pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, alloc: std::alloc::Global) -> Option<(Reached, Option<ItemKey>)> {
-    let d = match declares(r.names, r.store, k, alloc) {
+pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey) -> Option<(Reached, Option<ItemKey>)> {
+    let d = match declares(r.names, r.store, k) {
         Ok(None) => return None,
-        Err(why) => return Some((failed(&why, alloc), None)),
+        Err(why) => return Some((failed(&why), None)),
         Ok(Some(d)) => d,
     };
-    match bound(r.names, r.keys, r.index.scope(), &d, alloc) {
+    match bound(r.names, r.keys, r.index.scope(), &d) {
         Ok(None) => None,
         Ok(Some(def)) => Some((Reached::NoBody, Some(def))),
-        Err(why) => Some((failed(&why, alloc), None)),
+        Err(why) => Some((failed(&why), None)),
     }
 }

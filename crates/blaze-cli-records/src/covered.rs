@@ -637,10 +637,9 @@ pub fn root_of<'n>(
 pub fn each_covered<'n, T>(
     world: &mut ProjectWorld<'n, &'n Records<'n>>,
     root: Root<'n>,
-    alloc: alloc::alloc::Global,
     check: impl FnMut(&mut ProjectWorld<'n, &'n Records<'n>>, BodyRef<'n>) -> T,
 ) -> alloc::vec::Vec<Reached<'n, T>> {
-    world.each_from(&[root.listed()], alloc, check)
+    world.each_from(&[root.listed()], check)
 }
 
 /// Where in its entry a body's findings are: the offset of its text from the entry's start, or

@@ -78,7 +78,7 @@ fn is_fn(f: &str, name: &str) -> bool {
 #[test]
 fn a_left_out_row_names_the_refused_impl_and_why() {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -87,7 +87,7 @@ fn a_left_out_row_names_the_refused_impl_and_why() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let _program = Front2Program::survey(&names, &frame, &files, &mut left_out, std::alloc::Global).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let _program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("no survey: {e}"));
     for (f, row) in left_out.iter() {
         println!("LEFT OUT DETAIL: {f}: {} | at {:?}", row.group(), row.at);
     }

@@ -115,7 +115,6 @@ fn a_refused_put_names_its_record_and_where_the_two_differ() -> Result<(), blaze
     let other = other_record.try_as_slice()?;
     let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
-    let heap = std::alloc::Global;
     let key = Key(ContentId::of("refused put", b"same key"));
     let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 3 }, std::alloc::Global).expect("open");
     let mut place = PlainPlace::new(&lent, false);

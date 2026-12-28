@@ -141,12 +141,10 @@ pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
     batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
-    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     if batches.is_empty() {
         return Ok(());
     }
-    let alloc = std::alloc::Global;
     let mut seen_puts = {
         Set::with_capacity_and_hasher(
                 batches.len().saturating_mul(8),
@@ -181,7 +179,7 @@ pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
                 lent, put.key, put.class, &put.bytes,
             )
             .map_err(|why| {
-                box_err(ExportCliError::KeepStore { class: "dep/toolchain typed body", why }, heap)
+                box_err(ExportCliError::KeepStore { class: "dep/toolchain typed body", why })
             })?;
             match put.class {
                 blaze_ladder::code_records::CodeClass::Program => dep_typed_program.push(cas_key),
@@ -205,7 +203,6 @@ pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
     puts: &mut Vec<DepBodyIrRecord>,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
-    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     if puts.is_empty() {
         return Ok(());
@@ -221,12 +218,11 @@ pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
             lent.commit().map_err(|why| {
                 box_err(
                     ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why },
-                    heap,
                 )
             })?;
         }
         let existing_tag = lent.tag_of(&put.key).map_err(|why| {
-            box_err(ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why }, heap)
+            box_err(ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why })
         })?;
         let tag = blaze_keyed::kind::ReservedTag::Drive.tag();
         let wrote = if let Some(found) = existing_tag {
@@ -235,9 +231,8 @@ pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
                     ExportCliError::Decode {
                         symbol: put.key.0.0,
                         what: "dep/toolchain BZAIR01 body",
-                        shown: owned_str("unexpected store tag on body IR record", std::alloc::Global),
+                        shown: owned_str("unexpected store tag on body IR record"),
                     },
-                    heap,
                 ));
             }
             false
@@ -246,7 +241,6 @@ pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
             lent.put(&put.key, ns, tag, put.bytes.as_slice()).map_err(|why| {
                 box_err(
                     ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why },
-                    heap,
                 )
             })?;
             true
@@ -286,15 +280,13 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
     dep_typed_program: &[blaze_cas::Key],
     dep_typed_toolchain: &[blaze_cas::Key],
     extra_program_roots: &[blaze_cas::Key],
-    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     if let Some(why) = typed.persist_error() {
         return Err(box_err(
             ExportCliError::KeepStore { class: "dep/toolchain typed body", why: why.clone() },
-            heap,
         ));
     }
-    codes.ensure_persisted().map_err(|why| box_err(ExportCliError::KeepCode(why), heap))?;
+    codes.ensure_persisted().map_err(|why| box_err(ExportCliError::KeepCode(why)))?;
     let mut walked = codes.reached();
     let mut toolchain_made = codes.toolchain_made();
     walked.extend_from_slice(typed.kept_program());
@@ -310,10 +302,10 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
             if let Err(later) = toolchain_kept {
                 drop(later);
             }
-            return Err(box_err(ExportCliError::KeepRoots { class: "program code", why }, heap));
+            return Err(box_err(ExportCliError::KeepRoots { class: "program code", why }));
         }
         (Ok(_), Err(why)) => {
-            return Err(box_err(ExportCliError::KeepRoots { class: "toolchain code", why }, heap));
+            return Err(box_err(ExportCliError::KeepRoots { class: "toolchain code", why }));
         }
     }
     let sentinel = CodeKey(blaze_ids::ContentId([0; 32]));
@@ -326,7 +318,7 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
         );
         codes
             .commit_and_pin(sentinel)
-            .map_err(|why| box_err(ExportCliError::KeepCode(why), heap))?;
+            .map_err(|why| box_err(ExportCliError::KeepCode(why)))?;
         // If `commit_and_pin` adopted an external manifest flip (e.g. concurrent `blaze gc`
         // swept an unrooted pre-existing `BLZLIR03` or `BLZLRS01` segment between the initial
         // `ensure_persisted` and the closing root commit), restore any swept pinned entries and
@@ -334,11 +326,11 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
         if lent.generation() > gen_before_commit.saturating_add(1) {
             let restored = codes
                 .ensure_persisted()
-                .map_err(|why| box_err(ExportCliError::KeepCode(why), heap))?;
+                .map_err(|why| box_err(ExportCliError::KeepCode(why)))?;
             if restored > 0 && lent.needs_commit() {
                 codes
                     .commit_and_pin(sentinel)
-                    .map_err(|why| box_err(ExportCliError::KeepCode(why), heap))?;
+                    .map_err(|why| box_err(ExportCliError::KeepCode(why)))?;
             }
         }
     }
@@ -601,17 +593,15 @@ impl<D: blaze_core::Driver> blaze_ladder::code_records::CodeStore
 pub(super) fn found_outcome<D: blaze_core::Driver>(
     codes: &HomeCodeStore<'_, D>,
     under: CodeKey,
-    heap: std::alloc::Global,
 ) -> Result<RowOutcome, CliError> {
     let bytes = entry_of(codes, under)
-        .map_err(|why| box_err(ExportCliError::KeepCode(why), heap))?
+        .map_err(|why| box_err(ExportCliError::KeepCode(why)))?
         .ok_or_else(|| {
             box_err(
                 ExportCliError::KeepCode(blaze_ladder::code_records::StoreError::Failed {
                     key: under,
                     what: "walk cache hit has no entry",
                 }),
-                heap,
             )
         })?;
     Ok(if bytes.starts_with(LIR_STUB_MAGIC) {
@@ -769,7 +759,6 @@ pub(super) fn record_verified_made(
         ids,
         builder,
         &builder.producer,
-        std::alloc::Global,
     )
     .map(|ik| record_verified_any(verified, ik, under, tabled, name, entry, None, ids))
 }
@@ -849,8 +838,6 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
-    alloc: std::alloc::Global,
-    heap: std::alloc::Global,
 ) -> Result<Option<WalkEdgeCache>, CliError> {
     let tag = blaze_keyed::kind::ReservedTag::Drive.tag();
     let rec_key = match lent.pointed(tag, &ptr_key) {
@@ -859,24 +846,22 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
         Err(why) => {
             return Err(box_err(
                 ExportCliError::KeepStore { class: "walk edge cache pointer", why },
-                heap,
             ));
         }
     };
     let held = lent
         .get(&rec_key)
         .map_err(|why| {
-            box_err(ExportCliError::KeepStore { class: "walk edge cache record", why }, heap)
+            box_err(ExportCliError::KeepStore { class: "walk edge cache record", why })
         })?
-        .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: rec_key.0.0 }, heap))?;
+        .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: rec_key.0.0 }))?;
     if held.tag != tag {
         return Err(box_err(
             ExportCliError::Decode {
                 symbol: rec_key.0.0,
                 what: "BLZCEG01 walk edge cache",
-                shown: owned_str("unexpected store tag on walk edge cache record", std::alloc::Global),
+                shown: owned_str("unexpected store tag on walk edge cache record"),
             },
-            heap,
         ));
     }
     if walk_edge_cache_rec_key(held.bytes) != rec_key {
@@ -886,20 +871,17 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
                 what: "BLZCEG01 walk edge cache",
                 shown: owned_str(
                     "walk edge cache bytes do not match the pointed record key",
-                    std::alloc::Global,
                 ),
             },
-            heap,
         ));
     }
-    let decoded = WalkEdgeCache::decode(held.bytes, alloc).map_err(|why| {
+    let decoded = WalkEdgeCache::decode(held.bytes).map_err(|why| {
         box_err(
             ExportCliError::Decode {
                 symbol: rec_key.0.0,
                 what: "BLZCEG01 walk edge cache",
-                shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+                shown: owned_fmt(format_args!("{why}")),
             },
-            heap,
         )
     })?;
     {
@@ -918,19 +900,17 @@ fn save_one_walk_edge_cache<D: blaze_core::Driver>(
     ptr_key: blaze_cas::Key,
     cache: &WalkEdgeCache,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
-    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
     if cache.is_empty() {
         return Ok(());
     }
-    let encoded = cache.encode(std::alloc::Global).map_err(|why| {
+    let encoded = cache.encode().map_err(|why| {
         box_err(
             ExportCliError::Decode {
                 symbol: ptr_key.0.0,
                 what: "BLZCEG01 walk edge cache encode",
-                shown: owned_fmt(format_args!("{why}"), std::alloc::Global),
+                shown: owned_fmt(format_args!("{why}")),
             },
-            heap,
         )
     })?;
     let rec_key = walk_edge_cache_rec_key(encoded.as_slice());
@@ -941,21 +921,20 @@ fn save_one_walk_edge_cache<D: blaze_core::Driver>(
         Err(why) => {
             return Err(box_err(
                 ExportCliError::KeepStore { class: "walk edge cache point", why },
-                heap,
             ));
         }
     };
     if !already_current {
         if lent.uncommitted_bytes() > crate::store::plain_place::COMMIT_BYTES {
             lent.commit().map_err(|why| {
-                box_err(ExportCliError::KeepStore { class: "walk edge cache commit", why }, heap)
+                box_err(ExportCliError::KeepStore { class: "walk edge cache commit", why })
             })?;
         }
         lent.put(&rec_key, blaze_cas::plain::Namespace::LOCAL, tag, encoded.as_slice()).map_err(
-            |why| box_err(ExportCliError::KeepStore { class: "walk edge cache put", why }, heap),
+            |why| box_err(ExportCliError::KeepStore { class: "walk edge cache put", why }),
         )?;
         lent.point(tag, &ptr_key, &rec_key).map_err(|why| {
-            box_err(ExportCliError::KeepStore { class: "walk edge cache point", why }, heap)
+            box_err(ExportCliError::KeepStore { class: "walk edge cache point", why })
         })?;
     }
     {
@@ -1005,21 +984,19 @@ impl<'a> WalkEdgeRecorder {
         producer_digest: [u8; 32],
         verified: &crate::test_cache::VerifiedCache,
         dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
-        alloc: std::alloc::Global,
-        heap: std::alloc::Global,
     ) -> Result<WalkEdgeRecorder, CliError> {
         let full_ptr = walk_edge_cache_ptr_key(build_shape, cert, producer_digest, false);
         let (prev, prev_closed_only) = if let Some(full) =
-            load_one_walk_edge_cache(lent, full_ptr, dep_typed_program, alloc, heap)?
+            load_one_walk_edge_cache(lent, full_ptr, dep_typed_program, )?
         {
             (full, false)
         } else {
             let closed_ptr =
                 walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
-            match load_one_walk_edge_cache(lent, closed_ptr, dep_typed_program, alloc, heap)?
+            match load_one_walk_edge_cache(lent, closed_ptr, dep_typed_program, )?
             {
                 Some(closed) => (closed, true),
-                None => (WalkEdgeCache::new_in(alloc), false),
+                None => (WalkEdgeCache::new_in(), false),
             }
         };
         let closed_unders = {
@@ -1035,8 +1012,8 @@ impl<'a> WalkEdgeRecorder {
         Ok(WalkEdgeRecorder {
             prev,
             prev_closed_only,
-            next_full: WalkEdgeCache::new_in(alloc),
-            next_closed: WalkEdgeCache::new_in(alloc),
+            next_full: WalkEdgeCache::new_in(),
+            next_closed: WalkEdgeCache::new_in(),
             closed_unders,
         })
     }
@@ -1053,7 +1030,6 @@ impl<'a> WalkEdgeRecorder {
         was_edge_hit: bool,
         newly_closed: Option<bool>,
         ids: &crate::run_ids::RunIds<'_>,
-        heap: std::alloc::Global,
     ) -> Result<(), CliError> {
         let symbol = walk.symbol(row);
         let vtables: &[CodeSymbol] = if was_edge_hit {
@@ -1062,7 +1038,7 @@ impl<'a> WalkEdgeRecorder {
             &[]
         };
         {
-            walk.record_edges(row, vtables, &mut self.next_full, std::alloc::Global)
+            walk.record_edges(row, vtables, &mut self.next_full)
         }
         .map_err(|why| {
             box_err(
@@ -1070,10 +1046,8 @@ impl<'a> WalkEdgeRecorder {
                     symbol: symbol.0,
                     shown: owned_fmt(
                         format_args!("walk edge cache record: {why}"),
-                        std::alloc::Global,
                     ),
                 },
-                heap,
             )
         })?;
         let is_closed = match newly_closed {
@@ -1103,7 +1077,7 @@ impl<'a> WalkEdgeRecorder {
         };
         if is_closed {
             {
-                walk.record_edges(row, vtables, &mut self.next_closed, std::alloc::Global)
+                walk.record_edges(row, vtables, &mut self.next_closed)
             }
             .map_err(|why| {
                 box_err(
@@ -1111,10 +1085,8 @@ impl<'a> WalkEdgeRecorder {
                         symbol: symbol.0,
                         shown: owned_fmt(
                             format_args!("walk edge cache closed record: {why}"),
-                            std::alloc::Global,
                         ),
                     },
-                    heap,
                 )
             })?;
         }
@@ -1133,10 +1105,9 @@ impl<'a> WalkEdgeRecorder {
         closed_crates_digest: [u8; 32],
         producer_digest: [u8; 32],
         dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
-        heap: std::alloc::Global,
     ) -> Result<(), CliError> {
         let full_ptr = walk_edge_cache_ptr_key(build_shape, cert, producer_digest, false);
-        save_one_walk_edge_cache(lent, full_ptr, &self.next_full, dep_typed_program, heap)?;
+        save_one_walk_edge_cache(lent, full_ptr, &self.next_full, dep_typed_program)?;
         let closed_ptr =
             walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
         save_one_walk_edge_cache(
@@ -1144,7 +1115,6 @@ impl<'a> WalkEdgeRecorder {
             closed_ptr,
             &self.next_closed,
             dep_typed_program,
-            heap,
         )?;
         Ok(())
     }
@@ -1499,7 +1469,6 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
     most: usize,
     scratch: &mut Scratch,
     made_buf: &mut body_ids::EntryBuffer<'_>,
-    shared_alloc: std::alloc::Global,
 ) -> Result<
     (Stepped, bool, Option<[u8; 32]>, Option<Vec<u8>>, bool),
     blaze_ladder::body_ids::WalkError<RunError>,

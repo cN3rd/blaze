@@ -503,7 +503,9 @@ pub struct Trap {
 // A trap can be passed across threads with the allocator that owns its diagnostic strings.
 type TrapText = (String, std::alloc::Global);
 
-fn trap_text(alloc: std::alloc::Global) -> TrapText {
+fn trap_text() -> TrapText {
+    let alloc = std::alloc::Global;
+
 
     (String::new(), alloc)
 }
@@ -511,18 +513,20 @@ fn trap_text(alloc: std::alloc::Global) -> TrapText {
 impl Trap {
     /// The trap `code` at `offset` in the body of `slot`, called from `callers`; `paths` is each
     /// slot's function path, by slot (run.rs `Built::paths`).
-    pub(crate) fn new(code: TrapCode, slot: u32, offset: u64, callers: &Callers, paths: &[Box<str>], alloc: std::alloc::Global) -> Trap {
-        let mut function = trap_text(alloc);
-        let mut line = trap_text(alloc);
-        { let alloc = alloc;
-            name_slot(&mut function.0, paths, slot, alloc);
+    pub(crate) fn new(code: TrapCode, slot: u32, offset: u64, callers: &Callers, paths: &[Box<str>]) -> Trap {
+    let alloc = std::alloc::Global;
+
+        let mut function = trap_text();
+        let mut line = trap_text();
+        {
+            name_slot(&mut function.0, paths, slot);
             std::fmt::write(&mut line.0, format_args!("the program trapped ({code}) in `{}` +{offset:#x}", function.0.as_str())).expect("formatting into a String");
             for (n, frame) in callers.frames().iter().enumerate() {
                 line.0.push_str(if n == 0 { ", called from " } else { ", " });
                 match *frame {
                     Located::Body { slot, offset } => {
                         line.0.push('`');
-                        name_slot(&mut line.0, paths, slot, alloc);
+                        name_slot(&mut line.0, paths, slot);
                         std::fmt::write(&mut line.0, format_args!("` +{offset:#x}")).expect("formatting into a String");
                     }
                     Located::NoBody { area_offset } => {
@@ -579,7 +583,7 @@ impl core::fmt::Debug for Trap {
 
 /// `slot`'s path, or the slot by number when `paths` has none for it (a placement with more
 /// slots than the build named: said as such, never guessed).
-fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32, alloc: std::alloc::Global) {
+fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32) {
     match paths.get((slot as usize)) {
         Some(path) => out.push_str(path),
         None => {
@@ -965,7 +969,7 @@ mod tests {
         assert_eq!(TrapCode::of(7), TrapCode::Lir(7));
         let paths: [Box<str>; 2] = [Box::from("main"), Box::from("boom")];
         let callers = Callers::new(&[Located::Body { slot: 0, offset: 0x24 }], WalkEnd::Entered);
-        let trap = Trap::new(TrapCode::Unreachable, 1, 0x18, &callers, &paths, std::alloc::Global);
+        let trap = Trap::new(TrapCode::Unreachable, 1, 0x18, &callers, &paths);
         assert_eq!(trap.line(), "the program trapped (`brk #0xff02`, unreachable) in `boom` +0x18, called from `main` +0x24");
         assert_eq!(trap.function(), "boom");
         println!("LINE: {trap}");

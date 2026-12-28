@@ -92,8 +92,7 @@ fn inherited_projection_bounds_use_the_concrete_impl() {
         SourceFile { path: "src/network.rs", text: NETWORK },
         SourceFile { path: "src/rpc.rs", text: RPC },
     ];
-    let alloc = std::alloc::Global;
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let new = NewFront { package: "eb7", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
     let texts = super::must_ok(ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind), "fixture texts");
     let user = texts.user();
@@ -101,8 +100,8 @@ fn inherited_projection_bounds_use_the_concrete_impl() {
     let crates = inputs.crates();
     let names = super::must_ok(inputs.resolve(&crates), "fixture names");
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = super::must_ok(ProjectWorld::new(&names, &frame, &files, alloc), "front2");
-    let bodies = world.bodies(alloc);
+    let mut world = super::must_ok(ProjectWorld::new(&names, &frame, &files), "front2");
+    let bodies = world.bodies();
     for name in ["request", "payload", "receipt", "pass_receipt", "field", "logs", "recovered", "wrong_receipt", "unspecified"] {
         let mut matching = bodies.iter().filter_map(|&(body, _)| {
             let ident = match body {
@@ -113,7 +112,7 @@ fn inherited_projection_bounds_use_the_concrete_impl() {
         });
         let body = matching.next().unwrap_or_else(|| panic!("missing fixture body {name}"));
         assert!(matching.next().is_none(), "ambiguous fixture body {name}");
-        let v = world.check(body, alloc);
+        let v = world.check(body);
         assert!(v.reads.is_some() && v.gaps.is_empty() && v.refused.is_none() && v.undecided.is_empty(), "{name}: {v:?}");
         if matches!(name, "wrong_receipt" | "unspecified") {
             let [d] = v.diagnostics.as_slice() else { panic!("{name}: expected one diagnostic, got {v:?}") };

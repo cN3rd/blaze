@@ -103,8 +103,7 @@ fn items_of(names: &Names<'_>, name: Option<&str>, is: fn(ItemDetail) -> bool) -
 #[test]
 fn token_mark_heads() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    let alloc = std::alloc::Global;
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
@@ -138,8 +137,8 @@ fn token_mark_heads() {
     let names = resolve_crates(&crates, Sysroot::default(), &Files, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: ROOT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut failed: Vec<String> = Vec::new();
     let mut said: Vec<String> = Vec::new();
 
@@ -275,8 +274,7 @@ dep::define_plain_crate!(PlainId);
         }
     }
 
-    let alloc = std::alloc::Global;
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
@@ -325,8 +323,8 @@ dep::define_plain_crate!(PlainId);
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: ROOT_KEPT_SRC }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
 
     let is_struct = |d: ItemDetail| matches!(d, ItemDetail::Struct);
     for (name, must_resolve) in [("NodeId", true), ("NestedId", true), ("PlainId", false)] {

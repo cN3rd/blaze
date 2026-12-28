@@ -422,12 +422,12 @@ const TAIL_DEPTH: usize = 1024;
 /// slice, `str`, trait object (`dyn Trait`), or a struct, tuple or record ending in one.
 /// Foreign tails are thin. A safe borrow still needs a layout, so an unknown
 /// foreign extent is refused by the layout provider instead of assuming zero.
-pub fn is_unsized<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy, scratch: alloc::alloc::Global) -> Result<bool, Refusal> {
-    Ok(wide_tail(world, g, pointee, scratch)?.is_some())
+pub fn is_unsized<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy) -> Result<bool, Refusal> {
+    Ok(wide_tail(world, g, pointee)?.is_some())
 }
 
 /// Keep pointer width and the type that interprets metadata in agreement.
-pub(crate) fn wide_tail<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy, scratch: alloc::alloc::Global) -> Result<Option<PTy>, Refusal> {
+pub(crate) fn wide_tail<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy) -> Result<Option<PTy>, Refusal> {
     let mut t = pointee;
     for _ in 0..TAIL_DEPTH {
         match g.view().get(t).copied().ok_or_else(bad)? {
@@ -446,7 +446,7 @@ pub(crate) fn wide_tail<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, poin
                     return Ok(None);
                 }
                 let last = v.fields.start.checked_add(v.fields.len - 1).ok_or(NO_ROW)?;
-                t = field_ty(key, &adt, last, args, g, scratch, world)?;
+                t = field_ty(key, &adt, last, args, g, world)?;
             }
             PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
             | PNode::Never | PNode::Union(..) | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..)
@@ -498,13 +498,13 @@ pub(crate) fn ground_refusal(
 
 /// The ground type of field `field` (its row in `adt.fields`) of ADT `key` (`adt`) at `args`;
 /// a type with no ground form is refused naming the field ([`Refusal::FieldGround`]).
-pub(crate) fn field_ty(key: ItemKey, adt: &Adt<'_>, field: u32, args: List, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global, facts: &dyn LayoutFacts) -> Result<PTy, Refusal> {
+pub(crate) fn field_ty(key: ItemKey, adt: &Adt<'_>, field: u32, args: List, ground: &mut PortableTys<'_>, facts: &dyn LayoutFacts) -> Result<PTy, Refusal> {
     let f = adt.fields.get(crate::host_index(field)).ok_or(Refusal::Malformed { what: "a field past its ADT" })?;
     // Grounding can move the type table that owns the argument list.
     let source = type_list(ground.view(), args).ok_or_else(bad)?;
     let args = {  { let source = source; let mut copy = alloc::vec::Vec::new(); copy.try_reserve_exact(source.len()).map(|()| { copy.extend_from_slice(source); copy }) } }
         .map_err(crate::machine::scratch_failure)?;
-    let result = blaze_build::ground(adt.types, f.ty, args.as_slice(), ground, scratch, facts);
+    let result = blaze_build::ground(adt.types, f.ty, args.as_slice(), ground, facts);
     drop(args);
     result.map_err(|e| ground_refusal(&e, Some((key, field, f.name)), NO_ROW))
 }

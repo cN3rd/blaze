@@ -19,7 +19,6 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         options: u16,
         clobbers: List,
         arch: blaze_typeck::AsmArch,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), BuildError> {
         let arch = match arch {
             blaze_typeck::AsmArch::Aarch64 => AsmArch::Aarch64,
@@ -60,7 +59,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
                 AsmKind::InLateOut => AsmOperandKind::InLateOut,
                 AsmKind::Sym => AsmOperandKind::Sym,
                 AsmKind::Const => {
-                    template_operands.push(Err(self.asm_const(operand.expr, alloc)?));
+                    template_operands.push(Err(self.asm_const(operand.expr)?));
                     continue;
                 }
                 AsmKind::Label => return Err(self.unsupported(expr, "AIR assembly label operands")),
@@ -68,7 +67,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
             template_operands.push(Ok(index));
             let input = operand.expr;
             if kind.takes() && (!kind.gives() || operand.out_expr.is_some()) {
-                let value = self.operand(input, alloc)?;
+                let value = self.operand(input)?;
                 let arg = self.freeze(value, input)?;
                 self.expr_scratch.operands.push(arg);
             }
@@ -77,8 +76,8 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
                 let place = if matches!(self.expr(output)?, Expr::Underscore) {
                     None
                 } else {
-                    let place = self.place(output, alloc)?;
-                    Some(self.asm_output_place(place, output, alloc)?)
+                    let place = self.place(output)?;
+                    Some(self.asm_output_place(place, output)?)
                 };
                 if kind.takes() && operand.out_expr.is_none() {
                     let place = place.ok_or(malformed("an AIR inout operand without a place"))?;
@@ -87,7 +86,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
                 }
                 outputs.push(place);
             }
-            let aux = if kind == AsmOperandKind::Sym { self.asm_sym(input, alloc)? } else { 0 };
+            let aux = if kind == AsmOperandKind::Sym { self.asm_sym(input)? } else { 0 };
             let (class, first, len) = match operand.reg {
                 Some(AsmReg::Class { first, len }) => (1, first, len),
                 Some(AsmReg::Explicit { first, len }) => (0, first, len),
@@ -180,7 +179,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
     }
 
     /// Keep a projected output's address components at the time its operand is evaluated.
-    fn asm_output_place(&mut self, place: PlaceId, expr: ExprId, alloc: alloc::alloc::Global) -> Result<PlaceId, BuildError>
+    fn asm_output_place(&mut self, place: PlaceId, expr: ExprId) -> Result<PlaceId, BuildError>
 {
         let snapshot = |this: &mut Self, source: PlaceId| {
             let ty = this.place_row(source)?.ty;
@@ -199,15 +198,15 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
             match projection {
                 Proj::DerefBox => {
                     let pointee = self.ground_row(row.ty)?;
-                    let ptr = self.new_type(PNode::Ptr(blaze_typeck::Mutbl::Mut, pointee), alloc)?;
+                    let ptr = self.new_type(PNode::Ptr(blaze_typeck::Mutbl::Mut, pointee))?;
                     let saved = self.temp(ptr, expr)?;
                     self.assign(saved, Value::RawAddress { place: base, mutable: true }, self.span(expr))?;
-                    base = self.project(saved, Proj::Deref, row.ty, alloc)?;
+                    base = self.project(saved, Proj::Deref, row.ty)?;
                     break;
                 }
                 Proj::Deref => {
                     let saved = snapshot(self, parent)?;
-                    base = self.project(saved, projection, row.ty, alloc)?;
+                    base = self.project(saved, projection, row.ty)?;
                     break;
                 }
                 Proj::Field(_) | Proj::Fields(_) | Proj::Index(_) | Proj::ConstIndex { .. }
@@ -223,16 +222,16 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
                 let saved = snapshot(self, source)?;
                 projection = Proj::Index(self.place_row(saved)?.local);
             }
-            base = self.project(base, projection, ty, alloc)?;
+            base = self.project(base, projection, ty)?;
         }
         Ok(base)
     }
 
-    fn asm_sym(&mut self, expr: ExprId, alloc: alloc::alloc::Global) -> Result<u32, BuildError> {
-        let ty = self.check_type(self.raw_ty(expr)?, alloc)?;
+    fn asm_sym(&mut self, expr: ExprId) -> Result<u32, BuildError> {
+        let ty = self.check_type(self.raw_ty(expr)?)?;
         let (kind, place) = if let PNode::FnDef(item, args) = self.node(ty)? {
             let id = self.item(item, ref_kind::FN)?;
-            let row = Callee::FnItem { item: id, args: self.type_list(args, 0, alloc)? };
+            let row = Callee::FnItem { item: id, args: self.type_list(args, 0)? };
             (RefKind::Func, self.callee(row, super::CalleeTarget::Direct(Instance { item, args }))?.0)
         } else if let Some(Def::Static(key, _)) = self.expr_def(expr) {
             let static_ = self.adts.static_item(key).ok_or(BuildError::NoStatic { expr, item: key })?;
@@ -250,11 +249,11 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         Ok(reference)
     }
 
-    fn asm_const(&mut self, mut expr: ExprId, alloc: alloc::alloc::Global) -> Result<(u32, u32), BuildError> {
+    fn asm_const(&mut self, mut expr: ExprId) -> Result<(u32, u32), BuildError> {
         while let Expr::Paren(inner) = self.expr(expr)? {
             expr = inner;
         }
-        let ty = self.check_type(self.raw_ty(expr)?, alloc)?;
+        let ty = self.check_type(self.raw_ty(expr)?)?;
         let (width, signed) = self.int_shape(ty)?
             .ok_or_else(|| self.unsupported(expr, "a non-integer assembly const operand"))?;
         let owner = self.body.owner;
@@ -273,7 +272,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'_, '_, '_, '_, '_
         } else if matches!(form, Expr::ConstBlock { .. }) {
             ConstKind::Anon(self.body.source_expr(expr).0)
         } else if matches!(form, Expr::Path(_)) {
-            self.const_path_kind(expr, alloc)?
+            self.const_path_kind(expr)?
         } else {
             return Err(self.unsupported(expr, "an assembly const operand without an evaluated constant"));
         };

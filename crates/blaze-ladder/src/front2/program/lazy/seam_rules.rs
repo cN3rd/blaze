@@ -82,7 +82,7 @@ pub(in crate::front2::program) fn bound_decl_row<'n, S: NamesSource<'n>>(
     path: &str,
 ) -> Result<Option<(FnKind, &'static str)>, Front2Refusal> {
     let internal =
-        crate::front2::internal_symbol::declares(names, store, key, std::alloc::Global)
+        crate::front2::internal_symbol::declares(names, store, key)
             .map_err(|why| Front2Refusal::Attrs { function: path.into(), why: why.detail() })?;
     Ok((panic_entry || alloc_shim.is_some() || internal.is_some() || export_bound)
         .then_some((FnKind::Free, "")))
@@ -98,20 +98,19 @@ pub(in crate::front2::program) fn internal_binding<'n, S: NamesSource<'n>>(
     on_lookup: impl FnOnce() -> Result<(), Front2Refusal>,
 ) -> Result<Option<ItemKey>, Front2Refusal> {
     use crate::front2::internal_symbol::{self, InternalRefused};
-    let alloc = std::alloc::Global;
     let unchecked = |class: &'static str, first| Front2Refusal::Unchecked {
         function: crate::front2::item_shown::ItemShown::of(names, keys, item).boxed(),
         class: class.into(),
         first,
     };
     let refused = |why: InternalRefused| unchecked(why.class(), why.detail());
-    let Some(decl) = internal_symbol::declares(names, store, item, alloc).map_err(refused)? else {
+    let Some(decl) = internal_symbol::declares(names, store, item).map_err(refused)? else {
         return Ok(None);
     };
     on_lookup()?;
     let panic = crate::panic_strategy::of_program(names)
         .map_err(|why| unchecked(why.class(), why.to_string().into_boxed_str()))?;
-    internal_symbol::bound(names, keys, decl, panic, alloc).map(Some).map_err(refused)
+    internal_symbol::bound(names, keys, decl, panic).map(Some).map_err(refused)
 }
 
 /// Bind a foreign declaration to a same-program Rust `#[no_mangle]` / `#[export_name]` definition
@@ -126,17 +125,16 @@ pub(in crate::front2::program) fn export_binding<'n, S: NamesSource<'n>>(
     on_lookup: impl FnOnce() -> Result<(), Front2Refusal>,
 ) -> Result<Option<ItemKey>, Front2Refusal> {
     use crate::front2::export_shim::{self, ExportRefused};
-    let alloc = std::alloc::Global;
     let refused = |why: ExportRefused| Front2Refusal::Unchecked {
         function: crate::front2::item_shown::ItemShown::of(names, keys, item).boxed(),
         class: why.class().into(),
-        first: export_shim::format_refused(&why, alloc).as_str().into(),
+        first: export_shim::format_refused(&why).as_str().into(),
     };
-    let Some(decl) = export_shim::declares(names, store, item, alloc).map_err(refused)? else {
+    let Some(decl) = export_shim::declares(names, store, item).map_err(refused)? else {
         return Ok(None);
     };
     on_lookup()?;
-    export_shim::bound(names, keys, roots, &decl, alloc).map_err(refused)
+    export_shim::bound(names, keys, roots, &decl).map_err(refused)
 }
 
 /// A trait declaration supplies the call signature until dispatch selects an implementation.
@@ -293,7 +291,6 @@ pub(in crate::front2::program) fn nounwind_from<'n, S: NamesSource<'n>>(
         crate::front2::links::values_key(names, store, lib),
         text,
         "",
-        store.work_alloc(),
     )
     .ok()?;
     Some(symbols.nounwind)
@@ -323,7 +320,6 @@ pub(in crate::front2::program) fn track_caller_from<'n, S: NamesSource<'n>>(
             crate::front2::links::values_key(names, store, lib),
             text,
             "",
-            store.work_alloc(),
         )
         .ok()
         .map(|symbols| symbols.track_caller)
@@ -409,7 +405,7 @@ fn caller_site_base<'n, S: PositionSource<'n>>(
     let BodySite { anchor, offset: base_add, local, uses_offset, overflow_local } =
         body_anchor(names, keys, store, owner, 0)?;
     let (krate, file, first) = anchor
-        .placement_cached(names, std::alloc::Global, cache)
+        .placement_cached(names, cache)
         .map_err(|gap| SiteGap::Placement { item: owner, gap })?;
     let (item, sub) = if let Some((live, relative)) = local.filter(|_| !first.is_invocation()) {
         let declaration = base_add.checked_sub(relative).ok_or(SiteGap::BeforeDeclaration {
@@ -417,7 +413,7 @@ fn caller_site_base<'n, S: PositionSource<'n>>(
         })?;
         // Count from the declaration's first token, past any doc comment, as on cold reads.
         let (source, token) =
-            local_position::key_at(names, krate, anchor, declaration, std::alloc::Global)
+            local_position::key_at(names, krate, anchor, declaration)
                 .map_err(|gap| SiteGap::Placement { item: owner, gap })?;
         let item = keys.file_source_local(source, live)
             .map_err(|_| SiteGap::LocalKey { item: owner, declaration })?;
@@ -507,7 +503,7 @@ pub(in crate::front2::program) fn def_site<'n, S: PositionSource<'n>>(
     let point = body_anchor(names, keys, store, item, 0)?;
     let (krate, file, first) = point
         .anchor
-        .placement_cached(names, std::alloc::Global, cache.as_deref_mut())
+        .placement_cached(names, cache.as_deref_mut())
         .map_err(|gap| SiteGap::Placement { item, gap })?;
     let file = names.file_shown(krate, file).ok_or(SiteGap::NoShownFile { item, krate, file })?;
     let clash = |_| SiteGap::KeyClash { item };
@@ -520,11 +516,10 @@ pub(in crate::front2::program) fn def_site<'n, S: PositionSource<'n>>(
     } else {
         let text = point.anchor.text(names).ok_or(SiteGap::NoText { item })?;
         let edition = names.edition_of(krate).ok_or(SiteGap::NoEdition { item, krate })?;
-        let alloc = std::alloc::Global;
         let past = SiteGap::PastAttributes { item };
         match point.local {
             None => {
-                let at = past_outer_attributes(text, point.offset, edition, alloc).ok_or(past)?;
+                let at = past_outer_attributes(text, point.offset, edition).ok_or(past)?;
                 blaze_build::CallerSite {
                     file,
                     item: keys.item(point.anchor.lib()).map_err(clash)?,
@@ -539,9 +534,9 @@ pub(in crate::front2::program) fn def_site<'n, S: PositionSource<'n>>(
                         first: relative,
                     })?;
                 let (source, first) =
-                    local_position::key_at(names, krate, point.anchor, declaration, alloc)
+                    local_position::key_at(names, krate, point.anchor, declaration)
                         .map_err(|gap| SiteGap::Placement { item, gap })?;
-                let at = past_outer_attributes(text, first, edition, alloc).ok_or(past)?;
+                let at = past_outer_attributes(text, first, edition).ok_or(past)?;
                 let local = keys
                     .file_source_local(source, live)
                     .map_err(|_| SiteGap::LocalKey { item, declaration })?;
@@ -570,7 +565,6 @@ fn past_outer_attributes(
     text: &str,
     from: u32,
     edition: blaze_surface::Edition,
-    alloc: std::alloc::Global,
 ) -> Option<u32> {
     use blaze_expand::origin_column::{InputShape, input_places};
     use blaze_expand::{Delim, TokenKind};
@@ -638,17 +632,16 @@ impl<'n> Anchor<'n> {
     fn placement<S: PositionSource<'n>>(
         self,
         names: S,
-        alloc: std::alloc::Global,
     ) -> Result<(usize, u32, Start<'n>), PositionGap> {
-        self.placement_cached(names, alloc, None)
+        self.placement_cached(names, None)
     }
 
     fn placement_cached<S: PositionSource<'n>>(
         self,
         names: S,
-        alloc: std::alloc::Global,
         mut cache: Option<&mut SiteCache<'n>>,
     ) -> Result<(usize, u32, Start<'n>), PositionGap> {
+
         /// The first byte, in the calling text, of the call site rustc places a `Location` of
         /// an attribute or derive call's expansion at. rustc_const_eval
         /// `location_triple_for_span`: "`span.ctxt().outer_expn().expansion_cause()`", the
@@ -670,7 +663,6 @@ impl<'n> Anchor<'n> {
             krate: usize,
             origin: &crate::front2::expansion_origin::CallOrigin<'_>,
             target: (&str, blaze_expand::origin_column::InputShape),
-            alloc: std::alloc::Global,
         ) -> Result<u32, PositionGap> {
             use blaze_expand::origin_column::{InputShape, input_places};
             use blaze_expand::{Delim, TokenKind};
@@ -862,13 +854,13 @@ impl<'n> Anchor<'n> {
                         start
                     } else {
                         let text = names.file_text(krate, file).ok_or(PositionGap::NoFile)?;
-                        let mut first = start.byte(names, krate, text, alloc)?;
+                        let mut first = start.byte(names, krate, text)?;
                         let mut body = anchor.text(names).ok_or(PositionGap::NoItem)?;
                         let edition = names.edition_of(krate).ok_or(PositionGap::NoFile)?;
                         // Work inward in the current file. A change inside an outer
                         // copied declaration can move an inner one independently.
                         while let Some(chain) = copied.pop() {
-                            let range = local_position::written_range(body, chain, edition, alloc)?;
+                            let range = local_position::written_range(body, chain, edition)?;
                             first = first.checked_add(range.start).ok_or(PositionGap::PastText)?;
                             body = text_span(body, range.start, range.end)
                                 .ok_or(PositionGap::PastText)?;
@@ -877,7 +869,7 @@ impl<'n> Anchor<'n> {
                     };
                     if let Some(at) = invoked {
                         let text = names.file_text(krate, file).ok_or(PositionGap::NoFile)?;
-                        let first = start.byte(names, krate, text, alloc)?;
+                        let first = start.byte(names, krate, text)?;
                         return Ok((
                             krate,
                             file,
@@ -914,7 +906,7 @@ impl<'n> Anchor<'n> {
                         Ok(origin) => origin,
                         Err(_) => {
                             let (parent, chain) =
-                                local_position::copied_declaration(names, krate, anchor, call, alloc)?;
+                                local_position::copied_declaration(names, krate, anchor, call)?;
                             copied.push(chain);
                             anchor = parent;
                             continue;
@@ -950,7 +942,7 @@ impl<'n> Anchor<'n> {
                         };
                         match origin.view.text {
                             TextAt::File(file) => {
-                                let byte = invoked_at(names, krate, &origin, target, alloc)?;
+                                let byte = invoked_at(names, krate, &origin, target)?;
                                 found = Some(CallPlacement::FileInvocation { file, byte });
                                 break;
                             }
@@ -965,8 +957,7 @@ impl<'n> Anchor<'n> {
                                         krate,
                                         parent,
                                         origin.text,
-                                        || invoked_at(names, krate, &origin, target, alloc),
-                                        alloc,
+                                        || invoked_at(names, krate, &origin, target),
                                     )?;
                                     found = Some(CallPlacement::InBody { body, at });
                                     break;
@@ -1126,7 +1117,7 @@ pub(in crate::front2::program) fn item_file<'n, S: PositionSource<'n>>(
     cache: Option<&mut SiteCache<'n>>,
 ) -> Option<&'n str> {
     let point = body_anchor(names, keys, store, item, 0).ok()?;
-    let (krate, file, _) = point.anchor.placement_cached(names, std::alloc::Global, cache).ok()?;
+    let (krate, file, _) = point.anchor.placement_cached(names, cache).ok()?;
     names.file_shown(krate, file)
 }
 
@@ -1144,7 +1135,7 @@ pub(in crate::front2::program) fn source_position<'n, S: PositionSource<'n>>(
     cache: Option<&mut SiteCache<'n>>,
 ) -> Result<(u32, u32), PositionGap> {
     if keys.origin(item).is_none() {
-        return position_of_source_key(names, item, site, std::alloc::Global);
+        return position_of_source_key(names, item, site);
     }
     if let Some(live) = keys.source_local_body(item) {
         // A written local's source key (`caller_site`): its site counts from the declaration's
@@ -1159,12 +1150,11 @@ pub(in crate::front2::program) fn source_position<'n, S: PositionSource<'n>>(
             names,
             point.anchor,
             first.checked_add(site).ok_or(PositionGap::PastText)?,
-            std::alloc::Global,
             cache,
         );
     }
     let point = body_anchor(names, keys, store, item, site).map_err(|_| PositionGap::NoItem)?;
-    position_in_file(names, point.anchor, point.offset, std::alloc::Global, cache)
+    position_in_file(names, point.anchor, point.offset, cache)
 }
 
 impl<'n> crate::front2::source::Records<'n> {
@@ -1177,7 +1167,6 @@ impl<'n> crate::front2::source::Records<'n> {
         parts: (&'n [u8], &'n [u8]),
         krate: usize,
         call: LibKey,
-        alloc: std::alloc::Global,
     ) -> Result<
         crate::front2::expansion_origin::CallOrigin<'n>,
         crate::front2::expansion_origin::Unmapped,
@@ -1258,9 +1247,8 @@ impl<'n> crate::front2::source::Records<'n> {
         &'n self,
         item: ItemKey,
         site: u32,
-        alloc: std::alloc::Global,
     ) -> Result<(u32, u32), PositionGap> {
-        position_of_source_key(self, item, site, alloc)
+        position_of_source_key(self, item, site)
     }
 }
 
@@ -1270,12 +1258,11 @@ fn position_of_source_key<'n, S: PositionSource<'n>>(
     names: S,
     item: ItemKey,
     site: u32,
-    alloc: std::alloc::Global,
 ) -> Result<(u32, u32), PositionGap> {
     let first = item.0.to_be_bytes();
     let position = |lib| {
         let anchor = Anchor::from_lib(names, lib).ok_or(PositionGap::NoItem)?;
-        position_in_file(names, anchor, site, alloc, None)
+        position_in_file(names, anchor, site, None)
     };
     if let Some(lib) = names.key_beginning(first) {
         return position(lib);
@@ -1287,7 +1274,7 @@ fn position_of_source_key<'n, S: PositionSource<'n>>(
     if *first.get(8).ok_or(PositionGap::NoItem)? & LibKey::INNER == 0 {
         return Err(PositionGap::NoItem);
     }
-    local_position::in_source(names, krate, item, site, alloc)
+    local_position::in_source(names, krate, item, site)
 }
 
 impl<'n> Start<'n> {
@@ -1296,11 +1283,10 @@ impl<'n> Start<'n> {
         names: S,
         krate: usize,
         text: &str,
-        alloc: std::alloc::Global,
     ) -> Result<u32, PositionGap> {
         let invocation = |at: u32, body: &str| {
             let edition = names.edition_of(krate).ok_or(PositionGap::NoFile)?;
-            let past = past_outer_attributes(body, 0, edition, alloc).ok_or(PositionGap::NoItem)?;
+            let past = past_outer_attributes(body, 0, edition).ok_or(PositionGap::NoItem)?;
             at.checked_add(past).ok_or(PositionGap::PastText)
         };
         match self {
@@ -1350,12 +1336,11 @@ impl<'n> Start<'n> {
 pub(crate) fn body_place<'n, S: PositionSource<'n>>(
     names: S,
     lib: LibKey,
-    alloc: std::alloc::Global,
 ) -> Result<(usize, &'n str, u32, bool), PositionGap> {
     let (krate, file, start) =
-        Anchor::from_lib(names, lib).ok_or(PositionGap::NoItem)?.placement(names, alloc)?;
+        Anchor::from_lib(names, lib).ok_or(PositionGap::NoItem)?.placement(names)?;
     let text = names.file_text(krate, file).ok_or(PositionGap::NoFile)?;
-    let at = start.byte(names, krate, text, alloc)?;
+    let at = start.byte(names, krate, text)?;
     Ok((krate, text, at, start.is_invocation()))
 }
 
@@ -1363,21 +1348,19 @@ fn position_in_file<'n, S: PositionSource<'n>>(
     names: S,
     anchor: Anchor<'n>,
     site: u32,
-    alloc: std::alloc::Global,
     cache: Option<&mut SiteCache<'n>>,
 ) -> Result<(u32, u32), PositionGap> {
-    position_at(names, anchor.placement_cached(names, alloc, cache)?, site, alloc)
+    position_at(names, anchor.placement_cached(names, cache)?, site)
 }
 
 fn position_at<'n, S: NamesSource<'n>>(
     names: S,
     (krate, i, start): (usize, u32, Start<'n>),
     site: u32,
-    alloc: std::alloc::Global,
 ) -> Result<(u32, u32), PositionGap> {
     let text = names.file_text(krate, i).ok_or(PositionGap::NoFile)?;
     let site = if start.is_invocation() { 0 } else { site };
-    let start = start.byte(names, krate, text, alloc)?;
+    let start = start.byte(names, krate, text)?;
     let byte = start.checked_add(site).ok_or(PositionGap::PastText)?;
     names.indexed_position(krate, i, byte).unwrap_or_else(|| line_and_column(text, start, site))
 }
@@ -1427,7 +1410,6 @@ extern "llvm-intrinsic" {
 }
 fn main() {}
 "#;
-        let alloc = std::alloc::Global;
         let toolchain = fixture_toolchain();
         let files = [("/rounding/src/main.rs".into(), SOURCE.into())];
         let user = UserCrate {
@@ -1440,7 +1422,7 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, None, alloc), "lazy program");
+        let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, None), "lazy program");
         let key = |name: &str| {
             names.items(0)
                 .find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some(name)).then_some(checker_of(item)))

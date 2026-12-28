@@ -63,7 +63,7 @@ pub(crate) fn of_alias(index: u32) -> bool {
 /// alias's own generic parameters (`generics` of them, the const ones `consts` by index, as
 /// heads.rs `own_generics` lists them). Empty for an alias that writes no `impl`. The list is
 /// the `Env::anon` the alias's type is built with, so each `impl` is its opaque.
-pub(super) fn alias_opaques<'a>(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, t: lf::TypeId, alias: ItemKey, generics: u32, consts: &[(u32, PTy)], alloc: std::alloc::Global) -> Result<Vec<(lf::TypeId, PTy)>, Why> {
+pub(super) fn alias_opaques<'a>(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, t: lf::TypeId, alias: ItemKey, generics: u32, consts: &[(u32, PTy)]) -> Result<Vec<(lf::TypeId, PTy)>, Why> {
     let mut written: Vec<lf::TypeId> = Vec::new();
     // A type macro in the alias's type is expanded by its own reader (pattern_ty.rs
     // `macro_ty`), which refuses an `impl` its expansion writes by name: only the `impl`s
@@ -73,7 +73,7 @@ pub(super) fn alias_opaques<'a>(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, 
     if written.is_empty() {
         return Ok(out);
     }
-    let identity = identity(tys, generics, consts, alloc)?;
+    let identity = identity(tys, generics, consts)?;
     for (j, &at) in written.iter().enumerate() {
         let j = u32::try_from(j).ok().filter(|&j| j < ALIAS_OPAQUE).ok_or(Why::Unsupported(TOO_MANY, Range::new(0, 0)))?;
         out.push((at, intern(tys, PNode::Opaque(opaque_key(alias, j), identity))?));
@@ -84,7 +84,7 @@ pub(super) fn alias_opaques<'a>(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, 
 /// `Param(0)..Param(generics)`, a const parameter's as `ConstParam`: the alias's parameters
 /// as its opaques' identity (every parameter in scope is captured, as a fn's return opaque
 /// captures its fn's: heads.rs `fn_head`'s `ident`).
-fn identity(tys: &mut PortableTys<'_>, generics: u32, consts: &[(u32, PTy)], alloc: std::alloc::Global) -> Result<List, Why> {
+fn identity(tys: &mut PortableTys<'_>, generics: u32, consts: &[(u32, PTy)]) -> Result<List, Why> {
     let mut l: Vec<PTy> = Vec::with_capacity((generics as usize).min(1024));
     for i in 0..generics {
         let node = if consts.iter().any(|&(c, _)| c == i) { PNode::ConstParam(i) } else { PNode::Param(i) };
@@ -116,7 +116,6 @@ pub(super) fn alias_opaque_preds<'n, 'a, H: Heads, S: NamesSource<'n>>(
     opaques: &[(lf::TypeId, PTy)],
     sized: Option<LibKey>,
     scope: &Scope,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<AliasOpaque>, Why> {
     let mut out: Vec<AliasOpaque> = Vec::with_capacity(opaques.len());
     for (j, &entry) in opaques.iter().enumerate() {
@@ -186,7 +185,7 @@ pub(crate) fn defining_fn<'n, S: NamesSource<'n>>(definers: &Definers, names: S,
     let at = match crates.iter().position(|row| row.0 == krate) {
         Some(at) => at,
         None => {
-            crates.push((krate, crate_definers(names, krate, definers.alloc)));
+            crates.push((krate, crate_definers(names, krate)));
             crates.len() - 1
         }
     };
@@ -204,7 +203,9 @@ pub(crate) struct Definers {
 
 impl<'a> Definers {
     /// No crate read yet.
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Definers {
+    pub(crate) fn new_in() -> Definers {
+    let alloc = std::alloc::Global;
+
         Definers { crates: core::cell::RefCell::new(Vec::new()), alloc }
     }
 
@@ -215,7 +216,7 @@ impl<'a> Definers {
 
 /// Every fn of crate `krate` (in key order, `each_item`) with each type its `#[define_opaque]`
 /// paths name; a type named by two fns keeps the first.
-fn crate_definers<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, alloc: std::alloc::Global) -> Result<Vec<(LibKey, LibKey)>, DefinerMiss> {
+fn crate_definers<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize) -> Result<Vec<(LibKey, LibKey)>, DefinerMiss> {
     let mut rows: Vec<(LibKey, LibKey)> = Vec::new();
     let read = names.each_item(krate, &mut |key, module| {
         if names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function) {

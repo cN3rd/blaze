@@ -32,8 +32,9 @@ struct Scopes {
 /// back edges. Only changes enqueue work, independent of CFG layout.
 pub fn color_stack<'a>(
     view: View<'_>,
-    alloc: alloc::alloc::Global,
 ) -> Result<Option<Func<alloc::alloc::Global>>, VerifyError> {
+    let alloc = alloc::alloc::Global;
+
     if view.slots.len() < 2 || !view.ops.contains(&Op::SlotLive.to_byte()) {
         return Ok(None);
     }
@@ -342,7 +343,7 @@ mod tests {
             b.ret(&[]);
             let input = must_ok_msg(b.finish_checked(), "valid multiword scopes");
             let output = must_some_msg(
-                must_ok_msg(color_stack(input.view(), alloc), "verified coloring"),
+                must_ok_msg(color_stack(input.view()), "verified coloring"),
                 "reuse disjoint slots",
             );
             assert_eq!(output.slots.len(), super::to_idx(held) + 1);
@@ -378,7 +379,7 @@ mod tests {
         b.ret(&[]);
         let input = must_ok_msg(b.finish_checked(), "valid reversed marker order");
         let output = must_some_msg(
-            must_ok_msg(color_stack(input.view(), alloc), "verified coloring"),
+            must_ok_msg(color_stack(input.view()), "verified coloring"),
             "reuse temporary storage",
         );
         assert_eq!(output.slots.len(), 2);
@@ -435,7 +436,7 @@ mod tests {
             let sum = b.binary(Op::Add, Flags::NONE, a, c);
             b.ret(&[sum]);
             let input = must_ok_msg(b.finish_checked(), "valid stack slots");
-            let result = must_ok_msg(color_stack(input.view(), alloc), "verified output");
+            let result = must_ok_msg(color_stack(input.view()), "verified output");
             if overlap || implicit {
                 assert!(result.is_none());
                 continue;

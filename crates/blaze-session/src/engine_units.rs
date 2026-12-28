@@ -717,7 +717,7 @@ fn read_back<'f>(
     let names = {
         let held = lockfile.storage.keep_crate_list(sections.list.to_vec());
         let maker = crate::names::Maker::new(key, view.out, lockfile.lock, graph.member_dirs());
-        crate::names::Names::of_list(held, Some(maker), env.heap)
+        crate::names::Names::of_list(held, Some(maker))
     };
     let made = match names {
         Ok(made) => made,
@@ -733,7 +733,7 @@ fn read_back<'f>(
     }
     // The module lookups' parts, as graph.rs `run` names them from the same bytes, from the
     // list's proc-macro table: the graph section is not decoded.
-    let parts = crate::macros::parts_of_subjects(graph.source, made.list().macros().map(ContentId), std::alloc::Global);
+    let parts = crate::macros::parts_of_subjects(graph.source, made.list().macros().map(ContentId));
     crate::names::tell_public(store, &made);
     for (fetch, out) in standing.fetches.iter() {
         let mut record = Record::new(*fetch);
@@ -1261,7 +1261,6 @@ mod tests {
 
     #[test]
     fn graph_cells_refuse_a_payload_without_a_crate_list() {
-        let heap = std::alloc::Global;
         let payload = crate::graph_payload::join(b"graph", &[]);
         let mut cells = blaze_engine::SVec::new();
         assert_eq!(crate_cells(&payload, ContentId([0; 32]), &mut cells), Err(PayloadError::Form("missing crate list")));

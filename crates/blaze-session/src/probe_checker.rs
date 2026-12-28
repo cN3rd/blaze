@@ -69,7 +69,6 @@ pub(crate) fn open_command_rustc_probes(
     home_root: crate::store::HomeRoot<'_>,
     tc_id: ToolchainId,
     producers: &Producers,
-    heap: std::alloc::Global,
 ) -> Result<ScriptProbes, std::string::String> {
     let blaze_dir = home_root
         .open_dir()
@@ -81,7 +80,6 @@ pub(crate) fn open_command_rustc_probes(
         store,
         tc_id,
         producers.clone(),
-        heap,
     ));
     Ok(ScriptProbes { checker, records })
 }
@@ -132,8 +130,9 @@ impl BlazeProbeChecker {
         store: PathBuf,
         tc_id: ToolchainId,
         producers: Producers,
-        heap: std::alloc::Global,
     ) -> Self {
+    let heap = std::alloc::Global;
+
         let id = make_checker_id(&producers, tc_id);
         Self {
             store,
@@ -164,7 +163,6 @@ impl BlazeProbeChecker {
             tc,
             &self.producers,
             None,
-            self.heap,
         )?;
         let mut guard = self.sysroots.lock();
         let entry = guard
@@ -229,7 +227,7 @@ impl BlazeProbeChecker {
         Ok(Arc::clone(entry))
     }
 
-    fn check_print<'a>(&self, p: &PrintProbe<'_>, alloc: std::alloc::Global) -> ProbeAnswer {
+    fn check_print<'a>(&self, p: &PrintProbe<'_>) -> ProbeAnswer {
         if let PrintKind::Other("target-features") = p.what {
             return match { blaze_build_script::probe::target_features(p.target) } {
                 Some(text) => ProbeAnswer::Printed(text),
@@ -268,8 +266,10 @@ impl BlazeProbeChecker {
         }
     }
 
-    fn check_compile<'a>(&self, c: &CompileProbe<'_>, alloc: std::alloc::Global) -> ProbeAnswer {
-        let rejected = |msg: &str| checked(1, Some(msg), &[], alloc);
+    fn check_compile<'a>(&self, c: &CompileProbe<'_>) -> ProbeAnswer {
+    let alloc = std::alloc::Global;
+
+        let rejected = |msg: &str| checked(1, Some(msg), &[]);
         let incomplete = |item: &str, why: &str| {
             ProbeAnswer::Unknown(Cause::Incomplete {
                 item: std::string::String::from(item),
@@ -377,7 +377,6 @@ impl BlazeProbeChecker {
         };
 
         // 4. Assemble synthetic probe crate (index 0) + toolchain sysroot crates (index 1..).
-        let check_alloc = std::alloc::Global;
 
         let pkg_edition = match edition::PackageEdition::of_manifest(pkg_ed_str) {
             Ok(ed) => ed,
@@ -704,9 +703,9 @@ impl BlazeProbeChecker {
             mapped_expansions: kept_mapped_expansions.as_slice(),
             decoded: &decoded,
         };
-        let log = Log::new(names_slice, check_alloc);
+        let log = Log::new(names_slice);
         let records_storage = blaze_ladder::front2::source::RecordsStorage::default();
-        let records = &Records::new(keys_slice, &load, &log, &records_storage, check_alloc);
+        let records = &Records::new(keys_slice, &load, &log, &records_storage);
 
         // Check stability of every sysroot item directly imported via `use` / `pub use`.
         imported_defs.sort_unstable();
@@ -728,7 +727,7 @@ impl BlazeProbeChecker {
             file_read_denied: &file_read_denied,
         };
         let locals = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = match ProjectWorld::from_records(records, &locals, lang_crates_slice, check_alloc) {
+        let mut world = match ProjectWorld::from_records(records, &locals, lang_crates_slice) {
             Ok(w) => w,
             Err(err) => return incomplete("probe", &std::format!("front2 init failed: {err:?}")),
         };
@@ -746,7 +745,7 @@ impl BlazeProbeChecker {
         for &item_key in &own_items {
             let Ok(kind) = by_origin::kind_of_lib(records, item_key) else { continue };
             let Ok(want) = by_origin::item_want(records, kind) else { continue };
-            if let Some(answer) = check_one_want(&mut world, want, check_alloc, alloc) {
+            if let Some(answer) = check_one_want(&mut world, want, ) {
                 return answer;
             }
             if let Want::Impl(lib) = want {
@@ -760,7 +759,7 @@ impl BlazeProbeChecker {
                     }
                 });
                 for m_want in members {
-                    if let Some(answer) = check_one_want(&mut world, m_want, check_alloc, alloc) {
+                    if let Some(answer) = check_one_want(&mut world, m_want, ) {
                         return answer;
                     }
                 }
@@ -769,7 +768,7 @@ impl BlazeProbeChecker {
 
         // 8. Check every body (functions, const/static initializers, impl/trait methods, local fns)
         //    with full type + borrow checking.
-        let reached = world.each_body(check_alloc, |w, body_ref| w.check_borrows(body_ref, check_alloc));
+        let reached = world.each_body(|w, body_ref| w.check_borrows(body_ref));
 
         if let Some(path) = file_read_denied.borrow().as_deref() {
             return ProbeAnswer::Unknown(Cause::FileRead {
@@ -789,13 +788,13 @@ impl BlazeProbeChecker {
                 } else {
                     std::format!("error[{}]: {}", diag.code, diag.text.as_str())
                 };
-                return checked(1, Some(&msg), &env_reads.borrow(), alloc);
+                return checked(1, Some(&msg), &env_reads.borrow());
             }
             if let Some(refused) = &verdict.refused {
                 match classify_body_refused(refused) {
                     BodyRefusedOutcome::Ignore => {}
                     BodyRefusedOutcome::ProgramError(msg) => {
-                        return checked(1, Some(&msg), &env_reads.borrow(), alloc);
+                        return checked(1, Some(&msg), &env_reads.borrow());
                     }
                     BodyRefusedOutcome::Incomplete(why) => return incomplete("probe", &why),
                 }
@@ -808,7 +807,7 @@ impl BlazeProbeChecker {
             }
             if let Some(finding) = borrow_verdict.findings.first() {
                 let msg = std::format!("error[{}]: {}", finding.code, finding.text);
-                return checked(1, Some(&msg), &env_reads.borrow(), alloc);
+                return checked(1, Some(&msg), &env_reads.borrow());
             }
             if let Some(refused) = &borrow_verdict.refused {
                 return incomplete("probe", &std::format!("borrow-check refused: {refused:?}"));
@@ -817,7 +816,7 @@ impl BlazeProbeChecker {
 
         // 9. Stability check on every sysroot item directly referenced by crate 0's heads & bodies.
         let mut held_sysroot: std::vec::Vec<LibKey> = std::vec::Vec::new();
-        world.each_own_referenced_lib_item(&own_items, check_alloc, &mut |lib_key| {
+        world.each_own_referenced_lib_item(&own_items, &mut |lib_key| {
             if records.crate_of(lib_key).map_or(false, |k| k >= tc_base) {
                 held_sysroot.push(lib_key);
             }
@@ -841,11 +840,11 @@ impl BlazeProbeChecker {
         for sysroot_key in held_sysroot {
             if let Some(unstable_feat) = check_item_stability(records, sysroot_key, &crate_attrs.features) {
                 let msg = std::format!("error[E0658]: use of unstable library feature `{unstable_feat}`");
-                return checked(1, Some(&msg), &env_reads.borrow(), alloc);
+                return checked(1, Some(&msg), &env_reads.borrow());
             }
         }
 
-        checked(0, None, &env_reads.borrow(), alloc)
+        checked(0, None, &env_reads.borrow())
     }
 }
 
@@ -855,10 +854,9 @@ impl ProbeChecker for BlazeProbeChecker {
     }
 
     fn check(&self, question: &Question<'_>) -> ProbeAnswer {
-        let alloc = std::alloc::Global;
         match question {
-            Question::Compile(c) => self.check_compile(c, alloc),
-            Question::Print(p) => self.check_print(p, alloc),
+            Question::Compile(c) => self.check_compile(c),
+            Question::Print(p) => self.check_print(p),
         }
     }
 }
@@ -885,7 +883,6 @@ fn checked<'a>(
     errors: u32,
     first: Option<&str>,
     reads: &[std::string::String],
-    alloc: std::alloc::Global,
 ) -> ProbeAnswer {
     let sorted = {
         let mut names = std::vec::Vec::with_capacity(reads.len());
@@ -1166,10 +1163,8 @@ fn classify_refused_macro_note(
 fn check_one_want<'w, 'a>(
     world: &mut ProjectWorld<'w, &'w Records<'w>>,
     want: Want,
-    check_alloc: std::alloc::Global,
-    out_alloc: std::alloc::Global,
 ) -> Option<ProbeAnswer> {
-    match world.want_digest(want, check_alloc) {
+    match world.want_digest(want) {
         Ok(_) => {
             let misses = world.want_type_misses(want);
             if let Some(first) = misses.first() {
@@ -1180,7 +1175,7 @@ fn check_one_want<'w, 'a>(
                         why: std::string::String::from("unresolved type count exceeds u32"),
                     }));
                 };
-                return Some(checked(count, Some(&msg), &[], out_alloc));
+                return Some(checked(count, Some(&msg), &[]));
             }
             if let Some(gap) = world.want_alias_gap(want) {
                 let outcome = match gap.why.as_ref() {
@@ -1188,7 +1183,7 @@ fn check_one_want<'w, 'a>(
                     None => HeadErrorOutcome::ProgramError(std::format!("error: {}", gap.text)),
                 };
                 return Some(match outcome {
-                    HeadErrorOutcome::ProgramError(msg) => checked(1, Some(&msg), &[], out_alloc),
+                    HeadErrorOutcome::ProgramError(msg) => checked(1, Some(&msg), &[]),
                     HeadErrorOutcome::Incomplete(why) => ProbeAnswer::Unknown(Cause::Incomplete {
                         item: std::string::String::from(&std::format!("{want:?}")),
                         why: std::string::String::from(&why),
@@ -1197,7 +1192,7 @@ fn check_one_want<'w, 'a>(
             }
             if let Some(why) = world.want_fn_gap(want) {
                 return Some(match classify_type_why(why) {
-                    HeadErrorOutcome::ProgramError(msg) => checked(1, Some(&msg), &[], out_alloc),
+                    HeadErrorOutcome::ProgramError(msg) => checked(1, Some(&msg), &[]),
                     HeadErrorOutcome::Incomplete(why) => ProbeAnswer::Unknown(Cause::Incomplete {
                         item: std::string::String::from(&std::format!("{want:?}")),
                         why: std::string::String::from(&why),
@@ -1207,7 +1202,7 @@ fn check_one_want<'w, 'a>(
             None
         }
         Err(HeadDigestError::Ensure { error, .. }) => match classify_head_error(&error) {
-            HeadErrorOutcome::ProgramError(msg) => Some(checked(1, Some(&msg), &[], out_alloc)),
+            HeadErrorOutcome::ProgramError(msg) => Some(checked(1, Some(&msg), &[])),
             HeadErrorOutcome::Incomplete(why) => Some(ProbeAnswer::Unknown(Cause::Incomplete {
                 item: std::string::String::from(&std::format!("{want:?}")),
                 why: std::string::String::from(&why),
@@ -1598,7 +1593,6 @@ impl BodySources for ProbeBodySources<'_> {
         _krate: usize,
         _def: &blaze_expand::MacroDefinition,
         _call: blaze_expand::ProcCall<'_>,
-        _: std::alloc::Global,
     ) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
         Err(blaze_expand::HostError {
             ask: blaze_expand::HostAsk::ProcMacro,
@@ -1612,7 +1606,6 @@ impl BodySources for ProbeBodySources<'_> {
         _call: blaze_scope::left_reads::CallAt<'_>,
         _reads: &blaze_expand::Reads,
         _span: core::ops::Range<usize>,
-        _alloc: std::alloc::Global,
     ) -> u32 {
         0
     }
@@ -1663,12 +1656,10 @@ mod tests {
     fn make_real_checker() -> Arc<CountingChecker> {
         let store = real_home_dir();
         let producers = crate::producers::table(&crate::producers::scripts_source().expect("scripts source")).expect("producer table");
-        let heap = std::alloc::Global;
         let inner = BlazeProbeChecker::new(
             store.clone(),
             blaze_toolchain::PINNED,
             producers,
-            heap,
         );
         // Preload verified real pinned sysroot (`core`/`alloc`/`std`) from `<store>/native-sysroot-v1/`
         // when present so JIT test execution completes in milliseconds instead of cold-resolving
@@ -1685,7 +1676,6 @@ mod tests {
                 crate::graph::TRIPLE,
                 blaze_toolchain::PINNED,
                 &tc,
-                heap,
             ) {
                 inner
                     .sysroots

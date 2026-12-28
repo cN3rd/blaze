@@ -103,17 +103,16 @@ pub fn scalar_replace_planted<A: Allocator + Copy>(
         None => view,
     };
     let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let cfg = Cfg::of(&work_view, &alloc, wave_alloc)?;
-    let scanned = scan(work_view, &cfg, wave_alloc)?;
-    let split = split_accesses(&scanned, &cfg, alloc, wave_alloc)?;
+    let cfg = Cfg::of(&work_view, &alloc)?;
+    let scanned = scan(work_view, &cfg)?;
+    let split = split_accesses(&scanned, &cfg, alloc)?;
     // Splitting leaves the block graph intact. Only the instruction indices change.
     let scanned = match split.as_ref() {
-        Some(func) => scan(func.view(), &cfg, wave_alloc)?,
+        Some(func) => scan(func.view(), &cfg)?,
         None => scanned,
     };
     let work_view = scanned.view;
-    let mut found = find(scanned, &cfg, wave_alloc)?;
+    let mut found = find(scanned, &cfg)?;
     if found.kept.iter().all(|&k| k) {
         if cfg!(debug_assertions) {
             verify::verify_in(work_view, alloc).map_err(SimplifyError::Verify)?;
@@ -123,7 +122,7 @@ pub fn scalar_replace_planted<A: Allocator + Copy>(
             None => view.to_func_in(alloc),
         });
     }
-    let phis = place(&work_view, &cfg, &mut found, wave_alloc)?;
+    let phis = place(&work_view, &cfg, &mut found)?;
     if found.kept.iter().all(|&k| k) {
         if cfg!(debug_assertions) {
             verify::verify_in(work_view, alloc).map_err(SimplifyError::Verify)?;
@@ -137,7 +136,7 @@ pub fn scalar_replace_planted<A: Allocator + Copy>(
     if work_view.len().saturating_add(phis.field.len()) >= to_idx(NONE) {
         return Err(SimplifyError::Refused { inst: 0, what: "more values than LIR numbers" });
     }
-    let renamed = rename(&work_view, &cfg, &found, &phis, plant, wave_alloc)?;
+    let renamed = rename(&work_view, &cfg, &found, &phis, plant)?;
     emit(&work_view, &found, &phis, &renamed, alloc)
 }
 
@@ -232,7 +231,9 @@ fn each_edge(
 /// Resolve structural roots independently of constant offsets. Unreachable
 /// blocks can use pointers in arbitrary order or contain cycles. Mark a path
 /// before following it so a cycle resolves to NONE, then compress the path.
-fn pointer_roots<'a>(view: &View<'_>, wave_alloc: alloc::alloc::Global) -> GuardedVec<u32> {
+fn pointer_roots<'a>(view: &View<'_>) -> GuardedVec<u32> {
+    let wave_alloc = alloc::alloc::Global;
+
     let mut roots = super::scratch_filled(view.len(), NONE, wave_alloc);
     let mut seen = super::scratch_filled(view.len(), false, wave_alloc);
     let mut path = super::scratch_vec(0, wave_alloc);
@@ -358,8 +359,9 @@ impl<'a, A: Allocator + Copy> Cfg<A> {
     fn of(
         view: &View<'_>,
         alloc: &A,
-        wave_alloc: alloc::alloc::Global,
     ) -> Result<Cfg<A>, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
         let blocks = view.blocks();
         let inner = CfgAnalysis::build(view, *alloc);
         if !inner.dom_settled {
@@ -751,7 +753,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
 
     let ptr_bits = view.head.ptr_bits;
     let ptr_int = ptr_int_ty(ptr_bits);
-    let cfg = Cfg::of(view, &alloc, wave_alloc)?;
+    let cfg = Cfg::of(view, &alloc)?;
 
     // Track `(slot, offset)` for every `SlotAddr` and constant-offset `PtrAdd` in RPO.
     let mut ptr_slot = super::scratch_filled(n, NONE, wave_alloc);
@@ -879,7 +881,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
     }
     partner_fields.sort_unstable();
     partner_fields.dedup();
-    let roots = pointer_roots(view, wave_alloc);
+    let roots = pointer_roots(view);
     let mut slot_used_in_unreachable = super::scratch_filled(nslots, false, wave_alloc);
     for b in 0..blocks {
         if cfg.reachable(to_u32(b)) {
@@ -1621,7 +1623,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
     // Rewrite the function: drop promoted `ptr_phi` params and their `PtrAdd`/`Load` trees,
     // append the new scalar `Op::Param`s to each target block, and emit the corresponding
     // `Op::Load`s right before each incoming predecessor's terminator.
-    let mut out = Out::rewrite(view, alloc, wave_alloc);
+    let mut out = Out::rewrite(view, alloc);
     let mut map = super::scratch_filled(n + plan_fields.len(), NONE, wave_alloc);
     let mut edge_loads = { alloc::vec::Vec::new() };
 
@@ -1966,9 +1968,10 @@ impl<'a> Walk<'_> {
 fn copy_components<'a>(
     slots: usize,
     accesses: &[Access],
-    wave_alloc: alloc::alloc::Global,
 ) -> GuardedVec<u32> {
-    let mut sets = super::mach_egraph::UnionFind::new(slots, wave_alloc);
+    let wave_alloc = alloc::alloc::Global;
+
+    let mut sets = super::mach_egraph::UnionFind::new(slots);
     for _ in 0..slots {
         sets.make_set();
     }
@@ -2075,8 +2078,9 @@ const MAX_PROP_FIELDS: usize = 16_384;
 fn scan<'v, 'a, A: Allocator + Copy>(
     view: View<'v>,
     cfg: &Cfg<A>,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<Walk<'v>, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let (n, blocks, slots) = (view.len(), view.blocks(), view.slots.len());
     let mut w = Walk {
         view,
@@ -2084,7 +2088,7 @@ fn scan<'v, 'a, A: Allocator + Copy>(
         escapes: super::scratch_vec(0, wave_alloc),
         kept: super::scratch_filled(slots, false, wave_alloc),
         ptr_at: super::scratch_filled(n, NONE, wave_alloc),
-        roots: pointer_roots(&view, wave_alloc),
+        roots: pointer_roots(&view),
         ptrs: super::scratch_vec(0, wave_alloc),
         accesses: super::scratch_vec(0, wave_alloc),
         access_of: super::scratch_filled(n, NONE, wave_alloc),
@@ -2134,8 +2138,9 @@ fn split_accesses<A: Allocator + Copy>(
     scan: &Walk<'_>,
     cfg: &Cfg<A>,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<Option<Func<A>>, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let view = scan.view;
     let mut cuts = super::scratch_filled(view.slots.len(), Cuts::default(), wave_alloc);
     for a in scan.accesses.iter() {
@@ -2235,7 +2240,6 @@ fn split_accesses<A: Allocator + Copy>(
                 super::stream_fusion::known_defined(
                     &view,
                     |b| !cfg.preds_of(to_u32(b)).is_empty(),
-                    wave_alloc,
                 )
             });
             if facts.get(to_idx(value)) != Some(&true) {
@@ -2356,8 +2360,9 @@ fn split_accesses<A: Allocator + Copy>(
 fn find<'a, A: Allocator + Copy>(
     w: Walk<'_>,
     cfg: &Cfg<A>,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<Found, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let input = w.view;
     let view = &input;
     let slots = view.slots.len();
@@ -2377,7 +2382,7 @@ fn find<'a, A: Allocator + Copy>(
         }
     }
     let copy_roots = if accesses.iter().any(|a| matches!(a.kind, Kind::Copy { .. })) {
-        copy_components(slots, &accesses, wave_alloc)
+        copy_components(slots, &accesses)
     } else {
         super::scratch_vec(0, wave_alloc)
     };
@@ -2591,7 +2596,7 @@ fn find<'a, A: Allocator + Copy>(
         partial: super::scratch_vec(0, wave_alloc),
     };
     if !escapes.is_empty() {
-        found.plan_regions(view, cfg, &escapes, wave_alloc)?;
+        found.plan_regions(view, cfg, &escapes)?;
     }
     Ok(found)
 }
@@ -2635,8 +2640,9 @@ impl<'a> Found {
         view: &View<'_>,
         cfg: &Cfg<A>,
         escapes: &[(u32, u32)],
-        wave_alloc: alloc::alloc::Global,
     ) -> Result<(), SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
         let mut candidates = super::scratch_filled(view.slots.len(), false, wave_alloc);
         // RPO starts at entry. Let its escapes veto every later candidate.
         for &(slot, b) in escapes.iter().rev() {
@@ -2700,7 +2706,7 @@ impl<'a> Found {
                 continue;
             }
             let region = Region { slot, escaped, boundary };
-            if let Some(fields) = self.scalar_prefix(view, cfg, &region, wave_alloc) {
+            if let Some(fields) = self.scalar_prefix(view, cfg, &region) {
                 let store_backs = boundary_edges.saturating_mul(fields.len());
                 total_store_backs = total_store_backs.saturating_add(store_backs);
                 planned.push(PlannedRegion { region, fields, store_backs });
@@ -2762,8 +2768,9 @@ impl<'a> Found {
         view: &View<'_>,
         cfg: &Cfg<A>,
         r: &Region,
-        wave_alloc: alloc::alloc::Global,
     ) -> Option<GuardedVec<FieldRec>> {
+    let wave_alloc = alloc::alloc::Global;
+
         let slot = r.slot;
         let size = i128::from(view.slots.get(to_idx(slot))?.size);
         let mut fields: GuardedVec<FieldRec> = super::scratch_vec(0, wave_alloc);
@@ -2868,8 +2875,9 @@ fn place<'a, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &Cfg<A>,
     found: &mut Found,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<Phis, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let nfields = found.fields.len();
     // Defining blocks and blocks reading a field before writing it, as (field, block).
@@ -3177,8 +3185,9 @@ fn rename<'a, A: Allocator + Copy>(
     found: &Found,
     phis: &Phis,
     plant: Plant,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<Renamed, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let mut cur = Reaching {
         fields: super::scratch_filled(found.fields.len(), (0, Def::Undef), wave_alloc),
@@ -3324,7 +3333,7 @@ fn emit_splits<A: Allocator + Copy>(
     let wave_allocator = alloc;
     let wave_alloc = alloc::alloc::Global;
     let mut map = super::scratch_filled(ids, NONE, wave_alloc);
-    let mut out = Out::rewrite(view, alloc, wave_alloc);
+    let mut out = Out::rewrite(view, alloc);
     for b in 0..view.blocks() {
         out.func.block_starts.push(to_u32(out.func.ops.len()));
         out.func.block_kinds.push(view.block_kinds.get(b).copied().ok_or_else(|| layout_error(0))?);
@@ -3430,7 +3439,9 @@ struct Out<A: Allocator> {
 }
 
 impl<'a, A: Allocator + Copy> Out<A> {
-    fn rewrite(view: &View<'_>, alloc: A, wave_alloc: alloc::alloc::Global) -> Self {
+    fn rewrite(view: &View<'_>, alloc: A) -> Self {
+    let wave_alloc = alloc::alloc::Global;
+
         let mut func = view.to_func_in(alloc);
         func.ops.clear();
         func.flags.clear();
@@ -3492,8 +3503,9 @@ impl<'a, A: Allocator + Copy> Out<A> {
         slot_row: &[u32],
         map: &[u32],
         n: usize,
-        wave_alloc: alloc::alloc::Global,
     ) -> Result<(), SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
         let mut targets = super::scratch_vec(0, wave_alloc);
         let mut writes = renamed.writebacks.as_slice();
         while let Some(&(source, ..)) = writes.first() {
@@ -4067,7 +4079,7 @@ fn emit<A: Allocator + Copy>(
     let wave_allocator = alloc;
     let wave_alloc = alloc::alloc::Global;
     let (n, blocks) = (view.len(), view.blocks());
-    let mut out = Out::rewrite(view, alloc, wave_alloc);
+    let mut out = Out::rewrite(view, alloc);
     let func = &mut out.func;
     func.slots.clear();
     func.variables.clear();
@@ -4323,7 +4335,7 @@ fn emit<A: Allocator + Copy>(
         }
         *word = to;
     }
-    out.materialize(found, renamed, &slot_row, &map, n, wave_alloc)?;
+    out.materialize(found, renamed, &slot_row, &map, n)?;
     let func = out.func;
     if u32::try_from(func.ops.len()).is_err() || u32::try_from(func.extra.len()).is_err() {
         return Err(SimplifyError::Refused { inst: 0, what: "an output past LIR's columns" });

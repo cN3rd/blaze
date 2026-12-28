@@ -82,7 +82,6 @@ pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
     v: &ZirBodyView<'_>,
     kind: tc::AdtKind,
     fields: &[tc::Field],
-    alloc: std::alloc::Global,
 ) -> Result<(u32, Vec<(u32, u32)>, Vec<FieldRegion>), Why> {
     let lifetimes = declared_lifetimes(v)?;
     // Each field's (variant, field within it, written type), in the erased fields' order: the
@@ -109,7 +108,7 @@ pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
     // The one region counter's facts: each declared count the names' (D155), what the column
     // was laid by in every store.
     let arity = HeadsArity { heads: &store.maps, opaques: &[], names };
-    let reader = store.regions.reader(store.work_alloc());
+    let reader = store.regions.reader();
     let mut at = { Vec::with_capacity(fields.len().min(MAX_INITIAL_ROWS)) };
     let mut list = Vec::new();
     for (field, &(variant, index, written_ty)) in fields.iter().zip(written.iter()) {
@@ -122,7 +121,7 @@ pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
             return Err(Why::Unsupported("a field's region column is not laid over the field's erased type", v.site(v.type_range(written_ty)?)?));
         }
         let row = {
-            field_row(tys, field.ty, &arity, col.as_slice(), lifetimes, |region| list.push(region), alloc)
+            field_row(tys, field.ty, &arity, col.as_slice(), lifetimes, |region| list.push(region))
         };
         match row {
             Ok(()) => {
@@ -208,7 +207,7 @@ fn take(col: &[Region], taken: &mut usize, lifetimes: u32, late: &mut Vec<(u32, 
 /// onto `out`. A trait object's one position is its own slot; its traits' slots and a fn
 /// item's arguments' are no position of the lowering's and are stepped over by the counter
 /// (`slots`). Every slot must be taken, none past the column.
-fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion), _alloc: std::alloc::Global) -> Result<(), Unlaid> {
+fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion)) -> Result<(), Unlaid> {
     let mut stack = Vec::new();
     let mut late = Vec::new();
     stack.push(root);
@@ -300,11 +299,10 @@ pub(super) fn copy_args_of<'n, 'a, S: NamesSource<'n>>(
     adt: tc::ItemKey,
     copy_answered: Option<bool>,
     need: &mut Vec<bool>,
-    alloc: std::alloc::Global,
 ) -> Result<Option<(u32, u32)>, FactUnread> {
     let mut scratch = Vec::new();
     let known = {
-        copy_requirements(r, langs, adt, copy_answered, &mut scratch, alloc)?
+        copy_requirements(r, langs, adt, copy_answered, &mut scratch)?
     };
     if !known {
         return Ok(None);
@@ -325,7 +323,6 @@ fn copy_requirements<'n, S: NamesSource<'n>>(
     adt: tc::ItemKey,
     copy_answered: Option<bool>,
     need: &mut Vec<bool>,
-    alloc: std::alloc::Global,
 ) -> Result<bool, FactUnread> {
     if copy_answered != Some(true) {
         return Ok(false);
@@ -337,7 +334,7 @@ fn copy_requirements<'n, S: NamesSource<'n>>(
         let lib = r.keys.library_in(r.names, imp).ok_or(FactUnread::Unmade { item: imp, why: AdtUnmade::NoLibraryKey, what: "a `Copy` impl's head" })?;
         super::ensure_fact(r, imp, Want::Impl(lib), "a `Copy` impl's head")?;
     }
-    Ok(read_copy_impl(&*r.store, langs, adt, imp, need, alloc)?.is_some())
+    Ok(read_copy_impl(&*r.store, langs, adt, imp, need)?.is_some())
 }
 
 /// [`copy_args_of`]'s read of `Copy` impl `imp` of `adt`: `Ok(None)` for a form the rule does
@@ -348,7 +345,6 @@ fn read_copy_impl(
     adt: tc::ItemKey,
     imp: tc::ItemKey,
     need: &mut Vec<bool>,
-    _alloc: std::alloc::Global,
 ) -> Result<Option<()>, FactUnread> {
     let Some(copy) = langs.copy else { return Ok(None) };
     let tys = store.tys.view();
@@ -405,7 +401,7 @@ fn read_copy_impl(
     let adt_lts = ((store.adts.get(&adt).ok_or(unmade(adt, "an ADT with a `Copy` impl"))?.lifetimes) as usize);
     let mut lt_map = Vec::new();
     {
-        let reader = store.regions.reader(store.work_alloc());
+        let reader = store.regions.reader();
         match reader.impl_header(imp) {
             Ok((self_col, _)) => {
                 let self_slice = self_col.as_slice();
@@ -669,10 +665,9 @@ fn is_uncond_copy<'n, 'a, S: NamesSource<'n>>(
     adt: tc::ItemKey,
     copy_answered: Option<bool>,
     scratch: &mut Vec<bool>,
-    alloc: std::alloc::Global,
 ) -> Result<bool, FactUnread> {
     scratch.clear();
-    Ok(copy_requirements(r, langs, adt, copy_answered, scratch, alloc)?
+    Ok(copy_requirements(r, langs, adt, copy_answered, scratch)?
         && scratch.iter().all(|&needs_copy| !needs_copy))
 }
 
@@ -941,7 +936,6 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
     lt_need: &mut Vec<bool>,
     reads: &mut Vec<Read>,
     unread: &mut Option<FactUnread>,
-    alloc: std::alloc::Global,
 ) -> DropFactsSummary {
     let is_inert = |k: tc::ItemKey| langs.manually_drop == Some(k) || langs.phantom_data == Some(k);
     if is_inert(adt) || adt_uncond_copy {
@@ -1023,7 +1017,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                     None
                 }
             };
-            super::noted(unread, is_uncond_copy(r, langs, key, copy_impl, &mut copy_scratch, alloc)).unwrap_or(false)
+            super::noted(unread, is_uncond_copy(r, langs, key, copy_impl, &mut copy_scratch)).unwrap_or(false)
         };
         let drop_impl = if is_root {
             adt_drop_impl
@@ -1055,7 +1049,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
         fhash.u32(lifetimes);
         if let Some(row) = BodyHeadFacts::new(&*r.store, r.names).adt(key) {
             let tys = r.store.tys.view();
-            let reader = r.store.regions.reader(r.store.work_alloc());
+            let reader = r.store.regions.reader();
             fhash.u32(u32::try_from(row.fields.len()).unwrap_or(u32::MAX));
             for (vi, v) in row.variants.iter().enumerate() {
                 let Some(fields) = row.fields.as_slice().get(v.fields.range()) else {
@@ -1194,7 +1188,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
     // answer is a lower bound only, so none is given (`converged`).
     let tys = r.store.tys.view();
     let arity = HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names };
-    let reader = r.store.regions.reader(r.store.work_alloc());
+    let reader = r.store.regions.reader();
     let max_iters = nodes.len().saturating_add(2);
     let mut converged = false;
     for _ in 0..max_iters {
@@ -1846,7 +1840,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         let mut budget = MOST_INST_DROP_STEPS;
         if let Some(preds) = r.store.preds.get(&owner) {
             let stys = r.store.tys.view();
-            let reader = r.store.regions.reader(r.store.work_alloc());
+            let reader = r.store.regions.reader();
             let owner_cregs = reader.clauses(owner).ok();
             let _alloc = self.alloc;
             let clause_regs = |nth: usize| -> Option<Vec<Region>> {
@@ -1974,7 +1968,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 h.tag(1);
                 h.u32(u32::try_from(def.supertraits.len()).unwrap_or(u32::MAX));
                 let stys = r.store.tys.view();
-                let reader = r.store.regions.reader(r.store.work_alloc());
+                let reader = r.store.regions.reader();
                 let tr_own_lts = reader.lifetime_params(tr).ok().map(|p| p.count());
                 if let Some(n) = tr_own_lts {
                     h.tag(1);
@@ -2478,7 +2472,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     None
                 }
             };
-            super::noted(&mut self.unread, is_uncond_copy(r, langs, adt, copy_impl, &mut scratch, self.alloc)).unwrap_or(false)
+            super::noted(&mut self.unread, is_uncond_copy(r, langs, adt, copy_impl, &mut scratch)).unwrap_or(false)
         };
         let drop_impl = if inert || uncond_copy || langs.drop.is_none() {
             Some(false)
@@ -3035,7 +3029,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 }
             }
             h.u32(u32::try_from(head.assoc.len()).unwrap_or(u32::MAX));
-            let reader = store.regions.reader(store.work_alloc());
+            let reader = store.regions.reader();
             for &(name, ty) in head.assoc.iter() {
                 h.u64(name.0);
                 let mut hb = MOST_DROP_NODES;
@@ -3401,7 +3395,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 };
                 let regs_ok = match req_regs {
                     ReqRegs::Exact(rr) => {
-                        let reader = r.store.regions.reader(r.store.work_alloc());
+                        let reader = r.store.regions.reader();
                         let mut used_fallback = false;
                         match reader.impl_header(imp) {
                             Ok((self_col, Some(tcol))) => {
@@ -3420,7 +3414,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                         }
                     }
                     ReqRegs::Mapped { mapped, .. } => {
-                        let reader = r.store.regions.reader(r.store.work_alloc());
+                        let reader = r.store.regions.reader();
                         let mut used_fallback = false;
                         match reader.impl_header(imp) {
                             Ok((self_col, Some(tcol))) => {
@@ -4080,7 +4074,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 return Truth::Unknown;
             };
             let stys = r.store.tys.view();
-            let reader = r.store.regions.reader(r.store.work_alloc());
+            let reader = r.store.regions.reader();
             let imp_cregs = if self.strict_outlives { reader.clauses(imp).ok() } else { None };
             // When checking a `Copy` impl under `strict_outlives`, map impl lifetime params to
             // concrete outer-ADT origin slots (preserving mappings even when sibling self args
@@ -5129,7 +5123,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 // concrete slots of substituted `Param`s when `inst_term_mapped_opt`
                                 // succeeded).
                                 let mut assoc_regs: Option<Vec<Region>> = None;
-                                if let Ok(acol) = r.store.regions.reader(r.store.work_alloc()).impl_assoc(imp, pn) {
+                                if let Ok(acol) = r.store.regions.reader().impl_assoc(imp, pn) {
                                     let asl = acol.as_slice();
                                     let mut v = {  Vec::with_capacity(asl.len().min(MAX_INITIAL_ROWS)) };
                                     { 
@@ -5642,7 +5636,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         else {
             return false;
         };
-        let reader = r.store.regions.reader(r.store.work_alloc());
+        let reader = r.store.regions.reader();
         let t_lts = if let Ok(p) = reader.lifetime_params(trait_) { Some(p.count()) } else { None };
         let a_lts = if let Ok(p) = reader.lifetime_params(a_item) { Some(p.count()) } else { None };
         t_lts.is_some() && t_lts == a_lts
@@ -6561,8 +6555,7 @@ mod field_row_tests {
             {
                 out.push(region);
             }
-        },
-        alloc)?;
+        })?;
         Ok(out.iter().copied().collect())
     }
 

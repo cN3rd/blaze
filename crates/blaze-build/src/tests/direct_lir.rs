@@ -14,8 +14,10 @@ mod data;
 mod drops;
 
 pub(super) fn compare_machine<'a>(
-    view: &BodyView<'_>, checked: &blaze_typeck::Checked<'_>, sig: &FnSig<'_>, adts: &dyn Adts, alloc: alloc::alloc::Global,
+    view: &BodyView<'_>, checked: &blaze_typeck::Checked<'_>, sig: &FnSig<'_>, adts: &dyn Adts
 ) -> (blaze_lir::Func<alloc::alloc::Global>, blaze_lir::coroutine_machine::MachineShape) {
+    let alloc = alloc::alloc::Global;
+
     use crate::body_lower::{LowerEntry, lower_checked_direct};
     let mut ground = PortableTys::new_in();
     let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
@@ -28,7 +30,7 @@ pub(super) fn compare_machine<'a>(
     let mut owned_ground = PortableTys::new_in();
     let mut subst = Subst { args: &[], ground: &mut owned_ground, scratch: alloc };
     reset();
-    let exec = match crate::exec_body(view, checked, alloc) {
+    let exec = match crate::exec_body(view, checked) {
         Ok(value) => value,
         Err(err) => panic!("runtime machine: {err:?}"),
     };
@@ -39,17 +41,17 @@ pub(super) fn compare_machine<'a>(
     };
     let mut air = air;
     let plan = {
-        match crate::machine_lower::prepare(&mut air, &mut subst, adts, 2, alloc, alloc) {
+        match crate::machine_lower::prepare(&mut air, &mut subst, adts, 2, alloc) {
             Ok(plan) => plan,
             Err(err) => panic!("prepare machine: {err:?}"),
         }
     };
-    let owned = match air.into_owned(alloc) {
+    let owned = match air.into_owned() {
         Ok(value) => value,
         Err(err) => panic!("own machine AIR: {err:?}"),
     };
     let owned = owned;
-    let (reference, expected) = crate::body_layout::owned_pre_split(&owned, &mut subst, adts, plan, alloc);
+    let (reference, expected) = crate::body_layout::owned_pre_split(&owned, &mut subst, adts, plan);
     let copies = assert_owned_counts();
     assert!(copies > 0, "machine argument initializers precede the original entry");
     assert_eq!(func.view(), reference.view());
@@ -59,7 +61,6 @@ pub(super) fn compare_machine<'a>(
 }
 
 fn check_source(world: &TestWorld, view: &BodyView<'_>) -> blaze_typeck::Checked<'static> {
-    let alloc = alloc::alloc::Global;
     let mut infer = InferCtx::new();
     let outcome = match blaze_typeck::check(view, world, &mut infer, &Needs::new_in()) {
         Ok(outcome) => outcome,
@@ -100,7 +101,7 @@ pub(super) fn assert_owned(
     direct: &Built<Global>, air: &crate::LoweredAir<Global>, subst: &mut Subst<'_, '_>, adts: &dyn Adts,
 ) {
     let scratch = subst.scratch;
-    let stage = match crate::build_air_stage_b(air, subst, adts, None, scratch, Global) {
+    let stage = match crate::build_air_stage_b(air, subst, adts, None, Global) {
         Ok(value) => value,
         Err(err) => panic!("owned Stage B: {err:?}"),
     };
@@ -126,7 +127,7 @@ pub(super) fn compare_outline(
     assert_direct();
     let mut subst = Subst { args: &[], ground: &mut owned, scratch };
     reset();
-    let exec = match crate::exec_body(body, checked, scratch) {
+    let exec = match crate::exec_body(body, checked) {
         Ok(value) => value,
         Err(err) => panic!("runtime outline: {err:?}"),
     };
@@ -134,7 +135,7 @@ pub(super) fn compare_outline(
         Ok(value) => value,
         Err(err) => panic!("outline with empty substitution: {err:?}"),
     };
-    let air = match air.into_owned(scratch) {
+    let air = match air.into_owned() {
         Ok(value) => value,
         Err(err) => panic!("canonical outline: {err:?}"),
     };
@@ -170,7 +171,7 @@ fn compare_with_owned_copies(
         Err(err) => panic!("owned Stage A: {err:?}"),
     };
     let air = air;
-    let reference = match crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, Global) {
+    let reference = match crate::build_air_stage_b(&air, &mut subst, &adts, None, Global) {
         Ok(value) => value,
         Err(err) => panic!("owned Stage B: {err:?}"),
     };
@@ -213,7 +214,7 @@ fn verification_only_owners_have_no_executable_body() {
         let mut view = body.view(MAIN, root);
         view.fn_mode = mode;
         let checked = check_source(&world, &view);
-        { let alloc = alloc::alloc::Global;
+        {
             match blaze_typeck::project_exec(&view, &checked) {
                 Ok(exec) => assert!(exec.is_none()),
                 Err(err) => panic!("project verification owner: {err:?}"),
@@ -248,7 +249,6 @@ fn stale_checked_calls_cannot_reach_verification_functions() {
 
 #[test]
 fn erased_tail_is_a_unit_value_with_no_operands() {
-    let alloc = alloc::alloc::Global;
     let mut world = TestWorld::new();
     world.func(MAIN.0, "main", &[], UNIT);
     for is_proof in [false, true] {
@@ -374,7 +374,7 @@ fn only_runtime_locals_and_calls_reach_air() {
     assert!(columns.callees.is_empty());
     assert!(!columns.statements.iter().any(|stmt| matches!(stmt.kind,
         StmtKind::Assume(_) | StmtKind::CallPoly { .. } | StmtKind::MakeClosure { .. })));
-    let stage = match crate::build_air_stage_b(&air, &mut subst, &adts, None, alloc, Global) {
+    let stage = match crate::build_air_stage_b(&air, &mut subst, &adts, None, Global) {
         Ok(value) => value,
         Err(err) => panic!("owned Stage B: {err:?}"),
     };
@@ -494,7 +494,7 @@ fn cold_pair(world: &TestWorld, body: &BodyBuf, root: ExprId) -> (
         Ok(value) => value,
         Err(err) => panic!("owned Stage A: {err:?}"),
     };
-    let reference = match crate::prepare_air_stage_b_cold(air, opts, &mut subst, &adts, alloc) {
+    let reference = match crate::prepare_air_stage_b_cold(air, opts, &mut subst, &adts) {
         Ok(value) => value,
         Err(err) => panic!("owned cold selection: {err:?}"),
     };
@@ -502,7 +502,7 @@ fn cold_pair(world: &TestWorld, body: &BodyBuf, root: ExprId) -> (
     let mut direct_ground = PortableTys::new_in();
     let mut subst = Subst { args: &[], ground: &mut direct_ground, scratch: alloc };
     reset();
-    let direct = match crate::prepare_checked_stage_b_cold(&view, &checked, &sig, opts, &mut subst, &adts, alloc) {
+    let direct = match crate::prepare_checked_stage_b_cold(&view, &checked, &sig, opts, &mut subst, &adts) {
         Ok(value) => value,
         Err(err) => panic!("direct cold selection: {err:?}"),
     };
@@ -538,7 +538,6 @@ fn cold_selection_streams_the_same_record() {
         }
     }
 
-    let alloc = alloc::alloc::Global;
     let mut world = TestWorld::new();
     world.func(MAIN.0, "main", &[I32], I32);
     let mut body = BodyBuf::new();
@@ -556,7 +555,7 @@ fn cold_selection_streams_the_same_record() {
     assert_eq!(direct.vtables(), reference.vtables());
     assert_eq!(direct.plan().insts(), reference.plan().insts());
     let record = |prepared: &crate::PreparedAirStageB<'_>| {
-        let out = match prepared.select(&PanicName, opts, alloc) {
+        let out = match prepared.select(&PanicName, opts) {
             Ok(value) => value,
             Err(err) => panic!("resolve panic: {err:?}"),
         };

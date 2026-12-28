@@ -134,7 +134,7 @@ fn local_static_bisect() {
                         continue;
                     }
                 };
-                let said = match build_stubbed(&names, &files, &texts, std::alloc::Global) {
+                let said = match build_stubbed(&names, &files, &texts) {
                     Ok(_) => {
                         let _ = writeln!(lines, "case {case}: ok");
                         results.lock().must("lock results")[idx] = Some(lines);

@@ -136,10 +136,9 @@ pub(crate) fn run<'h>(
     // The sink the run's events go to: main.rs's progress renderer on a
     // terminal, else `Unwatched`.
     watch: &dyn blaze_cli_core::status::Watch,
-    heap: std::alloc::Global,
 ) -> Result<u8, CliError> {
     let run_verified_id = blaze_ids::ContentId::of(RUN_VERIFIED_DOMAIN, &today.name.id().0);
-    let mut verified = crate::test_cache::VerifiedCache::new(std::alloc::Global);
+    let mut verified = crate::test_cache::VerifiedCache::new();
     if let Err(why) = verified.load_split(lent, run_verified_id, *today.certificate.bytes(), closed_crates_digest) {
         return Err(CliError::OwnProcess(std::boxed::Box::new(
             crate::own_process::OwnError::Parent(crate::run_parent::ParentError::VerifiedCache(why))
@@ -157,8 +156,8 @@ pub(crate) fn run<'h>(
     // The make watch's clock starts here, at the command's edge (rule 75).
     let make_watch = crate::run_parent::command_make_watch();
     let snapshot = crate::store::StoreSnapshot::from_lent_lazy(lent).map_err(crate::store::plain_place::PlaceError::Snapshot)?;
-    let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot, std::alloc::Global);
-    let front = crate::run_parent::CommandFront::new(root, names, ids, typed, builder, heap, std::alloc::Global, watch, exports, make_watch, Some(verified), backing_heads, Some(backing_poly_code), impl_shelf);
+    let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot);
+    let front = crate::run_parent::CommandFront::new(root, names, ids, typed, builder, watch, exports, make_watch, Some(verified), backing_heads, Some(backing_poly_code), impl_shelf);
     crate::own_process::run_own(
         launch,
         picked,
@@ -174,7 +173,6 @@ pub(crate) fn run<'h>(
         closed_crates_digest,
         counted,
         top_compile,
-        heap,
     )
     .map_err(move |error| CliError::OwnProcess(std::boxed::Box::new(error)))
 }

@@ -52,7 +52,7 @@ impl Par for Bodies {
 }
 
 /// `up`'s one surface body `f`, solved under `Bodies` from `text`: its record.
-fn f_scope(text: &'static str, alloc: std::alloc::Global) -> &'static BodyScope<'static> {
+fn f_scope(text: &'static str) -> &'static BodyScope<'static> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc: &'static Toolchain = Box::leak(Box::new(Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))));
@@ -78,7 +78,7 @@ fn f_scope(text: &'static str, alloc: std::alloc::Global) -> &'static BodyScope<
 }
 
 /// What `down` reads `up`'s merged table by. `planted`: each record's whole bytes instead.
-fn key_of(scope: &BodyScope<'_>, planted: bool, alloc: std::alloc::Global) -> ContentId {
+fn key_of(scope: &BodyScope<'_>, planted: bool) -> ContentId {
     // The module-level names of `up` are the same text in every edit (only `f`'s body moves):
     // one names key stands for them here.
     let names_key = ContentId::of("blaze-ladder merged world test: up's names", b"up");
@@ -91,18 +91,17 @@ fn key_of(scope: &BodyScope<'_>, planted: bool, alloc: std::alloc::Global) -> Co
 
 #[test]
 fn a_statement_edit_in_a_surface_body_rechecks_nothing_downstream() {
-    let alloc = std::alloc::Global;
     let statement: &'static str = Box::leak(BASE.replace("let a = 1;", "let a = 2;").into_boxed_str());
     let member: &'static str = Box::leak(BASE.replace("{ 3 }", "{ 4 }").into_boxed_str());
     let local: &'static str = Box::leak(BASE.replace("struct Local;", "struct Local(u8);").into_boxed_str());
-    let base = f_scope(BASE, alloc);
-    let edits = [("statement", f_scope(statement, alloc), 0usize), ("impl member", f_scope(member, alloc), 1), ("local type", f_scope(local, alloc), 1)];
+    let base = f_scope(BASE);
+    let edits = [("statement", f_scope(statement), 0usize), ("impl member", f_scope(member), 1), ("local type", f_scope(local), 1)];
 
     let mut caught = false;
     for (name, scope, want) in edits.iter() {
         assert_ne!(scope.key, base.key, "{name}: the body's record is a new key (its text moved)");
-        let rechecks = usize::from(key_of(scope, false, alloc) != key_of(base, false, alloc));
-        let planted = usize::from(key_of(scope, true, alloc) != key_of(base, true, alloc));
+        let rechecks = usize::from(key_of(scope, false) != key_of(base, false));
+        let planted = usize::from(key_of(scope, true) != key_of(base, true));
         println!("merged table: edit {name}: rechecks of down {rechecks} (want {want}); planted whole-record key {planted}");
         assert_eq!(rechecks, *want, "{name}: the merged table's key moves exactly when an impl or a type it names does");
         caught |= planted != rechecks;

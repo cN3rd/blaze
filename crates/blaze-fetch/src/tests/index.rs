@@ -108,25 +108,24 @@ fn conditions_validators_and_statuses_follow_the_protocol() {
 fn config_json_and_download_urls_are_cargos() {
     let config = config_in(
         br#"{"dl":"https://static.crates.io/crates","api":"https://crates.io","other":{"x":[1]}}"#,
-        alloc(),
     )
     .unwrap();
     assert_eq!(config.dl.as_str(), "https://static.crates.io/crates");
     assert_eq!(config.api.as_ref().map(|it| it.as_str()), Some("https://crates.io"));
     assert!(!config.auth_required);
     assert!(matches!(
-        config_in(br#"{"api":"x"}"#, alloc()),
+        config_in(br#"{"api":"x"}"#),
         Err(ConfigRefused::Missing { field: "dl" })
     ));
     assert!(matches!(
-        config_in(br#"{"dl":1}"#, alloc()),
+        config_in(br#"{"dl":1}"#),
         Err(ConfigRefused::WrongType { field: "dl" })
     ));
     assert!(matches!(
-        config_in(br#"{"dl":"a","dl":"b"}"#, alloc()),
+        config_in(br#"{"dl":"a","dl":"b"}"#),
         Err(ConfigRefused::Twice { field: "dl" })
     ));
-    assert!(matches!(config_in(b"[]", alloc()), Err(ConfigRefused::NotAnObject)));
+    assert!(matches!(config_in(b"[]"), Err(ConfigRefused::NotAnObject)));
 
     let url = |template: &str, name: &str| {
         let mut out = OwnString::new();
@@ -159,12 +158,12 @@ fn different_lines_cannot_choose_different_outcomes_for_one_exact_version() {
         }
     }
     let record =
-        parse_in("demo", file.as_slice(), Validator::None, IndexLimits::REAL, alloc()).unwrap();
+        parse_in("demo", file.as_slice(), Validator::None, IndexLimits::REAL).unwrap();
     assert_eq!(IndexView::open(record.as_slice()).unwrap().len(), 3);
     {
         file.extend_from_slice(yanked);
     }
-    let error = parse_in("demo", file.as_slice(), Validator::None, IndexLimits::REAL, alloc())
+    let error = parse_in("demo", file.as_slice(), Validator::None, IndexLimits::REAL)
         .err()
         .expect("invalid index");
     assert_eq!((error.line, error.field, error.bad), (4, Field::Vers, Bad::Twice));
@@ -193,7 +192,7 @@ fn demo_file() -> std::string::String {
 fn an_index_file_parses_into_a_record_in_version_order_with_cargos_statuses() {
     let file = demo_file();
     let record =
-        parse_in("demo", file.as_bytes(), Validator::Etag("\"e1\""), IndexLimits::REAL, alloc())
+        parse_in("demo", file.as_bytes(), Validator::Etag("\"e1\""), IndexLimits::REAL)
             .unwrap();
     let view = IndexView::open(record.as_slice()).unwrap();
     assert_eq!(view.name(), "demo");
@@ -244,7 +243,7 @@ fn an_index_file_parses_into_a_record_in_version_order_with_cargos_statuses() {
 
     // The same file makes the same bytes (rule 25).
     let again =
-        parse_in("demo", file.as_bytes(), Validator::Etag("\"e1\""), IndexLimits::REAL, alloc())
+        parse_in("demo", file.as_bytes(), Validator::Etag("\"e1\""), IndexLimits::REAL)
             .unwrap();
     assert_eq!(again.as_slice(), record.as_slice());
     // A record of another form is refused, never read.
@@ -260,7 +259,7 @@ fn a_malformed_line_is_a_typed_error_naming_its_line_and_field() {
     let good =
         format!(r#"{{"name":"demo","vers":"1.0.0","deps":[],"cksum":"{SUM}","features":{{}}}}"#);
     let refused = |text: &str| {
-        parse_in("demo", text.as_bytes(), Validator::None, IndexLimits::REAL, alloc())
+        parse_in("demo", text.as_bytes(), Validator::None, IndexLimits::REAL)
             .err()
             .expect("invalid index")
     };
@@ -282,7 +281,7 @@ fn a_malformed_line_is_a_typed_error_naming_its_line_and_field() {
     let not_object = refused("[1]");
     assert_eq!((not_object.line, not_object.bad), (1, Bad::NotAnObject));
     let tight = IndexLimits { most_bytes: 8, most_lines: 1 };
-    let big = parse_in("demo", good.as_bytes(), Validator::None, tight, alloc())
+    let big = parse_in("demo", good.as_bytes(), Validator::None, tight)
         .err()
         .expect("invalid index");
     assert_eq!((big.line, big.field), (0, Field::File));
@@ -293,7 +292,7 @@ fn escaped_checksum_is_not_a_canonical_archive_digest() {
     let row =
         format!(r#"{{"name":"demo","vers":"1.0.0","deps":[],"cksum":"\u0061{}"}}"#, &SUM[1..]);
     let bytes =
-        parse_in("demo", row.as_bytes(), Validator::None, IndexLimits::REAL, alloc()).unwrap();
+        parse_in("demo", row.as_bytes(), Validator::None, IndexLimits::REAL).unwrap();
     let view = IndexView::open(bytes.as_slice()).unwrap();
     assert_eq!(view.version(0).status(), Status::Invalid(Field::Cksum));
 }
@@ -488,7 +487,7 @@ fn case_inner(tape: &Tape) -> Result<(), Broke> {
     }
     let dealt = faults.clone();
     let mut cold =
-        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL)
             .map_err(|e| Broke::Oracle(shown(&e)))?;
     let run = drive(tape, &mut cold, &origin, &mut cache, &mut faults)?;
     for file in 0..cold.files() {
@@ -555,7 +554,7 @@ fn case_inner(tape: &Tape) -> Result<(), Broke> {
     // stood). The files that stood are the warm run's to judge, below.
     let mut none = BTreeMap::new();
     let mut next =
-        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL)
             .map_err(|e| Broke::Oracle(shown(&e)))?;
     drive(tape, &mut next, &origin, &mut cache, &mut none)?;
     for file in 0..next.files() {
@@ -570,7 +569,7 @@ fn case_inner(tape: &Tape) -> Result<(), Broke> {
 
     // Warm: the same asks over the cache the two runs wrote.
     let mut warm =
-        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL)
             .map_err(|e| Broke::Oracle(shown(&e)))?;
     let run = drive(tape, &mut warm, &origin, &mut cache, &mut none)?;
     if warm.fetched_bytes() != 0 {
@@ -623,9 +622,9 @@ fn zero_network_slots_finish_misses_and_keep_cache_hits() {
         IndexAsk { name: "other", kind: QueryKind::Exact },
     ];
     let record =
-        parse_in("demo", DEMO_RECORD_BODY, Validator::None, IndexLimits::REAL, alloc()).unwrap();
+        parse_in("demo", DEMO_RECORD_BODY, Validator::None, IndexLimits::REAL).unwrap();
     let mut index =
-        Index::new(CRATES_IO_INDEX, &asks, Update::CacheFirst, limits, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &asks, Update::CacheFirst, limits, IndexLimits::REAL)
             .unwrap();
     assert!(matches!(index.poll(0), Some(IndexEffect::Read { file: 0 })));
     index.read(0, Some(record.as_slice()));
@@ -641,9 +640,9 @@ fn zero_network_slots_finish_misses_and_keep_cache_hits() {
 fn a_record_without_a_validator_cannot_satisfy_a_304() {
     let asks = [IndexAsk { name: "demo", kind: QueryKind::Exact }];
     let record =
-        parse_in("demo", DEMO_RECORD_BODY, Validator::None, IndexLimits::REAL, alloc()).unwrap();
+        parse_in("demo", DEMO_RECORD_BODY, Validator::None, IndexLimits::REAL).unwrap();
     let mut index =
-        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL)
             .unwrap();
     assert!(matches!(index.poll(0), Some(IndexEffect::Read { file: 0 })));
     index.read(0, Some(record.as_slice()));
@@ -662,7 +661,7 @@ fn a_record_without_a_validator_cannot_satisfy_a_304() {
 fn completions_must_follow_dispatch_and_writes_must_succeed() {
     let asks = [IndexAsk { name: "demo", kind: QueryKind::Exact }];
     let mut index =
-        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL)
             .unwrap();
     index.read(0, None);
     assert!(matches!(index.poll(0), Some(IndexEffect::Read { file: 0 })));
@@ -690,7 +689,7 @@ fn equal_deadlines_survive_out_of_order_answers_and_ignore_late_completions() {
         IndexAsk { name: "other", kind: QueryKind::Exact },
     ];
     let mut index =
-        Index::new(CRATES_IO_INDEX, &asks, Update::Check, limits, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &asks, Update::Check, limits, IndexLimits::REAL)
             .unwrap();
     for file in 0..2 {
         assert!(matches!(index.poll(0), Some(IndexEffect::Read { file: id }) if id == file));
@@ -727,7 +726,7 @@ fn alternative_names_keep_first_seen_ids_and_limit_separator_combinations() {
         IndexAsk { name: &long, kind: QueryKind::AlternativeNames },
     ];
     let index =
-        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL)
             .unwrap();
     assert_eq!(index.files_of(0), &[0]);
     assert_eq!(index.files_of(1), &[1, 0]);
@@ -750,7 +749,7 @@ fn two_asks_of_one_crate_make_one_request_and_a_404_is_absent() {
         IndexAsk { name: "nope", kind: QueryKind::Exact },
     ];
     let mut index =
-        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &asks, Update::Check, Limits::REAL, IndexLimits::REAL)
             .unwrap();
     assert_eq!(index.files(), 2);
     assert_eq!(index.files_of(0), index.files_of(1));
@@ -775,7 +774,7 @@ fn two_asks_of_one_crate_make_one_request_and_a_404_is_absent() {
 fn a_batch_with_a_bad_url_or_name_is_refused_by_name() {
     let ask = [IndexAsk { name: "serde", kind: QueryKind::Exact }];
     let refused = |url: &str| {
-        Index::new(url, &ask, Update::Check, Limits::REAL, IndexLimits::REAL, alloc()).err()
+        Index::new(url, &ask, Update::Check, Limits::REAL, IndexLimits::REAL).err()
     };
     assert_eq!(refused("https://index.crates.io/"), Some(crate::index::Refused::Url));
     assert_eq!(refused("sparse+http://index.crates.io/"), Some(crate::index::Refused::Url));
@@ -785,7 +784,7 @@ fn a_batch_with_a_bad_url_or_name_is_refused_by_name() {
         IndexAsk { name: "a b", kind: QueryKind::Exact },
     ];
     let err =
-        Index::new(CRATES_IO_INDEX, &bad, Update::Check, Limits::REAL, IndexLimits::REAL, alloc())
+        Index::new(CRATES_IO_INDEX, &bad, Update::Check, Limits::REAL, IndexLimits::REAL)
             .err();
     assert_eq!(
         err,

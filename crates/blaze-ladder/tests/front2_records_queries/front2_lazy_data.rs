@@ -63,7 +63,7 @@ fn main() {
 
 fn with_program(each: impl FnOnce(&blaze_scope::resolve::Names<'_>, &[SourceFile<'_>])) {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -97,9 +97,9 @@ fn trait_shown<P: FrontEnd>(p: &P, k: blaze_typeck::ItemKey) -> String {
 fn lazy_statics_answer_as_the_whole() {
     with_program(|names, files| {
         let (wf, lf) = (blaze_ladder::front2::locals::LocalSources::default(), blaze_ladder::front2::locals::LocalSources::default());
-        let whole = Front2Program::new(names, &wf, files, std::alloc::Global).unwrap_or_else(|e| panic!("the whole program: {e}"));
+        let whole = Front2Program::new(names, &wf, files).unwrap_or_else(|e| panic!("the whole program: {e}"));
         let main = key_of(names, Namespace::Values, "main");
-        let mut lazy = LazyProgram::new(names, &lf, files, Some(main), std::alloc::Global).unwrap_or_else(|e| panic!("the lazy program: {e}"));
+        let mut lazy = LazyProgram::new(names, &lf, files, Some(main)).unwrap_or_else(|e| panic!("the lazy program: {e}"));
         lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")).must("main is a fn");
         let mut diffs: Vec<String> = Vec::new();
         for name in ["A", "B"] {
@@ -126,10 +126,10 @@ fn lazy_static_cache_hits_still_walk_relocations_on_a_fresh_worker() {
         let main = key_of(names, Namespace::Values, "main");
         let a = key_of(names, Namespace::Values, "A");
         let b = key_of(names, Namespace::Values, "B");
-        let shared = std::sync::Arc::new(SharedLazyFront::new_in(std::alloc::Global));
+        let shared = std::sync::Arc::new(SharedLazyFront::new_in());
         for (preload, hits) in [(false, 0), (false, 2), (true, 4)] {
             let frame = blaze_ladder::front2::locals::LocalSources::default();
-            let mut lazy = LazyProgram::new(names, &frame, files, Some(main), std::alloc::Global)
+            let mut lazy = LazyProgram::new(names, &frame, files, Some(main))
                 .unwrap_or_else(|e| panic!("the lazy program: {e}"));
             lazy.attach_shared(&shared);
             if preload {
@@ -152,9 +152,9 @@ fn lazy_static_cache_hits_still_walk_relocations_on_a_fresh_worker() {
 fn lazy_objects_answer_as_the_whole() {
     with_program(|names, files| {
         let (wf, lf) = (blaze_ladder::front2::locals::LocalSources::default(), blaze_ladder::front2::locals::LocalSources::default());
-        let whole = Front2Program::new(names, &wf, files, std::alloc::Global).unwrap_or_else(|e| panic!("the whole program: {e}"));
+        let whole = Front2Program::new(names, &wf, files).unwrap_or_else(|e| panic!("the whole program: {e}"));
         let main = key_of(names, Namespace::Values, "main");
-        let mut lazy = LazyProgram::new(names, &lf, files, Some(main), std::alloc::Global).unwrap_or_else(|e| panic!("the lazy program: {e}"));
+        let mut lazy = LazyProgram::new(names, &lf, files, Some(main)).unwrap_or_else(|e| panic!("the lazy program: {e}"));
         lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")).must("main is a fn");
         let mut diffs: Vec<String> = Vec::new();
         let mut tables = 0;
@@ -177,7 +177,7 @@ fn one_body_makes_its_own_data_alone() {
     with_program(|names, files| {
         let lf = blaze_ladder::front2::locals::LocalSources::default();
         let main = key_of(names, Namespace::Values, "main");
-        let mut lazy = LazyProgram::new(names, &lf, files, Some(main), std::alloc::Global).unwrap_or_else(|e| panic!("the lazy program: {e}"));
+        let mut lazy = LazyProgram::new(names, &lf, files, Some(main)).unwrap_or_else(|e| panic!("the lazy program: {e}"));
         assert_eq!(lazy.data_counts(), (0, 0), "nothing is made before a body is asked");
         lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")).must("main is a fn");
         let c = lazy.counts();

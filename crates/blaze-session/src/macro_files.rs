@@ -653,7 +653,6 @@ mod tests {
         write("pkg/src/lib.rs", b"pub fn lib() {}\n");
         write("pkg/target/out.bin", b"excluded by in_package");
 
-        let h = std::alloc::Global;
         let wire_oracle = |entries: &[(&str, &[u8])]| -> String {
             let mut sorted = entries.to_vec();
             sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
@@ -697,7 +696,7 @@ mod tests {
 
         // A GitHub checkout has only an anchor on disk. Its virtual checkout must give the
         // same module key, including sibling sources discovered by the directory walk.
-        let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual(h));
+        let tree = std::sync::Arc::new(crate::source_tree::SourceTree::new_virtual());
         tree.apply_workspace_edit("Cargo.toml", b"[package]\nname = \"pkg\"\n", None)
             .expect("manifest");
         tree.apply_workspace_edit("build/main.rs", b"mod aux; fn main() {}\n", None)

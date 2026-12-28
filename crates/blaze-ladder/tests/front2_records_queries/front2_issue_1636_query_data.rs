@@ -665,8 +665,7 @@ pub fn touch_tuple<'w, 's>(
 "#,
         );
 
-        let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let root = "/qd/src/main.rs";
         let files = [(root.to_owned(), source.clone())];
         let user = UserCrate {
@@ -684,9 +683,9 @@ pub fn touch_tuple<'w, 's>(
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let gauge = NoopGauge;
         let cost = Cost::new(&gauge);
-        let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("world");
+        let mut world = ProjectWorld::new(&names, &frame, &sources).must("world");
         world.set_cost(Some(&cost));
-        let bodies = world.bodies(alloc);
+        let bodies = world.bodies();
 
         // Part B: every body of the N-field QueryData + 2..=10 tuple impl crate typechecks clean
         // with zero cycle reruns and bounded solver frames.
@@ -698,7 +697,7 @@ pub fn touch_tuple<'w, 's>(
                     format!("{c}::{name}")
                 }
             };
-            let v = world.check(body, alloc);
+            let v = world.check(body);
             assert!(v.is_clean(), "N={n} {label} typecheck must be clean: {v:?}");
         }
         let total = cost.spent();
@@ -720,7 +719,7 @@ pub fn touch_tuple<'w, 's>(
                     (names.item_text(k).and_then(|t| t.name) == Some(name)).then_some(body)
                 })
                 .unwrap_or_else(|| panic!("missing body {name}"));
-            let (types, borrows) = world.check_borrows(b, alloc);
+            let (types, borrows) = world.check_borrows(b);
             assert!(types.is_clean(), "N={n} {name} types: {types:?}");
             if name == "touch_bad_option_static_control" {
                 assert!(
@@ -745,7 +744,7 @@ pub fn touch_tuple<'w, 's>(
                         || (head == "unsafe impl<T: Component> QueryData for &T {" && name == "fetch");
                     if is_target {
                         checked_members += 1;
-                        let (types, borrows) = world.check_borrows(body, alloc);
+                        let (types, borrows) = world.check_borrows(body);
                         assert!(types.is_clean(), "{head}::{name} types: {types:?}");
                         assert!(borrows.is_clean(), "{head}::{name} borrows must be clean (no false E0515): {borrows:?}");
                     }

@@ -92,13 +92,13 @@ const UNFILED_BLOCK: &str = "the block declares items or holds statement calls, 
 /// of the crate `krate`: the same scan of the same text the library made its block modules
 /// from, so the same keys. A text whose scan does not end whole has none (`None`): its blocks
 /// are not the library's either.
-pub(crate) fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str, alloc: std::alloc::Global) -> Option<BodyBlocks> {
+pub(crate) fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str) -> Option<BodyBlocks> {
     let nested = { blaze_zir::nested::scan(text) };
     if nested.end != blaze_zir::nested::NestedEnd::Whole {
         return None;
     }
-    let hand = super::scope_table::OwnedHandBlocks::library(krate, body, &nested, alloc);
-    Some(body_blocks_from(krate, nested, hand, alloc))
+    let hand = super::scope_table::OwnedHandBlocks::library(krate, body, &nested);
+    Some(body_blocks_from(krate, nested, hand))
 }
 
 /// [`body_blocks`] from an already-scanned `nested` and mapped `hand` block modules (used for both
@@ -107,8 +107,9 @@ pub(crate) fn body_blocks_from<'a>(
     krate: blaze_id::CrateItemKey,
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,
-    alloc: std::alloc::Global,
 ) -> BodyBlocks {
+    let alloc = std::alloc::Global;
+
     let read = ReadExpansions { made: Vec::new(), at: Vec::new() };
     BodyBlocks { krate, nested, hand, read: core::cell::RefCell::new(read), alloc }
 }
@@ -250,7 +251,7 @@ impl BodyBlocks {
             }
         }
         for &j in chain.iter().rev() {
-            let one = super::scope_table::expanded(self.krate, &self.nested, Some(self.hand.as_ref()), &expansions, j, read.made.as_slice(), self.alloc).map_err(|r| r.form())?;
+            let one = super::scope_table::expanded(self.krate, &self.nested, Some(self.hand.as_ref()), &expansions, j, read.made.as_slice()).map_err(|r| r.form())?;
             let made = read.made.as_mut_slice().get_mut((j as usize)).ok_or("missing expansion block slot")?;
             let at = read.at.as_mut_slice().get_mut((j as usize)).ok_or("missing expansion position slot")?;
             *made = Some(one);
@@ -472,7 +473,7 @@ mod tests {
         ContentId::of("blaze-ladder scoped test", s)
     }
 
-    fn expansion_text(parts: &[&str], alloc: std::alloc::Global) -> String {
+    fn expansion_text(parts: &[&str]) -> String {
         {
             let mut text = String::with_capacity(parts.iter().map(|part| part.len()).sum());
             for part in parts {
@@ -502,10 +503,9 @@ mod tests {
     #[test]
     fn a_call_reads_its_innermost_written_block() {
         let text = "const _: () = { extern crate dep as _dep; _dep::m!(); impl T for U { fn f(&self) { { _dep::n!(); } } } { _dep::k!(); } };";
-        let alloc = std::alloc::Global;
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
-        let blocks = body_blocks(krate, body, text, alloc).unwrap_or_else(|| panic!("the text scans whole"));
+        let blocks = body_blocks(krate, body, text).unwrap_or_else(|| panic!("the text scans whole"));
         assert_eq!(blocks.modules().body_key(), Some(body));
         let nested = { blaze_zir::nested::scan(text) };
         let modules = blaze_scope::blocks::block_modules(krate, body, &nested);
@@ -521,7 +521,6 @@ mod tests {
     /// The module the names library files for the `ordinal`th written block of the expansion
     /// of the call keyed `call` (scope_table.rs, "The identities").
     fn expansion_block(krate: CrateItemKey, call: ItemKey, ordinal: u32) -> ItemKey {
-        let alloc = std::alloc::Global;
         key_of(krate, call, "mod", expansion_block_name(call, ordinal).as_str(), 0)
     }
 
@@ -538,12 +537,11 @@ mod tests {
     fn a_call_an_expansion_wrote_in_its_own_block_reads_that_block() {
         let item = "fn f(x: bool) { check!(x); }";
         let expansion = "if x { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; } __d :: unit ! ( ) ;";
-        let alloc = std::alloc::Global;
-        let text = expansion_text(&[item, expansion], alloc);
+        let text = expansion_text(&[item, expansion]);
         let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
-        let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
+        let blocks = body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
         let written = nth(item, "check!(x)", 0);
         let calls = [written];
         let expansions = blaze_zir::body::Expansions { text, item_len: u32::try_from(item.len()).unwrap_or(u32::MAX), starts: &[0], calls: &calls };
@@ -569,12 +567,11 @@ mod tests {
         let item = "fn f(x: bool) { outer!(x); }";
         let first = "{ let left = x ; check ! ( left ) ; }";
         let second = "if left { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; }";
-        let alloc = std::alloc::Global;
-        let text = expansion_text(&[item, first, second], alloc);
+        let text = expansion_text(&[item, first, second]);
         let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
-        let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
+        let blocks = body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
         let written = nth(item, "outer!(x)", 0);
         let calls = [written, nth(text, "check ! ( left )", 0)];
         let starts = [0, u32::try_from(first.len()).unwrap_or(u32::MAX)];
@@ -596,22 +593,21 @@ mod tests {
     /// block module.
     #[test]
     fn an_unfiled_expansion_block_that_binds_is_refused() {
-        let alloc = std::alloc::Global;
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
         let item = "fn f(x: bool) { outer!(check!(x)); }";
         let expansion = "if x { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; }";
-        let text = expansion_text(&[item, expansion], alloc);
+        let text = expansion_text(&[item, expansion]);
         let text = text.as_str();
-        let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
+        let blocks = body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
         let calls = [nth(item, "check!(x)", 0)];
         let expansions = blaze_zir::body::Expansions { text, item_len: u32::try_from(item.len()).unwrap_or(u32::MAX), starts: &[0], calls: &calls };
         assert_eq!(blocks.expansion_module(expansions, nth(text, "__d :: unit ! ( )", 0)), Err(UNFILED_BLOCK));
 
         let const_item = "const C: () = check!(x);";
-        let const_text = expansion_text(&[const_item, expansion], alloc);
+        let const_text = expansion_text(&[const_item, expansion]);
         let const_text = const_text.as_str();
-        let const_blocks = body_blocks(krate, body, const_item, alloc).unwrap_or_else(|| panic!("the const scans whole"));
+        let const_blocks = body_blocks(krate, body, const_item).unwrap_or_else(|| panic!("the const scans whole"));
         let const_calls = [nth(const_item, "check!(x)", 0)];
         let const_expansions = blaze_zir::body::Expansions {
             text: const_text,
@@ -638,12 +634,11 @@ mod tests {
         let item = "fn as_array() { #[cfg(all())] outer!(); }";
         let first = "# [ cfg ( all ( ) ) ] $crate :: inner ! { }";
         let second = "const { assert ! ( true ) ; }";
-        let alloc = std::alloc::Global;
-        let text = expansion_text(&[item, first, second], alloc);
+        let text = expansion_text(&[item, first, second]);
         let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
-        let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
+        let blocks = body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
         // Body lowering places `MACRO_CALL` at the path (`outer!()`, `$crate :: inner ! { }`),
         // after any leading `#[cfg(..)]` attribute on the enclosing `MACRO_EXPR`.
         let written = nth(item, "outer!()", 0);

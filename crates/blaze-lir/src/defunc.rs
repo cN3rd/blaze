@@ -197,7 +197,7 @@ pub fn defunctionalize<A: Allocator + Copy>(
             else {
                 continue;
             };
-            let Some(plan) = plan_site(&view, site, &mut arm_by_ref, grant) else {
+            let Some(plan) = plan_site(&view, site, &mut arm_by_ref) else {
                 continue;
             };
             let count = u32_of(plan.cands.len());
@@ -256,7 +256,7 @@ pub fn defunctionalize_auto<A: Allocator + Copy>(
             }
         }
     }
-    let index = TraceIndex::new(&view, &calls, to_idx(max_targets.max(1)), grant)?;
+    let index = TraceIndex::new(&view, &calls, to_idx(max_targets.max(1)))?;
     let mut sites = scratch_vec(calls.len(), grant);
     for &(call_inst, sig, fp) in calls.iter() {
         let candidates = index.targets(fp).ok_or(SimplifyError::Refused {
@@ -309,8 +309,9 @@ impl<'s> TraceIndex {
         view: &View<'_>,
         calls: &[(u32, SigId, u32)],
         cap: usize,
-        grant: alloc::alloc::Global,
     ) -> Result<Self, SimplifyError> {
+    let grant = alloc::alloc::Global;
+
         let invalid = || SimplifyError::Refused { inst: 0, what: "invalid defunc trace graph" };
         let mut node = scratch_vec(0, grant);
         let mut ranges = scratch_vec(0, grant);
@@ -345,7 +346,7 @@ impl<'s> TraceIndex {
             {
                 let all = guard_filled(view.blocks(), true, grant);
                 let choices = guard_filled(view.len(), NONE, grant);
-                incoming_index = Some(incoming(view, &all, &choices, grant)?);
+                incoming_index = Some(incoming(view, &all, &choices)?);
             }
             let start = edges.len();
             if trace_inputs(view, v, op, incoming_index.as_ref(), &mut edges).is_none()
@@ -377,7 +378,7 @@ impl<'s> TraceIndex {
             edges.get(start..end)
         };
         let order =
-            crate::lto::checked_sccs(values.len(), &offsets, &edges, grant).ok_or_else(invalid)?;
+            crate::lto::checked_sccs(values.len(), &offsets, &edges).ok_or_else(invalid)?;
         let mut component = guard_filled(values.len(), NONE, grant);
         let mut seen = guard_filled(view.refs.len(), NONE, grant);
         ranges.resize(values.len(), 0..0);
@@ -494,8 +495,9 @@ fn plan_site<'a, 's>(
     view: &View<'_>,
     site: DefuncSite<'a>,
     arm_by_ref: &mut [(u32, u32)],
-    grant: alloc::alloc::Global,
 ) -> Option<Plan<'a>> {
+    let grant = alloc::alloc::Global;
+
     let ci = to_idx(site.call_inst);
     if view.op(ci) != Op::CallIndirect || site.candidates.is_empty() {
         return None;

@@ -144,7 +144,6 @@ fn an_edit_inside_one_method_relints_that_method_alone() {
 
 /// Each unit of `text` by its shown name ("file" for the file's unit) and its key under `K`.
 fn keys<K: UnitKey>(text: &str) -> std::vec::Vec<(std::string::String, ContentId)> {
-    let alloc = std::alloc::Global;
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let file = ContentId::of("lint holes tests", PATH.as_bytes());
     let mut parts = std::vec::Vec::new();
@@ -203,7 +202,6 @@ type Answered = std::vec::Vec<(usize, blaze_drive::Name, ContentId, std::vec::Ve
 /// Every unit of `text` asked, as the Lints stage asks them (each part's name and place), and
 /// linted under `S`.
 fn lint_every_unit<S: Split>(text: &str, rules: &RuleSet) -> (LintCounts, Answered) {
-    let alloc = std::alloc::Global;
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let file = ContentId::of("lint holes tests", PATH.as_bytes());
     let marks = crate::lints::marks_of(text, text);
@@ -327,7 +325,6 @@ fn a_clean_file_of_a_thousand_items_is_one_row() {
 /// (each `Lint` part but the file's, name order, keyed as the outline job keys them under
 /// `rules`) and its file task's name.
 fn outline_of(text: &str, rules: &RuleSet) -> (std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart>, blaze_drive::Name) {
-    let alloc = std::alloc::Global;
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let file = crate::signature::file_subject(PATH);
     let mut parts = std::vec::Vec::new();

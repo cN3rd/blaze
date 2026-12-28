@@ -96,7 +96,7 @@ fn e(v: E) -> u32 {
 fn run(main: &str) -> Result<u8, String> {
     let text = [HEAD, main].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| {
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| {
         // One short line: a refusal's whole text can run past what a log line shows.
         let said = format!("{e}").replace('\n', " ");
         said.char_indices().nth(400).map_or(said.clone(), |(i, _)| said[..i].to_string())
@@ -263,7 +263,7 @@ pub extern \"C\" fn main() -> i32 {
 #[test]
 fn a_ctor_with_a_drop_field_builds_and_drops_once() {
     let files = [SourceFile { path: "src/main.rs", text: DROP_PROGRAM }];
-    let got = blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| {
+    let got = blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| {
         let said = format!("{e}").replace('\n', " ");
         said.char_indices().nth(400).map_or(said.clone(), |(i, _)| said[..i].to_string())
     });
@@ -284,7 +284,7 @@ fn a_ctor_with_a_drop_field_builds_in_the_census_survey() {
     use blaze_surface::{Namespace, PathKind};
     use std::alloc::Global;
     let files = [SourceFile { path: "src/main.rs", text: DROP_PROGRAM }];
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
@@ -295,11 +295,11 @@ fn a_ctor_with_a_drop_field_builds_in_the_census_survey() {
     let main = found.whole(1).unwrap_or_else(|| panic!("`main` resolves whole")).key;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey_from(&names, &frame, &files, &[main], &mut left_out, None, std::alloc::Global).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let mut program = Front2Program::survey_from(&names, &frame, &files, &[main], &mut left_out, None).unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = blaze_ladder::run::build_survey(&mut program, &mut refused, NEW.overflow, std::alloc::Global).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+    let counts = blaze_ladder::run::build_survey(&mut program, &mut refused, NEW.overflow).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     println!("CTOR SURVEY: built {} of {} ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
     assert!(rows.is_empty(), "no instance refused: {rows:?}");
@@ -371,12 +371,11 @@ fn a_ctor_with_a_drop_field_is_made_over_records() {
     use blaze_ladder::crates::{Inputs, Toolchain, UserCrate};
     use blaze_ladder::front2::source::{Log, Records};
     use blaze_ladder::run::make_one::{Maker, NamesRecords, walk_records};
-    let a = std::alloc::Global;
     let panic = blaze_build::Panic::Abort;
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
     let files = [(String::from("/ladder/src/main.rs"), String::from(DROP_PROGRAM))];
     let user = UserCrate { name: "ladder", dir: "/ladder/", root: "/ladder/src/main.rs", files: &files, edition, panic };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [blaze_id::CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
@@ -395,9 +394,9 @@ fn a_ctor_with_a_drop_field_is_made_over_records() {
         blaze_ladder::front2::keys::checker_of(found.whole(1).unwrap_or_else(|| panic!("`main` resolves whole")).key)
     };
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, a)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     let reader = NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None };
     let builder = Builder {
         isa: blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs },
@@ -408,9 +407,9 @@ fn a_ctor_with_a_drop_field_is_made_over_records() {
         edition,
     };
     let producer = blaze_ids::producer::Producers::for_tests(b"ctor fn over records").get::<blaze_ids::producer::CodeBuilder>();
-    let mut store = MemoryStore::new_in(a);
-    let mut maker = Maker::new(reader, Some(main), &builder, a);
-    let walked = walk_records(main, &EveryItem, &mut store, &builder, &producer, &mut maker, a);
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader, Some(main), &builder);
+    let walked = walk_records(main, &EveryItem, &mut store, &builder, &producer, &mut maker);
     let logged: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
     let counts = match walked {
         Ok((_, counts)) => counts,

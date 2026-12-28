@@ -40,10 +40,10 @@ fn check_runs(text: &str, runs: &[&[&str]]) -> Vec<Vec<(String, String)>> {
     let mut out = Vec::new();
     for fns in runs {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-            let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+            let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let prepared = &Prepares::new();
-        let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
-        let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
+        let (mut buckets, mut consts) = (None, Consts::new_in());
         let mut got = Vec::new();
         for &n in *fns {
             let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })

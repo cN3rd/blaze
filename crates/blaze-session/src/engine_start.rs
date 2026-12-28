@@ -307,11 +307,10 @@ pub(crate) fn run_options(
     out: &mut (dyn std::io::Write + Send),
     err: &mut (dyn std::io::Write + Send),
     phases: &mut Phases,
-    heap: std::alloc::Global,
 ) -> Result<StartResult, CliError> {
     let flags = opts.engine_flags()?;
     command_with_flags(
-        out, err, phases, heap, Command::Run, flags, opts.check.packages.as_slice(),
+        out, err, phases, Command::Run, flags, opts.check.packages.as_slice(),
     )
 }
 
@@ -321,11 +320,10 @@ pub(crate) fn test_options(
     out: &mut (dyn std::io::Write + Send),
     err: &mut (dyn std::io::Write + Send),
     phases: &mut Phases,
-    heap: std::alloc::Global,
 ) -> Result<StartResult, CliError> {
     let flags = opts.engine_flags()?;
     command_with_flags(
-        out, err, phases, heap, Command::Test, flags, opts.run.check.packages.as_slice(),
+        out, err, phases, Command::Test, flags, opts.run.check.packages.as_slice(),
     )
 }
 
@@ -334,7 +332,6 @@ fn command_with_flags<'a>(
     out: &mut (dyn std::io::Write + Send),
     err: &mut (dyn std::io::Write + Send),
     phases: &mut Phases,
-    heap: std::alloc::Global,
     command: Command,
     flags: crate::Flags<'a>,
     packages: &[&str],
@@ -496,7 +493,7 @@ fn command_with_flags<'a>(
         status_out.checking(checking_label.as_str());
         watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Checking));
         let bg_live = if live_line { Some(bg) } else { None };
-        check_for_start(err, phases, heap, &flags, command == Command::Run, start_scope, bg_live, None, |standing, phases| {
+        check_for_start(err, phases, &flags, command == Command::Run, start_scope, bg_live, None, |standing, phases| {
             let root = standing.checkout;
             crate::check_cancelled()?;
             check_errors = standing.errors;
@@ -563,7 +560,7 @@ fn command_with_flags<'a>(
     if include_doctests && check_errors == 0 && !check_blocked {
         let pkg_refs: std::vec::Vec<&str> = doctest_pkgs.iter().map(std::string::String::as_str).collect();
         let doc_summary = crate::doctest::run_doctests_for_checkout(
-            out, err, phases, heap, &flags, pkg_refs.as_slice(), doc_only,
+            out, err, phases, &flags, pkg_refs.as_slice(), doc_only,
         )?;
         if !doc_summary.ok() {
             return Ok(StartResult { status: 1, errors: check_errors, warnings: check_warnings, failures: check_failures });
@@ -730,7 +727,7 @@ fn body_ids_last_ptr(
 
 /// Deterministic, checkout-path-free workspace identity derived from member `(name, /0/... root)`
 /// entries in `list`, shared across worktrees of the same repository (rules 25, 36).
-pub(crate) fn workspace_anchor_id(list: &blaze_world::crate_list::CrateList<'_>, alloc: std::alloc::Global) -> Option<ContentId> {
+pub(crate) fn workspace_anchor_id(list: &blaze_world::crate_list::CrateList<'_>) -> Option<ContentId> {
     let mut members = { std::vec::Vec::new() };
     for at in 0..list.len() {
         if list.member(at) {
@@ -897,7 +894,6 @@ impl PageReuseOracle {
     fn collect_skipped_diff<'a>(
         prev: &blaze_engine::pages::Root,
         curr: &blaze_engine::pages::Root,
-        alloc: std::alloc::Global,
     ) -> std::vec::Vec<blaze_drive::Name> {
         let skipped = |place: Option<&blaze_engine::pages::FilePlace>| {
             place.map_or(false, |p| (p.flags & crate::engine_check::PLACE_SKIPPED) != 0)
@@ -928,7 +924,6 @@ impl PageReuseOracle {
         curr_pages: &[Key],
         ug_row_unchanged: bool,
         skipped_changed: std::vec::Vec<blaze_drive::Name>,
-        alloc: std::alloc::Global,
     ) -> Option<PageReuseOracle> {
         if prev_pages.len() != curr_pages.len() {
             return None;
@@ -959,9 +954,8 @@ impl PageReuseOracle {
         prev_pages: &[Key],
         curr_pages: &[Key],
         skipped_changed: std::vec::Vec<blaze_drive::Name>,
-        alloc: std::alloc::Global,
     ) -> Option<PageReuseOracle> {
-        Self::from_flat_pages_with_ug(bits, prev_pages, curr_pages, false, skipped_changed, alloc)
+        Self::from_flat_pages_with_ug(bits, prev_pages, curr_pages, false, skipped_changed)
     }
 
     /// Sans-IO builder for flat roots (`!curr.is_radix()`).
@@ -969,13 +963,12 @@ impl PageReuseOracle {
         prev: &blaze_engine::pages::Root,
         curr: &blaze_engine::pages::Root,
         ug_row_unchanged: bool,
-        alloc: std::alloc::Global,
     ) -> Option<PageReuseOracle> {
         if prev.bits != curr.bits || prev.is_radix() || curr.is_radix() {
             return None;
         }
-        let skipped_changed = Self::collect_skipped_diff(prev, curr, alloc);
-        Self::from_flat_pages_with_ug(curr.bits, prev.pages.as_slice(), curr.pages.as_slice(), ug_row_unchanged, skipped_changed, alloc)
+        let skipped_changed = Self::collect_skipped_diff(prev, curr);
+        Self::from_flat_pages_with_ug(curr.bits, prev.pages.as_slice(), curr.pages.as_slice(), ug_row_unchanged, skipped_changed)
     }
 }
 
@@ -1011,7 +1004,6 @@ impl crate::run_ids::ReuseOracle for PageReuseOracle {
 fn decode_root_from_store<'a, 'm>(
     store: &mut dyn crate::store::Store<'m>,
     key: Key,
-    alloc: std::alloc::Global,
 ) -> Result<Option<blaze_engine::pages::Root>, CliError> {
     let Some(held) = store.get(key)? else { return Ok(None) };
     let mut store_err: Option<CliError> = None;
@@ -1039,7 +1031,6 @@ fn decode_shard_from_store<'a, 'm>(
     key: Key,
     shard: u32,
     bits: u8,
-    alloc: std::alloc::Global,
 ) -> Result<Option<blaze_engine::pages::RadixShard>, CliError> {
     let Some(held) = store.get(key)? else { return Ok(None) };
     Ok(blaze_engine::pages::decode_radix_shard(
@@ -1053,7 +1044,6 @@ fn decode_shard_from_store<'a, 'm>(
 fn decode_task_table_from_store<'m>(
     store: &mut dyn crate::store::Store<'m>,
     chunk_keys: &[Key],
-    alloc: std::alloc::Global,
 ) -> Result<Option<blaze_engine::TaskTable>, CliError> {
     if chunk_keys.is_empty() {
         return Ok(None);
@@ -1097,17 +1087,16 @@ fn unit_graph_row_unchanged<'m>(
     curr_task_chunks: &[Key],
     ug_page: u32,
     bits: u8,
-    scratch: std::alloc::Global,
 ) -> Result<bool, CliError> {
     if prev_page_key == Key::default() || curr_page_key == Key::default() {
         return Ok(false);
     }
     let same_chunks = prev_task_chunks == curr_task_chunks;
-    let prev_tasks = decode_task_table_from_store(store, prev_task_chunks, scratch)?;
+    let prev_tasks = decode_task_table_from_store(store, prev_task_chunks)?;
     let curr_tasks = if same_chunks {
         None
     } else {
-        decode_task_table_from_store(store, curr_task_chunks, scratch)?
+        decode_task_table_from_store(store, curr_task_chunks)?
     };
     let ug = blaze_drive::Name::unit_graph();
     let prev_sig = {
@@ -1154,14 +1143,12 @@ fn build_page_reuse_oracle<'a, 'm>(
     store: &mut dyn crate::store::Store<'m>,
     prev_root_id: ContentId,
     curr_root_id: ContentId,
-    scratch: std::alloc::Global,
-    alloc: std::alloc::Global,
 ) -> Result<(Option<PageReuseOracle>, Option<blaze_engine::pages::Root>), CliError> {
     if prev_root_id == curr_root_id {
         return Ok((None, None));
     }
-    let Some(prev) = decode_root_from_store(store, Key(prev_root_id), scratch)? else { return Ok((None, None)) };
-    let Some(curr) = decode_root_from_store(store, Key(curr_root_id), scratch)? else { return Ok((None, None)) };
+    let Some(prev) = decode_root_from_store(store, Key(prev_root_id))? else { return Ok((None, None)) };
+    let Some(curr) = decode_root_from_store(store, Key(curr_root_id))? else { return Ok((None, None)) };
     if prev.bits != curr.bits {
         return Ok((None, Some(curr)));
     }
@@ -1171,11 +1158,11 @@ fn build_page_reuse_oracle<'a, 'm>(
         let prev_ug = prev.pages.get(ug_page).copied().unwrap_or_default();
         let curr_ug = curr.pages.get(ug_page).copied().unwrap_or_default();
         let ug_unchanged = if prev_ug != curr_ug {
-            unit_graph_row_unchanged(store, prev_ug, curr_ug, &prev.task_chunks, &curr.task_chunks, ug_page_u32, curr.bits, scratch)?
+            unit_graph_row_unchanged(store, prev_ug, curr_ug, &prev.task_chunks, &curr.task_chunks, ug_page_u32, curr.bits)?
         } else {
             true
         };
-        let oracle = PageReuseOracle::from_flat_roots(&prev, &curr, ug_unchanged, alloc);
+        let oracle = PageReuseOracle::from_flat_roots(&prev, &curr, ug_unchanged);
         return Ok((oracle, Some(curr)));
     }
     if prev.page_shards.len() != curr.page_shards.len() {
@@ -1202,7 +1189,7 @@ fn build_page_reuse_oracle<'a, 'm>(
         let prev_shard = if prev_sk == Key::default() {
             None
         } else {
-            let Some(decoded) = decode_shard_from_store(store, prev_sk, shard_u32, curr.bits, scratch)? else {
+            let Some(decoded) = decode_shard_from_store(store, prev_sk, shard_u32, curr.bits)? else {
                 return Ok((None, Some(curr)));
             };
             Some(decoded)
@@ -1210,7 +1197,7 @@ fn build_page_reuse_oracle<'a, 'm>(
         let curr_shard = if curr_sk == Key::default() {
             None
         } else {
-            let Some(decoded) = decode_shard_from_store(store, curr_sk, shard_u32, curr.bits, scratch)? else {
+            let Some(decoded) = decode_shard_from_store(store, curr_sk, shard_u32, curr.bits)? else {
                 return Ok((None, Some(curr)));
             };
             Some(decoded)
@@ -1229,8 +1216,8 @@ fn build_page_reuse_oracle<'a, 'm>(
         }
     }
     let ug_unchanged = !PageReuseOracle::is_page_changed(changed_pages.as_slice(), ug_page)
-        || unit_graph_row_unchanged(store, prev_ug_key, curr_ug_key, &prev.task_chunks, &curr.task_chunks, ug_page_u32, curr.bits, scratch)?;
-    let skipped_changed = PageReuseOracle::collect_skipped_diff(&prev, &curr, alloc);
+        || unit_graph_row_unchanged(store, prev_ug_key, curr_ug_key, &prev.task_chunks, &curr.task_chunks, ug_page_u32, curr.bits)?;
+    let skipped_changed = PageReuseOracle::collect_skipped_diff(&prev, &curr);
     Ok((Some(PageReuseOracle { bits: curr.bits, changed_pages, skipped_changed, ug_unchanged }), Some(curr)))
 }
 
@@ -1251,7 +1238,6 @@ fn build_page_reuse_oracle<'a, 'm>(
 ///    workspace cycles, and locked-through-workspace cycles (`RunIdsError::Cycle`).
 pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<'n> + ?Sized>(
     crates: &C,
-    alloc: std::alloc::Global,
 ) -> Result<(), RunIdsError<'n>> {
     const UNSEEN: u8 = 0;
     const OPEN: u8 = 1;
@@ -1334,7 +1320,6 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
 /// `run_ids::unit_roots_scoped`: every workspace member crate must have a checkout root (`/0/...`).
 pub(crate) fn validate_crate_list_invariants<'n>(
     list: &blaze_world::crate_list::CrateList<'n>,
-    alloc: std::alloc::Global,
 ) -> Result<(), RunIdsError<'n>> {
     let n = list.len();
     for at in 0..n {
@@ -1348,7 +1333,7 @@ pub(crate) fn validate_crate_list_invariants<'n>(
             }
         }
     }
-    validate_crate_graph_invariants(list, alloc)
+    validate_crate_graph_invariants(list)
 }
 
 /// The body ids of the answer at its root (run_ids.rs): one get when a start under this root
@@ -1420,13 +1405,12 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
     snapshot: Option<&'a crate::store::StoreSnapshot>,
     storage: &'a crate::run_ids::RunIdsStorage<'a>,
 ) -> Result<(ReadableRunIds<'a>, Option<blaze_engine::pages::Root>, blaze_cas::Key), CliError> {
-    let alloc = std::alloc::Global;
     let refused = |error: RunIdsError<'_>| {
         let shown = std::fmt::format(core::format_args!("{error}")).as_str().into();
         drop(error);
         CliError::Start(StartError::BodyIds { shown })
     };
-    validate_crate_list_invariants(list, alloc).map_err(refused)?;
+    validate_crate_list_invariants(list).map_err(refused)?;
     let cert = body_ids_cert(standing.root, standing.scope);
     let whole_cert = Key(standing.root);
     let is_scoped = !matches!(standing.scope, crate::engine_check::CheckScope::Whole);
@@ -1434,7 +1418,7 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
     let table_cas_key = crate::run_ids::table_key(cert, toolchain, &tools);
     let lent = standing.lent;
     let checkout_id = standing.place.served.root_text().unwrap_or(standing.place.checkout);
-    let ws_anchor = workspace_anchor_id(list, alloc);
+    let ws_anchor = workspace_anchor_id(list);
     let last_ptr = body_ids_last_ptr(checkout_id, standing.scope, toolchain, &tools);
     let ws_ptr = ws_anchor.map(|ws| body_ids_workspace_ptr(ws, standing.scope, toolchain, &tools));
     // Both anchors moved and rooted via `keep_run_ids_anchor` so reused `BZRC` shards survive
@@ -1486,13 +1470,13 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
         return Ok((reading(ids)?, None, blaze_cas::Key(table_cas_key.0)));
     }
     // Each active member unit's root and view: the walk asks each unit's row of a body at its view (D191).
-    let scoped = crate::engine_check::ScopedUnits::of(standing.scope, list, std::alloc::Global);
+    let scoped = crate::engine_check::ScopedUnits::of(standing.scope, list);
     let eager_bodies = standing
         .lazy_dep_bodies
-        .then(|| crate::engine_check::ScopedUnits::of_target_package(standing.scope, list, scoped.as_ref(), std::alloc::Global))
+        .then(|| crate::engine_check::ScopedUnits::of_target_package(standing.scope, list, scoped.as_ref()))
         .flatten();
     let units_scope = eager_bodies.as_ref().or(scoped.as_ref());
-    let units = crate::run_ids::unit_roots_scoped(list, units_scope, alloc).map_err(refused)?;
+    let units = crate::run_ids::unit_roots_scoped(list, units_scope).map_err(refused)?;
     let walk_from = if units_scope.is_some() { crate::run_ids::WalkFrom::UnitRoots } else { crate::run_ids::WalkFrom::Workspace };
     let crate_table = LazyDepCrateTable { list, eager_bodies: eager_bodies.as_ref() };
     let body_tool = blaze_engine::Tools(tools).of(blaze_drive::Name { kind: Kind::BodyCheck, subject: blaze_ids::ContentId([0; 32]) });
@@ -1522,7 +1506,7 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
         };
         if let Ok(prev_ids) = prev_read {
             if prev_ids.matches_build(toolchain, &tools) {
-                let (oracle, decoded_curr) = build_page_reuse_oracle(&mut *standing.store, prev_root_id, standing.root, std::alloc::Global, alloc)?;
+                let (oracle, decoded_curr) = build_page_reuse_oracle(&mut *standing.store, prev_root_id, standing.root, )?;
                 cached_curr_root = decoded_curr;
                 if let Some(oracle) = oracle {
                     let mut answer = standing.answer();
@@ -1542,7 +1526,7 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
                     )
                     .map_err(refused)?;
                     drop(answer);
-                    ids.put(&mut *standing.store, cert, &tools, alloc).map_err(refused)?;
+                    ids.put(&mut *standing.store, cert, &tools).map_err(refused)?;
                     save_anchors(lent, &last_ptr, ws_ptr.as_ref(), standing.root, table_cas_key)?;
                     return Ok((reading(ids)?, cached_curr_root, blaze_cas::Key(table_cas_key.0)));
                 }
@@ -1550,21 +1534,21 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
         }
     }
     if cached_curr_root.is_none() {
-        cached_curr_root = decode_root_from_store(&mut *standing.store, Key(standing.root), std::alloc::Global)?;
+        cached_curr_root = decode_root_from_store(&mut *standing.store, Key(standing.root))?;
     }
     let page_bits = cached_curr_root.as_ref().map_or(0, |root| root.bits);
     let walk = if let Some(sync_answer) = snapshot.and_then(|snap| {
         crate::engine_run_answer::SyncEngineAnswer::from_records(standing.records(), snap)
     }) {
-        crate::run_ids::workspace_of_scoped_sync(&sync_answer, body_tool, &units, walk_from, alloc).map_err(refused)?
+        crate::run_ids::workspace_of_scoped_sync(&sync_answer, body_tool, &units, walk_from).map_err(refused)?
     } else {
         let mut answer = standing.answer();
-        crate::run_ids::workspace_of_scoped(&mut answer, body_tool, &units, walk_from, None, alloc).map_err(refused)?
+        crate::run_ids::workspace_of_scoped(&mut answer, body_tool, &units, walk_from, None).map_err(refused)?
     };
     let mut answer = standing.answer();
     let ids = RunIds::from_walked_with_page_bits(toolchain, &crate_table, scoped.as_ref(), &tools, &walk, &mut answer, None, page_bits, most, storage).map_err(refused)?;
     drop(answer);
-    ids.put(&mut *standing.store, cert, &tools, alloc).map_err(refused)?;
+    ids.put(&mut *standing.store, cert, &tools).map_err(refused)?;
     save_anchors(lent, &last_ptr, ws_ptr.as_ref(), standing.root, table_cas_key)?;
     Ok((reading(ids)?, cached_curr_root, blaze_cas::Key(table_cas_key.0)))
 }
@@ -1597,16 +1581,16 @@ fn suite_item_delta<'m>(
     }
     let Some(previous) = previous else { return Ok(None) };
     let shared = std::alloc::Global;
-    let (oracle, _) = build_page_reuse_oracle(&mut *standing.store, prior, standing.root, shared, alloc)?;
+    let (oracle, _) = build_page_reuse_oracle(&mut *standing.store, prior, standing.root, )?;
     let Some(oracle) = oracle else { return Ok(None) };
-    let Some(prior_root) = decode_root_from_store(&mut *standing.store, Key(prior), shared)? else { return Ok(None) };
+    let Some(prior_root) = decode_root_from_store(&mut *standing.store, Key(prior))? else { return Ok(None) };
     let prior_snapshot = standing.lent.open_lazy_snapshot_in(shared).map_err(|why| CliError::Store(
         crate::store::StoreFailure::SnapshotRead { reading: "the prior test suite", of: "RunIds", key: scoped, why },
     ))?;
     let headers = blaze_engine::pages::Headers::Absent { since: prior_root.serial };
-    let stored = crate::engine_answer::Stored::new(&prior_root, &prior_snapshot, &headers, blaze_engine::pages::Check::Store, shared);
+    let stored = crate::engine_answer::Stored::new(&prior_root, &prior_snapshot, &headers, blaze_engine::pages::Check::Store);
     let prior_answer = stored.answer();
-    let changed = crate::test_cache::compute_changed_items(&previous, ids, &oracle, Some(&prior_answer), alloc)
+    let changed = crate::test_cache::compute_changed_items(&previous, ids, &oracle, Some(&prior_answer))
         .map_err(|why| refused(RunIdsError::Table(why)))?;
     Ok(Some(changed))
 }
@@ -2092,14 +2076,14 @@ pub(crate) fn native_image_for_cached<'r>(
             return Ok(None);
         }
         let scratch = std::alloc::Global;
-        let mut handed = { let alloc = scratch;
+        let mut handed = {
             let mut handed = std::vec::Vec::with_capacity(closure.len());
             handed.extend(closure.iter().map(|c| c.key.0.0));
             handed
         };
         handed.sort_unstable();
         let order = crate::native_image::closure(list, root, handed.as_slice());
-        let mut inputs = { let alloc = scratch; std::vec::Vec::with_capacity(order.len()) };
+        let mut inputs = {  std::vec::Vec::with_capacity(order.len()) };
         let mut any_deferred_c = false;
         let checkout_root = standing.place.served.root_text();
         for &r in order.iter() {
@@ -2233,7 +2217,7 @@ pub(crate) fn start_facts<'f>(
         laid: None,
         plant: crate::work::Sizes::USUAL.plant,
         workers: standing.workers.get(),
-        fetch_env: standing.place.fetch_env(standing.toolchain, heap),
+        fetch_env: standing.place.fetch_env(standing.toolchain),
         macros: None,
         names: None,
         bodies: crate::body_types::Kept::default(),
@@ -2370,7 +2354,7 @@ fn run_program_with(
     let heap = standing.heap;
     let alloc = std::alloc::Global;
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
-    let mut read = EngineRecords::new(std::alloc::Global);
+    let mut read = EngineRecords::new();
     let seen = TreesSeen::default();
     let pack_dirs = SyncPackDirs::default();
     let root = standing.checkout;
@@ -2385,8 +2369,8 @@ fn run_program_with(
     let list = found.list().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
     // The program's crate first, then its scope's: from the crate list the walk read, so the
     // unit graph is not read again here (pure-Rust programs hit the CAS memo with zero store reads).
-    let closure = program_found.closure_in(alloc);
-    let workspace_id = workspace_anchor_id(list, alloc);
+    let closure = program_found.closure_in();
+    let workspace_id = workspace_anchor_id(list);
     let program_unit = list.key(at);
     let program_shape = overrides.program_shape.unwrap_or_else(|| crate::build::build_program_shape(picked, workspace_id, program_unit));
     // Capture active root manifest on the command thread BEFORE spawning worker tasks
@@ -2444,7 +2428,7 @@ fn run_program_with(
     let own = |why| CliError::OwnProcess(std::boxed::Box::new(why));
     let native_library = native.send.map(|s| s.library.0);
     let cached_closed = crate::own_process::probe_direct_mmap_for_start(
-        standing.lent, &today, &builder, native_library, overrides.program_shape, alloc,
+        standing.lent, &today, &builder, native_library, overrides.program_shape
     ).map_err(own)?;
     let direct_mmap_hit = match cached_closed {
         Some(closed) => standing.lent.get(&today.tables[0]).map_err(cache)?.map(|held| (closed, held.bytes)),
@@ -2478,7 +2462,7 @@ fn run_program_with(
             phases.mark("body_ids");
             let ids_line = ids.line(&asked, ids_ns);
             let closed_crates_digest =
-                crate::test_cache::closed_crates_digest_of_list(&builder, list, &ids, &standing.tools, alloc);
+                crate::test_cache::closed_crates_digest_of_list(&builder, list, &ids, &standing.tools);
             (Some(ids), ids_line, closed_crates_digest, None)
         };
     // The units' record: the entry's crate list, as the effect's `units` key was.
@@ -2495,7 +2479,7 @@ fn run_program_with(
     let inputs = RunProcs { root, snapshot: found.snapshot(), graph: standing.graph, env, sdk, probes, scripts_producer: standing.producers.get::<blaze_ids::producer::Scripts>(), names: standing.names, reflect_patches: standing.reflect_patches };
     let maker = crate::job_texts::MadeOnce::new(|| inputs.make());
     let procs = crate::job_texts::Procs::ByNeed(&maker);
-    let scope_records = crate::front_load::ScopeRecords::for_run(found.snapshot(), blaze_world::crate_list::CrateGraph::len(list), heap);
+    let scope_records = crate::front_load::ScopeRecords::for_run(found.snapshot(), blaze_world::crate_list::CrateGraph::len(list));
     let backing_heads = standing.frozen_heads_for(list)?;
     let impl_shelf: Option<&dyn blaze_ladder::front2::buckets::ShelfSource> = Some(standing.impl_shelf);
     let lazy_rows = standing.rows();
@@ -2511,7 +2495,7 @@ fn run_program_with(
         if let Some(pair) = opened {
             return Ok(pair);
         }
-        let crates = run_names::crates_of_by_need(&found, owner, &mut *store, &mut *bodies, &mut *reads, &scope_records, env, dirs_ref, &run_storage, heap)
+        let crates = run_names::crates_of_by_need(&found, owner, &mut *store, &mut *bodies, &mut *reads, &scope_records, env, dirs_ref, &run_storage)
             .map_err(|error| {
                 let shown = std::boxed::Box::from(std::fmt::format(core::format_args!("{error}")).as_str());
                 drop(error);
@@ -2577,7 +2561,7 @@ fn run_program_with(
                 });
             }
             let mut front = crate::run_parent::CommandFront::new(
-                root, &mut names, &mut ids, typed, builder, heap, alloc, watch, &[],
+                root, &mut names, &mut ids, typed, builder, watch, &[],
                 crate::run_parent::command_make_watch(), None, backing_heads.clone(), None, impl_shelf,
             );
             let roots = front.start().map_err(parent)?;
@@ -2589,7 +2573,7 @@ fn run_program_with(
                 let machine = crate::own_process::portable_opt_machine(isa);
                 let mut bytes = std::vec::Vec::new();
                 crate::fast_run::StageBProgram::collect(
-                    roots.root(0), &mut fast_facts, std::alloc::Global, alloc, |item, name| {
+                    roots.root(0), &mut fast_facts, std::alloc::Global, |item, name| {
                         let Ok(grant) = Gate::runnable(&checked, item) else {
                             // The native demand walk reports a refusal only if execution reaches it.
                             return Ok(None);
@@ -2598,7 +2582,7 @@ fn run_program_with(
                         if !lower.build_blzlir(&grant, item, name, machine, &mut bytes) {
                             return Ok(None);
                         }
-                        blaze_ladder::run::make_one::export_lto::decode_built_lir(bytes.as_slice(), std::alloc::Global)
+                        blaze_ladder::run::make_one::export_lto::decode_built_lir(bytes.as_slice())
                             .map(Some)
                             .map_err(|why| {
                                 let shown = std::fmt::format(core::format_args!("fast-run Stage-B record for {item:?}: {why}")).as_str().into();
@@ -2616,7 +2600,7 @@ fn run_program_with(
         let mut fast_gate = crate::fast_run::FastRunGate::new(policy);
         let entry = air.as_ref().map(crate::fast_run::StageBProgram::entry);
         match fast_gate
-            .run_or_handoff(&fast_facts, entry.as_ref(), std::alloc::Global)
+            .run_or_handoff(&fast_facts, entry.as_ref())
             .map_err(|err| CliError::Usage(err.summary()))?
         {
             crate::fast_run::FastRunExecution::CompletedInproc {
@@ -2673,7 +2657,7 @@ fn run_program_with(
             }
         }
         drop(air);
-        program::run(root, launch, picked, program_unit, units, native.send, builder, closed_crates_digest, lent, today, overrides, &mut names, &mut ids, typed, procs, backing_heads, impl_shelf, &mut phases.code_records, &mut phases.top_compile, watch, heap)
+        program::run(root, launch, picked, program_unit, units, native.send, builder, closed_crates_digest, lent, today, overrides, &mut names, &mut ids, typed, procs, backing_heads, impl_shelf, &mut phases.code_records, &mut phases.top_compile, watch)
     })();
     drop(names);
     drop(ids);
@@ -2710,7 +2694,7 @@ fn run_program_with(
 /// dependencies from it (native_image.rs `closure`, link order its own), so a crate the test
 /// does not reach is never read; the run's closure (run_names.rs `closure_in`) is a body walk's,
 /// which a test program has none of before its tests start. COST: O(crates) keys, per suite.
-fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize, alloc: std::alloc::Global) -> std::vec::Vec<crate::engine_seeds::CrateAt> {
+fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize) -> std::vec::Vec<crate::engine_seeds::CrateAt> {
     // Only `key` is read (`image_for` checks the walk's crates against the keys handed).
     let at_of = |at: usize| {
         let key = list.key(at);
@@ -2945,7 +2929,7 @@ pub(crate) fn run_tests_status(
     let heap = standing.heap;
     let alloc = std::alloc::Global;
     watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
-    let mut read = EngineRecords::new(std::alloc::Global);
+    let mut read = EngineRecords::new();
     let seen = TreesSeen::default();
     let pack_dirs = SyncPackDirs::default();
     let root = standing.checkout;
@@ -3129,10 +3113,10 @@ pub(crate) fn run_tests_status(
             }
             expose_bins |= unit.expose_bins;
             if digest_ctx.is_none() && curr_root.is_none() {
-                curr_root = decode_root_from_store(&mut *standing.store, Key(standing.root), std::alloc::Global)?;
+                curr_root = decode_root_from_store(&mut *standing.store, Key(standing.root))?;
             }
             let ctx = digest_ctx.get_or_insert_with(|| {
-                crate::test_cache::SuiteDigestContext::new(curr_root.as_ref(), standing.errors, alloc)
+                crate::test_cache::SuiteDigestContext::new(curr_root.as_ref(), standing.errors)
             });
             let digests = crate::test_cache::compute_suite_digests_with_ctx(
                 *unit,
@@ -3143,7 +3127,6 @@ pub(crate) fn run_tests_status(
                 standing.root,
                 curr_root.as_ref(),
                 ctx,
-                alloc,
             );
             let grants_digest = if staged_doctest {
                 blaze_ids::Hasher::new("blaze doctest execution inputs 1")
@@ -3171,7 +3154,6 @@ pub(crate) fn run_tests_status(
                     standing.root,
                     curr_root.as_ref(),
                     ctx,
-                    alloc,
                 );
                 bin_digests.push((bin_unit.bin_name, bin_digest.suite_cert));
             }
@@ -3264,7 +3246,7 @@ pub(crate) fn run_tests_status(
                         images.push(Ok(None));
                         continue;
                     }
-                    let closure = suite_closure(list, unit.at, alloc);
+                    let closure = suite_closure(list, unit.at);
                     let image = native_image_for_cached(&mut standing, list, closure.as_slice(), false, watch)
                         .map(|image| image.send)
                         .map_err(|error| {
@@ -3289,7 +3271,7 @@ pub(crate) fn run_tests_status(
                 // crates upfront (rule 77), and touched crates share one `VerifiedModules` +
                 // `FileItems` cache.
                 let scope_records = inventory.suites.first().map(|(found, _)| {
-                    crate::front_load::ScopeRecords::new(found.snapshot(), blaze_world::crate_list::CrateGraph::len(list), heap)
+                    crate::front_load::ScopeRecords::new(found.snapshot(), blaze_world::crate_list::CrateGraph::len(list))
                 });
                 // Collect workspace `[[bin]]` targets exposed via `CARGO_BIN_EXE_<name>` by at least
                 // one dirty integration-test/bench suite (`test.md` piece 17). Native-image failures
@@ -3314,7 +3296,7 @@ pub(crate) fn run_tests_status(
                         continue;
                     }
                     let native = if crate::native_image::linked(list, bin_unit.at) {
-                        let closure = suite_closure(list, bin_unit.at, alloc);
+                        let closure = suite_closure(list, bin_unit.at);
                         match crate::engine_native::image_for(&mut standing, closure.as_slice(), watch) {
                             Ok(image) => image.send,
                             Err(error) => {
@@ -3335,8 +3317,8 @@ pub(crate) fn run_tests_status(
                         None
                     };
                     let crates = match scope_records.as_ref() {
-                        Some(sr) => run_names::crates_of_by_need(found, run_names::Owner::At(bin_unit.at), &mut *standing.store, &mut facts.bodies, &mut read, sr, &facts.fetch_env, &pack_dirs, &run_storage, heap),
-                        None => run_names::crates_of(found, run_names::Owner::At(bin_unit.at), &mut *standing.store, &mut facts.bodies, &mut read, &facts.fetch_env, &pack_dirs, &run_storage, heap),
+                        Some(sr) => run_names::crates_of_by_need(found, run_names::Owner::At(bin_unit.at), &mut *standing.store, &mut facts.bodies, &mut read, sr, &facts.fetch_env, &pack_dirs, &run_storage),
+                        None => run_names::crates_of(found, run_names::Owner::At(bin_unit.at), &mut *standing.store, &mut facts.bodies, &mut read, &facts.fetch_env, &pack_dirs, &run_storage),
                     }
                     .map_err(CliError::RunNames)?;
                     let names = run_names::names_in(root, crates, procs, &seen, Some(standing.impl_shelf), &names_storage).map_err(|why| CliError::RunNames(why.into()))?;
@@ -3364,8 +3346,8 @@ pub(crate) fn run_tests_status(
                     let place = crate::test_drive::package_run(checkout, list.env_facts(unit.at), &package_storage)
                         .map_err(|why| CliError::Start(StartError::test_place(std::fmt::format(core::format_args!("{why}")).as_str())))?;
                     let crates = match scope_records.as_ref() {
-                        Some(sr) => run_names::crates_of_by_need(found, run_names::Owner::At(unit.at), &mut *standing.store, &mut facts.bodies, &mut read, sr, &facts.fetch_env, &pack_dirs, &run_storage, heap),
-                        None => run_names::crates_of(found, run_names::Owner::At(unit.at), &mut *standing.store, &mut facts.bodies, &mut read, &facts.fetch_env, &pack_dirs, &run_storage, heap),
+                        Some(sr) => run_names::crates_of_by_need(found, run_names::Owner::At(unit.at), &mut *standing.store, &mut facts.bodies, &mut read, sr, &facts.fetch_env, &pack_dirs, &run_storage),
+                        None => run_names::crates_of(found, run_names::Owner::At(unit.at), &mut *standing.store, &mut facts.bodies, &mut read, &facts.fetch_env, &pack_dirs, &run_storage),
                     }
                     .map_err(CliError::RunNames)?;
                     let names = run_names::names_in(root, crates, procs, &seen, Some(standing.impl_shelf), &names_storage).map_err(|why| CliError::RunNames(why.into()))?;
@@ -3394,7 +3376,7 @@ pub(crate) fn run_tests_status(
                     .with_explicit_process_mode(args.explicit_process_mode)
                     .run(
                         out, standing.err,
-                        runnable.as_slice(), bin_suites.as_slice(), &ids, typed, certificate, config, launch.args, launch.grants_wire, lent, root, procs, heap, watch,
+                        runnable.as_slice(), bin_suites.as_slice(), &ids, typed, certificate, config, launch.args, launch.grants_wire, lent, root, procs, watch,
                     );
                 drop(runnable);
                 drop(bin_suites);
@@ -3469,7 +3451,6 @@ mod tests {
     fn page_reuse_oracle_tracks_changed_pages_skipped_toggles_and_unit_graph() {
         use crate::run_ids::ReuseOracle as _;
 
-        let alloc = std::alloc::Global;
         let bits = 4u8; // 16 pages
         let prev = [blaze_drive::Key(blaze_ids::ContentId([0x10; 32])); 16];
         let mut curr = prev;
@@ -3485,7 +3466,7 @@ mod tests {
 
         let mut skipped = { std::vec::Vec::new() };
         skipped.push(skipped_file);
-        let oracle = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, skipped, alloc);
+        let oracle = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, skipped);
         assert!(oracle.is_some(), "oracle must construct when UnitGraph page is unchanged");
         if let Some(oracle) = oracle {
             assert!(oracle.unit_graph_unchanged(), "unchanged UnitGraph page must report unit_graph_unchanged=true");
@@ -3510,7 +3491,7 @@ mod tests {
         if let Some(slot) = curr.get_mut(ug_page) {
             *slot = blaze_drive::Key(blaze_ids::ContentId([0x30; 32]));
         }
-        let ug_moved = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, { std::vec::Vec::new() }, alloc);
+        let ug_moved = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, { std::vec::Vec::new() });
         assert!(ug_moved.is_some(), "changed UnitGraph page with moved UnitGraph row must still construct decoupled oracle");
         if let Some(oracle) = ug_moved {
             assert!(!oracle.unit_graph_unchanged(), "moved UnitGraph row must report unit_graph_unchanged=false");
@@ -3523,7 +3504,7 @@ mod tests {
         // Hash-bucket collision on `ug_page` when `Name::unit_graph()` row is unchanged:
         // oracle succeeds, marks `ug_page` changed (so colliding tasks re-read fresh), reports
         // `unit_graph_unchanged() == true`, and keeps all untouched pages reusable!
-        let colliding = super::PageReuseOracle::from_flat_pages_with_ug(bits, &prev, &curr, true, { std::vec::Vec::new() }, alloc);
+        let colliding = super::PageReuseOracle::from_flat_pages_with_ug(bits, &prev, &curr, true, { std::vec::Vec::new() });
         assert!(colliding.is_some(), "ug_page hash-bucket collision with unchanged UnitGraph row must allow delta reuse");
         if let Some(oracle) = colliding {
             assert!(oracle.unit_graph_unchanged(), "ug_page collision with unchanged row must report unit_graph_unchanged=true");
@@ -3534,7 +3515,7 @@ mod tests {
             }
         }
         // Control: mismatched slice length returns None.
-        assert!(super::PageReuseOracle::from_flat_pages(bits, &prev[..8], &curr, Vec::new(), alloc).is_none());
+        assert!(super::PageReuseOracle::from_flat_pages(bits, &prev[..8], &curr, Vec::new()).is_none());
     }
 
     #[test]
@@ -3775,7 +3756,7 @@ mod tests {
         };
 
         let graph_out = ContentId::of("test inventory graph", b"g1");
-        let payload = crate::run_names::TestsDeltaCache::encode(&[], alloc).expect("encode empty BZTI");
+        let payload = crate::run_names::TestsDeltaCache::encode(&[]).expect("encode empty BZTI");
         let lent1 = open_lent(Sim::new(83, Faults::default()), 401);
         assert!(super::load_test_inventory_cache(&lent1, graph_out, &inventory_cache).expect("an empty store's inventory").is_none());
         super::save_test_inventory_cache(&lent1, graph_out, payload.as_slice()).expect("the inventory kept");
@@ -3979,7 +3960,6 @@ mod tests {
             CrateItemKey(ContentId::of("test validate_crate_graph_invariants", &tag.to_le_bytes()))
         };
         let fetched = |tag: u8| Place::Fetched { source: ContentId([tag; 32]), files: [tag ^ 0x55; 32] };
-        let heap = std::alloc::Global;
 
         // 1. Valid graph including #3190's vendored/locked -> workspace dependency + diamond DAG:
         //    0: core (Toolchain)
@@ -3997,7 +3977,7 @@ mod tests {
             ],
         };
         let t0 = std::time::Instant::now();
-        super::validate_crate_graph_invariants(&valid_graph, std::alloc::Global)
+        super::validate_crate_graph_invariants(&valid_graph)
             .expect("valid graph including #3190 vendored->workspace edge must pass");
         let valid_elapsed = t0.elapsed();
         assert!(
@@ -4017,13 +3997,13 @@ mod tests {
                 },
             ],
         };
-        match super::validate_crate_graph_invariants(&unplaced_graph, std::alloc::Global) {
+        match super::validate_crate_graph_invariants(&unplaced_graph) {
             Err(RunIdsError::Unplaced { krate: "mystery_crate", why: "missing tree table entry" }) => {}
             other => panic!("expected Unplaced for mystery_crate, got {other:?}"),
         }
         // Remove the cause -> passes.
         unplaced_graph.crates[1].place = Place::Checkout;
-        super::validate_crate_graph_invariants(&unplaced_graph, std::alloc::Global)
+        super::validate_crate_graph_invariants(&unplaced_graph)
             .expect("fixing Unplaced placement must pass");
 
         // 3. Causal fault: Out-of-bounds dependency row (`NoRow`).
@@ -4032,12 +4012,12 @@ mod tests {
                 TestCrate { key: key_of(20), name: "ws_app", place: Place::Checkout, deps: std::vec![99] },
             ],
         };
-        match super::validate_crate_graph_invariants(&dangling_graph, std::alloc::Global) {
+        match super::validate_crate_graph_invariants(&dangling_graph) {
             Err(RunIdsError::NoRow { krate: "ws_app", dep: 99 }) => {}
             other => panic!("expected NoRow(ws_app, 99), got {other:?}"),
         }
         dangling_graph.crates[0].deps.clear();
-        super::validate_crate_graph_invariants(&dangling_graph, std::alloc::Global)
+        super::validate_crate_graph_invariants(&dangling_graph)
             .expect("removing dangling dep must pass");
 
         // 4. Causal fault: Cycle across locked -> workspace -> locked (and self-loop).
@@ -4047,13 +4027,13 @@ mod tests {
                 TestCrate { key: key_of(31), name: "ws_b", place: Place::Checkout, deps: std::vec![0] },
             ],
         };
-        match super::validate_crate_graph_invariants(&cyclic_graph, std::alloc::Global) {
+        match super::validate_crate_graph_invariants(&cyclic_graph) {
             Err(RunIdsError::Cycle { krate }) => assert!(krate == "locked_a" || krate == "ws_b"),
             other => panic!("expected Cycle, got {other:?}"),
         }
         // Break the cycle -> passes (locked_a -> ws_b alone is valid per #3190!).
         cyclic_graph.crates[1].deps.clear();
-        super::validate_crate_graph_invariants(&cyclic_graph, std::alloc::Global)
+        super::validate_crate_graph_invariants(&cyclic_graph)
             .expect("breaking cycle leaves valid #3190 locked->workspace edge");
 
         // 5. Causal fault: 8-byte `CrateItemKey` prefix clash (also covers duplicate target keys).
@@ -4065,7 +4045,7 @@ mod tests {
                 TestCrate { key: CrateItemKey(ContentId(clash_bytes)), name: "crate_two", place: Place::Checkout, deps: std::vec![] },
             ],
         };
-        match super::validate_crate_graph_invariants(&clash_graph, std::alloc::Global) {
+        match super::validate_crate_graph_invariants(&clash_graph) {
             Err(RunIdsError::PrefixClash { first, second, prefix }) => {
                 assert_eq!(prefix, key_of(40).prefix());
                 assert!((first == "crate_one" && second == "crate_two") || (first == "crate_two" && second == "crate_one"));
@@ -4073,7 +4053,7 @@ mod tests {
             other => panic!("expected PrefixClash, got {other:?}"),
         }
         clash_graph.crates[1].key = key_of(41);
-        super::validate_crate_graph_invariants(&clash_graph, std::alloc::Global)
+        super::validate_crate_graph_invariants(&clash_graph)
             .expect("distinct prefixes must pass");
 
         // 6. Scale latency check: 1,000-crate workspace DAG (~4,000 edges) completes in <1 ms.
@@ -4095,7 +4075,7 @@ mod tests {
         }
         let large_graph = TestGraph { crates: large_crates };
         let t_large = std::time::Instant::now();
-        super::validate_crate_graph_invariants(&large_graph, std::alloc::Global)
+        super::validate_crate_graph_invariants(&large_graph)
             .expect("1,000-crate valid DAG must pass");
         let large_elapsed = t_large.elapsed();
         std::eprintln!(
@@ -4119,7 +4099,6 @@ mod tests {
         let dir = tempfile::TempDir::new_in(std::env::current_dir().expect("cwd")).expect("test checkout");
         let home = dir.path().join("h").join(".blaze");
         let root = dir.path().join("ws");
-        let heap = std::alloc::Global;
         let cfg = crate::tests::SHELF_CFG;
         let (toolchain, shelf_files) = blaze_world::fixture::shelf(
             crate::graph::TRIPLE,
@@ -4160,7 +4139,6 @@ mod tests {
                 crate::engine_check::check_for_start_with_home(
                     &mut err,
                     &mut phases,
-                    heap,
                     &flags,
                     true,
                     crate::engine_check::StartScope::Bin(select),
@@ -4174,7 +4152,7 @@ mod tests {
                         let base_roots = standing.lent.roots().iter().filter(|(name, _)| name.starts_with("tool-base.")).count();
                         let mut facts = super::start_facts(&standing, crate::lints::Lints::NONE);
                         let answered = crate::run_names::FromEngine { graph: standing.graph, names: standing.names };
-                        let mut read = crate::engine_records::EngineRecords::new(std::alloc::Global);
+                        let mut read = crate::engine_records::EngineRecords::new();
                         let _mapped = standing.map_all_for_maintenance()?;
                         let at = crate::run_names::program_row(standing.checkout, &answered, &mut *standing.store, &mut facts, "app/src/main.rs")
                             .map_err(crate::CliError::RunNames)?;
@@ -4185,7 +4163,7 @@ mod tests {
                             let idx = (0..list.len()).find(|&i| list.member(i) && list.package(i) == pkg).expect("pkg row");
                             let key = list.key(idx);
                             let input = (answered.names)(blaze_drive::key::crate_scope_name(&key)).expect("crate scope");
-                            let records = read.records(&mut *standing.store, &input, key, std::alloc::Global).expect("crate records");
+                            let records = read.records(&mut *standing.store, &input, key).expect("crate records");
                             let names = blaze_scope::names_record::NamesRecord::open(records.names_proof);
                             let root = names.scope(names.root_module()).expect("root scope");
                             let binding = root.get(blaze_surface::Namespace::Values, name).expect("function binding");

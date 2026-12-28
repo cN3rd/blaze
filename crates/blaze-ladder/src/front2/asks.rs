@@ -120,7 +120,7 @@ pub(crate) enum Imported {
 
 impl Asks {
     /// The store's side of `met`, its board taken from `alloc` now (rule 75).
-    pub(crate) fn of(met: AsksMet, alloc: std::alloc::Global) -> Result<Asks, ClaimError> {
+    pub(crate) fn of(met: AsksMet) -> Result<Asks, ClaimError> {
         Ok(match met {
             AsksMet::Again => Asks::Again,
             AsksMet::Once(plant) => Asks::Once { board: Board::new(BOARD_SLOTS, 1)?, plant, refused: RefCell::new(None) },
@@ -245,7 +245,7 @@ impl Maker for SeedMaker<'_, '_> {
 
     fn step(&mut self, _: Need, _: &mut (), _: Option<Given>) -> Step {
         let _cost = super::tables::cost::Cost::enter_want(self.store.cost, self.want);
-        let filed = self.seeds.seed(self.store, self.keys, self.want, self.store.work_alloc());
+        let filed = self.seeds.seed(self.store, self.keys, self.want);
         if matches!(filed, Ok(Seeded::Filed)) && self.store.made(self.want) { Step::Made(0) } else { Step::Failed(0) }
     }
 }
@@ -306,7 +306,7 @@ pub(crate) enum Gate {
 
 impl Gate {
     /// A body's check starts: its gate collects the prefetch (round 0, before the walk).
-    pub(crate) fn start(&mut self, _alloc: std::alloc::Global) {
+    pub(crate) fn start(&mut self) {
         *self = Gate::Collecting(Vec::new());
     }
 
@@ -321,7 +321,7 @@ impl Gate {
 
     /// Round 0's walk is over: stops collecting and defers building the [`GateSet`] until a
     /// round actually inspects the gate (a clean round-0 check hashes nothing).
-    pub(crate) fn freeze(&mut self, _alloc: std::alloc::Global) {
+    pub(crate) fn freeze(&mut self) {
         if matches!(self, Gate::Collecting(_)) {
             if let Gate::Collecting(qs) = core::mem::replace(self, Gate::Off) {
                 *self = Gate::Deferred(qs);
@@ -330,7 +330,7 @@ impl Gate {
     }
 
     /// Builds the [`GateSet`] from the deferred round-0 prefetch questions on demand.
-    pub(crate) fn materialize(&mut self, alloc: std::alloc::Global) {
+    pub(crate) fn materialize(&mut self) {
         if matches!(self, Gate::Deferred(_)) {
             if let Gate::Deferred(qs) = core::mem::replace(self, Gate::Off) {
                 *self = Gate::Set(GateSet::of(qs.iter().copied().map(need_of_question)));

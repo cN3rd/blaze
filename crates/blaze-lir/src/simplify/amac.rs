@@ -809,8 +809,9 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
     view: &View<'v>,
     opts: AmacOpts,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<AmacPlan<'v>> {
+    let wave_alloc = alloc::alloc::Global;
+
     let extra = view.extra;
     let edge_args = |start: usize, count: usize| extra.get(start..start.checked_add(count)?);
     let blocks = view.blocks();
@@ -824,7 +825,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
         return None;
     }
 
-    let inst_block = scratch_owners(view, wave_alloc);
+    let inst_block = scratch_owners(view);
     let mut offsets = scratch_filled(len + 1, 0u32, wave_alloc);
     let mut users = scratch_vec::<u32>(0, wave_alloc);
     if !build_csr(
@@ -3712,7 +3713,7 @@ pub fn interleave_amac_loops<A: Allocator + Copy>(
             None => view,
         };
         let scratch = alloc;
-        let Some(plan) = detect_amac_nest(&cur_view, opts, alloc, alloc::alloc::Global) else {
+        let Some(plan) = detect_amac_nest(&cur_view, opts, alloc) else {
             break;
         };
         let used_k = to_u32(plan.group_width);

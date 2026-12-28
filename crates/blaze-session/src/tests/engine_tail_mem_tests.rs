@@ -36,7 +36,7 @@ fn files() -> TestWorld {
 fn every_finding_is_printed_once() {
     let io = files();
     let out = std::sync::Mutex::new(std::vec::Vec::new());
-    let mut lines = engine_lines::Lines::builder_in(std::alloc::Global);
+    let mut lines = engine_lines::Lines::builder_in();
     for f in 0..FILES {
         let path = path_of(f);
         let name = blaze_drive::Name::file(path.as_bytes());
@@ -50,7 +50,7 @@ fn every_finding_is_printed_once() {
     let render_storage = crate::print::RenderStorage::default();
     let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     let Ok(lines) = lines.validated() else { panic!("invalid diagnostic fixture") };
-    let tally = engine_lines::print_all(io.root(), lines.blocks(), &mut shown, std::alloc::Global, &out).expect("printed");
+    let tally = engine_lines::print_all(io.root(), lines.blocks(), &mut shown, &out).expect("printed");
     let streamed = String::from_utf8(out.into_inner().expect("output lock")).expect("printed UTF-8");
     assert_eq!(usize::try_from(tally.listed).expect("fixture count fits usize"), FILES * FINDINGS, "every finding listed once");
     assert_eq!(streamed.matches("error[").count(), FILES * FINDINGS, "every finding drawn:\n{}", &streamed[..streamed.len().min(600)]);
@@ -67,7 +67,7 @@ fn waiters_are_grouped_under_their_cause() -> Result<(), crate::CliError> {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     let out = std::sync::Mutex::new(std::vec::Vec::new());
-    let mut lines = engine_lines::Lines::builder_in(std::alloc::Global);
+    let mut lines = engine_lines::Lines::builder_in();
     let id = |n: u8| blaze_ids::ContentId([n; 32]);
     let script = blaze_drive::Name::new(blaze_drive::Kind::Script, id(7));
     let lost = blaze_drive::Name::new(blaze_drive::Kind::Script, id(8));
@@ -81,7 +81,7 @@ fn waiters_are_grouped_under_their_cause() -> Result<(), crate::CliError> {
     let render_storage = crate::print::RenderStorage::default();
     let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     let lines = lines.validated()?;
-    let tally = engine_lines::print_all(io.root(), lines.blocks(), &mut shown, std::alloc::Global, &out).expect("printed");
+    let tally = engine_lines::print_all(io.root(), lines.blocks(), &mut shown, &out).expect("printed");
     let said = std::string::String::from_utf8(out.into_inner().expect("output lock")).expect("printed UTF-8");
     let grouped = "3 task(s) not run: each waits on a task that failed: the build script of a failed: no module; 2 crates not checked because of it (3 tasks in all): `a`, `b`";
     let unfiled = "which failed (its failure is not among these lines); 1 crate not checked because of it (1 task in all): `c`";

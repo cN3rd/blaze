@@ -108,7 +108,7 @@ pub struct IndexAuth {
 
 impl IndexAuth {
     /// Unauthenticated index access (default for anonymous public registries).
-    pub fn none(index_url: &str, _alloc: Global) -> IndexAuth {
+    pub fn none(index_url: &str) -> IndexAuth {
         IndexAuth {
             registry: fixed_truncate(index_url),
             auth_required: false,
@@ -118,7 +118,7 @@ impl IndexAuth {
     }
 
     /// Builds an [`IndexAuth`] from a [`ResolveOutcome`] and `config.json`'s `auth_required`.
-    pub fn from_outcome(outcome: ResolveOutcome, auth_required: bool, _alloc: Global) -> IndexAuth {
+    pub fn from_outcome(outcome: ResolveOutcome, auth_required: bool) -> IndexAuth {
         match outcome {
             ResolveOutcome::Found(cred) => IndexAuth {
                 registry: cred.registry,
@@ -380,10 +380,9 @@ impl Index {
         update: Update,
         limits: Limits,
         file_limits: IndexLimits,
-        alloc: Global,
     ) -> Result<Index, Refused> {
-        let auth = IndexAuth::none(index_url, alloc);
-        Index::with_auth(index_url, asks, update, limits, file_limits, auth, alloc)
+        let auth = IndexAuth::none(index_url);
+        Index::with_auth(index_url, asks, update, limits, file_limits, auth)
     }
 
     /// A machine over `asks` of the registry whose index is `index_url`, carrying explicit
@@ -395,8 +394,9 @@ impl Index {
         limits: Limits,
         file_limits: IndexLimits,
         auth: IndexAuth,
-        alloc: Global,
     ) -> Result<Index, Refused> {
+    let alloc = Global;
+
         let Some(base) = index_url
             .strip_prefix("sparse+")
             .filter(|it| it.starts_with("https://") && it.ends_with('/'))
@@ -686,7 +686,7 @@ impl Index {
                 self.parsed += 1;
                 let validator = request::validator_of(etag, last_modified);
                 let spelling = state.spelling.as_str();
-                match line::parse_in(spelling, bytes, validator, self.file_limits, self.alloc) {
+                match line::parse_in(spelling, bytes, validator, self.file_limits) {
                     Ok(record) => {
                         let entry = (file, record);
                         match self.writes.try_reserve(1) {

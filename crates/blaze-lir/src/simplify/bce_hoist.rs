@@ -434,8 +434,9 @@ fn collect_scaled_ivs<A: Allocator + Copy>(
 fn discover_counted_loops<'a, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &CfgInfo<A>,
-    wave_alloc: alloc::alloc::Global,
 ) -> (GuardedVec<CountedLoop>, GuardedVec<bool>) {
+    let wave_alloc = alloc::alloc::Global;
+
     let mut back_latches = scratch_vec(0, wave_alloc);
     let blocks = view.blocks();
     let mut counted = scratch_vec(0, wave_alloc);
@@ -485,7 +486,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
             continue;
         }
 
-        let Some((in_loop, mut loop_blocks)) = cfg.loop_members(header, &back_latches, wave_alloc)
+        let Some((in_loop, mut loop_blocks)) = cfg.loop_members(header, &back_latches)
         else {
             mark_header_as_exit(&mut loop_header_or_exit_br);
             continue;
@@ -508,7 +509,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
         // For pre-tested `HeaderBody` loops, `preheader` may end in `Op::Jump` OR any `Op::Br`
         // (e.g. a preceding sibling loop header `z_hdr` exiting directly into `k_hdr(0)`).
         let Some((pre_args, pre_br_skip)) =
-            read_header_edge(view, preheader, header, h_params.len(), wave_alloc)
+            read_header_edge(view, preheader, header, h_params.len())
         else {
             mark_header_as_exit(&mut loop_header_or_exit_br);
             continue;
@@ -526,7 +527,6 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
                 header,
                 h_params.len(),
                 &in_loop,
-                wave_alloc,
             ) {
                 pretested_edges.push(args);
             } else {
@@ -537,7 +537,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
 
         if all_pretested {
             mark_header_as_exit(&mut loop_header_or_exit_br);
-            let Some(h_br) = read_loop_exit(view, header, &in_loop, wave_alloc) else {
+            let Some(h_br) = read_loop_exit(view, header, &in_loop) else {
                 continue;
             };
             let stay_is_then = h_br.stay_is_then;
@@ -603,7 +603,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
             });
         } else if back_latches.len() == 1 {
             let latch = at(&back_latches, 0);
-            let Some(l_br) = read_loop_exit(view, latch, &in_loop, wave_alloc) else {
+            let Some(l_br) = read_loop_exit(view, latch, &in_loop) else {
                 mark_header_as_exit(&mut loop_header_or_exit_br);
                 continue;
             };
@@ -1280,8 +1280,9 @@ pub(super) fn collect_dominating_assumes<'a, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &CfgAnalysis<A>,
     preheader: u32,
-    alloc: alloc::alloc::Global,
 ) -> GuardedVec<AssumeRel> {
+    let alloc = alloc::alloc::Global;
+
     let mut out = scratch_vec(0, alloc);
     let mut cur = preheader;
     for _ in 0..64 {
@@ -1622,8 +1623,9 @@ fn find_version_plan<'a, A: Allocator + Copy>(
     view: &View<'_>,
     opts: BceHoistOpts,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<VersionPlan> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     // Bound repeated CFG construction and range analysis, including newly cloned blocks.
     if !within_nest_budget(view)
@@ -1634,8 +1636,8 @@ fn find_version_plan<'a, A: Allocator + Copy>(
         return None;
     }
 
-    let cfg = CfgInfo::build(view, alloc, wave_alloc);
-    let (mut counted, loop_header_or_exit_br) = discover_counted_loops(view, &cfg, wave_alloc);
+    let cfg = CfgInfo::build(view, alloc);
+    let (mut counted, loop_header_or_exit_br) = discover_counted_loops(view, &cfg);
     if counted.is_empty() {
         return None;
     }
@@ -1761,7 +1763,7 @@ fn find_version_plan<'a, A: Allocator + Copy>(
                 // Collect dominating `Op::Assume` relations at `outer.preheader` once for this nest.
                 let preheader_blk = Block(outer.preheader);
                 let preheader_assumes =
-                    collect_dominating_assumes(view, &cfg.graph, outer.preheader, wave_alloc);
+                    collect_dominating_assumes(view, &cfg.graph, outer.preheader);
 
                 // Scan every block in `outer.loop_blocks` for hoistable bounds-check branches.
                 let mut checks = scratch_vec(0, wave_alloc);
@@ -1910,7 +1912,6 @@ fn find_version_plan<'a, A: Allocator + Copy>(
                         super::stream_fusion::known_defined(
                             view,
                             |b| !cfg.graph.preds(to_u32(b)).is_empty(),
-                            wave_alloc,
                         )
                     });
                     let safe = |term| match term {
@@ -2660,12 +2661,11 @@ pub fn hoist_loop_bounds_checks<A: Allocator + Copy>(
 ) -> Result<BceHoistOutput<A>, SimplifyError> {
     verify::verify_in(view, alloc).map_err(SimplifyError::Verify)?;
     let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
     let mut cur = view.to_func_in(alloc);
     let mut stats = BceHoistStats::default();
 
     for _ in 0..MAX_LOOPS_PER_FUNC {
-        let Some(plan) = find_version_plan(&cur.view(), opts, alloc, wave_alloc) else {
+        let Some(plan) = find_version_plan(&cur.view(), opts, alloc) else {
             break;
         };
         let hoisted_now = to_u32(plan.checks.len());

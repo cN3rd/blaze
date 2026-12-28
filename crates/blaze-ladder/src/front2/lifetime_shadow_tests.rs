@@ -27,7 +27,6 @@ fn main() {}
 /// Prints `test front2::lifetime_shadow_tests::a_head_shadowing_a_lifetime_in_scope_is_refused ... ok`.
 #[test]
 fn a_head_shadowing_a_lifetime_in_scope_is_refused() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf.as_str().into())), "installed toolchain");
@@ -39,8 +38,8 @@ fn a_head_shadowing_a_lifetime_in_scope_is_refused() {
     let crates = inputs.crates();
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-    let bodies = world.bodies(alloc);
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
+    let bodies = world.bodies();
     let body = |want: &str| {
         bodies
             .iter()
@@ -52,12 +51,12 @@ fn a_head_shadowing_a_lifetime_in_scope_is_refused() {
             .unwrap_or_else(|| panic!("missing fixture fn `{want}`"))
     };
     for name in ["other", "other_again", "free_a", "free_a_again"] {
-        let v = world.check(body(name), alloc);
+        let v = world.check(body(name));
         assert!(v.is_clean() && v.refused.is_none(), "CONTROL {name}: {v:?}");
     }
     // Before the fix `shadows` checked clean, its `'a` read as the impl's.
     for name in ["shadows", "binder_shadows"] {
-        let v = world.check(body(name), alloc);
+        let v = world.check(body(name));
         assert!(!v.is_clean(), "{name} must not check clean (E0496): {v:?}");
     }
 }

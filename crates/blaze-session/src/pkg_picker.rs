@@ -333,7 +333,6 @@ mod tests {
         if std::io::stderr().is_terminal() {
             return;
         }
-        let heap = std::alloc::Global;
         let opts = crate::RunOpts {
             check: crate::CheckOpts { checkout: Some("~rg"), ..crate::CheckOpts::default() },
             ..crate::RunOpts::default()
@@ -341,7 +340,7 @@ mod tests {
         let mut out = std::vec::Vec::new();
         let mut err = std::vec::Vec::new();
         let mut phases = crate::phases::Phases::new();
-        match crate::engine_start::run_options(&opts, &mut out, &mut err, &mut phases, heap) {
+        match crate::engine_start::run_options(&opts, &mut out, &mut err, &mut phases) {
             Err(CliError::PackagePicker(message)) => {
                 assert!(message.as_str().contains("blaze run github:BurntSushi/ripgrep"));
             }

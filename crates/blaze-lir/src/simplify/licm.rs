@@ -131,8 +131,9 @@ impl<'a> HeaderGroupedLoops {
     fn build<A: Allocator>(
         blocks: usize,
         dom: &CfgAnalysis<A>,
-        scratch: alloc::alloc::Global,
     ) -> Self {
+    let scratch = alloc::alloc::Global;
+
         let mut latch_deg = scratch_filled(blocks, 0u32, scratch);
         let mut total_back_edges: usize = 0;
 
@@ -350,12 +351,12 @@ pub fn hoist_loop_invariants<A: Allocator + Copy>(
     let arena = alloc;
     let scratch = alloc::alloc::Global;
     let dom = CfgAnalysis::build(&view, alloc);
-    let loops = HeaderGroupedLoops::build(blocks, &dom, scratch);
+    let loops = HeaderGroupedLoops::build(blocks, &dom);
     if loops.headers.is_empty() {
         return Ok((view.to_func_in(alloc), 0));
     }
 
-    let inst_block = super::dce::scratch_owners(&view, scratch);
+    let inst_block = super::dce::scratch_owners(&view);
 
     // `hoist_to[inst]` = target preheader block index, or `NONE`.
     let mut hoist_to = scratch_filled(len, NONE, scratch);

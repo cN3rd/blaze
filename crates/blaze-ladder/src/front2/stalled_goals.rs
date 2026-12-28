@@ -127,7 +127,7 @@ impl<'a> AsyncInteriors<'a> {
     /// 45 rows "no lowered async block supplied its captures and saved locals"). A witness
     /// refused by form or layout leaves its block without one: its stalled goal stays the gap
     /// ([`decide_stalled_goals`]).
-    pub(crate) fn witness_all(&mut self, view: &tc::BodyView<'_>, done: &tc::Checked<'_>, facts: &NestedFacts<'_>, alloc: std::alloc::Global) {
+    pub(crate) fn witness_all(&mut self, view: &tc::BodyView<'_>, done: &tc::Checked<'_>, facts: &NestedFacts<'_>) {
         if !self.wanted {
             return;
         }
@@ -141,7 +141,7 @@ impl<'a> AsyncInteriors<'a> {
             };
             let block = tc::ExprId(index);
             match lower_async_witness(view, done, block, facts) {
-                Ok(w) => self.keep(&w, done, block, alloc),
+                Ok(w) => self.keep(&w, done, block),
                 Err(refusal) => { 
                     self.refused.push((block, tc::CheckError::FutureWitness {
                         reason: "the async block's witness lowering refused a form or a layout", at: refusal.range,
@@ -152,7 +152,7 @@ impl<'a> AsyncInteriors<'a> {
     }
 
     /// Keeps async block `block`'s exact interior from its witness `w`.
-    fn keep(&mut self, w: &AsyncWitness, done: &tc::Checked<'_>, block: tc::ExprId, alloc: std::alloc::Global) {
+    fn keep(&mut self, w: &AsyncWitness, done: &tc::Checked<'_>, block: tc::ExprId) {
         if self.out.is_none() && self.table.is_none() {
             match done.types.fork_in() {
                 Ok(t) => self.out = Some(t),
@@ -162,7 +162,7 @@ impl<'a> AsyncInteriors<'a> {
         let Some(out) = self.out.as_mut() else { return };
         let first_field = self.fields.len();
         let tuple = {
-            storage_tuple(w, done, block, out, &mut self.fields, alloc)
+            storage_tuple(w, done, block, out, &mut self.fields)
         };
         match tuple {
             Ok(t) => {
@@ -193,7 +193,6 @@ impl<'a> AsyncInteriors<'a> {
 fn storage_tuple<'a>(
     w: &AsyncWitness, done: &tc::Checked<'_>, block: tc::ExprId,
     out: &mut tc::PortableTys<'a>, fields: &mut CapVec<(tc::ExprId, tc::PTy, Storage)>,
-    alloc: std::alloc::Global,
 ) -> Result<tc::PTy, tc::CheckError> {
     let invalid = tc::CheckError::Malformed(tc::Malformed::Expr(block));
     let saved = w.saved().map_err(|_| tc::CheckError::FutureWitness {
@@ -313,8 +312,6 @@ pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
     exec: &tc::CheckedExecBody<'_>,
     interiors: &AsyncInteriors<'_>,
     reads: &mut impl Extend<Read>,
-    scratch: std::alloc::Global,
-    _alloc: std::alloc::Global,
 ) -> Decision {
     let done = exec.checked();
     let written = exec.body();
@@ -453,7 +450,7 @@ pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             },
             None => None,
         };
-        match facts_with_buckets(list.questions(), Some(list.rows.column::<1>()), module, written.paths, written.segments, buckets, scratch) {
+        match facts_with_buckets(list.questions(), Some(list.rows.column::<1>()), module, written.paths, written.segments, buckets) {
             Ok(rows) => reads.extend(rows.iter().copied()),
             Err(why) => return Decision::Reads(why),
         }
@@ -665,7 +662,6 @@ fn main() {}
     /// not decide.
     #[test]
     fn a_refused_witness_never_decides_a_local_send() {
-        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/refused/src/main.rs".to_owned(), REFUSED_WITNESS_SOURCE.to_owned())];
         let user = UserCrate {
@@ -677,8 +673,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: REFUSED_WITNESS_SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fixture world");
+        let bodies = world.bodies();
         let local = crate::must_some(
             bodies.iter().find_map(|&(body, _)| {
                 let BodyRef::Free(k) = body else { return None };
@@ -690,7 +686,7 @@ fn main() {}
         let mut reads = CapVec::new();
         let mut decision: Option<Decision> = None;
         let mut stalled = 0;
-        let mut verdict = world.check_then(local, Stalls::Decide, alloc, |r, lowered, done| {
+        let mut verdict = world.check_then(local, Stalls::Decide, |r, lowered, done| {
             stalled = done.stalled.len();
             let mut interiors = AsyncInteriors::new(done);
             // The record's table forked as `keep` forks it, and no block's interior kept: each
@@ -705,7 +701,7 @@ fn main() {}
                 }
             }
             let exec = crate::must_some(tc::CheckedExecBody::from_published(&view, done), "published fixture");
-            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut reads, alloc, alloc));
+            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut reads, ));
         });
         // The check stalled the block's `Send` on its superset interior: the `Stalls::Gap`
         // entry gave `INTERIOR_GAP` for this body before the witness decided it.
@@ -760,7 +756,6 @@ fn main() {
     accept(fut);
 }
 "#;
-        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let check_main = |name: &'static str, source: &'static str| {
             let dir = format!("/{name}/");
@@ -779,7 +774,7 @@ fn main() {
                 names.items(0).find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some("main")).then_some(checker_of(item))),
                 "fixture `main`",
             );
-            let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, Some(main_key), alloc), "lazy program");
+            let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, Some(main_key)), "lazy program");
             lazy.check_one(main_key).map(|_| ())
         };
 
@@ -878,7 +873,6 @@ where
             fn main() {{ let _ = connect(Uri); }}\n"
         );
 
-        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let check_connect = |name: &'static str, source: &str| {
             let dir = format!("/{name}/");
@@ -897,7 +891,7 @@ where
                 names.items(0).find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some("connect")).then_some(checker_of(item))),
                 "fixture `connect`",
             );
-            let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, Some(connect_key), alloc), "lazy program");
+            let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, Some(connect_key)), "lazy program");
             lazy.check_one(connect_key).map(|_| ())
         };
 

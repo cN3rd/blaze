@@ -84,7 +84,7 @@ pub fn run_calls_in<A: Allocator + Clone>(
     }
     let scratch = alloc.clone();
     let grant = alloc::alloc::Global;
-    let mut values = fresh(view, grant)?;
+    let mut values = fresh(view)?;
     for (inst, &arg) in entry.zip(args) {
         // The verifier checks the function, not these external values. Arithmetic relies
         // on zero high bits and tuple indices can only originate in this run.
@@ -132,7 +132,7 @@ pub fn run_calls_in<A: Allocator + Clone>(
             Val::Int(_) | Val::Uninit | Val::Pair(..) | Val::Tuple { .. } => arg,
         });
     }
-    let mut memory = Memory::new_in(alloc.clone(), grant);
+    let mut memory = Memory::new_in(alloc.clone());
     memory.reserve_inputs(args).ok_or_else(|| EvalError::Unsupported {
         inst: 0,
         op: view.op(0),
@@ -162,8 +162,9 @@ pub fn run_calls_in<A: Allocator + Clone>(
 /// A body's values, none set. Its stack slots are opened in the run's memory.
 fn fresh<'s>(
     view: View<'_>,
-    grant: alloc::alloc::Global,
 ) -> Result<crate::GuardedVec<Option<Val>>, EvalError> {
+    let grant = alloc::alloc::Global;
+
     let mut values = crate::guard_vec(alloc::vec::Vec::new(), grant);
     values.try_reserve_exact(view.len()).map_err(|cause| EvalError::Allocation {
         inst: 0,
@@ -264,7 +265,7 @@ impl<'a, A: Allocator + Clone> Run<'a, A> {
                 what: "a call passing another number of arguments than its callee's entry takes",
             });
         }
-        let mut values = fresh(view, self.memory.grant)?;
+        let mut values = fresh(view)?;
         for (param, value) in entry.zip(args.iter()) {
             *values
                 .get_mut(param)

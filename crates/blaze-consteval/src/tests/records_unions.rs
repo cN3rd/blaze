@@ -161,7 +161,7 @@ fn check_and_eval_u32(fx: &Fx, bv: &BodyView<'_>, owner: ItemKey, lit_text: &str
     let mut ground = PortableTys::new_in();
     let mut layouts = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
-    let rec = match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, &mut ground, Limits::DEFAULT, alloc) {
+    let rec = match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, &mut ground, Limits::DEFAULT) {
         Ok(Answer::Done(r)) => r,
         Ok(Answer::Need(n)) => panic!("unexpected need: {n:?}"),
         Err(e) => panic!("consteval refused: {:?}", e.refusal),
@@ -621,7 +621,7 @@ fn eval_reflect_call(
     let mut ground = PortableTys::new_in();
     let mut layouts = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
-    let rec = match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, &mut ground, Limits::DEFAULT, alloc) {
+    let rec = match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, &mut ground, Limits::DEFAULT) {
         Ok(Answer::Done(r)) => r,
         Ok(Answer::Need(n)) => panic!("unexpected need: {n:?}"),
         Err(e) => panic!("consteval refused `{fn_name}`: {:?}", e.refusal),

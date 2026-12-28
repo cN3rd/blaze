@@ -576,7 +576,7 @@ fn covariant<'s, 'l: 's>(locals: &'s Locals<'l>) -> &'s Locals<'s> {
 }
 
 impl<'n> Locals<'n> {
-    pub(crate) fn new(sources: &'n LocalSources, _alloc: std::alloc::Global) -> Locals<'n> {
+    pub(crate) fn new(sources: &'n LocalSources) -> Locals<'n> {
         Locals {
             sources,
             bodies: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -603,7 +603,7 @@ impl<'n> Locals<'n> {
     }
 
     /// Keep map capacity in body scratch. Only data exposed for 'n goes in the frame.
-    pub(super) fn begin_body_reuse(&mut self, work: std::alloc::Global) {
+    pub(super) fn begin_body_reuse(&mut self) {
         self.bodies = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         self.heads = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         self.foreign = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -615,7 +615,7 @@ impl<'n> Locals<'n> {
     }
 
     /// Detach scratch maps before the body allocator resets.
-    pub(super) fn end_body_reuse(&mut self, heads_alloc: std::alloc::Global) {
+    pub(super) fn end_body_reuse(&mut self) {
         self.bodies = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         self.heads = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         self.foreign = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -637,7 +637,7 @@ impl<'n> Locals<'n> {
     /// key is never filed at two places.
     pub(super) fn file_anon(&mut self, key: ItemKey, owner: ItemKey, scope: u32) {
         let maps = std::alloc::Global;
-        { let _alloc = maps;
+        {
             self.anons.insert(key, (owner, scope));
         }
     }
@@ -684,7 +684,7 @@ impl<'n> Locals<'n> {
             (None, _) | (Some(_), None) => None,
         };
         let maps = std::alloc::Global;
-        { let _alloc = maps;
+        {
             self.head_anons.insert(key, HeadAnon { owner_item: owner.item, expr_offset: owner.offset, expr_len: owner.len, prefix, expansion, edits });
         }
     }
@@ -764,7 +764,9 @@ impl<'n> Locals<'n> {
     /// Keeps the local items of the body `at` lowered to `view`, once per body: their rows in
     /// the frame, their keys filed in `keys`. A body with none keeps nothing. `alloc` holds
     /// the `use` trees' scratch.
-    pub(crate) fn keep<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, at: Enclosing<'n>, view: &ZirBodyView<'_>, alloc: std::alloc::Global) -> Result<(), HeadError> {
+    pub(crate) fn keep<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, at: Enclosing<'n>, view: &ZirBodyView<'_>) -> Result<(), HeadError> {
+    let alloc = std::alloc::Global;
+
         if self.bodies.contains_key(&at.owner) {
             return Ok(());
         }
@@ -794,12 +796,12 @@ impl<'n> Locals<'n> {
         let text_len = u32::try_from(at.text.len())
             .map_err(|_| bad(Why::Unsupported("a body too large for item-relative ranges", Range::new(0, 0))))?;
         let nested = { blaze_zir::nested::scan(at.text) };
-        let (modules, scope_body) = self.body_block_modules(names, keys, crate_key, at.item, at.owner, at.text, &nested, alloc);
+        let (modules, scope_body) = self.body_block_modules(names, keys, crate_key, at.item, at.owner, at.text, &nested);
         // The module of each block scope of the body, by the scope (super::scope_table): built
         // once, here, and kept with the body. A refusal names the whole item: the table is the
         // body's.
         let whole = Range::new(0, text_len);
-        let table = super::scope_table::build(crate_key, at.module, view, &nested, modules.as_ref().map(super::scope_table::OwnedHandBlocks::as_ref), self.planted, alloc)
+        let table = super::scope_table::build(crate_key, at.module, view, &nested, modules.as_ref().map(super::scope_table::OwnedHandBlocks::as_ref), self.planted)
             .map_err(|r| bad(Why::Unsupported(r.form(), whole)))?;
         // The blocks whose module is known to exist: one that binds a kept item's name, and
         // the blocks around it.
@@ -913,7 +915,7 @@ impl<'n> Locals<'n> {
                     let edition = names.edition_of(at.krate).ok_or(HeadError::NoText(at.item))?;
                     // Which declarations exist is the crate's cfg's to say (`cfg`, `cfg_attr`).
                     let atoms = names.cfg_atoms(at.krate).ok_or(HeadError::NoText(at.item))?;
-                    let (abi, decls) = match super::foreign_locals::declared(text, edition, &mut super::heads::CrateCfg::of(names, at.krate, atoms), alloc) {
+                    let (abi, decls) = match super::foreign_locals::declared(text, edition, &mut super::heads::CrateCfg::of(names, at.krate, atoms)) {
                         Ok(read) => read,
                         // A macro call inside the block (ring 0.17.14's `prefixed_extern!` in a
                         // body writes `extern "C" { prefixed_item! { .. } }`): what it declares
@@ -945,10 +947,10 @@ impl<'n> Locals<'n> {
                         let key = super::nested_exports::local_key(crate_key, parent, kind.tag(), d.name, ordinal);
                         rows.push(Row { scope: s, kind, name: d.name, key, range, path: Vec::new(), abs: false, first_mark: None, module: None });
                         let ck = keys.local(key, kind).map_err(HeadError::key)?;
-                        { let _alloc = maps;
+                        {
                             self.heads.insert(ck, LocalHead { lib: key, kind, text: d.text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied: from.is_none(), marks });
                         }
-                        { let _alloc = maps;
+                        {
                             self.foreign.insert(ck, LocalForeign { kind: d.kind, abi, safe: d.safe, wasm_import: d.wasm_import });
                         }
                     }
@@ -1000,7 +1002,7 @@ impl<'n> Locals<'n> {
                 let key = super::nested_exports::local_key(crate_key, parent, kind.tag(), name, ordinal);
                 rows.push(Row { scope: s, kind, name, key, range, path: Vec::new(), abs: false, first_mark: None, module: in_module });
                 let ck = keys.local(key, kind).map_err(HeadError::key)?;
-                { let _alloc = maps;
+                {
                     self.heads.insert(ck, LocalHead { lib: key, kind, text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied, marks });
                 }
             }
@@ -1016,13 +1018,13 @@ impl<'n> Locals<'n> {
         let scopes = table.scopes;
         for scope in scopes.iter() {
             if let Some(m) = scope.own() {
-                { let _alloc = maps;
+                {
                     self.block_owners.insert(m, at.owner);
                 }
             }
         }
         for block in blocks.iter() {
-            { let _alloc = maps;
+            {
                 self.block_owners.insert(block.module, at.owner);
             }
         }
@@ -1039,7 +1041,7 @@ impl<'n> Locals<'n> {
                 None => super::scope_table::BlockNames::Modules,
             },
         };
-        { let _alloc = maps;
+        {
             self.bodies.insert(at.owner, BodyLocals { parents, rows, blocks, scopes, names_of_blocks });
         }
         Ok(())
@@ -1063,13 +1065,12 @@ impl<'n> Locals<'n> {
         owner: ItemKey,
         text: &str,
         nested: &blaze_zir::nested::Nested,
-        alloc: std::alloc::Global,
     ) -> (Option<super::scope_table::OwnedHandBlocks>, Option<LibKey>) {
         if nested.end != blaze_zir::nested::NestedEnd::Whole {
             return (None, None);
         }
         if let Some(body) = self.library_body(names, keys, item, owner, text) {
-            let hand = super::scope_table::OwnedHandBlocks::library(crate_key, body, nested, alloc);
+            let hand = super::scope_table::OwnedHandBlocks::library(crate_key, body, nested);
             return (Some(hand), Some(body));
         }
         let Some(ha) = self.head_anons.get(&owner).copied() else {
@@ -1398,13 +1399,12 @@ pub(super) fn use_tree(text: &str) -> &str {
 #[test]
 fn kept_copies_survive_reuse_and_store_drop() {
     let sources = LocalSources::default();
-    let maps = std::alloc::Global;
     let text = {
-        let mut locals = Locals::new(&sources, maps);
+        let mut locals = Locals::new(&sources);
         let text = locals.keep_text("café");
         locals.clear();
-        locals.end_body_reuse(maps);
-        locals.begin_body_reuse(maps);
+        locals.end_body_reuse();
+        locals.begin_body_reuse();
         for _ in 0..128 {
             locals.keep_text("other");
         }

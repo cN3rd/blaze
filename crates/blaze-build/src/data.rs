@@ -269,7 +269,6 @@ pub struct StaticImage<A: Allocator> {
 impl<A: Allocator + Copy> StaticImage<A> {
     /// Lays out `statics` (each a static item and its checked record).
     pub fn new<B: Allocator>(statics: &[(ItemKey, &DataRecord<B>)], alloc: A) -> Result<StaticImage<A>, DataError> {
-        let scratch = alloc::alloc::Global;
         let mut order = CapVec::new();
         { 
             order.try_reserve_exact(statics.len()).map_err(DataError::Memory)?;

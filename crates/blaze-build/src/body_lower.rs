@@ -125,7 +125,7 @@ impl<A: Allocator> DirectAirLowering<A> {
         self.builder.as_lowering(self.stmt_order.as_deref())
     }
 
-    pub(crate) fn into_owned(self, alloc: alloc::alloc::Global) -> Result<LoweredAir<A>, BuildError> {
+    pub(crate) fn into_owned(self) -> Result<LoweredAir<A>, BuildError> {
         #[cfg(test)]
         crate::lowering_counts::materialize();
         let mut builder = self.builder;
@@ -179,10 +179,10 @@ pub fn lower_checked_to_air<A: Allocator + Copy + core::alloc::AllocatorClone>(
     adts: &dyn Adts,
     alloc: A,
 ) -> Result<LoweredAir<A>, BuildError> {
-    let exec = exec_body(body, checked, subst.scratch)?;
+    let exec = exec_body(body, checked)?;
     lower_checked_direct(
         &exec, sig, subst, adts, alloc, LowerEntry::Owned { source_entry: true },
-    )?.into_owned(alloc::alloc::Global)
+    )?.into_owned()
 }
 
 /// The ordinary build entry rejects bad instance arguments before querying the ABI.
@@ -228,14 +228,14 @@ pub(crate) fn lower_checked_direct<A: Allocator + Copy + core::alloc::AllocatorC
     }
     let arena = alloc::alloc::Global;
     let backing = alloc;
-    { let alloc = arena;
-        let mut cx = Lower::new(body, checked, subst, adts, backing, arena);
+    {
+        let mut cx = Lower::new(body, checked, subst, adts, backing);
         // Outlines retain body.owner but have a synthetic entry signature.
         cx.owner_sig = source_entry.then_some(sig);
         #[cfg(test)]
         crate::lowering_counts::visit();
-        cx.function(exec, sig, alloc)?;
-        cx.finish_direct(source_entry, alloc)
+        cx.function(exec, sig)?;
+        cx.finish_direct(source_entry)
     }
 }
 
@@ -250,10 +250,10 @@ pub fn lower_closure_to_air<A: Allocator + Copy + core::alloc::AllocatorClone>(
     alloc: A,
 ) -> Result<LoweredAir<A>, BuildError> {
     exec_mode(adts.fn_sig_meta(body.owner).fn_mode)?;
-    let exec = exec_body(body, checked, subst.scratch)?;
+    let exec = exec_body(body, checked)?;
     let closure = exec.expr(closure).ok_or(malformed("a verification closure reached AIR"))?;
     // This entry has only the checked owner body, just like coroutine lowering.
-    lower_closure_direct(&exec, closure, which, None, subst, adts, alloc)?.into_owned(alloc::alloc::Global)
+    lower_closure_direct(&exec, closure, which, None, subst, adts, alloc)?.into_owned()
 }
 
 fn allocator_parameter(sig: &FnSig<'_>) -> Result<Option<usize>, BuildError> {
@@ -278,8 +278,8 @@ pub(crate) fn lower_closure_direct<A: Allocator + Copy + core::alloc::AllocatorC
     let checked = exec.checked();
     let arena = alloc::alloc::Global;
     let backing = alloc;
-    { let alloc = arena;
-        let mut cx = Lower::new(body, checked, subst, adts, backing, arena);
+    {
+        let mut cx = Lower::new(body, checked, subst, adts, backing);
         cx.owner_sig = owner_sig;
         #[cfg(test)]
         crate::lowering_counts::visit();
@@ -289,8 +289,8 @@ pub(crate) fn lower_closure_direct<A: Allocator + Copy + core::alloc::AllocatorC
             Some(None) => closure::OwnerAlloc::None,
             None => closure::OwnerAlloc::CheckedParams,
         };
-        cx.closure(closure, which, provider, alloc)?;
-        cx.finish_direct(false, alloc)
+        cx.closure(closure, which, provider)?;
+        cx.finish_direct(false)
     }
 }
 
@@ -333,23 +333,23 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy + core::alloc::Allocator
     let body = &exec.body();
     let checked = exec.checked();
     let arena = alloc::alloc::Global;
-    { let alloc = arena;
-        let mut cx = Lower::new(body, checked, subst, adts, backing, arena);
+    {
+        let mut cx = Lower::new(body, checked, subst, adts, backing);
         cx.track_identities = true;
         let entry = cx.block(BlockKind::Normal)?;
         cx.begin(entry)?;
-        let unit = cx.new_type(PNode::Tuple(List::EMPTY), alloc)?;
+        let unit = cx.new_type(PNode::Tuple(List::EMPTY))?;
         cx.local(unit, NonParamLocalKind::Return, true)?;
         let unit_ground = cx.ground_row(unit)?;
-        let cx_pointer = cx.new_type(PNode::Ptr(Mutbl::Mut, unit_ground), alloc)?;
+        let cx_pointer = cx.new_type(PNode::Ptr(Mutbl::Mut, unit_ground))?;
 
         let mut stored = CapVec::new();
         let mut referents = CapVec::new();
         for field in checked.env_fields_by::<blaze_typeck::Places>(expr) {
             let ty =
                 field.place_ty(checked).ok_or(malformed("a coroutine's captured place type"))?;
-            let referent = cx.check_type(ty, alloc)?;
-            let wrapped = cx.capture_type(field, referent, alloc)?;
+            let referent = cx.check_type(ty)?;
+            let wrapped = cx.capture_type(field, referent)?;
             stored.push(cx.ground_row(wrapped)?);
             referents.push((field, wrapped, referent));
         }
@@ -358,33 +358,33 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy + core::alloc::Allocator
             .ground
             .intern_list(&stored)
             .map_err(BuildError::Erasure)?;
-        let env_ty = cx.new_type(PNode::Tuple(env_list), alloc)?;
+        let env_ty = cx.new_type(PNode::Tuple(env_list))?;
         let env_ground = cx.ground_row(env_ty)?;
-        let state_pointer = cx.new_type(PNode::Ptr(Mutbl::Mut, env_ground), alloc)?;
+        let state_pointer = cx.new_type(PNode::Ptr(Mutbl::Mut, env_ground))?;
 
-        let output = cx.check_type(output, alloc)?;
+        let output = cx.check_type(output)?;
         let output_ground = cx.ground_row(output)?;
         let args = cx
             .subst
             .ground
             .intern_list(&[output_ground])
             .map_err(BuildError::Erasure)?;
-        let poll = cx.new_type(PNode::Adt(items.poll, args), alloc)?;
+        let poll = cx.new_type(PNode::Adt(items.poll, args))?;
         let poll_ground = cx.ground_row(poll)?;
-        let result_ptr = cx.new_type(PNode::Ptr(Mutbl::Mut, poll_ground), alloc)?;
+        let result_ptr = cx.new_type(PNode::Ptr(Mutbl::Mut, poll_ground))?;
         let result = cx.declare_param(AbiParamTy::from_synthetic(result_ptr), 0, false)?;
         let state = cx.declare_param(AbiParamTy::from_synthetic(state_pointer), 1, false)?;
         let cx_param = cx.declare_param(AbiParamTy::from_synthetic(cx_pointer), 2, false)?;
-        let dest = cx.project(result, Proj::Deref, poll, alloc)?;
-        let env_place = cx.project(state, Proj::Deref, env_ty, alloc)?;
+        let dest = cx.project(result, Proj::Deref, poll)?;
+        let env_place = cx.project(state, Proj::Deref, env_ty)?;
 
         let span = cx.span(expr);
         for (i, &(capture, field_ty, referent_ty)) in referents.iter().enumerate() {
-            let field = cx.project(env_place, Proj::Field(ix(i)?), field_ty, alloc)?;
+            let field = cx.project(env_place, Proj::Field(ix(i)?), field_ty)?;
             let referent = if capture.how == CaptureKind::ByValue {
                 field
             } else {
-                cx.project(field, Proj::Deref, referent_ty, alloc)?
+                cx.project(field, Proj::Deref, referent_ty)?
             };
             if capture.is_whole() {
                 cx.bind(capture.base, referent)?;
@@ -431,18 +431,18 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy + core::alloc::Allocator
         });
         #[cfg(test)]
         crate::lowering_counts::visit();
-        cx.lower_into(root, ret, alloc)?;
+        cx.lower_into(root, ret)?;
         if cx.current.is_some() {
-            cx.return_now(cx.span(root), alloc)?;
+            cx.return_now(cx.span(root))?;
         }
-        let panic_returned = cx.coroutine_panic_block("panic_const_async_fn_resumed", span, alloc)?;
-        let panic_panicked = cx.coroutine_panic_block("panic_const_async_fn_resumed_panic", span, alloc)?;
+        let panic_returned = cx.coroutine_panic_block("panic_const_async_fn_resumed", span)?;
+        let panic_panicked = cx.coroutine_panic_block("panic_const_async_fn_resumed_panic", span)?;
 
         let local_identities = core::mem::replace(&mut cx.work.local_identities, CapVec::new());
         let local_exprs = core::mem::replace(&mut cx.work.local_exprs, CapVec::new());
         let upvar_identities = core::mem::replace(&mut cx.work.upvar_identities, CapVec::new());
         Ok(ReadyCoroutine {
-            air: cx.finish_direct(false, alloc)?,
+            air: cx.finish_direct(false)?,
             state_pointer,
             env_ty: env_ground,
             unresumed,
@@ -910,7 +910,6 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         subst: &'g mut Subst<'s, 't>,
         adts: &'b dyn Adts,
         backing: A,
-        arena: alloc::alloc::Global,
     ) -> Self {
         let bindings = { 
             CapVec::from_iter(core::iter::repeat_n(None, body.pats.len()))
@@ -990,7 +989,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             control_depth: 0,
             next_loop_id: 0,
             allocator: AllocLookup::default(),
-            outline_plan: MonoOutlinePlan::empty_in(arena),
+            outline_plan: MonoOutlinePlan::empty_in(),
             resume: None,
             ret: None,
             ready: None,
@@ -1005,14 +1004,13 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         &mut self,
         lang_name: &str,
         span: Span,
-        alloc: alloc::alloc::Global,
     ) -> Result<Option<Block>, BuildError> {
         let Some(item) = self.adts.lang_fn(lang_name) else {
             return Ok(None);
         };
         let block = self.block(BlockKind::Normal)?;
         self.begin(block)?;
-        let callee = self.direct_callee(item, List::EMPTY, false, alloc)?;
+        let callee = self.direct_callee(item, List::EMPTY, false)?;
         let unwind = if self.adts.panic() == Panic::Unwind {
             Unwind::Continue
         } else {
@@ -1037,7 +1035,6 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         &mut self,
         exec: &blaze_typeck::CheckedExecBody<'_>,
         sig: &FnSig<'_>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), BuildError>
     {
         self.using_caps = UsingCapList::from_sig(sig);
@@ -1046,7 +1043,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             .map(|(i, p)| (i, p.mutbl));
         let entry = self.block(BlockKind::Normal)?;
         self.begin(entry)?;
-        let output = self.sig_type(sig, sig.output, alloc)?;
+        let output = self.sig_type(sig, sig.output)?;
         let ret = self.local(output, NonParamLocalKind::Return, true)?;
         self.ret = Some(ret);
         let naked = self.adts.fn_attrs(self.body.owner).0 & blaze_lir::func::FnAttrs::NAKED != 0;
@@ -1060,7 +1057,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         let mut tuple = None;
         let mut param = 0u32;
         for (i, ty) in sig.call_inputs().enumerate() {
-            let param_ty = self.sig_param_type(sig, ty, alloc)?;
+            let param_ty = self.sig_param_type(sig, ty)?;
             if spread == Some(i) {
                 let ty = param_ty.air_ty();
                 let PNode::Tuple(fields) = self.node(ty)? else {
@@ -1072,7 +1069,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 for index in 0..count {
                     let field = *self.subst.ground.view().list(fields).map_err(bad_tuple)?
                         .get(index).ok_or(malformed("a rust-call tuple field"))?;
-                    let field_ty = AbiParamTy::from_sig(self.air_type(field, alloc)?);
+                    let field_ty = AbiParamTy::from_sig(self.air_type(field)?);
                     let place = self.declare_param(field_ty, param, false)?;
                     param = param.checked_add(1).ok_or(malformed("an AIR parameter index past u32"))?;
                     if !naked {
@@ -1091,11 +1088,11 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
         }
         if let Some(&pat) = self.body.params.get(parameters.len()) {
             let ty = *self.checked.pat_ty.get(pat.ix()).ok_or(malformed("a variadic parameter type"))?;
-            let ty = AbiParamTy::from_variadic_pat(self.check_type(ty, alloc)?);
+            let ty = AbiParamTy::from_variadic_pat(self.check_type(ty)?);
             parameters.push(Some(self.declare_param(ty, param, true)?));
         }
         if naked {
-            return self.lower_into(self.body.root, ret, alloc);
+            return self.lower_into(self.body.root, ret);
         }
         // Resolve the ABI slot before scheduling even the first value parameter.
         // call_inputs skips the hidden caller location, and a rust-call tuple
@@ -1117,25 +1114,25 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             self.schedule(place, false, self.pat_span(pat))?;
             self.seed_entry_origin(place)?;
             if matches!(self.pat(pat)?, Pat::Bind { ann, sub: None, .. } if ann.by_ref.is_none())
-                && self.binding_type(pat, alloc)?.air_ty() == self.place_row(place)?.ty
+                && self.binding_type(pat)?.air_ty() == self.place_row(place)?.ty
             {
                 self.bind(pat, place)?;
             } else {
-                self.bind_pattern(pat, place, alloc)?;
+                self.bind_pattern(pat, place)?;
             }
         }
         self.plan_outlines(exec, sig)?;
-        self.lower_into(self.body.root, ret, alloc)?;
+        self.lower_into(self.body.root, ret)?;
         if self.current.is_some() {
-            self.return_now(self.span(self.body.root), alloc)?;
+            self.return_now(self.span(self.body.root))?;
         }
         Ok(())
     }
 
-    fn finish_direct(mut self, source_entry: bool, alloc: alloc::alloc::Global) -> Result<DirectAirLowering<A>, BuildError>
+    fn finish_direct(mut self, source_entry: bool) -> Result<DirectAirLowering<A>, BuildError>
     {
         self.finish_origin_flows()?;
-        self.finish_refs(alloc)?;
+        self.finish_refs()?;
         let entry = if source_entry {
             let args = self
                 .subst
@@ -1326,33 +1323,32 @@ let builder = self.air;        Ok(DirectAirLowering {
         Ok(())
     }
 
-    fn sig_type(&mut self, sig: &FnSig<'_>, ty: PTy, alloc: alloc::alloc::Global) -> Result<AirTy, BuildError>
+    fn sig_type(&mut self, sig: &FnSig<'_>, ty: PTy) -> Result<AirTy, BuildError>
 {
         let ground = ground(
             sig.types,
             ty,
             self.subst.args,
             self.subst.ground,
-            self.subst.scratch,
             self.adts.facts(),
         )?;
-        self.air_type(ground, alloc)
+        self.air_type(ground)
     }
 
-    fn sig_param_type(&mut self, sig: &FnSig<'_>, ty: PTy, alloc: alloc::alloc::Global) -> Result<AbiParamTy, BuildError>
+    fn sig_param_type(&mut self, sig: &FnSig<'_>, ty: PTy) -> Result<AbiParamTy, BuildError>
 {
-        self.sig_type(sig, ty, alloc).map(AbiParamTy::from_sig)
+        self.sig_type(sig, ty).map(AbiParamTy::from_sig)
     }
 
-    pub(super) fn ground_param_type(&mut self, ty: PTy, alloc: alloc::alloc::Global) -> Result<AbiParamTy, BuildError>
+    pub(super) fn ground_param_type(&mut self, ty: PTy) -> Result<AbiParamTy, BuildError>
 {
-        self.air_type(ty, alloc).map(AbiParamTy::from_sig)
+        self.air_type(ty).map(AbiParamTy::from_sig)
     }
 
-    fn check_type(&mut self, ty: PTy, alloc: alloc::alloc::Global) -> Result<AirTy, BuildError>
+    fn check_type(&mut self, ty: PTy) -> Result<AirTy, BuildError>
     {
         let ty = self.ground_type(ty)?;
-        self.air_type(ty, alloc)
+        self.air_type(ty)
     }
 
     fn ground_type(&mut self, ty: PTy) -> Result<PTy, BuildError> {
@@ -1362,7 +1358,6 @@ let builder = self.air;        Ok(DirectAirLowering {
             self.subst.args,
             self.body,
             self.subst.ground,
-            self.subst.scratch,
             self.adts.facts(),
         )
     }
@@ -1383,11 +1378,11 @@ let builder = self.air;        Ok(DirectAirLowering {
             .map_err(BuildError::Erasure)
     }
 
-    fn new_type(&mut self, node: PNode, alloc: alloc::alloc::Global) -> Result<AirTy, BuildError>
+    fn new_type(&mut self, node: PNode) -> Result<AirTy, BuildError>
     {
         let ty =
             self.subst.ground.intern(node).map_err(BuildError::Erasure)?;
-        self.air_type(ty, alloc)
+        self.air_type(ty)
     }
 
     fn raw_ty(&self, expr: ExprId) -> Result<PTy, BuildError> {
@@ -1406,10 +1401,10 @@ let builder = self.air;        Ok(DirectAirLowering {
         self.body.pats.get(pat.ix()).copied().ok_or(malformed("a pattern index"))
     }
 
-    fn binding_type(&mut self, pat: PatId, alloc: alloc::alloc::Global) -> Result<BindingTy, BuildError>
+    fn binding_type(&mut self, pat: PatId) -> Result<BindingTy, BuildError>
     {
         let ty = self.checked.local_ty.get(pat.ix()).copied().ok_or(malformed("a binding type"))?;
-        self.check_type(ty, alloc).map(BindingTy::from_checked)
+        self.check_type(ty).map(BindingTy::from_checked)
     }
 
     fn span(&self, expr: ExprId) -> Span {
@@ -1504,7 +1499,6 @@ let builder = self.air;        Ok(DirectAirLowering {
         base: PlaceId,
         projection: Proj,
         ty: AirTy,
-        alloc: alloc::alloc::Global,
     ) -> Result<PlaceId, BuildError> {
         // Partial drops need all fields of the product or selected enum variant.
         if matches!(projection, Proj::Field(_)) && !self.has_field_child(base) {
@@ -1536,7 +1530,7 @@ let builder = self.air;        Ok(DirectAirLowering {
                 0
             };
             for index in 0..count {
-                let field_ty = self.field_type(base_ty, variant.unwrap_or(0), index, alloc)?;
+                let field_ty = self.field_type(base_ty, variant.unwrap_or(0), index)?;
                 self.intern_projection(base, Proj::Field(index), field_ty)?;
             }
         }
@@ -1648,7 +1642,6 @@ let builder = self.air;        Ok(DirectAirLowering {
                 adts.facts(),
                 adts.lang_adt(blaze_typeck::LangItem::ManuallyDrop),
                 &mut |ty, ground| adts.drop_impl(ty, ground),
-                subst.scratch,
             )
             .map_err(needs_drop_error)
         })
@@ -2381,13 +2374,13 @@ let builder = self.air;        Ok(DirectAirLowering {
         Ok(id)
     }
 
-    fn exit_scope(&mut self, mark: usize, defer_mark: usize, span: Span, alloc: alloc::alloc::Global) -> Result<(), BuildError>
+    fn exit_scope(&mut self, mark: usize, defer_mark: usize, span: Span) -> Result<(), BuildError>
 {
-        self.run_defers(defer_mark, span, alloc)?;
+        self.run_defers(defer_mark, span)?;
         self.drop_entries(mark, span)
     }
 
-    fn run_defers(&mut self, defer_mark: usize, span: Span, alloc: alloc::alloc::Global) -> Result<(), BuildError>
+    fn run_defers(&mut self, defer_mark: usize, span: Span) -> Result<(), BuildError>
     {
         if defer_mark == self.work.defers.len() {
             return Ok(());
@@ -2395,7 +2388,7 @@ let builder = self.air;        Ok(DirectAirLowering {
         for i in (defer_mark..self.work.defers.len()).rev() {
             let cleanup = *self.work.defers.get(i).ok_or(malformed("an AIR defer entry"))?;
             let local_mark = self.work.live.len();
-            self.discard(cleanup, alloc)?;
+            self.discard(cleanup)?;
             if self.current.is_none() {
                 return Err(
                     self.unsupported(cleanup, "an AIR defer that leaves its cleanup continuation")
@@ -2505,13 +2498,13 @@ let builder = self.air;        Ok(DirectAirLowering {
         Ok(resume)
     }
 
-    fn return_now(&mut self, span: Span, alloc: alloc::alloc::Global) -> Result<(), BuildError>
+    fn return_now(&mut self, span: Span) -> Result<(), BuildError>
     {
         if let (Some(entry), Some(ret)) = (self.entry_alloc_region, self.ret) {
             self.validate_return_origin(ret, entry)?;
             self.record_checked_return(ret, entry)?;
         }
-        self.exit_scope(0, 0, span, alloc)?;
+        self.exit_scope(0, 0, span)?;
         if let Some((dest, ty, ready)) = self.ready {
             let ret = self.ret.ok_or(malformed("missing coroutine return place"))?;
             let operands = self.ops(&[Operand::Move(ret)])?;

@@ -50,11 +50,11 @@ pub(crate) struct CoroutineTable {
 
 impl CoroutineTable {
     /// The table of every checked body of `program` (`checked[i]` is fn `i`'s record).
-    pub(crate) fn of<P: FrontEnd>(program: &P, checked: &[Option<Checked<'static>>], alloc: std::alloc::Global) -> CoroutineTable {
+    pub(crate) fn of<P: FrontEnd>(program: &P, checked: &[Option<Checked<'static>>]) -> CoroutineTable {
         let mut table = CoroutineTable::new();
         for (i, done) in checked.iter().enumerate() {
             let Some(done) = done else { continue };
-            table.add(program, i, done, alloc);
+            table.add(program, i, done);
         }
         table
     }
@@ -68,7 +68,7 @@ impl CoroutineTable {
     /// ([`Self::of`] is one `add` per body; the run path adds each body as it checks, never
     /// rebuilding the table). Each row is placed by (owner, ordinal) with `partition_point` and
     /// an insert, so the table stays sorted for `get`. Returns the rows added.
-    pub(crate) fn add<P: FrontEnd>(&mut self, program: &P, i: usize, done: &Checked<'static>, alloc: std::alloc::Global) -> usize {
+    pub(crate) fn add<P: FrontEnd>(&mut self, program: &P, i: usize, done: &Checked<'static>) -> usize {
         let Some(function) = program.function(i) else { return 0 };
         let Some((body, _)) = function.body else { return 0 };
         let view = body.view(program.body_types(i));
@@ -80,7 +80,7 @@ impl CoroutineTable {
         let generics = sig.parent_count + sig.own_count;
         let mut added = 0;
         for (ordinal, _) in blaze_build::coroutines_in(&exec) {
-            let facts = blaze_build::coroutine_facts(&exec, ordinal, generics, &mut self.tys, alloc);
+            let facts = blaze_build::coroutine_facts(&exec, ordinal, generics, &mut self.tys);
             let key = (function.key, ordinal);
             let at = self.rows.partition_point(|r| (r.0, r.1) < key);
             self.rows.insert(at, (function.key, ordinal, facts));
@@ -279,7 +279,7 @@ pub(crate) struct States {
 }
 
 impl States {
-    pub(crate) fn new(_alloc: std::alloc::Global) -> States {
+    pub(crate) fn new() -> States {
         let inner = StatesInner { made: Vec::new(), args: Vec::new() };
         States { inner: RefCell::new(inner) }
     }
@@ -335,8 +335,8 @@ pub(crate) struct Coroutines {
 }
 
 impl Coroutines {
-    pub(crate) fn of<P: FrontEnd>(program: &P, checked: &[Option<Checked<'static>>], alloc: std::alloc::Global) -> Coroutines {
-        Coroutines { table: CoroutineTable::of(program, checked, alloc), states: States::new(alloc), items: async_items(program), poll: future_poll(program) }
+    pub(crate) fn of<P: FrontEnd>(program: &P, checked: &[Option<Checked<'static>>]) -> Coroutines {
+        Coroutines { table: CoroutineTable::of(program, checked), states: States::new(), items: async_items(program), poll: future_poll(program) }
     }
 
     /// `LayoutFacts::coroutine_state`: `Ok(None)` for a block the table does not hold (its
@@ -395,7 +395,6 @@ pub(crate) fn opaque_hidden<P: FrontEnd>(
     opaque: ItemKey,
     args: &[PTy],
     ground: &mut PortableTys<'_>,
-    scratch: std::alloc::Global,
 ) -> Result<PTy, BuildError> {
     let refused = |what| BuildError::UnsupportedSig { what };
     let filed = program.opaque_filed(opaque);
@@ -405,7 +404,7 @@ pub(crate) fn opaque_hidden<P: FrontEnd>(
     // An RPITIT default-body twin (`rpitit::default_key`) always resolves to the trait fn's own
     // default body's hidden type for `filed` (never re-dispatched through `resolve`).
     if filed != opaque {
-        return defined_hidden(program, checked, facts, filed, owner, args, ground, scratch);
+        return defined_hidden(program, checked, facts, filed, owner, args, ground);
     }
     // A type alias's `impl Trait` (its owner row is the alias: tait.rs `of_alias`) has its
     // hidden type in the check record of the fn that defines it, `#[define_opaque(Alias)]`
@@ -420,7 +419,7 @@ pub(crate) fn opaque_hidden<P: FrontEnd>(
             return Err(refused("a generic type alias's `impl Trait` laid out (its defining fn's parameters are not mapped to the alias's yet)"));
         }
         let definer = program.alias_definer(owner).map_err(|miss| refused(miss.form()))?;
-        return defined_hidden(program, checked, facts, opaque, definer, args, ground, scratch);
+        return defined_hidden(program, checked, facts, opaque, definer, args, ground);
     }
     // A trait fn's `impl Trait` (its `async fn`'s future) is an associated type of the trait
     // (RFC 3425; front2 rpitit.rs): at a ground `Self` its value is the SELECTED impl's, never
@@ -440,9 +439,9 @@ pub(crate) fn opaque_hidden<P: FrontEnd>(
     let list = ground.intern_list(args).map_err(|_| BuildError::Malformed { what: "the ground table is full" })?;
     let (callee, callee_args) = program.resolve(world, owner, list, ground).map_err(BuildError::Select)?;
     if callee != owner {
-        return opaque_at_impl(program, checked, facts, opaque, owner, callee, callee_args, ground, scratch);
+        return opaque_at_impl(program, checked, facts, opaque, owner, callee, callee_args, ground);
     }
-    defined_hidden(program, checked, facts, opaque, owner, args, ground, scratch)
+    defined_hidden(program, checked, facts, opaque, owner, args, ground)
 }
 
 /// The hidden type of `opaque` at `args` from the check record of `owner`, the fn that defines
@@ -456,7 +455,6 @@ fn defined_hidden<P: FrontEnd>(
     owner: ItemKey,
     args: &[PTy],
     ground: &mut PortableTys<'_>,
-    scratch: std::alloc::Global,
 ) -> Result<PTy, BuildError> {
     let refused = |what| BuildError::UnsupportedSig { what };
     // An opaque may be met by the layout of a type that holds it, never by a call of its
@@ -487,7 +485,7 @@ fn defined_hidden<P: FrontEnd>(
         Ok(PNode::Future(..)) => Err(BuildError::Malformed {
             what: "a hidden type naming an async block by its expression (the checker writes it by identity, `PNode::Coroutine`, since async P3)",
         }),
-        Ok(_) => blaze_build::ground(from, hidden, args, ground, scratch, facts),
+        Ok(_) => blaze_build::ground(from, hidden, args, ground, facts),
         Err(_) => Err(BuildError::Malformed { what: "a hidden type past its record's table" }),
     }
 }
@@ -508,7 +506,6 @@ fn opaque_at_impl<P: FrontEnd>(
     callee: ItemKey,
     callee_args: List,
     ground: &mut PortableTys<'_>,
-    scratch: std::alloc::Global,
 ) -> Result<PTy, BuildError> {
     let refused = |what| BuildError::UnsupportedSig { what };
     // In lazy mode, neither the trait fn (`owner`) nor the selected impl fn (`callee`) may have
@@ -527,10 +524,10 @@ fn opaque_at_impl<P: FrontEnd>(
     }
     let ts = program.sig(t).ok_or(BuildError::OpaqueOwnerUnchecked { opaque, owner })?;
     let is = program.sig(j).ok_or(BuildError::OpaqueOwnerUnchecked { opaque, owner: callee })?;
-    let value = blaze_build::instance::rpitit_place(ts.types, ts.output, is.types, is.output, opaque, scratch).map_err(refused)?;
+    let value = blaze_build::instance::rpitit_place(ts.types, ts.output, is.types, is.output, opaque).map_err(refused)?;
     let mut at: Vec<PTy> = Vec::new();
     at.extend_from_slice(ground.view().list(callee_args).map_err(|_| BuildError::Malformed { what: "a selected impl fn's arguments past the ground table" })?);
-    blaze_build::ground(is.types, value, &at, ground, scratch, facts)
+    blaze_build::ground(is.types, value, &at, ground, facts)
 }
 
 /// Which of a coroutine instance's three functions an instance is (blaze-build coroutine.rs,
@@ -594,7 +591,7 @@ pub(crate) fn self_is_coroutine(instance: Instance, ground: &PortableTys<'_>) ->
 /// it is), then the instance's own argument (the coroutine, which holds the ordinal). Never
 /// equal to the owner's own list (it is longer) nor to a closure method's (whose own
 /// arguments are a closure and a tuple).
-pub(crate) fn key_args(instance: Instance, ground: &mut PortableTys<'_>, _scratch: std::alloc::Global) -> Result<List, BuildError> {
+pub(crate) fn key_args(instance: Instance, ground: &mut PortableTys<'_>) -> Result<List, BuildError> {
     let malformed = |_| BuildError::Malformed { what: "a coroutine instance's arguments past the ground table" };
     let full = |_| BuildError::Malformed { what: "the ground table is full" };
     let mut own: Vec<PTy> = Vec::new();

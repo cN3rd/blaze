@@ -291,16 +291,17 @@ impl<'e> CTasks<'e> {
         target: crate::graph::TargetTriple,
         sdk: TargetSdk<'e>,
         workers: u32,
-        heap: std::alloc::Global,
         shelf_mode: ShelfMode,
     ) -> CTasks<'e> {
+    let heap = std::alloc::Global;
+
         CTasks { home, home_root, checkout_root, target, sdk, workers, heap, shelf_mode, setup: None, dirs: PackDirs::default() }
     }
 
     /// The toolchain, set up once.
     fn setup<'w>(&mut self, scratch: &'w CTaskStorage) -> Result<&Setup<'e>, CTaskWhy<'w>> {
         if self.setup.is_none() {
-            self.setup = Some(set_up(self.home, self.home_root, self.target, self.sdk, self.shelf_mode, self.heap, scratch)?);
+            self.setup = Some(set_up(self.home, self.home_root, self.target, self.sdk, self.shelf_mode, scratch)?);
         }
         self.setup.as_ref().ok_or(CTaskWhy::Setup { words: "C task setup missing" })
     }
@@ -341,10 +342,8 @@ fn set_up<'e, 'w>(
     target: crate::graph::TargetTriple,
     sdk: TargetSdk<'e>,
     shelf_mode: ShelfMode,
-    heap: std::alloc::Global,
     scratch: &'w CTaskStorage,
 ) -> Result<Setup<'e>, CTaskWhy<'w>> {
-    let alloc: std::alloc::Global = std::alloc::Global;
     let Some(home) = home else {
         return Err(CTaskWhy::Setup { words: "HOME is not set, and the shelf and the work folder are beneath it" });
     };
@@ -353,7 +352,7 @@ fn set_up<'e, 'w>(
         None,
     )
     .map_err(|e| CTaskWhy::Setup { words: kept_display(scratch, None, &e) })?;
-    set_up_with_verified_clang(home, home_root, target, sdk, shelf_mode, heap, scratch, alloc)
+    set_up_with_verified_clang(home, home_root, target, sdk, shelf_mode, scratch)
 }
 
 #[expect(clippy::too_many_arguments, reason = "post-verification native toolchain setup")]
@@ -363,9 +362,7 @@ fn set_up_with_verified_clang<'e, 'w>(
     target: crate::graph::TargetTriple,
     sdk: TargetSdk<'e>,
     shelf_mode: ShelfMode,
-    heap: std::alloc::Global,
     scratch: &'w CTaskStorage,
-    alloc: std::alloc::Global,
 ) -> Result<Setup<'e>, CTaskWhy<'w>> {
     let linux_sysroot = match sdk {
         TargetSdk::LinuxHost(resolve) => Some(resolve.resolve().map_err(|e| CTaskWhy::Setup { words: kept_display(scratch, None, &e) })?),
@@ -718,7 +715,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         Place::Fetched { source, files } => PkgSource::Fetched { source, files },
         Place::Checkout | Place::CheckoutDep => {
             let (host_dir, rel_dir) = resolve_checkout_pkg_dir(c.checkout_root, list, r, scratch)?;
-            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch, alloc)? };
+            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch)? };
             PkgSource::Checkout { host_dir, rel_dir, walk }
         }
         Place::Toolchain => return Err(CTaskWhy::NotPinned { why: "a toolchain crate with C requests" }),
@@ -770,7 +767,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         let mut out_dirs = ProducerIndex::new(producers);
         let mut deps = std::vec::Vec::with_capacity(named.len());
         for guest in named.iter().copied() {
-            deps.push(dep_tree(c.checkout_root, list, producers.graph, guest, &mut out_dirs, &mut graph_links, alloc, scratch)?);
+            deps.push(dep_tree(c.checkout_root, list, producers.graph, guest, &mut out_dirs, &mut graph_links, scratch)?);
         }
         deps
     };
@@ -807,7 +804,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         PkgSource::Fetched { files, .. } => lay_package(c, list, r, *files, scratch)?,
         PkgSource::Checkout { host_dir, walk, .. } => {
             let work = c.setup.as_ref().ok_or(CTaskWhy::Setup { words: "C task setup missing" })?.setting.work.as_str();
-            let host = lay_checkout_snapshot(work, host_dir, walk, alloc, scratch)?;
+            let host = lay_checkout_snapshot(work, host_dir, walk, scratch)?;
             (host, walk.digest.0)
         }
     };
@@ -829,7 +826,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
             }
             DepSource::CheckoutTree { host_dir, walk } => {
                 let work = c.setup.as_ref().ok_or(CTaskWhy::Setup { words: "C task setup missing" })?.setting.work.as_str();
-                let host = lay_checkout_snapshot(work, host_dir, walk, alloc, scratch)?;
+                let host = lay_checkout_snapshot(work, host_dir, walk, scratch)?;
                 (host, "a `links` dependency's package")
             }
         };
@@ -1103,7 +1100,6 @@ fn dep_tree<'d, 's>(
     guest: &'s str,
     out_dirs: &mut ProducerIndex<'d>,
     graph_links: &mut Option<GraphLinks<'s>>,
-    alloc: std::alloc::Global,
     scratch: &'s CTaskStorage,
 ) -> Result<DepTree<'d, 's>, CTaskWhy<'s>> {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
@@ -1152,7 +1148,7 @@ fn dep_tree<'d, 's>(
         Place::Fetched { files, .. } => Ok(DepTree { guest, digest: package_digest(list, at, files).0, source: DepSource::FetchedTree { r: at, files } }),
         Place::Checkout | Place::CheckoutDep => {
             let (host_dir, rel_dir) = resolve_checkout_pkg_dir(checkout_root, list, at, scratch)?;
-            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch, alloc)? };
+            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch)? };
             let laid_guest = if rel_dir.is_empty() { guest } else { kept(scratch, format_args!("{guest}/{rel_dir}")) };
             let digest = walk.digest.0;
             Ok(DepTree { guest: laid_guest, digest, source: DepSource::CheckoutTree { host_dir, walk } })
@@ -1466,7 +1462,7 @@ impl<'b> CheckoutHasher<'b> {
 /// `target`, and `.blaze`, refusing symlinks that escape `pkg_dir`, directory cycles, and
 /// invalid path components), sorts relative file paths, and computes a content-addressed BLAKE3
 /// digest over `(rel_path, executable, len, file_bytes)`.
-fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s CTaskStorage, alloc: std::alloc::Global) -> Result<CheckoutWalk, CTaskWhy<'s>>
+fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s CTaskStorage) -> Result<CheckoutWalk, CTaskWhy<'s>>
 {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     let real_pkg = std::fs::canonicalize(pkg_dir).map_err(|e| lay(format_args!("{pkg_dir}: {e}")))?;
@@ -1616,7 +1612,7 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
 
 /// Populates staging folder `part_str` from `pkg_dir` using `walk.files`, re-hashing the exact
 /// bytes written to verify they still match `walk.digest` (rule 21, rule 80).
-fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk, scratch: &'s CTaskStorage, alloc: std::alloc::Global) -> Result<(), CTaskWhy<'s>>
+fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk, scratch: &'s CTaskStorage) -> Result<(), CTaskWhy<'s>>
 {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     if walk.files.is_empty() {
@@ -1655,7 +1651,7 @@ fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk
 /// Lays an immutable snapshot of `walk` under `<work>/pkg/<hex>` (written to `<folder>.part-*`
 /// and atomically renamed into place, matching [`lay_package`]), returning its canonical path.
 /// Reuses `<work>/pkg/<hex>` idempotently when already present.
-fn lay_checkout_snapshot<'s>(work: &str, pkg_dir: &str, walk: &CheckoutWalk, alloc: std::alloc::Global, scratch: &'s CTaskStorage) -> Result<&'s str, CTaskWhy<'s>> {
+fn lay_checkout_snapshot<'s>(work: &str, pkg_dir: &str, walk: &CheckoutWalk, scratch: &'s CTaskStorage) -> Result<&'s str, CTaskWhy<'s>> {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     let hex = crate::fetch::key_hex(&walk.digest);
     let hex = core::str::from_utf8(&hex).map_err(|_| lay(format_args!("a digest's hex is not text")))?;
@@ -1671,7 +1667,7 @@ fn lay_checkout_snapshot<'s>(work: &str, pkg_dir: &str, walk: &CheckoutWalk, all
             Err(error) => return Err(lay(format_args!("{part_str}: {error}"))),
         }
         std::fs::create_dir_all(part_str).map_err(|e| lay(format_args!("{part_str}: {e}")))?;
-        let populated = { populate_checkout_part(pkg_dir, part_str, walk, scratch, alloc) };
+        let populated = { populate_checkout_part(pkg_dir, part_str, walk, scratch) };
         if let Err(err) = populated {
             let _ = std::fs::remove_dir_all(part_str);
             return Err(err);
@@ -1721,13 +1717,13 @@ mod dep_out_tests {
         let tasks = CTasks::new(
             Some(home), Some(crate::store::HomeRoot::UserHome(home)), None,
             crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64UnknownLinuxGnu),
-            TargetSdk::LinuxHost(&resolver), 1, std::alloc::Global,
+            TargetSdk::LinuxHost(&resolver), 1,
             blaze_proc_macro::clang_shelf::ShelfMode::Offline,
         );
         assert_eq!(calls.load(Ordering::SeqCst), 0, "pure Rust commands do not probe C sysroot");
         let scratch = CTaskStorage::default();
         let error = match super::set_up_with_verified_clang(
-            home, tasks.home_root, tasks.target, tasks.sdk, tasks.shelf_mode, tasks.heap, &scratch, tasks.heap,
+            home, tasks.home_root, tasks.target, tasks.sdk, tasks.shelf_mode, &scratch
         ) {
             Err(error) => error,
             Ok(_) => panic!("C setup must report failed sysroot after clang verification"),
@@ -1780,7 +1776,6 @@ mod dep_out_tests {
         let scripts = [(4usize, deferred), (5usize, deferred)];
         let done = [(4usize, built), (4usize, deferred)];
         let producers = Producers { scripts: &scripts, done: &done, graph: &[] };
-        let alloc = std::alloc::Global;
         let mut index = { ProducerIndex::new(&producers) };
         let (laid, digest) = dep_out(&mut index, OUT).expect("the producer is found");
         assert_eq!(index.scripts.len(), 1);
@@ -1829,7 +1824,6 @@ mod dep_out_tests {
             crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64UnknownLinuxGnu),
             TargetSdk::LinuxHost(&resolver),
             1,
-            std::alloc::Global,
             ShelfMode::Offline,
         );
         // Pure-Rust commands construct `CTasks` without invoking the Linux sysroot resolver.
@@ -1939,10 +1933,9 @@ mod checkout_tests {
         tree_b.write("target/release/other.a", b"different noise");
 
         let scratch = CTaskStorage::default();
-        let alloc = std::alloc::Global;
 
-        let walk_a = { walk_checkout_pkg(tree_a.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_a") };
-        let walk_b = { walk_checkout_pkg(tree_b.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_b") };
+        let walk_a = { walk_checkout_pkg(tree_a.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_a") };
+        let walk_b = { walk_checkout_pkg(tree_b.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_b") };
 
         assert_eq!(walk_a.digest, walk_b.digest, "equal trees must hash to the same digest regardless of target/.git noise");
         let paths_a: std::vec::Vec<&str> = walk_a.files.iter().map(|s| s.as_str()).collect();
@@ -1950,12 +1943,12 @@ mod checkout_tests {
 
         // Editing one file must move the digest.
         tree_b.write("src/helpers.c", b"int helper(void) { return 43; }\n");
-        let walk_edited = { walk_checkout_pkg(tree_b.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk edited tree_b") };
+        let walk_edited = { walk_checkout_pkg(tree_b.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch).expect("walk edited tree_b") };
         assert_ne!(walk_edited.digest, walk_a.digest, "editing a source file must change the digest");
 
         // Adding a new file must move the digest.
         tree_a.write("include/extra.h", b"#define EXTRA 1\n");
-        let walk_added = { walk_checkout_pkg(tree_a.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_a with extra file") };
+        let walk_added = { walk_checkout_pkg(tree_a.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_a with extra file") };
         assert_ne!(walk_added.digest, walk_a.digest, "adding a file must change the digest");
     }
 
@@ -1969,13 +1962,12 @@ mod checkout_tests {
         src.write(".git/config", b"[core]\n");
 
         let scratch = CTaskStorage::default();
-        let alloc = std::alloc::Global;
 
-        let walk = { walk_checkout_pkg(src.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk src") };
+        let walk = { walk_checkout_pkg(src.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch).expect("walk src") };
         let hex_bytes = crate::fetch::key_hex(&walk.digest);
         let hex = core::str::from_utf8(&hex_bytes).expect("hex utf8");
 
-        let laid_first = lay_checkout_snapshot(work.path().to_str().unwrap(), src.path().to_str().unwrap(), &walk, alloc, &scratch).expect("lay snapshot first time");
+        let laid_first = lay_checkout_snapshot(work.path().to_str().unwrap(), src.path().to_str().unwrap(), &walk, &scratch).expect("lay snapshot first time");
         assert!(laid_first.ends_with(&std::format!("/pkg/{hex}")), "snapshot path should end with /pkg/<hex>, got {laid_first}");
         assert_eq!(std::fs::read(Path::new(laid_first).join("src/vm/helpers.c")).expect("read laid c file"), b"int vm(void) { return 7; }\n");
         assert!(!Path::new(laid_first).join("target").exists(), "target/ must not be copied into snapshot");
@@ -1992,7 +1984,7 @@ mod checkout_tests {
         // Mutate the source tree after laying; re-laying the same `walk` into the same `work` must
         // idempotently reuse the existing immutable snapshot without re-reading the mutated source.
         src.write("src/vm/helpers.c", b"int vm(void) { return 999; }\n");
-        let laid_again = lay_checkout_snapshot(work.path().to_str().unwrap(), src.path().to_str().unwrap(), &walk, alloc, &scratch).expect("reuse existing snapshot");
+        let laid_again = lay_checkout_snapshot(work.path().to_str().unwrap(), src.path().to_str().unwrap(), &walk, &scratch).expect("reuse existing snapshot");
         assert_eq!(laid_again, laid_first, "idempotent reuse must return the same canonical snapshot folder");
         assert_eq!(
             std::fs::read(Path::new(laid_again).join("src/vm/helpers.c")).expect("read reused snapshot"),
@@ -2003,7 +1995,7 @@ mod checkout_tests {
         // Laying the stale `walk` against the mutated source into a FRESH work dir must detect the
         // digest mismatch (TOCTOU protection) and leave no partial directory behind.
         let fresh_work = TempDir::new("snap-toctou");
-        let err = lay_checkout_snapshot(fresh_work.path().to_str().unwrap(), src.path().to_str().unwrap(), &walk, alloc, &scratch)
+        let err = lay_checkout_snapshot(fresh_work.path().to_str().unwrap(), src.path().to_str().unwrap(), &walk, &scratch)
             .expect_err("mutated source must be refused when laying fresh snapshot");
         let words = std::format!("{err}");
         assert!(words.contains("changed while laying its snapshot"), "unexpected error: {words}");
@@ -2040,7 +2032,6 @@ mod checkout_tests {
             use std::os::unix::fs::symlink;
 
             let scratch = CTaskStorage::default();
-            let alloc = std::alloc::Global;
 
             // 1. Symlink escaping the package root must be refused.
             let outside = TempDir::new("symlink-outside");
@@ -2049,7 +2040,7 @@ mod checkout_tests {
             pkg_escape.write("Cargo.toml", b"[package]\n");
             symlink(outside.path().join("secret.txt"), pkg_escape.path().join("escape.h")).expect("create escaping symlink");
             let err = {
-                walk_checkout_pkg(pkg_escape.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc)
+                walk_checkout_pkg(pkg_escape.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch)
                     .err()
                     .expect("escaping symlink must be refused")
             };
@@ -2059,7 +2050,7 @@ mod checkout_tests {
             let pkg_broken = TempDir::new("symlink-broken");
             pkg_broken.write("Cargo.toml", b"[package]\n");
             symlink(pkg_broken.path().join("does-not-exist.h"), pkg_broken.path().join("broken.h")).expect("create broken symlink");
-            let broken = { walk_checkout_pkg(pkg_broken.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc) };
+            let broken = { walk_checkout_pkg(pkg_broken.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch) };
             assert!(broken.is_err(), "broken symlink must be refused");
 
             // 3. Symlink directory cycle must be refused.
@@ -2067,7 +2058,7 @@ mod checkout_tests {
             pkg_cycle.write("sub/file.c", b"int x;\n");
             symlink(pkg_cycle.path(), pkg_cycle.path().join("sub/loop")).expect("create directory cycle symlink");
             let err = {
-                walk_checkout_pkg(pkg_cycle.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc)
+                walk_checkout_pkg(pkg_cycle.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch)
                     .err()
                     .expect("symlink directory cycle must be refused")
             };
@@ -2079,10 +2070,10 @@ mod checkout_tests {
             std::fs::create_dir_all(pkg_ok.path().join("src")).expect("create src dir");
             symlink("../include/real.h", pkg_ok.path().join("src/alias.h")).expect("create internal symlink");
             let walk = {
-                walk_checkout_pkg(pkg_ok.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("internal symlink accepted")
+                walk_checkout_pkg(pkg_ok.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch).expect("internal symlink accepted")
             };
             let work = TempDir::new("symlink-internal-work");
-            let laid = lay_checkout_snapshot(work.path().to_str().unwrap(), pkg_ok.path().to_str().unwrap(), &walk, alloc, &scratch).expect("lay internal symlink snapshot");
+            let laid = lay_checkout_snapshot(work.path().to_str().unwrap(), pkg_ok.path().to_str().unwrap(), &walk, &scratch).expect("lay internal symlink snapshot");
             assert_eq!(std::fs::read(Path::new(laid).join("src/alias.h")).expect("read materialized symlink"), b"#define OK 1\n");
         }
     }
@@ -2095,9 +2086,8 @@ mod checkout_tests {
         tree.write("d1/d2/c.c", b"0123456789");
 
         let scratch = CTaskStorage::default();
-        let alloc = std::alloc::Global;
 
-        let walk = |limits| { walk_checkout_pkg(tree.path().to_str().unwrap(), limits, &scratch, alloc) };
+        let walk = |limits| { walk_checkout_pkg(tree.path().to_str().unwrap(), limits, &scratch) };
 
         // Exceeds max_files.
         let tight_files = CheckoutLimits { max_files: 2, ..CheckoutLimits::DEFAULT };
@@ -2140,7 +2130,6 @@ mod checkout_tests {
             crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64UnknownLinuxGnu),
             sdk,
             ShelfMode::Offline,
-            std::alloc::Global,
             &scratch,
         ) {
             Ok(_) => panic!("missing shelf under --offline must fail, never fall back to host clang"),
@@ -2197,7 +2186,6 @@ mod checkout_tests {
             }
         }
 
-        let alloc = std::alloc::Global;
         let k1 = ContentId([0xaa; 32]);
         let k2 = ContentId([0xbb; 32]);
         let home = TempDir::new("cc-cache");

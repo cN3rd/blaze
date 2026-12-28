@@ -152,7 +152,6 @@ impl<'a, J> AffinityScheduler<J> {
             self.in_flight += 1;
             return Some((home, job));
         }
-        let alloc = std::alloc::Global;
         let queue = self.worker_queues.as_mut_slice().get_mut(home)?;
         queue.push_back((tabled, job));
         self.queued += 1;
@@ -323,7 +322,9 @@ pub struct SharedTyping<K> {
 }
 
 impl<K> SharedTyping<K> {
-    pub fn new(kept: K, shared: &SharedLazyFrontHandle, alloc: std::alloc::Global) -> Self {
+    pub fn new(kept: K, shared: &SharedLazyFrontHandle) -> Self {
+    let alloc = std::alloc::Global;
+
         Self {
             kept,
             shared: SharedLazyFrontHandle::clone(shared),
@@ -486,7 +487,6 @@ mod tests {
 
     #[test]
     fn affinity_scheduler_routes_siblings_lifo_and_steals_fifo_deterministically() {
-        let alloc = std::alloc::Global;
         let mut sched = AffinityScheduler::<u32>::new(4, 3, 2);
         assert_eq!(sched.active_workers(), 4);
         assert_eq!(sched.max_in_flight(), 12);
@@ -554,7 +554,6 @@ mod tests {
 
     #[test]
     fn affinity_scheduler_planted_control_no_steal_keeps_home_only() {
-        let alloc = std::alloc::Global;
         let mut sched = AffinityScheduler::<u32>::new(4, 2, 1);
         sched.disable_stealing_for_test();
         let key = ItemKey(0xDEAD_BEEF);
@@ -572,7 +571,6 @@ mod tests {
 
     #[test]
     fn affinity_scheduler_clamps_zero_inputs_safely() {
-        let alloc = std::alloc::Global;
         let mut sched = AffinityScheduler::<u32>::new(0, 0, 0);
         assert_eq!(sched.active_workers(), 1);
         assert_eq!(sched.max_in_flight(), 1);
@@ -607,7 +605,7 @@ mod tests {
         assert!(matches!(ac.source(local), Ok(BodySource::Run(RunChecked::Local))));
     }
 
-    fn empty_checked(alloc: std::alloc::Global) -> Checked<'static> {
+    fn empty_checked() -> Checked<'static> {
         use std::vec::Vec;
         use blaze_typeck::{Needs, PortableTys, ReadList, suggest::Suggests};
         Checked {
@@ -657,9 +655,8 @@ mod tests {
         use core::time::Duration;
         use std::sync::{Arc, Barrier};
 
-        let shared_alloc = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared = Arc::new(SharedLazyFront::new_in(shared_alloc));
+        let shared = Arc::new(SharedLazyFront::new_in());
 
         // 1. Concurrent thundering herd of 8 workers on one uncached dependency body:
         //    `run_check` (`program.check_one`) must execute ONCE across all 8 threads!
@@ -692,8 +689,7 @@ mod tests {
                 let reads = &read_counts;
                 let checked = &checked_counts;
                 scope.spawn(move || {
-                    let thread_alloc = std::alloc::Global;
-                    let mut typing = SharedTyping::new(CountingDepKept { keeps }, &s, thread_alloc);
+                    let mut typing = SharedTyping::new(CountingDepKept { keeps }, &s);
                     b.wait();
                     let out = crate::must_ok(
                         typing.check_one_with(
@@ -701,7 +697,7 @@ mod tests {
                             |_k| {
                                 checks.fetch_add(1, Ordering::SeqCst);
                                 std::thread::sleep(Duration::from_millis(8));
-                                Ok(Some((1, empty_checked(thread_alloc))))
+                                Ok(Some((1, empty_checked())))
                             },
                             |_k, got| Ok(Some((1, crate::must_ok(got, "typed bytes decoded")))),
                         ),
@@ -729,7 +725,7 @@ mod tests {
 
         // 2. RAII abandon guard releases singleflight claim immediately when `run_check` fails.
         let fail_key = ItemKey(0x0000_0001_0000_0000_0000_0000_0000_0A02);
-        let mut failing_typing = SharedTyping::new(AlwaysCheck, &shared, alloc);
+        let mut failing_typing = SharedTyping::new(AlwaysCheck, &shared);
         let err = failing_typing.check_one_with(
             fail_key,
             |k| Err(RunError::OneBody { key: k, why: "synthetic check error" }),
@@ -740,12 +736,11 @@ mod tests {
         // A sibling thread immediately claims and succeeds without waiting for lease expiry.
         let s2 = Arc::clone(&shared);
         let recovery = std::thread::spawn(move || {
-            let thread_alloc = std::alloc::Global;
-            let mut typing = SharedTyping::new(AlwaysCheck, &s2, thread_alloc);
+            let mut typing = SharedTyping::new(AlwaysCheck, &s2);
             typing
                 .check_one_with(
                     fail_key,
-                    |_k| Ok(Some((2, empty_checked(thread_alloc)))),
+                    |_k| Ok(Some((2, empty_checked()))),
                     |_k, _| panic!("should run check after prior owner abandoned"),
                 )
                 .is_ok()
@@ -765,11 +760,11 @@ mod tests {
         impl KeptBodies for CountingReadKept<'_> {
             fn source(&mut self, _key: ItemKey) -> Result<BodySource, TypedGap> {
                 self.calls.fetch_add(1, Ordering::SeqCst);
-                Ok(BodySource::Read(empty_checked(self.alloc)))
+                Ok(BodySource::Read(empty_checked()))
             }
         }
 
-        let mut worker1 = SharedTyping::new(CountingReadKept { calls: &source_calls, alloc }, &shared, alloc);
+        let mut worker1 = SharedTyping::new(CountingReadKept { calls: &source_calls, alloc }, &shared);
         let r1 = crate::must_ok(
             worker1.check_one_with(
                 read_key,
@@ -781,7 +776,7 @@ mod tests {
         assert!(r1.is_some());
         assert_eq!(source_calls.load(Ordering::SeqCst), 1);
 
-        let mut worker2 = SharedTyping::new(CountingReadKept { calls: &source_calls, alloc }, &shared, alloc);
+        let mut worker2 = SharedTyping::new(CountingReadKept { calls: &source_calls, alloc }, &shared);
         let r2 = crate::must_ok(
             worker2.check_one_with(
                 read_key,

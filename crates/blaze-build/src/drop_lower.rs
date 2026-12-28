@@ -52,7 +52,6 @@ pub(super) fn ground_needs_drop<A: Allocator + Copy>(
             cx.facts,
             adts.lang_adt(blaze_typeck::LangItem::ManuallyDrop),
             &mut |ty, ground| adts.drop_impl(ty, ground),
-            cx.scratch,
         ).map_err(crate::shims::needs_drop_error)
     })
 }
@@ -208,7 +207,6 @@ impl<A: Allocator> DropAnalysis<A> {
 pub(super) fn live_unresolved_drop<A: Allocator + Copy + core::alloc::AllocatorClone>(
     view: LoweringView<'_>, missing: impl Iterator<Item = PlaceId>, coroutine: Option<(Local, Block)>, alloc: A,
 ) -> Result<Option<PlaceId>, BuildError> {
-    let cx = alloc::alloc::Global;
     let coroutine_state = coroutine.map(|(state, _)| state);
     let projection = Projection::new(view, coroutine_state)?;
     // The early diagnostic pass has no layout proof. Keep all unwind edges.
@@ -449,8 +447,8 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy + core::alloc::Allocato
                 #[cfg(test)]
                 planted: adts.planted(),
             };
-            ({ let alloc = cx;
-                drop.plan_obligation(obligation.statement, obligation.place, obligation.kind, &mut analysis, alloc)
+            ({
+                drop.plan_obligation(obligation.statement, obligation.place, obligation.kind, &mut analysis)
             }).map_err(error)?
         };
         let mut flag = |place: PlaceId| {
@@ -613,7 +611,6 @@ impl DropAt<'_> {
         place: PlaceId,
         kind: ObligationKind,
         analysis: &mut DropAnalysis<A>,
-        alloc: alloc::alloc::Global,
     ) -> Result<State, &'static str> {
         let (drop_kind, path, whole) = self.kind(place, kind)?;
         let fully_consumed = || !self.inits.drop_may_run(self.flow, self.stmt, path);
@@ -647,7 +644,7 @@ impl DropAt<'_> {
         let start = analysis.steps.len();
         let variant_start = analysis.variants.len();
         let mut steps = Vec::new();
-        let result = match self.collect_open(place, drop_kind, &mut steps, analysis, alloc) {
+        let result = match self.collect_open(place, drop_kind, &mut steps, analysis) {
             Ok(()) => Self::save_steps(analysis, &steps),
             Err(what) => Err(what),
         };
@@ -673,7 +670,6 @@ impl DropAt<'_> {
         place: PlaceId,
         steps: &mut Vec<DropStep>,
         analysis: &mut DropAnalysis<A>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), &'static str> {
         let (kind, path, whole) = self.kind(place, ObligationKind::DropGlue)?;
         match kind {
@@ -683,7 +679,7 @@ impl DropAt<'_> {
             DropKind::Flag if whole => {
                 steps.push(DropStep::Field(DropField { place, flagged: true }));
             }
-            DropKind::Nothing | DropKind::Flag | DropKind::Open => self.collect_open(place, kind, steps, analysis, alloc)?,
+            DropKind::Nothing | DropKind::Flag | DropKind::Open => self.collect_open(place, kind, steps, analysis)?,
         }
         Ok(())
     }
@@ -694,7 +690,6 @@ impl DropAt<'_> {
         kind: DropKind,
         steps: &mut Vec<DropStep>,
         analysis: &mut DropAnalysis<A>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), &'static str> {
         let ty = self.view.places.get(place.index()).ok_or("missing open drop place")?.ty;
         let path = *self.places.get(place.index()).ok_or("missing open drop path")?;
@@ -715,7 +710,7 @@ impl DropAt<'_> {
                 {
                     return Err("an open Box without an initialized allocation");
                 }
-                self.collect(*original, steps, analysis, alloc)?;
+                self.collect(*original, steps, analysis)?;
                 #[cfg(test)]
                 if self.planted == crate::Planted::MovedBoxNotFreed {
                     return Ok(());
@@ -758,7 +753,6 @@ impl DropAt<'_> {
                                 &mut branch,
                                 analysis,
                                 Self::field_index,
-                                alloc,
                             )?;
                         }
                     } else {
@@ -783,7 +777,7 @@ impl DropAt<'_> {
             }
             Some(Shape::Destructor) => return Ok(()),
             Some(Shape::Struct(_)) | None => {
-                self.collect_fields(field, kind != DropKind::Nothing, steps, analysis, alloc)?;
+                self.collect_fields(field, kind != DropKind::Nothing, steps, analysis)?;
             }
         }
         Ok(())
@@ -799,7 +793,6 @@ impl DropAt<'_> {
         initialized: bool,
         steps: &mut Vec<DropStep>,
         analysis: &mut DropAnalysis<A>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), &'static str> {
         let ty = self.view.places.get(owner.place.index()).ok_or("missing drop owner")?.ty;
         let incomplete = "partial drop requires a complete field tree without a custom destructor";
@@ -808,13 +801,13 @@ impl DropAt<'_> {
             let Some(types) = self.view.tys.list(types) else {
                 return Err("partial drop tuple field types");
             };
-            self.collect_children(owner, None, initialized, types.map(Some), steps, analysis, Self::field_index, alloc)
+            self.collect_children(owner, None, initialized, types.map(Some), steps, analysis, Self::field_index)
         } else if let Some(PortableTy::Closure { .. }) = portable {
             // Closures have a single field, their capture tuple.
-            self.collect_children(owner, None, initialized, core::iter::once(None), steps, analysis, Self::field_index, alloc)
+            self.collect_children(owner, None, initialized, core::iter::once(None), steps, analysis, Self::field_index)
         } else if let Some(PortableTy::Adt { .. }) = portable {
             let Some(Shape::Struct(count)) = self.shapes.get(ty.index()).copied().flatten() else { return Err(incomplete) };
-            self.collect_children(owner, None, initialized, (0..count).map(|_| None), steps, analysis, Self::field_index, alloc)
+            self.collect_children(owner, None, initialized, (0..count).map(|_| None), steps, analysis, Self::field_index)
         } else if let Some(PortableTy::Array(elem, count)) = portable {
             let count = usize::try_from(count).map_err(|_| "partial array drop length")?;
             let types = (0..count).map(|_| Some(elem));
@@ -824,8 +817,7 @@ impl DropAt<'_> {
                 } else {
                     None
                 }
-            },
-            alloc)
+            })
         } else {
             Err(incomplete)
         }
@@ -840,8 +832,8 @@ impl DropAt<'_> {
         steps: &mut Vec<DropStep>,
         analysis: &mut DropAnalysis<A>,
         index: impl Fn(FlowProj) -> Option<u32>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), &'static str> {
+
         let path = *self.places.get(owner.place.index()).ok_or("missing owner drop path")?;
         let children = children_of(self.children, path)?;
         let mut fields = Vec::new();
@@ -865,7 +857,7 @@ impl DropAt<'_> {
                 if matches!(ty, Some(ty) if field_ty != ty) {
                     return Err("partial drop field type differs from its parent layout");
                 }
-                self.collect(place, steps, analysis, alloc)?;
+                self.collect(place, steps, analysis)?;
             } else if initialized {
                 // A missing projection could only have been initialized or moved with its owner.
                 let field = u32::try_from(index).map_err(|_| "partial drop field index exceeds u32")?;

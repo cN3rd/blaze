@@ -38,7 +38,7 @@ const NAMEABLE: [&str; 3] = ["core", "alloc", "std"];
 /// `alloc` holds the root's outline for the length of the call.
 /// `panic` is the program's strategy (its inputs' carrier): the root's `cfg(panic)` is derived
 /// from it, never the target list's.
-pub(crate) fn library_of(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, panic: blaze_build::Panic, alloc: std::alloc::Global) -> Result<Library, RunError> {
+pub(crate) fn library_of(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, panic: blaze_build::Panic) -> Result<Library, RunError> {
     if new.shelf.is_none() {
         return Ok(Library::None);
     }
@@ -49,14 +49,14 @@ pub(crate) fn library_of(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>
     let mut atoms = target_cfg.atoms().to_vec();
     crate::panic_strategy::derive_cfg(&mut atoms, panic);
     let cfg = blaze_scope::task::Cfg::from_atoms(&atoms);
-    Ok(if root_names_toolchain(file.text, syntax_of(edition), &cfg, alloc) { Library::Shelf } else { Library::None })
+    Ok(if root_names_toolchain(file.text, syntax_of(edition), &cfg) { Library::Shelf } else { Library::None })
 }
 
 /// Whether a crate whose root file is `text` (of syntax `edition`, read under `cfg`) may name
 /// a toolchain crate: any root that is not `#![no_core]`, and a `no_core` root that writes
 /// `extern crate core|alloc|std`. The one rule [`library_of`] and blaze-cli's names task (which
 /// sysroot crates a workspace crate is handed) both take, so the run and the check agree.
-pub(crate) fn root_names_toolchain(text: &str, edition: blaze_surface::Edition, cfg: &blaze_scope::task::Cfg<'_>, alloc: std::alloc::Global) -> bool {
+pub(crate) fn root_names_toolchain(text: &str, edition: blaze_surface::Edition, cfg: &blaze_scope::task::Cfg<'_>) -> bool {
     let outline = blaze_zir::file_items::outline_auto_extensions(text, edition, blaze_zir::Bodies::Skipped);
     let attrs = blaze_scope::task::file_attrs(cfg, &outline, text);
     if !attrs.no_core {
@@ -66,10 +66,10 @@ pub(crate) fn root_names_toolchain(text: &str, edition: blaze_surface::Edition, 
 }
 
 /// The toolchain [`library_of`] decides: opened from `new.shelf` only for [`Library::Shelf`].
-pub fn toolchain_for(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, panic: blaze_build::Panic, alloc: std::alloc::Global) -> Result<Toolchain, RunError> {
-    match (library_of(files, root, new, panic, alloc)?, new.shelf) {
+pub fn toolchain_for(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, panic: blaze_build::Panic) -> Result<Toolchain, RunError> {
+    match (library_of(files, root, new, panic)?, new.shelf) {
         (Library::Shelf, Some(shelf)) => Toolchain::open(&mut DirShelf::new(shelf.into())).map_err(RunError::Crates),
-        (Library::None, Some(_) | None) | (Library::Shelf, None) => Ok(Toolchain::none(alloc)),
+        (Library::None, Some(_) | None) | (Library::Shelf, None) => Ok(Toolchain::none()),
     }
 }
 
@@ -88,7 +88,7 @@ mod tests {
     fn of(text: &str, shelf: Option<&str>) -> Library {
         let files = [SourceFile { path: "src/main.rs", text }];
         // The roots here write no `cfg(panic)`: the strategy is named, Rust's default.
-        crate::must_ok(library_of(&files, "src/main.rs", new(shelf), blaze_build::Panic::Unwind, std::alloc::Global), "decided")
+        crate::must_ok(library_of(&files, "src/main.rs", new(shelf), blaze_build::Panic::Unwind), "decided")
     }
 
     /// A `#![no_core]` root that names no toolchain crate is given none, even with a shelf

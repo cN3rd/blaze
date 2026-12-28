@@ -358,7 +358,6 @@ impl<'a> StageBProgram {
         root: blaze_ladder::run::special::RootRow<'_>,
         facts: &mut FastRunProgramFacts,
         shared: Shared,
-        alloc: std::alloc::Global,
         mut lower: impl FnMut(blaze_typeck::ItemKey, &[u8])
             -> Result<Option<(BuiltLir<Shared>, std::vec::Vec<Instance, Shared>)>, E>,
     ) -> Result<Option<Self>, E> {
@@ -546,7 +545,6 @@ impl FastRunGate {
         &mut self,
         facts: &FastRunProgramFacts,
         entry: Option<&StageBEntry<'_, C>>,
-        alloc: std::alloc::Global,
     ) -> Result<FastRunExecution, FastRunError> {
         match is_pure_or_sandboxed_inproc_eligible(facts, &self.policy) {
             FastRunEligibility::Ineligible(reason) => {
@@ -575,14 +573,13 @@ impl FastRunGate {
             });
         };
 
-        self.execute_stage_b_inproc(stage_b, alloc)
+        self.execute_stage_b_inproc(stage_b)
     }
 
     /// Runs a verified Stage-B entry function directly on `blaze_lir::interp` under `self.policy`.
     pub(crate) fn execute_stage_b_inproc<C: CalleeProvider>(
         &mut self,
         entry: &StageBEntry<'_, C>,
-        alloc: std::alloc::Global,
     ) -> Result<FastRunExecution, FastRunError> {
         let mut mem = EvalMem::new();
         let config = InterpConfig {
@@ -597,7 +594,6 @@ impl FastRunGate {
             &mut mem,
             entry.callees,
             config,
-            alloc,
         );
         self.metrics.interp_steps = self.metrics.interp_steps.saturating_add(report.steps_executed);
 
@@ -875,7 +871,9 @@ mod tests {
     use blaze_lir::{Flags, IntCond, Ty};
 
     /// Builds a verified Stage-B LIR function returning `a + b` (1-shot eligible fast-path case).
-    fn build_stage_b_add(alloc: std::alloc::Global) -> blaze_lir::VerifiedFunc<std::alloc::Global> {
+    fn build_stage_b_add() -> blaze_lir::VerifiedFunc<std::alloc::Global> {
+    let alloc = std::alloc::Global;
+
         let mut b: Builder<std::alloc::Global> = Builder::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -894,7 +892,9 @@ mod tests {
     }
 
     /// Builds a verified Stage-B LIR countdown loop (`for i in 0..limit`) to test `OutOfFuel` handoff.
-    fn build_stage_b_loop(alloc: std::alloc::Global) -> blaze_lir::VerifiedFunc<std::alloc::Global> {
+    fn build_stage_b_loop() -> blaze_lir::VerifiedFunc<std::alloc::Global> {
+    let alloc = std::alloc::Global;
+
         let mut b: Builder<std::alloc::Global> = Builder::new_in(64, alloc);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -960,14 +960,13 @@ mod tests {
         use blaze_typeck::ItemKey;
 
         let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
         for ty in [
             Ty::vector(Scalar::I32, 16).unwrap_or_else(|| panic!("512 bits")),
             Ty::vector(Scalar::I1, 8).unwrap_or_else(|| panic!("packed predicates")),
         ] {
             let root = RootRow { tabled: ItemKey(1), name: b"main", symbol: fn_symbol_of_name(b"main") };
             let mut facts = FastRunProgramFacts { stage_b_air_complete: true, ..Default::default() };
-            let program = StageBProgram::collect::<FastRunError>(root, &mut facts, shared, alloc, |_, _| {
+            let program = StageBProgram::collect::<FastRunError>(root, &mut facts, shared, |_, _| {
                 let mut b = Builder::new_in(64, shared);
                 let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
                 b.set_signature(sig);
@@ -996,11 +995,10 @@ mod tests {
         use blaze_typeck::ItemKey;
 
         let shared = std::alloc::Global;
-        let alloc = std::alloc::Global;
         let root = RootRow { tabled: ItemKey(1), name: b"main", symbol: fn_symbol_of_name(b"main") };
         let mut facts = FastRunProgramFacts::default();
         let mut visited = 0;
-        let Some(program) = StageBProgram::collect::<FastRunError>(root, &mut facts, shared, alloc, |item, name| {
+        let Some(program) = StageBProgram::collect::<FastRunError>(root, &mut facts, shared, |item, name| {
             visited += 1;
             let mut b: Builder<Shared> = Builder::new_in(64, shared);
             let mut funcs = Vec::new();
@@ -1037,7 +1035,7 @@ mod tests {
         assert_eq!(facts.functions, 2);
         assert_eq!(facts.instructions, 7);
         let mut gate = FastRunGate::new(FastRunPolicy::auto_default());
-        let result = gate.run_or_handoff(&facts, Some(&program.entry()), alloc)?;
+        let result = gate.run_or_handoff(&facts, Some(&program.entry()))?;
         assert!(matches!(result, FastRunExecution::CompletedInproc { exit_code: 0, return_count: 0, .. }));
         assert_eq!(gate.metrics().inproc_hits, 1);
         assert_eq!(gate.metrics().native_handoffs, 0);
@@ -1053,10 +1051,9 @@ mod tests {
     ///    `had_side_effects == false`, exact `OutOfFuel` reason recorded).
     #[test]
     fn fast_run_gate_inproc_hit_vs_ffi_and_out_of_fuel_handoffs() -> Result<(), FastRunError> {
-        let alloc = std::alloc::Global;
 
         // 1. Eligible 1-shot Stage-B program executes in-process with zero clonefile / execve.
-        let add_fn = build_stage_b_add(alloc);
+        let add_fn = build_stage_b_add();
         let add_args = [SimVal::Scalar(19), SimVal::Scalar(23)];
         let entry = StageBEntry {
             view: add_fn.view(),
@@ -1065,7 +1062,7 @@ mod tests {
         };
         let mut gate = FastRunGate::new(FastRunPolicy::auto_default());
         let exec = gate
-            .run_or_handoff(&eligible_facts(), Some(&entry), alloc)?;
+            .run_or_handoff(&eligible_facts(), Some(&entry))?;
         match exec {
             FastRunExecution::CompletedInproc { exit_code, return_values, return_count, report } => {
                 assert_eq!(exit_code, 42);
@@ -1087,7 +1084,7 @@ mod tests {
         ffi_facts.has_native_ffi = true;
         let mut ffi_gate = FastRunGate::new(FastRunPolicy::auto_default());
         let ffi_exec = ffi_gate
-            .run_or_handoff(&ffi_facts, Some(&entry), alloc)?;
+            .run_or_handoff(&ffi_facts, Some(&entry))?;
         assert_eq!(
             ffi_exec,
             FastRunExecution::HandoffToNative {
@@ -1103,7 +1100,7 @@ mod tests {
         );
 
         // 3. Tight-fuel loop hits OutOfFuel and deterministically hands off with zero side effects.
-        let loop_fn = build_stage_b_loop(alloc);
+        let loop_fn = build_stage_b_loop();
         let loop_args = [SimVal::Scalar(1_000)];
         let loop_entry = StageBEntry {
             view: loop_fn.view(),
@@ -1117,7 +1114,7 @@ mod tests {
         };
         let mut fuel_gate = FastRunGate::new(tight_policy);
         let fuel_exec = fuel_gate
-            .run_or_handoff(&eligible_facts(), Some(&loop_entry), alloc)?;
+            .run_or_handoff(&eligible_facts(), Some(&loop_entry))?;
         match fuel_exec {
             FastRunExecution::HandoffToNative {
                 reason: NativeHandoffReason::OutOfFuel { steps_executed, max_steps },
@@ -1135,7 +1132,7 @@ mod tests {
         // 4. ForceInproc refuses ineligible or OutOfFuel runs loudly (Rule 3).
         let mut forced_gate = FastRunGate::new(FastRunPolicy::with_mode(FastRunMode::ForceInproc));
         assert_eq!(
-            forced_gate.run_or_handoff(&ffi_facts, Some(&entry), alloc),
+            forced_gate.run_or_handoff(&ffi_facts, Some(&entry)),
             Err(FastRunError::ForceInprocRejected(NativeHandoffReason::Ineligible(
                 InprocIneligibleReason::HasNativeFfi
             )))

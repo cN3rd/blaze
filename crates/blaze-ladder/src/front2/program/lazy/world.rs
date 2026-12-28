@@ -96,7 +96,9 @@ pub struct SharedWorld<'w> {
 }
 
 impl<'w> SharedWorld<'w> {
-    pub fn new(image: WorldImage<'w>, alloc: std::alloc::Global) -> Self {
+    pub fn new(image: WorldImage<'w>) -> Self {
+    let alloc = std::alloc::Global;
+
         // TableView derives its row count from the validated byte slice and row width.
         let count = image.read(|v| v.checked_bodies().len(), |v| v.checked_bodies().len());
         let mut decoded = Vec::new();
@@ -202,7 +204,9 @@ impl<'w> WorldBridge<'w> {
         self.image.edges(columns, |b| (b.dep_start, b.dep_len), |r| r.0, |row| row.fn_item)
     }
 
-    fn new(image: &WorldImage<'w>, alloc: std::alloc::Global) -> Self {
+    fn new(image: &WorldImage<'w>) -> Self {
+    let alloc = std::alloc::Global;
+
         Self { image: *image, index: Index::Local(index_in(*image, alloc)) }
     }
 
@@ -214,21 +218,21 @@ impl<'w> WorldBridge<'w> {
         }
     }
 
-    pub(crate) fn from_view(view: impl Borrow<CompiledWorldView<'w>>, alloc: std::alloc::Global) -> Self {
-        Self::new(&WorldImage::Framed(*view.borrow()), alloc)
+    pub(crate) fn from_view(view: impl Borrow<CompiledWorldView<'w>>) -> Self {
+        Self::new(&WorldImage::Framed(*view.borrow()))
     }
 
-    pub(crate) fn from_live_view(view: impl Borrow<CompiledWorldView<'w, ()>>, alloc: std::alloc::Global) -> Self {
-        Self::new(&WorldImage::Live(*view.borrow()), alloc)
+    pub(crate) fn from_live_view(view: impl Borrow<CompiledWorldView<'w, ()>>) -> Self {
+        Self::new(&WorldImage::Live(*view.borrow()))
     }
 
-    pub(crate) fn from_buf<A: Allocator + Copy>(buf: &'w CompiledWorldBuf<A>, alloc: std::alloc::Global) -> Self {
-        Self::from_view(buf.view(), alloc)
+    pub(crate) fn from_buf<A: Allocator + Copy>(buf: &'w CompiledWorldBuf<A>) -> Self {
+        Self::from_view(buf.view())
     }
 
     #[cfg(test)]
-    pub(crate) fn from_bytes(bytes: &'w [u8], alloc: std::alloc::Global) -> Result<Self, WorldFormatError> {
-        Ok(Self::from_view(CompiledWorldView::from_bytes(bytes)?, alloc))
+    pub(crate) fn from_bytes(bytes: &'w [u8]) -> Result<Self, WorldFormatError> {
+        Ok(Self::from_view(CompiledWorldView::from_bytes(bytes)?))
     }
 
     pub(crate) fn lookup_item(&self, key: ItemKey) -> Option<WorldItemId> {
@@ -260,7 +264,7 @@ impl<'w> WorldBridge<'w> {
         self.image.read(|v| v.checked_bytes(id), |v| v.checked_bytes(id))
     }
 
-    pub(super) fn checked(&self, key: ItemKey, alloc: std::alloc::Global)
+    pub(super) fn checked(&self, key: ItemKey)
         -> Option<(WorldFnId, Result<blaze_typeck::Checked<'static>, super::typed::TypedGap>)>
     {
         let id = self.fn_id(key)?;
@@ -270,7 +274,7 @@ impl<'w> WorldBridge<'w> {
         }
         let result = match &self.index {
             Index::Local(_) => blaze_typeck::checked_record::decode(bytes),
-            Index::Shared(tables) => tables.decoded.get(usize::try_from(id.0).ok()?)?.copy(|| bytes, *Arc::allocator(tables), alloc),
+            Index::Shared(tables) => tables.decoded.get(usize::try_from(id.0).ok()?)?.copy(|| bytes),
         };
         Some((id, result.map_err(|why| super::typed::TypedGap::Record { key, why })))
     }
@@ -302,42 +306,42 @@ impl<'w> WorldBridge<'w> {
 
 /// A maker can reuse an existing index or build it from borrowed world columns.
 pub trait IntoWorldBridge<'w> {
-    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w>;
+    fn into_world_bridge(self) -> WorldBridge<'w>;
 }
 
 impl<'w> IntoWorldBridge<'w> for WorldBridge<'w> {
-    fn into_world_bridge(self, _: std::alloc::Global) -> Self {
+    fn into_world_bridge(self) -> Self {
         self
     }
 }
 
 impl<'w, A: Allocator + Copy> IntoWorldBridge<'w> for &'w CompiledWorldBuf<A> {
-    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
-        WorldBridge::from_buf(self, alloc)
+    fn into_world_bridge(self) -> WorldBridge<'w> {
+        WorldBridge::from_buf(self)
     }
 }
 
 impl<'w> IntoWorldBridge<'w> for CompiledWorldView<'w> {
-    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
-        WorldBridge::from_view(self, alloc)
+    fn into_world_bridge(self) -> WorldBridge<'w> {
+        WorldBridge::from_view(self)
     }
 }
 
 impl<'w> IntoWorldBridge<'w> for CompiledWorldView<'w, ()> {
-    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
-        WorldBridge::from_live_view(self, alloc)
+    fn into_world_bridge(self) -> WorldBridge<'w> {
+        WorldBridge::from_live_view(self)
     }
 }
 
 impl<'w> IntoWorldBridge<'w> for &CompiledWorldView<'w> {
-    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
-        WorldBridge::from_view(self, alloc)
+    fn into_world_bridge(self) -> WorldBridge<'w> {
+        WorldBridge::from_view(self)
     }
 }
 
 impl<'w> IntoWorldBridge<'w> for &CompiledWorldView<'w, ()> {
-    fn into_world_bridge(self, alloc: std::alloc::Global) -> WorldBridge<'w> {
-        WorldBridge::from_live_view(self, alloc)
+    fn into_world_bridge(self) -> WorldBridge<'w> {
+        WorldBridge::from_live_view(self)
     }
 }
 
@@ -379,9 +383,9 @@ fn sparse_function_ids_resolve_before_air_and_after_framing() -> Result<(), Worl
         assert!(world.consts(caller).eq([ItemKey(55)]));
     };
     {
-        let live = (&builder.view()?).into_world_bridge(alloc);
+        let live = (&builder.view()?).into_world_bridge();
         verify(&live);
-        let shared = SharedWorld::new(live.image, std::alloc::Global);
+        let shared = SharedWorld::new(live.image);
         let a = shared.bridge();
         let b = shared.bridge();
         verify(&a);
@@ -391,8 +395,8 @@ fn sparse_function_ids_resolve_before_air_and_after_framing() -> Result<(), Worl
     }
     builder.push_air(AirRow::default(), b"air", &[target])?;
     let buf = builder.finish_in(alloc)?;
-    verify(&(&buf).into_world_bridge(alloc));
-    let mapped = WorldBridge::from_bytes(buf.as_bytes(), alloc)?;
+    verify(&(&buf).into_world_bridge());
+    let mapped = WorldBridge::from_bytes(buf.as_bytes())?;
     verify(&mapped);
     assert_eq!(mapped.air_bytes(ItemKey(33)), Some(b"air".as_slice()));
     // The iterator and emission data borrow the buffer, independently of the index.

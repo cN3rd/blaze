@@ -350,7 +350,7 @@ fn walk_in<'a, 'c>(
 }
 
 impl<'a> Walk<'a> {
-    fn encloser(&self, i: u32, _alloc: std::alloc::Global) -> Result<Encloser<'a>, NestedRefusal> {
+    fn encloser(&self, i: u32) -> Result<Encloser<'a>, NestedRefusal> {
         usize::try_from(i).ok().and_then(|index| self.bodies.as_slice().get(index)).copied().ok_or_else(|| NestedRefusal::Attr {
             path: String::new(),
             why: "an encloser outside the walk's body list",
@@ -358,14 +358,14 @@ impl<'a> Walk<'a> {
     }
 
     /// The indices of the enclosers from the top to `within`, outermost first.
-    fn line(&self, within: u32, alloc: std::alloc::Global) -> Result<CapVec<u32>, NestedRefusal> {
+    fn line(&self, within: u32) -> Result<CapVec<u32>, NestedRefusal> {
         let mut line = CapVec::new();
         let mut at = Some(within);
         // A chain is at most as long as the list.
         for _ in 0..self.bodies.len() {
             let Some(here) = at else { break };
             line.push(here);
-            at = self.encloser(here, alloc)?.parent;
+            at = self.encloser(here)?.parent;
         }
         line.reverse();
         Ok(line)
@@ -373,13 +373,13 @@ impl<'a> Walk<'a> {
 
     /// The whole path of an item named `last` declared in `within`: the enclosers' names from
     /// the top, then `last` (none when empty: the path of `within` itself), joined by `::`.
-    pub(crate) fn path(&self, within: u32, last: &str, alloc: std::alloc::Global) -> Result<String, NestedRefusal> {
+    pub(crate) fn path(&self, within: u32, last: &str) -> Result<String, NestedRefusal> {
         let mut out = String::new();
-        for (n, &i) in self.line(within, alloc)?.iter().enumerate() {
+        for (n, &i) in self.line(within)?.iter().enumerate() {
             if n > 0 {
                 ({ Ok::<_, std::collections::TryReserveError>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
             }
-            let name = self.encloser(i, alloc)?.name;
+            let name = self.encloser(i)?.name;
             ({ Ok::<_, std::collections::TryReserveError>(out.push_str(name)) }).map_err(|_| NestedRefusal::Alloc)?;
         }
         if !last.is_empty() {
@@ -391,16 +391,16 @@ impl<'a> Walk<'a> {
 
     /// The keys of the bodies around an export, outermost first (the top's library key first):
     /// each must be lowered, in this order, before the export's own head is kept.
-    pub(crate) fn chain(&self, export: &NestedExport<'a>, alloc: std::alloc::Global) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
-        self.chain_to(export.within, alloc)
+    pub(crate) fn chain(&self, export: &NestedExport<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
+        self.chain_to(export.within)
     }
 
     /// The keys of the bodies from the top to encloser `within`, outermost first: what is
     /// lowered, in this order, before an item declared in `within` is kept.
-    pub(crate) fn chain_to(&self, within: u32, alloc: std::alloc::Global) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
+    pub(crate) fn chain_to(&self, within: u32) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
         let mut keys: CapVec<LibKey> = CapVec::new();
-        for &i in self.line(within, alloc)?.iter() {
-            match self.encloser(i, alloc)?.key {
+        for &i in self.line(within)?.iter() {
+            match self.encloser(i)?.key {
                 Ok(k) => keys.push(k),
                 Err(u) => return Ok(Err(u)),
             }
@@ -417,14 +417,14 @@ impl<'a, 'c> Walker<'a, 'c> {
     }
 
     fn unbalanced(&self, within: u32) -> NestedRefusal {
-        match self.out.path(within, "", self.alloc) {
+        match self.out.path(within, "") {
             Ok(p) => NestedRefusal::Unbalanced { path: p },
             Err(e) => e,
         }
     }
 
     fn refuse(&self, within: u32, last: &str, bad: Bad) -> NestedRefusal {
-        let path = match self.out.path(within, last, self.alloc) {
+        let path = match self.out.path(within, last) {
             Ok(p) => p,
             Err(e) => return e,
         };
@@ -484,7 +484,7 @@ impl<'a, 'c> Walker<'a, 'c> {
 
     /// One fn's, const's or static's body: the items of its blocks in row order.
     fn body(&mut self, at: u32) -> Result<(), NestedRefusal> {
-        let b = self.out.encloser(at, self.alloc)?;
+        let b = self.out.encloser(at)?;
         let alloc = self.alloc;
         let nested = { scan(b.text) };
         if nested.end == NestedEnd::Unbalanced {
@@ -588,7 +588,7 @@ impl<'a, 'c> Walker<'a, 'c> {
                     // `foreign_locals::declared` evaluates the extern block's own outer `#[cfg]` /
                     // `#[cfg_attr]` attributes before inspecting its children, returning an empty
                     // list for cfg-disabled blocks.
-                    let decls = match super::foreign_locals::declared(item_text, self.edition, &mut { self.cfg }, alloc) {
+                    let decls = match super::foreign_locals::declared(item_text, self.edition, &mut { self.cfg }) {
                         Ok((_, decls)) => decls,
                         // Mirror `locals.rs::Locals::keep`: a macro call inside an extern block
                         // in a written block module (e.g. ring's `prefixed_extern!`) expands into
@@ -600,7 +600,7 @@ impl<'a, 'c> Walker<'a, 'c> {
                         // local exports in the same body are never discarded.
                         Err(_) if self.export_scan => continue,
                         Err(r) => {
-                            let path = self.out.path(at, "extern", alloc)?;
+                            let path = self.out.path(at, "extern")?;
                             return Err(NestedRefusal::Foreign { path, why: r.form() });
                         }
                     };
@@ -638,7 +638,7 @@ impl<'a, 'c> Walker<'a, 'c> {
     /// `cfg` is off passed over with everything written inside it, an `extern` block's entries
     /// never exports.
     fn items(&mut self, at: u32) -> Result<(), NestedRefusal> {
-        let b = self.out.encloser(at, self.alloc)?;
+        let b = self.out.encloser(at)?;
         let outline = self.outline(b.text);
         let items = outline.items();
         let mut i = 0usize;
@@ -699,7 +699,7 @@ fn rule_refusal(top: &str, refusal: NestedRefusal) -> Front2Refusal {
 }
 
 /// Crate 0's free fns, consts and statics whose text can hold an export, in key order.
-fn tops<'n, S: NamesSource<'n>>(names: S, _alloc: std::alloc::Global) -> Result<CapVec<LibKey>, Front2Refusal> {
+fn tops<'n, S: NamesSource<'n>>(names: S) -> Result<CapVec<LibKey>, Front2Refusal> {
     let mut keys = CapVec::new();
     let listed = names.each_item(0, &mut |key, _module| {
         if matches!(names.kind_of_item(key), Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)) && names.member_owner(key).is_none() {
@@ -715,7 +715,9 @@ fn tops<'n, S: NamesSource<'n>>(names: S, _alloc: std::alloc::Global) -> Result<
 
 /// Walks the top item `key` of crate 0 (module comment), `None` when its text holds no
 /// export's word.
-fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey, alloc: std::alloc::Global) -> Result<Option<(Walk<'n>, &'n str)>, Front2Refusal> {
+fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey) -> Result<Option<(Walk<'n>, &'n str)>, Front2Refusal> {
+    let alloc = std::alloc::Global;
+
     let Some(it) = names.text_of(key) else { return Ok(None) };
     if !mentions(it.text) {
         return Ok(None);
@@ -737,16 +739,16 @@ fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey, alloc: std::alloc::Gl
 /// under its own local item key and shown by its whole path, pushed onto `found` beside the
 /// module-level candidates. One needed as the entry whose key the text does not give is
 /// refused by name ([`Unkeyed`]).
-pub(super) fn nested_entries<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(names: S, alloc: std::alloc::Global, found: &mut Vec<(u8, LibKey, Box<str>), A>) -> Result<(), Front2Refusal> {
-    for &key in tops(names, alloc)?.iter() {
-        let Some((walked, top)) = walk_top(names, key, alloc)? else { continue };
+pub(super) fn nested_entries<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(names: S, found: &mut Vec<(u8, LibKey, Box<str>), A>) -> Result<(), Front2Refusal> {
+    for &key in tops(names)?.iter() {
+        let Some((walked, top)) = walk_top(names, key)? else { continue };
         for e in walked.exports.iter() {
             let rank = match (e.form, e.symbol) {
                 (ExportForm::Fn, HOSTED_START) => 0,
                 (ExportForm::Fn, "main") => 1,
                 (ExportForm::Fn | ExportForm::Static, _) => continue,
             };
-            let path = walked.path(e.within, e.name, alloc).map_err(|r| rule_refusal(top, r))?;
+            let path = walked.path(e.within, e.name).map_err(|r| rule_refusal(top, r))?;
             let lib = e.key.map_err(|u| Front2Refusal::Attrs { function: Box::from(path.as_str()), why: Box::from(u.words()) })?;
             let module = names.text_of(key).and_then(|it| names.module_path(it.module)).unwrap_or("");
             let shown = if module.is_empty() { std::format!("{}` (declared in a block", path.as_str()) } else { std::format!("{module}::{}` (declared in a block", path.as_str()) };
@@ -760,17 +762,17 @@ pub(super) fn nested_entries<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
 /// crate 0 item (an [`LibKey::is_inner`] key); empty for any other entry. Each is lowered
 /// before the entry, in this order, so its local items are kept (locals.rs `Locals::keep`)
 /// and the next one's (at last the entry's) head and text are known.
-pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(names: S, alloc: std::alloc::Global, entry: LibKey) -> Result<CapVec<LibKey>, Front2Refusal> {
+pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(names: S, entry: LibKey) -> Result<CapVec<LibKey>, Front2Refusal> {
     if !entry.is_inner() {
         return Ok(CapVec::new());
     }
-    for &key in tops(names, alloc)?.iter() {
-        let Some((walked, top)) = walk_top(names, key, alloc)? else { continue };
+    for &key in tops(names)?.iter() {
+        let Some((walked, top)) = walk_top(names, key)? else { continue };
         for e in walked.exports.iter() {
             if e.key != Ok(entry) {
                 continue;
             }
-            return walked.chain(e, alloc).map_err(|r| rule_refusal(top, r))?
+            return walked.chain(e).map_err(|r| rule_refusal(top, r))?
                 .map_err(|u| Front2Refusal::Attrs { function: Box::from(e.name), why: Box::from(u.words()) });
         }
     }
@@ -816,7 +818,7 @@ mod tests {
         symbols.sort_unstable();
         assert_eq!(symbols, ["in_impl", "one", "two"]);
         let deep = walked.exports.iter().find(|e| e.symbol == "two").unwrap_or_else(|| panic!("no `two`"));
-        let path = walked.path(deep.within, deep.name, alloc).unwrap_or_else(|e| panic!("{e}"));
+        let path = walked.path(deep.within, deep.name).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(path.as_str(), "outer::level::deep");
         assert!(walked.exports.iter().all(|e| e.key == Err(Unkeyed::NoLibrary) || e.key == Err(Unkeyed::InContainer)));
     }

@@ -122,7 +122,6 @@ pub(crate) fn native_sysroot_dir_name<'a>(
     host_triple: &str,
     tc_id: ToolchainId,
     producers: &Producers,
-    alloc: std::alloc::Global,
 ) -> String {
     let digest = sysroot_dir_key(host_triple, tc_id, producers).0;
     let tc_hex = hex_bytes_buf(&tc_id.0);
@@ -155,7 +154,6 @@ fn bounded_deadline(clock: &WaitClock, limit: Duration) -> Deadline {
 pub(crate) fn encode_expansions_v2<'a>(
     expansions: &std::collections::BTreeMap<LibKey, &str>,
     origins: &std::collections::BTreeMap<LibKey, &[u8]>,
-    alloc: std::alloc::Global,
 ) -> Option<std::vec::Vec<u8>> {
     let count = u32::try_from(expansions.len()).ok()?;
     let table_len = expansions.len().checked_mul(EXPANSIONS_V2_ROW)?.checked_add(EXPANSIONS_V2_HEADER)?;
@@ -263,7 +261,6 @@ struct V2CallRow<'a> {
 
 fn parse_expansions_v2_rows<'a, 'b>(
     bytes: &'a [u8],
-    alloc: std::alloc::Global,
 ) -> Option<std::vec::Vec<V2CallRow<'a>>> {
     {
         validate_expansions_v2(bytes).ok()?;
@@ -306,8 +303,7 @@ fn encode_expansions_v2_to_stage_names(
     v2_bytes: &[u8],
     expansions_out_domain: &'static str,
 ) -> Option<(OwnVec<u8>, crate::work::Extras, ContentId)> {
-    let alloc = Global;
-    let calls = parse_expansions_v2_rows(v2_bytes, alloc)?;
+    let calls = parse_expansions_v2_rows(v2_bytes)?;
     let call_count = u32::try_from(calls.len()).ok()?;
 
     let mut by_key = { std::vec::Vec::with_capacity(calls.len()) };
@@ -590,7 +586,7 @@ fn decode_stage_names_expansions_to_v2(
     }
     let expansions = rows.iter().map(|(call, text, _)| (*call, text.as_ref())).collect();
     let origins = rows.iter().map(|(call, _, origins)| (*call, origins.as_slice())).collect();
-    let encoded = encode_expansions_v2(&expansions, &origins, Global)?;
+    let encoded = encode_expansions_v2(&expansions, &origins)?;
     Some(Mapping::copy(encoded.as_slice()))
 }
 
@@ -601,7 +597,6 @@ fn decode_stage_names_expansions_to_v2(
 fn encode_sysroot_meta<'a>(
     unresolved: u32,
     handed_deps: &[(CrateItemKey, ContentId)],
-    alloc: std::alloc::Global,
 ) -> Result<std::vec::Vec<u8>, &'static str> {
     {
         let count = u32::try_from(handed_deps.len()).map_err(|_| "sysroot dependency count exceeds u32")?;
@@ -896,7 +891,7 @@ pub(crate) fn configure_command_bridge_disk_dir(
     tc_id: ToolchainId,
     producers: &Producers,
 ) {
-    let dir_name = native_sysroot_dir_name(host_triple, tc_id, producers, std::alloc::Global);
+    let dir_name = native_sysroot_dir_name(host_triple, tc_id, producers);
     let sysroot_dir = store.join("native-sysroot-v1").join(dir_name.as_str());
     let mut guard = lease.0.inner.lock();
     guard.sysroot_dir = Some(sysroot_dir);
@@ -1094,7 +1089,7 @@ fn build_stage_names_resolution_from_shared(
     out_h.update(&0u64.to_le_bytes()); // toolchain crates read zero checkout files
     let out = out_h.finish();
 
-    let resolved = crate::names::resolved_from_host_sysroot(payload, out, extras, job.kept);
+    let resolved = crate::names::resolved_from_host_sysroot(payload, out, extras);
     Some(crate::names::Resolution::Record {
         resolved,
         ok: true,
@@ -1279,7 +1274,7 @@ pub(crate) fn publish_from_stage_names(
     // Persist the freshly resolved sysroot crate (and its pre-compressed `stage_names_exp.bin`)
     // to `<store>/native-sysroot-v1/<dir>/` so future cold checks hit disk at `t = 0.0 s`.
     if let Some(sysroot_dir) = disk_dir {
-        if let Err(error) = publish_sysroot_crate_to_disk(&sysroot_dir, &entry, std::alloc::Global) {
+        if let Err(error) = publish_sysroot_crate_to_disk(&sysroot_dir, &entry) {
                 std::eprintln!("blaze: publish native sysroot {}: {error}", sysroot_dir.display());
             }
     }
@@ -1306,7 +1301,7 @@ struct InFlightSysroot {
 }
 
 impl InFlightSysroot {
-    fn new_in(shared: std::alloc::Global) -> Self {
+    fn new_in() -> Self {
         Self {
             state: Mutex::new(InFlightSysrootState::Running { waiters: OwnVec::new() },
             ),
@@ -1332,7 +1327,6 @@ impl InFlightSysroot {
 
     fn wait(
         &self,
-        shared: std::alloc::Global,
     ) -> Result<OwnArc<ResolvedHostSysroot>, std::string::String> {
         let wait_clock = WaitClock(std::time::Instant::now());
         let deadline = bounded_deadline(&wait_clock, SYSROOT_SINGLEFLIGHT_WAIT);
@@ -1417,7 +1411,7 @@ impl HostSysrootSingleflight {
                 Some(SysrootSlot::Ready(arc)) => return Ok(OwnArc::clone(arc)),
                 Some(SysrootSlot::InFlight(flight)) => Err(OwnArc::clone(flight)),
                 None => {
-                    let flight = OwnArc::new_in(InFlightSysroot::new_in(self.shared), self.shared);
+                    let flight = OwnArc::new_in(InFlightSysroot::new_in(), self.shared);
                     guard.insert(key, SysrootSlot::InFlight(OwnArc::clone(&flight)));
                     Ok(flight)
                 }
@@ -1426,7 +1420,7 @@ impl HostSysrootSingleflight {
 
         let flight = match inflight {
             Ok(leader_flight) => leader_flight,
-            Err(follower_flight) => return follower_flight.wait(self.shared),
+            Err(follower_flight) => return follower_flight.wait(),
         };
 
         struct LeaderGuard<'a> {
@@ -1623,7 +1617,6 @@ fn read_snapshot(
 fn publish_sysroot_crate_to_disk(
     sysroot_dir: &Path,
     entry: &SharedSysrootCrate,
-    alloc: std::alloc::Global,
 ) -> Result<(), std::string::String> {
     let expansions = entry.expansions_v2()
         .ok_or_else(|| std::string::String::from("cannot decode native sysroot expansions"))?;
@@ -1633,7 +1626,7 @@ fn publish_sysroot_crate_to_disk(
     }
     let key_hex_buf = hex_bytes_buf(&entry.key.0.0);
     let key_hex = core::str::from_utf8(&key_hex_buf).map_err(|error| std::format!("invalid native sysroot key encoding: {error}"))?;
-    let meta = encode_sysroot_meta(entry.unresolved, &entry.handed_deps, alloc)?;
+    let meta = encode_sysroot_meta(entry.unresolved, &entry.handed_deps)?;
     let final_dir = sysroot_dir.join(key_hex);
     if final_dir.try_exists().map_err(|e| std::format!("inspect {}: {e}", final_dir.display()))? {
         return read_snapshot(sysroot_dir, &final_dir, entry.key)
@@ -1849,7 +1842,6 @@ fn resolve_one_sysroot_crate<'tc>(
     done_exports: &[(CrateItemKey, Mapping)],
     shared_prepares: &blaze_scope::prepares::Prepares,
     per_crate_workers: core::num::NonZeroU32,
-    shared: std::alloc::Global,
 ) -> Result<SharedSysrootCrate, std::string::String> {
     let tc = tc_crates.get(at).ok_or_else(|| std::format!("invalid sysroot crate index {at}"))?;
     let effective_workers = usize::try_from(per_crate_workers.get()).unwrap_or(1)
@@ -1977,7 +1969,7 @@ fn resolve_one_sysroot_crate<'tc>(
             shared_prepares,
             resolve_opts,
             &scope,
-        ), shared).map_err(|why| std::format!("host sysroot crate {}: {}", tc.name, why.as_str()))?;
+        )).map_err(|why| std::format!("host sysroot crate {}: {}", tc.name, why.as_str()))?;
         match resolved {
             Ok(done) => {
                 handed_vec.sort_unstable();
@@ -2039,7 +2031,7 @@ fn resolve_one_sysroot_crate<'tc>(
                 o_map.insert(*call, orig);
             }
         }
-        encode_expansions_v2(&e_map, &o_map, Global).ok_or_else(|| std::format!("host sysroot expansion offsets exceed u32 for {}", tc.name))?
+        encode_expansions_v2(&e_map, &o_map).ok_or_else(|| std::format!("host sysroot expansion offsets exceed u32 for {}", tc.name))?
     };
     let expansions = SharedExpansions::ReadyV2(Mapping::copy(exp_v2.as_slice()));
     let unresolved = count_non_member_unresolved(done.names)?;
@@ -2072,7 +2064,6 @@ fn resolve_missing_sysroot_crates<'tc>(
     sysroot_dir: &Path,
     tc: &Toolchain<'tc, ShelfFile>,
     entries: std::vec::Vec<Option<SharedSysrootCrate>>,
-    shared: std::alloc::Global,
 ) -> Result<std::vec::Vec<SharedSysrootCrate>, std::string::String> {
     let tc_crates = tc.crates();
     let n = tc_crates.len();
@@ -2209,7 +2200,6 @@ fn resolve_missing_sysroot_crates<'tc>(
                         &snapshot_exports,
                         &shared_prepares,
                         per_crate_workers,
-                        shared,
                     ),
                     None,
                 ),
@@ -2222,7 +2212,6 @@ fn resolve_missing_sysroot_crates<'tc>(
                         &snapshot_exports,
                         &shared_prepares,
                         per_crate_workers,
-                        shared,
                     ),
                     Some(lead),
                 ),
@@ -2235,7 +2224,6 @@ fn resolve_missing_sysroot_crates<'tc>(
                         &snapshot_exports,
                         &shared_prepares,
                         per_crate_workers,
-                        shared,
                     ),
                     None,
                 ),
@@ -2247,7 +2235,7 @@ fn resolve_missing_sysroot_crates<'tc>(
                         Some(lead) => lead.finish(Some(entry.clone())),
                         None => bridge_insert(entry.clone()),
                     }
-                    if let Err(error) = publish_sysroot_crate_to_disk(sysroot_dir, entry, std::alloc::Global) {
+                    if let Err(error) = publish_sysroot_crate_to_disk(sysroot_dir, entry) {
                             std::eprintln!("blaze: publish native sysroot {}: {error}", sysroot_dir.display());
                         }
                 }
@@ -2344,7 +2332,6 @@ fn load_host_target_cfg(
     store: &Path,
     tc_id: ToolchainId,
     host_triple: &str,
-    shared: std::alloc::Global,
 ) -> Result<
     OwnArc<
         [(
@@ -2390,15 +2377,13 @@ pub(crate) fn resolve_or_load_host_sysroot<'tc>(
     tc: &Toolchain<'tc, ShelfFile>,
     producers: &Producers,
     singleflight: Option<&HostSysrootSingleflight>,
-    heap: std::alloc::Global,
 ) -> Result<OwnArc<ResolvedHostSysroot>, std::string::String> {
-    let shared = std::alloc::Global;
     let dir_key = sysroot_dir_key(host_triple, tc_id, producers);
     let resolve_fn = || -> Result<ResolvedHostSysroot, std::string::String> {
-        let dir_name = native_sysroot_dir_name(host_triple, tc_id, producers, std::alloc::Global);
+        let dir_name = native_sysroot_dir_name(host_triple, tc_id, producers);
         let mut sysroot_dir = store.join("native-sysroot-v1").join(dir_name.as_str());
 
-        let target_cfg = load_host_target_cfg(store, tc_id, host_triple, shared)?;
+        let target_cfg = load_host_target_cfg(store, tc_id, host_triple)?;
 
         // Ensure the active command bridge also knows `sysroot_dir` and all host toolchain keys.
         // If `Stage::Names` or `native_module_compile` already established a `sysroot_dir` on the
@@ -2435,7 +2420,7 @@ pub(crate) fn resolve_or_load_host_sysroot<'tc>(
         }
 
         let resolved_vec =
-            resolve_missing_sysroot_crates(&sysroot_dir, tc, initial, shared)?;
+            resolve_missing_sysroot_crates(&sysroot_dir, tc, initial)?;
         let crates = OwnArc::from(resolved_vec);
         Ok(ResolvedHostSysroot { crates, target_cfg })
     };
@@ -2456,10 +2441,8 @@ pub(crate) fn load_verified_sysroot_from_store<'tc>(
     host_triple: &str,
     tc_id: ToolchainId,
     tc: &Toolchain<'tc, ShelfFile>,
-    heap: std::alloc::Global,
 ) -> Option<OwnArc<ResolvedHostSysroot>> {
-    let shared = std::alloc::Global;
-    let target_cfg = load_host_target_cfg(store, tc_id, host_triple, shared).ok()?;
+    let target_cfg = load_host_target_cfg(store, tc_id, host_triple).ok()?;
     let tc_hex_buf = hex_bytes_buf(&tc_id.0);
     let tc_prefix = core::str::from_utf8(&tc_hex_buf[..16]).ok()?;
     let root = store.join("native-sysroot-v1");
@@ -2516,8 +2499,6 @@ mod tests {
 
     #[test]
     fn singleflight_runs_leader_once_across_concurrent_followers() {
-        let heap = std::alloc::Global;
-        let shared = std::alloc::Global;
         let sf = OwnArc::new(HostSysrootSingleflight::new());
         let runs = Arc::new(AtomicUsize::new(0));
         let key = ContentId([0x42; 32]);
@@ -2555,7 +2536,6 @@ mod tests {
 
     #[test]
     fn expansions_v2_and_stage_names_directory_round_trip() {
-        let alloc = std::alloc::Global;
 
         let k1 = LibKey(ContentId([0x11; 32]));
         let k2 = LibKey(ContentId([0x22; 32]));
@@ -2567,7 +2547,7 @@ mod tests {
             origs.insert(k1, &[][..]);
             origs.insert(k2, &[][..]);
 
-            encode_expansions_v2(&exps, &origs, alloc).expect("fixture expansions fit the wire format")
+            encode_expansions_v2(&exps, &origs).expect("fixture expansions fit the wire format")
         };
         let workers = core::num::NonZeroU32::new(2).expect("2");
         let (dir_bytes, extras, _out) = encode_expansions_v2_to_stage_names(
@@ -2684,7 +2664,6 @@ mod tests {
 
     #[test]
     fn disk_snapshot_rejects_each_corrupt_section_before_reuse() {
-        let alloc = std::alloc::Global;
         let scope = super::ScopeStorage::default();
 
         let core_key = CrateItemKey(ContentId([0xd1; 32]));
@@ -2723,7 +2702,7 @@ mod tests {
             let mut origs = std::collections::BTreeMap::new();
             exps.insert(k1, "pub const CORE_VAL: u32 = 7;");
             origs.insert(k1, &[][..]);
-            encode_expansions_v2(&exps, &origs, alloc).expect("fixture expansions fit the wire format")
+            encode_expansions_v2(&exps, &origs).expect("fixture expansions fit the wire format")
         };
 
         let domain = "test stage names exp domain";
@@ -2777,7 +2756,7 @@ mod tests {
             handed_deps: Arc::from([]),
             unresolved: 0,
         };
-        publish_sysroot_crate_to_disk(&sysroot_dir, &entry, alloc).expect("publish to disk");
+        publish_sysroot_crate_to_disk(&sysroot_dir, &entry).expect("publish to disk");
 
         let key_hex_buf = super::hex_bytes_buf(&core_key.0.0);
         let key_hex = core::str::from_utf8(&key_hex_buf).expect("hex");
@@ -2814,7 +2793,7 @@ mod tests {
 
         let native_dir = tmp.path().join("native-sysroot-v1").join("native-first");
         let native = SharedSysrootCrate { stage_names_exp: None, ..entry };
-        publish_sysroot_crate_to_disk(&native_dir, &native, alloc).expect("publish without sidecar");
+        publish_sysroot_crate_to_disk(&native_dir, &native).expect("publish without sidecar");
         let native_crate = native_dir.join(key_hex);
         assert!(super::read_snapshot(&native_dir, &native_crate, core_key).is_ok());
         std::fs::write(native_crate.join(super::STAGE_NAMES_EXP_FILE), blob.as_slice())

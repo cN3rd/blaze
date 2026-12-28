@@ -208,8 +208,9 @@ impl Plan {
         mut self,
         view: View<'_>,
         alloc: A,
-        scratch: alloc::alloc::Global,
     ) -> Result<Func<A>, SimplifyError> {
+    let scratch = alloc::alloc::Global;
+
         // A header containing only params and a terminator may also be a
         // preheader. Its new params must precede all entry computations.
         self.insertions.sort_unstable_by_key(|ins| {
@@ -404,7 +405,7 @@ pub fn reduce_mod_ivs<A: Allocator + Copy>(
     if !cfg.dom_settled {
         return Ok(unchanged());
     }
-    let mut owner = dce::scratch_owners(&view, scratch);
+    let mut owner = dce::scratch_owners(&view);
     // Invoke and AsmBr results are available only in the normal successor
     // (the first block operand), never above the defining terminator.
     for b in 0..view.blocks() {
@@ -522,5 +523,5 @@ pub fn reduce_mod_ivs<A: Allocator + Copy>(
     if stats.rem_reduced == 0 {
         return Ok(unchanged());
     }
-    Ok(ModIvOutput { func: plan.rewrite(view, alloc, scratch)?, stats })
+    Ok(ModIvOutput { func: plan.rewrite(view, alloc)?, stats })
 }

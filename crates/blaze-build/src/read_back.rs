@@ -154,7 +154,6 @@ pub fn read_back<A: Allocator + Clone>(
     }
     record.check().map_err(ReadBackError::Data)?;
     let alloc = layouts.alloc();
-    let arena = alloc::alloc::Global;
     // Place every allocation at its alignment in one buffer of 16-byte words, then fill its
     // relocations: each word is the target allocation's address plus the addend it holds.
     let mut at = CapVec::new();

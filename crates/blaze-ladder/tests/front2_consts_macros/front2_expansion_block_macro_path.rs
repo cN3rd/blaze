@@ -418,14 +418,14 @@ fn kept_of(crates: &[CrateInput<'static>]) -> &'static Kept {
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
     let g = a();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()), g)));
-    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
+    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 /// The app's bodies as the command lists them, by their item keys.
 fn bodies(records: &'static Records<'static>) -> Vec<(ItemKey, BodyRef<'static>)> {
     let mut out = Vec::new();
-    for listed in list_with(records, Listing::FnsAndInitializers, a()).iter() {
+    for listed in list_with(records, Listing::FnsAndInitializers).iter() {
         let key = match listed.body {
             BodyRef::Free(k) => k,
             BodyRef::Member { container, name, .. } => {
@@ -459,7 +459,7 @@ fn run(records: &'static Records<'static>, key: ItemKey) -> BodyOut {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let body = BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
     let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
-    check_body(tables, &task, &body, &NoEdit, std::alloc::Global).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
+    check_body(tables, &task, &body, &NoEdit).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
 }
 
 /// `direct` and `nested` are checked: `__d::unit!` is read at the block the expansion wrote.
@@ -471,17 +471,17 @@ fn a_path_in_a_block_an_expansion_wrote_reads_that_blocks_extern_crate() {
     let records = reader(kept);
     let list = bodies(records);
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG, a()).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mut lines = Vec::new();
     let mut refused: Vec<String> = Vec::new();
     for (key, body) in list.iter() {
         let root = Listed { body: *body, at: None, entry: None };
-        let reached = today.each_from(&[root], a(), |w, b| w.check_borrows(b, a()));
+        let reached = today.each_from(&[root], |w, b| w.check_borrows(b));
         let alloc = a();
         let mut want = std::vec::Vec::new();
         for one in reached.iter() {
             let (verdict, borrows) = &one.got;
-            let bytes = verdict_bytes(verdict, borrows, Facts::Digest, alloc).must("today's bytes");
+            let bytes = verdict_bytes(verdict, borrows, Facts::Digest).must("today's bytes");
             want.extend_from_slice(&bytes);
         }
         let got = run(records, *key);
@@ -527,18 +527,18 @@ fn a_const_an_expansion_declares_in_its_block_names_a_const_argument() {
     let records = reader(kept);
     let list = bodies(records);
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG, a()).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     // Per body: what it said. The twin is the one body that says anything, and it names
     // `SPEC_ID` (a refusal or a resolution error, whichever the checker gives).
     let mut saying: Vec<Vec<String>> = Vec::new();
     for (key, body) in list.iter() {
         let root = Listed { body: *body, at: None, entry: None };
-        let reached = today.each_from(&[root], a(), |w, b| w.check_borrows(b, a()));
+        let reached = today.each_from(&[root], |w, b| w.check_borrows(b));
         let alloc = a();
         let mut want = std::vec::Vec::new();
         for one in reached.iter() {
             let (verdict, borrows) = &one.got;
-            let bytes = verdict_bytes(verdict, borrows, Facts::Digest, alloc).must("today's bytes");
+            let bytes = verdict_bytes(verdict, borrows, Facts::Digest).must("today's bytes");
             want.extend_from_slice(&bytes);
         }
         let got = run(records, *key);
@@ -580,15 +580,15 @@ fn an_attributed_macro_call_in_an_expansion_files_its_block_modules() {
     let records = reader(kept);
     let list = bodies(records);
     let frame = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG, a()).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     for (key, body) in list.iter() {
         let root = Listed { body: *body, at: None, entry: None };
-        let reached = today.each_from(&[root], a(), |w, b| w.check_borrows(b, a()));
+        let reached = today.each_from(&[root], |w, b| w.check_borrows(b));
         let alloc = a();
         let mut want = std::vec::Vec::new();
         for one in reached.iter() {
             let (verdict, borrows) = &one.got;
-            let bytes = verdict_bytes(verdict, borrows, Facts::Digest, alloc).must("today's bytes");
+            let bytes = verdict_bytes(verdict, borrows, Facts::Digest).must("today's bytes");
             want.extend_from_slice(&bytes);
         }
         let got = run(records, *key);

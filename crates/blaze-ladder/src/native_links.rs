@@ -60,7 +60,7 @@ pub fn scope_table(c: &CrateNames<'_>) -> Result<Vec<u8>, TableError> {
         Ok(links) => { write_table(&links, &mut out) }?,
         Err(refused) => {
             let mut words = String::new();
-            write_words(&mut words, refused, std::alloc::Global).map_err(|_| TableError::Alloc)?;
+            write_words(&mut words, refused).map_err(|_| TableError::Alloc)?;
             let mut append = |bytes: &[u8]| { push_all(&mut out, bytes) };
             head(&mut append, 1)?;
             put_str(&mut append, words.as_str())?;
@@ -121,7 +121,7 @@ pub enum Table<'a> {
 
 /// Reads a table written by [`write_table`] or [`scope_table`], every range checked once; the
 /// names borrow `bytes`.
-pub fn open_table<'a>(bytes: &'a [u8], alloc: std::alloc::Global) -> Result<Table<'a>, TableError> {
+pub fn open_table<'a>(bytes: &'a [u8]) -> Result<Table<'a>, TableError> {
     let mut r = Reader { b: bytes, at: 0 };
     let magic = r.take(4)?;
     if magic != TABLE_MAGIC {
@@ -138,7 +138,7 @@ pub fn open_table<'a>(bytes: &'a [u8], alloc: std::alloc::Global) -> Result<Tabl
         0 => {
             let (nd, nf, ne, ni) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
             // Decode directly into those fields so partial reads drop in place.
-            let mut links = CrateLinks::new(alloc);
+            let mut links = CrateLinks::new();
             for _ in 0..nd {
                 let name = r.str()?;
                 let at = r.at;
@@ -208,19 +208,18 @@ pub fn program_key<'a>(
     installs: &[Linked<'a>],
     platform: Platform,
     producer: &ProducerId<Native>,
-    alloc: std::alloc::Global,
 ) -> Result<ContentId, NativeError<'a>> {
-    let natives = as_natives(crates, alloc)?;
-    native_key(&NativeInputs { platform, producer, crates: &natives, installs }, alloc)
+    let natives = as_natives(crates)?;
+    native_key(&NativeInputs { platform, producer, crates: &natives, installs })
 }
 
 /// The libraries the program's link line asks for, each once, in link order, by where its
 /// install name comes from (natives.rs `asked`): the caller reads each SDK stub
 /// (`Source::Stub`) through the file system it holds and hands the libraries back resolved as
 /// [`program_key`]'s and [`program_image`]'s `installs`.
-pub fn program_libraries<'a>(crates: &[ProgramCrate<'_, 'a>], platform: Platform, producer: &ProducerId<Native>, alloc: std::alloc::Global) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
-    let natives = as_natives(crates, alloc)?;
-    asked(&NativeInputs { platform, producer, crates: &natives, installs: &[] }, alloc)
+pub fn program_libraries<'a>(crates: &[ProgramCrate<'_, 'a>], platform: Platform, producer: &ProducerId<Native>) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
+    let natives = as_natives(crates)?;
+    asked(&NativeInputs { platform, producer, crates: &natives, installs: &[] })
 }
 
 /// The image's bytes appended to `out` (natives.rs `native_library`): a program with no C
@@ -234,7 +233,7 @@ pub fn program_image<'a>(
     out: &mut Vec<u8>,
     symbols: &'a elsa::FrozenVec<Box<[u8]>>,
 ) -> Result<NativeSummary, NativeError<'a>> {
-    let natives = as_natives(crates, std::alloc::Global)?;
+    let natives = as_natives(crates)?;
     native_library(&NativeInputs { platform, producer, crates: &natives, installs }, seed, out, symbols)
 }
 
@@ -248,11 +247,11 @@ pub fn program_layout<'a>(
     seed: FixedState,
     symbols: &'a elsa::FrozenVec<Box<[u8]>>,
 ) -> Result<blaze_native::image::Image<'a>, NativeError<'a>> {
-    let natives = as_natives(crates, std::alloc::Global)?;
+    let natives = as_natives(crates)?;
     native_layout(&NativeInputs { platform, producer, crates: &natives, installs }, seed, symbols)
 }
 
-fn as_natives<'b, 'a>(crates: &[ProgramCrate<'b, 'a>], _alloc: std::alloc::Global) -> Result<Vec<CrateNative<'b, 'a>>, NativeError<'a>> {
+fn as_natives<'b, 'a>(crates: &[ProgramCrate<'b, 'a>]) -> Result<Vec<CrateNative<'b, 'a>>, NativeError<'a>> {
     let mut natives = Vec::new();
     natives.try_reserve_exact(crates.len()).map_err(|_| NativeError::Alloc)?;
     for c in crates.iter() {
@@ -284,7 +283,9 @@ fn put_str(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, s: &str) ->
 }
 
 /// A refusal's words, as `{:?}` prints the typed error (it names the crate and the item).
-fn write_words(out: &mut String, refused: LinksError<'_>, alloc: std::alloc::Global) -> core::fmt::Result {
+fn write_words(out: &mut String, refused: LinksError<'_>) -> core::fmt::Result {
+    let alloc = std::alloc::Global;
+
     struct Sink<'o>(&'o mut String, std::alloc::Global);
     impl core::fmt::Write for Sink<'_> {
         fn write_str(&mut self, s: &str) -> core::fmt::Result {

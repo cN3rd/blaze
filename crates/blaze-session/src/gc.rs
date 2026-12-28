@@ -547,13 +547,12 @@ pub(crate) fn try_acquire_gc_lock(
 pub(crate) fn run_options(
     out: &mut dyn std::io::Write,
     err: &mut dyn std::io::Write,
-    heap: std::alloc::Global,
     mut opts: GcOpts,
 ) -> Result<u8, CliError> {
     if opts.max_store_bytes.is_none() {
         opts.max_store_bytes = budget_from_env()?;
     }
-    let _summary = run_with(opts, out, err, heap)?;
+    let _summary = run_with(opts, out, err)?;
     Ok(0)
 }
 
@@ -562,10 +561,9 @@ pub(crate) fn run_with(
     opts: GcOpts,
     out: &mut dyn std::io::Write,
     err: &mut dyn std::io::Write,
-    heap: std::alloc::Global,
 ) -> Result<GcSummary, CliError> {
     let probe = OsPidProbe;
-    run_with_probe(opts, &probe, out, err, heap)
+    run_with_probe(opts, &probe, out, err)
 }
 
 /// Core `blaze gc` execution with an injected [`PidProbe`] seam (rule 78) so deterministic tests
@@ -575,7 +573,6 @@ pub(crate) fn run_with_probe(
     probe: &impl PidProbe,
     out: &mut dyn std::io::Write,
     err: &mut dyn std::io::Write,
-    heap: std::alloc::Global,
 ) -> Result<GcSummary, CliError> {
     #[cfg(target_os = "macos")]
     let _qos = if opts.background {
@@ -655,7 +652,6 @@ pub(crate) fn run_with_probe(
             opts.all_formats,
             probe,
             out,
-            heap,
         );
     }
 
@@ -869,7 +865,6 @@ fn run_dry(
     all_formats: bool,
     probe: &impl PidProbe,
     out: &mut dyn std::io::Write,
-    heap: std::alloc::Global,
 ) -> Result<GcSummary, CliError> {
     let cap_bytes = settings.cap_bytes();
     let budget_label = format_budget(cap_bytes);

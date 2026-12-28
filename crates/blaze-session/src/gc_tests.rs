@@ -51,7 +51,6 @@ fn gc_dry_run_and_budget_eviction_reclaims_oldest_roots_and_old_formats() {
     use blaze_keyed::kind::{Namespace, ReservedTag};
     let temp = tempfile::tempdir_in(".").expect("home");
     let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("path")))).expect("home");
-    let heap = std::alloc::Global;
     let settings = Settings { max_store_bytes: Some(blaze_cas::plain::MIN_MAX_STORE_BYTES), ..Settings::default() };
     let facts = Facts { boot: Some(1), nonce: 1 };
     for i in 0..5u8 {
@@ -66,7 +65,7 @@ fn gc_dry_run_and_budget_eviction_reclaims_oldest_roots_and_old_formats() {
     let old_form = home.dir().join(crate::store::plain_place::STORE_ROOT).join("head");
     fs::write(&old_form, b"old store").expect("legacy form");
     let mut output = Vec::new();
-    let summary = run_dry(&home, &settings, facts, true, super::now_ns(), None, true, &Dead, &mut output, heap)
+    let summary = run_dry(&home, &settings, facts, true, super::now_ns(), None, true, &Dead, &mut output)
         .expect("dry-run");
     assert_eq!(summary.other_forms_removed, 1);
     assert_eq!(fs::read(old_form).expect("dry-run preserved legacy"), b"old store");

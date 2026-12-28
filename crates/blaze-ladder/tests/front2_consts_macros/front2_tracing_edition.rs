@@ -124,7 +124,6 @@ impl<'t> SourceTexts<'t> for WithLibs<'t> {
 /// Each user body's verdict: `Some(n)` checked with `n` findings, `None` refused; each printed.
 fn verdicts() -> Vec<(&'static str, Option<usize>)> {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -173,11 +172,11 @@ fn verdicts() -> Vec<(&'static str, Option<usize>)> {
     let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (three crates): {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: USER }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("the body checker: {e}"));
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("the body checker: {e}"));
     let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
     let mut out = Vec::new();
     for name in ["closure_2018", "call_2018", "closure_2024", "call_2024", "call_direct", "owned_2018"] {
-        let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)), alloc);
+        let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)));
         println!("user {name}: types clean {}, {types:?}; borrows {v:?}", types.is_clean());
         assert!(types.is_clean(), "`{name}`'s types: {types:?}");
         let got = if v.refused.is_some() { None } else { Some(v.findings.len()) };

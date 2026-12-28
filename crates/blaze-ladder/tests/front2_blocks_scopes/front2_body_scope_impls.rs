@@ -96,7 +96,6 @@ impl Par for Bodies {
 
 #[test]
 fn the_impl_table_is_the_same_under_both_strategies() {
-    let alloc = std::alloc::Global;
     let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
@@ -306,7 +305,6 @@ fn both_strategies(text: &'static str) -> (&'static [CrateInput<'static>], &'sta
 
 #[test]
 fn a_body_s_globs_reach_modules_an_expansion_wrote_enums_and_its_own_modules() {
-    let alloc = std::alloc::Global;
     let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (crates, modules, bodies, texts) = both_strategies(GLOBS);
     let (c_mod, c_bod) = (modules.crates()[0], bodies.crates()[0]);

@@ -171,14 +171,13 @@ pub fn adopt_in<'a, S: Sink>(
     archive: &[u8],
     limits: &Limits,
     out: S,
-    alloc: Global,
 ) -> Result<(S, Made), AdoptRefused> {
     let Unit::Crate { name, version, sha256, .. } = unit else {
         return Err(AdoptRefused::NotACrate);
     };
     let verified = unpack::VerifiedCrate::verify(archive, *sha256)
         .map_err(|got| AdoptRefused::Mismatch { want: *sha256, got })?;
-    unpack::verified_record_in(name, version.as_str(), verified, limits, out, alloc)
+    unpack::verified_record_in(name, version.as_str(), verified, limits, out)
         .map_err(AdoptRefused::Unpack)
 }
 
@@ -187,9 +186,8 @@ pub fn adopt(
     unit: &Unit<'_>,
     archive: &[u8],
     limits: &Limits,
-    alloc: Global,
 ) -> Result<(Vec<u8>, Made), AdoptRefused> {
-    adopt_in(unit, archive, limits, Vec::new(), alloc)
+    adopt_in(unit, archive, limits, Vec::new())
 }
 
 /// What one place gave for a unit.
@@ -262,10 +260,10 @@ mod tests {
 
         assert_eq!(archive_name(&unit).expect("a crate's file name").as_str(), "c-1.0.0.crate");
 
-        let (record, made) = adopt(&unit, pinned.as_slice(), &limits, Global)
+        let (record, made) = adopt(&unit, pinned.as_slice(), &limits)
             .expect("the lock's archive is adopted");
         let (network, _) =
-            unpack::crate_record("c", "1.0.0", sha256, pinned.as_slice(), &limits, Global)
+            unpack::crate_record("c", "1.0.0", sha256, pinned.as_slice(), &limits)
                 .expect("the network path's record of the same bytes");
         assert_eq!(
             record.as_slice(),
@@ -281,7 +279,7 @@ mod tests {
         let got = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(other.as_slice()));
         assert_ne!(got, sha256);
         assert_eq!(
-            adopt(&unit, other.as_slice(), &limits, Global).map(|(_, made)| made),
+            adopt(&unit, other.as_slice(), &limits).map(|(_, made)| made),
             Err(AdoptRefused::Mismatch { want: sha256, got }),
             "another archive under the lock's name is refused before it is inflated"
         );

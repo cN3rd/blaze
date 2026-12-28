@@ -44,11 +44,11 @@ fn rust_start_of_hello() {
     let names: Names<'_> = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
 
     // An edition-2024 root with std, exporting nothing: the Rust start.
-    let lang_start = linked_lang_start(&names, std::alloc::Global)
+    let lang_start = linked_lang_start(&names)
         .unwrap_or_else(|e| panic!("the start rule: {e}"))
         .must("an edition-2024 root with std starts through `#[lang = \"start\"]`");
     let written = Written { kind: PathKind::Plain, segments: &["main"] };

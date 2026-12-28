@@ -116,7 +116,6 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_id::ItemKey {
 #[test]
 fn a_proc_macro_call_in_a_body_is_run_by_its_crate_s_runner() {
     let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let g = std::alloc::Global;
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)], false), input("macros", "/macros/lib.rs", &[], true)];
     let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let roots = [fn_named(&names, "main")];
@@ -125,7 +124,7 @@ fn a_proc_macro_call_in_a_body_is_run_by_its_crate_s_runner() {
 
     // With the body sources: `two` lowers through the runner.
     let mut left_out = Vec::new();
-    let program = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources), g)
+    let program = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources))
         .unwrap_or_else(|e| panic!("the survey with body sources: {e}"));
     let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}", row.class)).collect();
     assert!(rows.is_empty(), "nothing is left out with body sources: {rows:?}");
@@ -137,7 +136,7 @@ fn a_proc_macro_call_in_a_body_is_run_by_its_crate_s_runner() {
 
     // CONTROL: no body sources, so the host refuses the call by its ask.
     let mut left_out = Vec::new();
-    let control = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, None, g);
+    let control = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, None);
     let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}", row.class)).collect();
     println!("CONTROL: {:?}; left out {rows:?}", control.as_ref().err().map(|e| e.to_string()));
     let two = rows.iter().find(|r| r.contains("two")).unwrap_or_else(|| panic!("control: `two` is left out: {rows:?}"));

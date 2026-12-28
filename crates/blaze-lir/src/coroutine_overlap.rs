@@ -51,7 +51,6 @@ pub(super) struct Addressed {
 /// pairs share a point).
 pub(super) fn addressed<'s>(
     body: &Body<'_>,
-    alloc: alloc::alloc::Global,
 ) -> Result<Addressed, CoroutineError> {
     let view = &body.view;
     let (blocks, slots) = (view.blocks(), view.slots.len());
@@ -67,10 +66,10 @@ pub(super) fn addressed<'s>(
         .filter_map(|(b, (&poll, &drop))| (poll || drop).then_some(b));
     // Per block: the slots whose last marker in it is an address or a `slot_live` (`made`),
     // or a `slot_dead` (`ended`); the slots that may be addressed where it starts and ends.
-    let mut made = zero_words(blocks, words, alloc)?;
-    let mut ended = zero_words(blocks, words, alloc)?;
-    let mut at_start = zero_words(blocks, words, alloc)?;
-    let mut at_end = zero_words(blocks, words, alloc)?;
+    let mut made = zero_words(blocks, words)?;
+    let mut ended = zero_words(blocks, words)?;
+    let mut at_start = zero_words(blocks, words)?;
+    let mut at_end = zero_words(blocks, words)?;
     for b in held.clone() {
         for at in view.block(Block(index_word(b)?)) {
             let op = view.op(at);
@@ -94,8 +93,8 @@ pub(super) fn addressed<'s>(
         }
     }
     // The least fixed point, by a work list: a block is done again when its start grew.
-    let mut queued = try_filled(blocks, false, alloc)?;
-    let mut work = crate::coroutine::try_scratch_vec(blocks, alloc)?;
+    let mut queued = try_filled(blocks, false)?;
+    let mut work = crate::coroutine::try_scratch_vec(blocks)?;
     for b in held.rev() {
         *queued.get_mut(b).ok_or(TooLarge)? = true;
         work.push(index_word(b)?);
@@ -157,10 +156,9 @@ pub(super) fn conflicts<'s>(
     live: &Addressed,
     kept: &[bool],
     plant: Plant,
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<u64>, CoroutineError> {
     let view = &body.view;
-    let mut ordinal = try_filled(kept.len(), NONE, alloc)?;
+    let mut ordinal = try_filled(kept.len(), NONE)?;
     let mut n = 0usize;
     for (slot, &keep) in ordinal.iter_mut().zip(kept) {
         if keep {
@@ -169,7 +167,7 @@ pub(super) fn conflicts<'s>(
         }
     }
     let rw = crate::arith::ceil_div_usize(n, 64);
-    let mut matrix = zero_words(n, rw, alloc)?;
+    let mut matrix = zero_words(n, rw)?;
     // Planted (test builds only): every pair conflicts, so no two kept slots share bytes.
     if cfg!(test) && plant == Plant::NoOverlap {
         for i in 0..n {
@@ -187,7 +185,7 @@ pub(super) fn conflicts<'s>(
         return Ok(matrix);
     }
     let words = live.words;
-    let mut cur = zero_words(1, rw, alloc)?;
+    let mut cur = zero_words(1, rw)?;
     for b in 0..view.blocks() {
         if !*body.in_poll.get(b).ok_or(TooLarge)? && !*body.in_drop.get(b).ok_or(TooLarge)? {
             continue;
@@ -253,20 +251,19 @@ pub(super) fn offsets<'s>(
     sizes: &[(u32, u8)],
     conflicts: &[u64],
     start: u32,
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<u32>, CoroutineError> {
     let n = sizes.len();
     let rw = crate::arith::ceil_div_usize(n, 64);
     if conflicts.len() != n.checked_mul(rw).ok_or(TooLarge)? {
         return Err(TooLarge);
     }
-    let mut order = crate::coroutine::try_scratch_vec(n, alloc)?;
+    let mut order = crate::coroutine::try_scratch_vec(n)?;
     order.extend_from_iter(sizes.iter().copied().enumerate());
     order.sort_unstable_by_key(|&(i, (size, _))| (Reverse(size), i));
-    let mut offset = try_filled(n, 0u32, alloc)?;
-    let mut placed = try_filled(n, false, alloc)?;
+    let mut offset = try_filled(n, 0u32)?;
+    let mut placed = try_filled(n, false)?;
     // The placed slots `i` conflicts with, as byte ranges, by rising start.
-    let mut taken: GuardedVec<(u64, u64)> = crate::coroutine::try_scratch_vec(n, alloc)?;
+    let mut taken: GuardedVec<(u64, u64)> = crate::coroutine::try_scratch_vec(n)?;
     for &(i, (size, align)) in order.iter() {
         if align >= 32 {
             return Err(TooLarge);

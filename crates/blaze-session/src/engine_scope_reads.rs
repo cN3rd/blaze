@@ -120,7 +120,7 @@ impl<'a> FrozenCrateBitset {
     /// Allocates a zeroed bitset covering `count` dense frozen-crate slots. Graphs with at most
     /// 512 frozen crates store all bits inline with zero allocation; larger graphs allocate in
     /// `alloc`.
-    pub(crate) fn new(count: u32, alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new(count: u32) -> Self {
         let bits = usize::try_from(count).unwrap_or(usize::MAX);
         let words_needed = bits / 64 + usize::from(bits % 64 != 0);
         let words = if words_needed <= INLINE_FROZEN_WORDS {
@@ -378,14 +378,16 @@ impl<'a> ReadGrains {
     /// this request puts for the next. `view` is today's digests and rows through the engine's
     /// read seam (`blaze_engine::CellDigests`): the phase engine's `View`, or the `Ready` host's
     /// (D187), the same answers either way.
-    pub(crate) fn new<V: ?Sized + blaze_engine::CellDigests>(list: blaze_world::crate_list::CrateList<'_>, graph: CellId, view: &V, from: GrainsIn<'_>, alloc: std::alloc::Global) -> MadeGrains {
+    pub(crate) fn new<V: ?Sized + blaze_engine::CellDigests>(list: blaze_world::crate_list::CrateList<'_>, graph: CellId, view: &V, from: GrainsIn<'_>) -> MadeGrains {
+    let alloc = std::alloc::Global;
+
         use blaze_drive::key::{ABSENT, crate_scope_name};
         use blaze_world::{PackOrigin, Side};
         use blaze_world::crate_list::CrateGraph;
         let n = CrateGraph::len(&list);
         let stored = stored_facts(&from, n);
         let mut line = GrainsLine { crates: u32::try_from(n).unwrap_or(u32::MAX), whole: stored.err(), ..GrainsLine::default() };
-        let mut record = { let alloc = std::alloc::Global;
+        let mut record = {
             let mut record = std::vec::Vec::with_capacity(GRAINS_HEAD + n);
             record.extend_from_slice(GRAINS_MAGIC);
             record.extend_from_slice(&from.graph_out.0);
@@ -398,7 +400,7 @@ impl<'a> ReadGrains {
             record.push(0);
             record
         };
-        let (mut settled, mut crates, mut prefixes) = { let alloc = std::alloc::Global;
+        let (mut settled, mut crates, mut prefixes) = {
             (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n))
         };
         let no_entered = from.entered.is_empty();
@@ -525,7 +527,7 @@ impl<'a> ReadGrains {
             settled.get(at).copied().unwrap_or(false) || !cells
         }).count();
         let mut by_name = hashbrown::HashMap::with_capacity_and_hasher(coarse_count.saturating_mul(2), foldhash::fast::FixedState::default());
-        let (mut sig_targets, mut frozen_targets) = { let alloc = std::alloc::Global;
+        let (mut sig_targets, mut frozen_targets) = {
             (Vec::with_capacity(n), Vec::with_capacity(n))
         };
         for (at, &(key, cached_names, is_member, cells, tables_stand)) in crates.iter().enumerate() {
@@ -630,7 +632,6 @@ impl<'a> ReadGrains {
     pub(crate) fn for_test_frozen(
         frozen: &[(blaze_id::CrateItemKey, CellId, bool)],
         graph: CellId,
-        alloc: std::alloc::Global,
     ) -> Self {
         use blaze_drive::key::crate_scope_name;
         let mut by_name = hashbrown::HashMap::with_capacity_and_hasher(frozen.len().saturating_mul(2), foldhash::fast::FixedState::default());
@@ -977,7 +978,6 @@ mod tests {
         specs: &[CrateSpec],
         trees: &[TreeSpec],
         sysroot: [u32; 5],
-        alloc: std::alloc::Global,
     ) -> std::vec::Vec<u8> {
         let mut str_heap = std::vec::Vec::new();
         let mut put_str = |s: &str| -> [u8; 8] {
@@ -1103,11 +1103,9 @@ mod tests {
 
     #[test]
     fn frozen_crate_bitset_inline_and_spilled_test_and_set() {
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
         // Inline (<= 512 frozen crates): zero allocation.
-        let bits = FrozenCrateBitset::new(256, alloc);
+        let bits = FrozenCrateBitset::new(256);
         assert_eq!(bits.count_ones(), 0);
         assert!(!bits.contains(0));
         assert!(!bits.test_and_set(0), "first touch returns false");
@@ -1117,7 +1115,7 @@ mod tests {
         assert!(bits.test_and_set(255));
         assert_eq!(bits.count_ones(), 2);
 
-        let copy = FrozenCrateBitset::new(256, alloc);
+        let copy = FrozenCrateBitset::new(256);
         copy.copy_from(&bits);
         assert!(copy.contains(0));
         assert!(copy.contains(255));
@@ -1127,7 +1125,7 @@ mod tests {
         assert!(!copy.contains(0));
 
         // Spilled (> 512 frozen crates): allocates word vector in `alloc`.
-        let big = FrozenCrateBitset::new(1024, alloc);
+        let big = FrozenCrateBitset::new(1024);
         assert!(!big.test_and_set(700));
         assert!(big.test_and_set(700));
         assert!(!big.test_and_set(1023));
@@ -1139,8 +1137,6 @@ mod tests {
 
     #[test]
     fn read_grains_frozen_classifies_settled_and_excludes_members_and_path_deps() {
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
 
         // Row 0: toolchain `core` (Shelf + Tree, settled, tables stand) -> FROZEN (tables_frozen = true)
         // Row 1: locked registry crate `locked` (Source + Crate, depends on core, settled, tables stand) -> FROZEN (tables_frozen = true)
@@ -1174,7 +1170,7 @@ mod tests {
             TreeSpec { origin: 2, pack_kind: 1, name: [0xA2; 32], files: [0xB2; 32] },
         ];
         let encoded = {
-            encode_crate_list(&specs, &trees, [0, NONE, NONE, NONE, NONE], alloc)
+            encode_crate_list(&specs, &trees, [0, NONE, NONE, NONE, NONE])
         };
         let opened = CrateList::open(encoded.as_slice());
         assert!(opened.is_ok(), "encoded test CrateList must open");
@@ -1203,7 +1199,7 @@ mod tests {
             entered: &[],
             rebuilt: false,
         };
-        let made = ReadGrains::new(list, graph, &view, from, std::alloc::Global);
+        let made = ReadGrains::new(list, graph, &view, from);
         let grains = made.grains;
 
         assert_eq!(grains.frozen_count(), 3, "only core, locked, and no_tables are frozen");

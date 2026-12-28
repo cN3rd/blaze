@@ -505,7 +505,6 @@ mod tests {
         std::fs::write(dir_a.join("script.bin"), binary).expect("dir_a binary");
         std::fs::write(dir_a.join("bin-sha256"), &sha).expect("dir_a sha");
 
-        let alloc = std::alloc::Global;
         let subj = subject(RanAs::Native, "demo", "0.1.0", &["default"]);
         let task = crate::engine_units::drive_task(
             name(subj),
@@ -659,7 +658,6 @@ mod tests {
             ));
         std::fs::write(decoy_dir.join("identity"), identity.as_str()).expect("decoy identity");
         std::fs::write(decoy_dir.join("bin-sha256"), "decoy_from_user_home\n").expect("decoy sha");
-        let alloc = std::alloc::Global;
         let subj = subject(RanAs::Native, "demo", "0.1.0", &["default"]);
         let task = crate::engine_units::drive_task(
             name(subj),

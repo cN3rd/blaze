@@ -121,7 +121,7 @@ use crate::work;
 
 
 /// One `ImplBucket` task a crate of the names world (or the active scoped closure) (sorted by name).
-pub(crate) fn plan<'h>(names: &NamesStage<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, alloc: std::alloc::Global) -> Result<SVec<Planned>, CliError> {
+pub(crate) fn plan<'h>(names: &NamesStage<'_>, scoped: Option<&crate::engine_check::ScopedUnits>) -> Result<SVec<Planned>, CliError> {
     let mut planned = SVec::new();
     let Some(world) = names.names.as_ref() else { return Ok(planned) };
     for (name, source) in crate::names::parts(world).iter() {
@@ -236,7 +236,6 @@ impl<'r, 's, 'p> HeadsScopeRecords<'r, 's> {
         cache: &crate::front_load::CrateRecordsCache<'r>,
         lazy: &'s dyn OpenByNeed,
         preopened: &'s mut SVec<Option<HeadRecords<'r>>>,
-        at_phase: std::alloc::Global,
     ) -> Self {
         // The phase's cache is append-only. Its second pass adds impl jobs
         // after the signature workers join and keeps their verification bits.
@@ -334,11 +333,8 @@ fn scope_by_need_heads<'r, 'p>(
     names: crate::engine_names::NamesInputs<'_, '_>,
     list: &blaze_world::crate_list::CrateList<'static>,
     at: usize,
-    at_phase: std::alloc::Global,
-    heap: std::alloc::Global,
 ) -> Result<Result<(HeadsScope<'r>, bool), crate::engine_bodies::ScopeRefusal>, CliError> {
-    let g = std::alloc::Global;
-    let (own_input, own_records) = match cache.records_of(read, store, names, list, at, g) {
+    let (own_input, own_records) = match cache.records_of(read, store, names, list, at) {
         Ok(found) => found,
         Err(err) => return Ok(Err(err)),
     };
@@ -360,7 +356,7 @@ fn scope_by_need_heads<'r, 'p>(
             continue;
         }
         if list.member(one) {
-            match cache.records_of(read, store, names, list, one, g) {
+            match cache.records_of(read, store, names, list, one) {
                 Ok((input, _)) => {
                     rest.push(crate::front_load::Unopened { input, key: list.key(one), world_at: one, name: CrateGraph::name(list, one), package: list.shown_from(one) });
                     scope.push(input.name);
@@ -428,7 +424,7 @@ struct OutlinedByPath {
 }
 
 impl<'p> OutlinedByPath {
-    fn build(outlined: &[Outlined], at_phase: std::alloc::Global) -> Self {
+    fn build(outlined: &[Outlined]) -> Self {
         let mut map: hashbrown::HashMap<SVec<u8>, (u32, u32), foldhash::fast::FixedState> =
             hashbrown::HashMap::with_capacity_and_hasher(outlined.len(), foldhash::fast::FixedState::default());
         let mut next: SVec<u32> = SVec::with_capacity(outlined.len());
@@ -564,14 +560,15 @@ impl<'p> OutlinedByPath {
         member_root: Name,
         cached_reach: &mut Option<std::vec::Vec<Name>>,
         preferred: &[Name],
-        g: std::alloc::Global,
     ) -> usize {
+    let g = std::alloc::Global;
+
         let (head, tail) = chain;
         if head == tail {
             return usize::try_from(head).unwrap_or(usize::MAX);
         }
         let reach = cached_reach
-            .get_or_insert_with(|| crate::engine_body_plan::reached(outlined, member_root, g).unwrap_or_else(|_| { let alloc = g; std::vec::Vec::new() }));
+            .get_or_insert_with(|| crate::engine_body_plan::reached(outlined, member_root).unwrap_or_else(|_| {  std::vec::Vec::new() }));
         self.find_in_chain(outlined, chain, reach.as_slice(), preferred)
     }
 }
@@ -590,7 +587,7 @@ struct MemberOutlines {
 }
 
 impl<'p> MemberOutlines {
-    fn new(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self { spans: SVec::new(), rows: SVec::new() }
     }
 
@@ -619,7 +616,6 @@ impl<'p> MemberOutlines {
         items: &ItemsRecord<'_>,
         shown_from: &str,
         by_path: &OutlinedByPath,
-        fa: std::alloc::Global,
     ) -> &[MemberOutline] {
         self.rows_of(member, record, |rows| {
             for file in 0..u32::try_from(items.files()).unwrap_or(u32::MAX) {
@@ -658,18 +654,16 @@ impl WorkspaceOutlines {
         graph: ContentId,
         outline_paths: ContentId,
         outlined: &[Outlined],
-        heap: std::alloc::Global,
     ) -> &'a mut Self {
         if slot.as_ref().map_or(false, |w| w.graph != graph || w.outline_paths != outline_paths) {
             *slot = None;
         }
         slot.get_or_insert_with(|| {
-            let alloc = std::alloc::Global;
             Self {
                 graph,
                 outline_paths,
-                by_path: OutlinedByPath::build(outlined, alloc),
-                members: MemberOutlines::new(alloc),
+                by_path: OutlinedByPath::build(outlined),
+                members: MemberOutlines::new(),
             }
         })
     }
@@ -683,7 +677,7 @@ struct SubjectEntries {
 }
 
 impl<'p> SubjectEntries {
-    fn new(at_phase: std::alloc::Global) -> SubjectEntries {
+    fn new() -> SubjectEntries {
         SubjectEntries { cached: SVec::new() }
     }
 
@@ -731,7 +725,7 @@ impl<'p> SubjectEntries {
 /// ([`HeadsScope::cut`]), each `WHOLE`. A crate whose names task failed or did
 /// not run defines no cell: read ABSENT, so its task that comes, or its fix, moves the row.
 /// Unsorted: `failed_with` sorts and dedups.
-fn scope_cells<'p>(graph: Name, list: &blaze_world::crate_list::CrateList<'static>, at: usize, scope: Option<&HeadsScope<'_>>, at_phase: std::alloc::Global) -> SVec<CellId> {
+fn scope_cells<'p>(graph: Name, list: &blaze_world::crate_list::CrateList<'static>, at: usize, scope: Option<&HeadsScope<'_>>) -> SVec<CellId> {
     let mut cells: SVec<CellId> = SVec::with_capacity(2 + scope.map_or(1, |scope| scope.scope.len() + 1));
     cells.push(CellId { of: graph, cell: WHOLE });
     cells.push(CellId { of: blaze_drive::key::crate_scope_name(&list.key(at)), cell: WHOLE });
@@ -762,7 +756,6 @@ fn take_prev_impl_delta<'p>(
     deltas: &mut std::vec::Vec<PrevImplDelta>,
     krate: blaze_id::CrateItemKey,
     shelf: &ImplShelf,
-    at_phase: std::alloc::Global,
 ) -> (Option<SVec<u8>>, Option<SVec<blaze_id::ItemKey>>, Option<SVec<CellId>>) {
     let Some(pos) = deltas.iter().position(|d| d.krate == krate) else {
         return (None, None, None);
@@ -906,9 +899,9 @@ impl HeadsStage {
     /// committed records its listings are read from by key (`None`: each made, counted
     /// `unstored`); `tool`: the tool their keys hold (`Handles::tool`). Taken at the table's
     /// making only: a table a Heads phase made keeps that phase's.
-    pub(crate) fn listings(&mut self, heap: std::alloc::Global, snapshot: Option<&crate::store::SharedSnapshot>, tool: blaze_drive::Tool) -> &Listings {
+    pub(crate) fn listings(&mut self, snapshot: Option<&crate::store::SharedSnapshot>, tool: blaze_drive::Tool) -> &Listings {
         let plant = self.jobs.listings;
-        self.listings.get_or_insert_with(|| Listings::new(heap, plant, snapshot.cloned(), tool))
+        self.listings.get_or_insert_with(|| Listings::new(plant, snapshot.cloned(), tool))
     }
 
     /// Publish the request's listing records and distinct semantic dependency sets once,
@@ -942,10 +935,12 @@ impl HeadsStage {
     /// The keys of the listing records this request read or put, sorted: what the answer's root
     /// names beside the member listing rows (engine_answer.rs `save_edit`'s `row_keys`), or the
     /// next command makes each again.
-    pub(crate) fn listing_keys(&self, g: std::alloc::Global) -> Vec<Key> {
+    pub(crate) fn listing_keys(&self) -> Vec<Key> {
+    let g = std::alloc::Global;
+
         match &self.listings {
-            Some(listings) => listings.keys(g),
-            None => { let alloc = g; Vec::new() },
+            Some(listings) => listings.keys(),
+            None => {  Vec::new() },
         }
     }
 
@@ -985,7 +980,7 @@ impl HeadsStage {
     /// Drops stale `refused` and `made` entries for tasks re-entered in a later Heads wave so a
     /// task that recovers once a missing producer defines its cell never keeps an earlier wave's
     /// refusal in [`Self::refused`] (or a duplicate row in [`Self::made`]).
-    fn clear_reentered_rows<'p>(&mut self, tasks: &[Task], at_phase: std::alloc::Global) {
+    fn clear_reentered_rows<'p>(&mut self, tasks: &[Task]) {
         if self.refused.is_empty() && self.made.is_empty() {
             return;
         }
@@ -1009,23 +1004,23 @@ impl HeadsStage {
         view: View<'_, blaze_engine::Answer<'_>>,
         buffer: &mut Buffer,
         times: &mut crate::engine_times::Times,
-        alloc: std::alloc::Global,
-        at_phase: std::alloc::Global,
         heads_snaps: &'l crate::front_load::HeadsSnaps,
         heads_lazy: &mut Option<crate::front_load::ScopeRecords<'l>>,
         once: &crate::engine_heads_once::HeadsOnce,
         outline_mode: crate::engine_body_plan::OutlineReachMode,
     ) -> Result<(), CliError> {
+    let alloc = std::alloc::Global;
+
         let snapshot_owner = store.snapshot()?.ok_or_else(|| CliError::Text { what: "the Heads stage needs a committed store snapshot for expansion text (engine_heads.rs)" })?;
         let snapshot = snapshot_owner.as_ref();
         // Reuse the append-only snapshot pin list across all Heads waves so non-member scope
         // records (`core`, `alloc`, `std`, deps) open and validate at most once per request.
-        let lazy_snap = heads_snaps.latest_or_push(std::alloc::Global, || Clone::clone(&snapshot_owner));
-        let _ = self.listings(handles.env.heap, Some(&snapshot_owner), handles.tool);
+        let lazy_snap = heads_snaps.latest_or_push(|| Clone::clone(&snapshot_owner));
+        let _ = self.listings(Some(&snapshot_owner), handles.tool);
         // Clear any stale refusals or prior `Made` records for tasks re-entered in a later Heads
         // wave so a task that recovers after a missing producer defines its cell never retains
         // its earlier wave's refusal in `HeadsStage::refused` (or a duplicate entry in `made`).
-        self.clear_reentered_rows(tasks, at_phase);
+        self.clear_reentered_rows(tasks);
         // The per-item head tasks first ([`HeadsStage::run_items`]), then the crates' tables.
         // Closed-dep impl tables (`!member` with no member in scope) depend only on earlier Names
         // records and are published before `HeadsSplit` begins.
@@ -1040,7 +1035,6 @@ impl HeadsStage {
         }
         let tasks = &table_tasks[..];
         let heap = handles.env.heap;
-        let g = std::alloc::Global;
         let at_cells = self.scope_reads.tables_at_cells();
         let listings_plant = self.jobs.listings;
         let mut prev_deltas = core::mem::replace(&mut self.prev_impl_deltas, std::vec::Vec::new());
@@ -1052,7 +1046,7 @@ impl HeadsStage {
             if let (Some(graph), Some(names)) = (handles.graph, handles.names) {
                 if let Some(list) = kept.list(store, &graph)? {
                     if kept.lazy_trees(handles.env, graph.out, list).is_ok() {
-                        let cache = scope_cache.get_or_insert_with(|| crate::front_load::CrateRecordsCache::new(CrateGraph::len(&list), g));
+                        let cache = scope_cache.get_or_insert_with(|| crate::front_load::CrateRecordsCache::new(CrateGraph::len(&list)));
                         let mut by_name: SVec<(Name, usize)> = SVec::with_capacity(CrateGraph::len(&list));
                         by_name.extend((0..CrateGraph::len(&list)).map(|at| (impl_tables_name(list.key(at)), at)));
                         by_name.sort_unstable();
@@ -1066,15 +1060,15 @@ impl HeadsStage {
                             if list.member(at) {
                                 continue;
                             }
-                            match scope_by_need_heads(cache, read, store, snapshot, names, &list, at, at_phase, heap)? {
+                            match scope_by_need_heads(cache, read, store, snapshot, names, &list, at, )? {
                                 Ok((scope, true)) => {
                                     if scope.rest.iter().any(|one| list.member(one.world_at)) {
                                         continue;
                                     }
-                                    let cells = scope_cells(graph.name, &list, at, Some(&scope), at_phase);
+                                    let cells = scope_cells(graph.name, &list, at, Some(&scope));
                                     let own = names.input_of(blaze_drive::key::crate_scope_name(&list.key(at))).map(|input| input.name);
                                     if let Some(own) = own {
-                                        let (prev_framed, changed_modules, prev_reads) = take_prev_impl_delta(&mut prev_deltas, list.key(at), shelf, at_phase);
+                                        let (prev_framed, changed_modules, prev_reads) = take_prev_impl_delta(&mut prev_deltas, list.key(at), shelf);
                                         closed_jobs.push((
                                             idx,
                                             Job { task: *task, krate: list.key(at), own, own_crate: scope.own, rest: scope.rest, scope: scope.scope, cells, prev_framed, changed_modules, prev_reads },
@@ -1088,11 +1082,11 @@ impl HeadsStage {
                                         Some(cause) => crate::engine_head_notes::leak(format_args!("its crate's {cause}")),
                                         None => "its crate's check scope was cut and `scope_of` kept no cut (engine_bodies.rs `scope_of`)",
                                     };
-                                    let cells = scope_cells(graph.name, &list, at, Some(&scope), at_phase);
+                                    let cells = scope_cells(graph.name, &list, at, Some(&scope));
                                     pre_refused.push((idx, why, cells));
                                 }
                                 Err(cause) => {
-                                    let cells = scope_cells(graph.name, &list, at, None, at_phase);
+                                    let cells = scope_cells(graph.name, &list, at, None);
                                     let why = crate::engine_head_notes::leak(format_args!("its crate's check scope was not read: {cause}"));
                                     drop(cause);
                                     pre_refused.push((idx, why, cells));
@@ -1104,11 +1098,11 @@ impl HeadsStage {
             }
         }
         let outline_paths = WorkspaceOutlines::path_key(handles.outlined);
-        let mut subject_entries = SubjectEntries::new(at_phase);
+        let mut subject_entries = SubjectEntries::new();
         let mut phase_subjects: SVec<Subject> = SVec::new();
         let mut loaded_prefixes: SVec<[u8; 8]> = SVec::new();
         let done_before_items = buffer.done.len();
-        let closed_worked = self.run_items(store, read, handles, kept, shelf, &items, view, buffer, times, alloc, at_phase, snapshot, &snapshot_owner, &mut scope_cache, &mut preopened, &closed_jobs, at_cells, lazy_snap, heads_lazy, once, outline_paths, &mut subject_entries, &mut phase_subjects, &mut loaded_prefixes, outline_mode)?;
+        let closed_worked = self.run_items(store, read, handles, kept, shelf, &items, view, buffer, times, snapshot, &snapshot_owner, &mut scope_cache, &mut preopened, &closed_jobs, at_cells, lazy_snap, heads_lazy, once, outline_paths, &mut subject_entries, &mut phase_subjects, &mut loaded_prefixes, outline_mode)?;
         let done_after_items = buffer.done.len();
         if tasks.is_empty() {
             if !prev_deltas.is_empty() {
@@ -1120,10 +1114,10 @@ impl HeadsStage {
         // each refused and owed (no read), and the driver stops before the merge.
         if handles.board.stopping().is_some() {
             handles.board.refused(Stage::Heads, (tasks.len() as u64));
-            buffer.done.extend(tasks.iter().map(|task| crate::engine_tasks::failed(task, alloc)));
+            buffer.done.extend(tasks.iter().map(|task| crate::engine_tasks::failed(task)));
             return Ok(());
         }
-        let listings: &Listings = self.listings.get_or_insert_with(|| Listings::new(heap, listings_plant, Some(snapshot_owner.clone()), handles.tool));
+        let listings: &Listings = self.listings.get_or_insert_with(|| Listings::new(listings_plant, Some(snapshot_owner.clone()), handles.tool));
         let refused = &mut self.refused;
         // A refusal with the cells it is a function of, each read as the view holds it today
         // (ABSENT where no task defines it: a crate whose names task failed or did not run), so
@@ -1132,7 +1126,7 @@ impl HeadsStage {
         let mut refuse = |task: &Task, why: &'static str, cells: &[CellId], buffer: &mut Buffer| {
             let mut reads: SVec<(CellId, ContentId)> = SVec::with_capacity(cells.len());
             reads.extend(cells.iter().map(|id| (*id, view.cell(id))));
-            buffer.done.push(crate::engine_tasks::failed_with(task, reads, alloc));
+            buffer.done.push(crate::engine_tasks::failed_with(task, reads));
             refused.push(crate::engine_head_notes::Refused::whole(task.planned.name, "its crate's impl tables", why));
         };
         // 1. Each task's scope, on this thread.
@@ -1163,7 +1157,7 @@ impl HeadsStage {
             }
         };
         let (packs, corrected) = (packs.as_ref(), corrected.as_ref());
-        let cache = scope_cache.get_or_insert_with(|| crate::front_load::CrateRecordsCache::new(CrateGraph::len(&list), g));
+        let cache = scope_cache.get_or_insert_with(|| crate::front_load::CrateRecordsCache::new(CrateGraph::len(&list)));
         // Each crate of the list by its tables' name.
         let mut by_name: SVec<(Name, usize)> = SVec::with_capacity(CrateGraph::len(&list));
         by_name.extend((0..CrateGraph::len(&list)).map(|at| (impl_tables_name(list.key(at)), at)));
@@ -1191,15 +1185,15 @@ impl HeadsStage {
                 refuse(task, "an `ImplBucket` task of a crate the crate list does not hold", &[graph_cell], buffer);
                 continue;
             };
-            match scope_by_need_heads(cache, read, store, snapshot, names, &list, at, at_phase, heap)? {
+            match scope_by_need_heads(cache, read, store, snapshot, names, &list, at, )? {
                 Ok((scope, true)) => {
-                    let cells = scope_cells(graph.name, &list, at, Some(&scope), at_phase);
+                    let cells = scope_cells(graph.name, &list, at, Some(&scope));
                     let own = names.input_of(blaze_drive::key::crate_scope_name(&list.key(at))).map(|input| input.name);
                     let Some(own) = own else {
                         refuse(task, "its crate has no names record this command (its `Names` task failed)", &cells, buffer);
                         continue;
                     };
-                    let (prev_framed, changed_modules, prev_reads) = take_prev_impl_delta(&mut prev_deltas, list.key(at), shelf, at_phase);
+                    let (prev_framed, changed_modules, prev_reads) = take_prev_impl_delta(&mut prev_deltas, list.key(at), shelf);
                     jobs.push(Job { task: *task, krate: list.key(at), own, own_crate: scope.own, rest: scope.rest, scope: scope.scope, cells, prev_framed, changed_modules, prev_reads });
                     job_indices.push(idx);
                 }
@@ -1212,14 +1206,14 @@ impl HeadsStage {
                         Some(cause) => crate::engine_head_notes::leak(format_args!("its crate's {cause}")),
                         None => "its crate's check scope was cut and `scope_of` kept no cut (engine_bodies.rs `scope_of`)",
                     };
-                    refuse(task, why, &scope_cells(graph.name, &list, at, Some(&scope), at_phase), buffer);
+                    refuse(task, why, &scope_cells(graph.name, &list, at, Some(&scope)), buffer);
                 }
                 // `scope_by_need_heads` reads the crate's own names record (ABSENT when its task failed)
                 // and the check scope the graph makes: both cells. Its cause printed, typed.
                 Err(cause) => {
                     let why = crate::engine_head_notes::leak(format_args!("its crate's check scope was not read: {cause}"));
                     drop(cause);
-                    refuse(task, why, &scope_cells(graph.name, &list, at, None, at_phase), buffer);
+                    refuse(task, why, &scope_cells(graph.name, &list, at, None), buffer);
                 }
             }
         }
@@ -1230,8 +1224,8 @@ impl HeadsStage {
         // appearing in the active jobs' scopes can ever be queried by `Owners::place`. Reuse any
         // member subjects and path index already built in `run_items` for this phase.
         let subjects: &Subjects = if !jobs.is_empty() {
-            let workspace = WorkspaceOutlines::get(&mut kept.head_outlines, graph.out, outline_paths, handles.outlined, heap);
-            member_subjects(cache, read, store, names, &list, handles.outlined, &jobs, workspace, &mut subject_entries, &mut phase_subjects, &mut loaded_prefixes, heap)?;
+            let workspace = WorkspaceOutlines::get(&mut kept.head_outlines, graph.out, outline_paths, handles.outlined);
+            member_subjects(cache, read, store, names, &list, handles.outlined, &jobs, workspace, &mut subject_entries, &mut phase_subjects, &mut loaded_prefixes)?;
             &phase_subjects[..]
         } else {
             &[]
@@ -1240,14 +1234,14 @@ impl HeadsStage {
             listings.record_scope_key(records.key, input.at).map_err(|what| CliError::Text { what })?;
         }
         let exp_cache = self.expansion_cache.get_or_insert_with(|| {
-            std::sync::Arc::new(crate::front_load::SharedExpansionCache::new(heap))
+            std::sync::Arc::new(crate::front_load::SharedExpansionCache::new())
         });
         let lazy = heads_lazy.get_or_insert_with(|| {
-            crate::front_load::ScopeRecords::new(lazy_snap, CrateGraph::len(&list), heap)
+            crate::front_load::ScopeRecords::new(lazy_snap, CrateGraph::len(&list))
                 .with_expansion_cache(Clone::clone(exp_cache))
         });
         let lazy_before = lazy.counts();
-        let scope_records = HeadsScopeRecords::new(cache, lazy, &mut preopened, at_phase);
+        let scope_records = HeadsScopeRecords::new(cache, lazy, &mut preopened);
         let scope_records = &scope_records;
         // 2. The tables, largest-first (LPT) on bounded scoped threads; restored to task order below.
         let procs = names.stage().names.as_ref().and_then(|names| names.procs());
@@ -1258,8 +1252,8 @@ impl HeadsStage {
         let mut worked: SVec<(Result<Result<Worked, &'static str>, work::Panicked>, u64)> = SVec::with_capacity(jobs.len());
         if !jobs.is_empty() {
             let job_dispatch = ready_order(jobs.iter().map(|job| {
-                ((impl_job_weight(job, g) as u64), handles.is_reachable(job.task.planned.name))
-            }), g)?;
+                ((impl_job_weight(job) as u64), handles.is_reachable(job.task.planned.name))
+            }))?;
             let mut worked_paired: SVec<(usize, (Result<Result<Worked, &'static str>, work::Panicked>, u64))> = SVec::with_capacity(jobs.len());
             for batch in job_dispatch.chunks(usize::try_from(max_workers.get()).unwrap_or(1).max(1)) {
                 std::thread::scope(|scope| -> Result<(), CliError> {
@@ -1270,7 +1264,7 @@ impl HeadsStage {
                         running.push((at, scope.spawn(move || -> Result<_, &'static str> {
                             let _checkout = checkout.enter();
                             let start = crate::engine_times::ns(clock.elapsed());
-                            let made = work::unwinding(|| tables_of(root, outlined, packs, corrected, procs, job, scope_records, subjects, at_cells, heap, listings, snapshot, NonZeroU32::MIN, Some(once), at_phase));
+                            let made = work::unwinding(|| tables_of(root, outlined, packs, corrected, procs, job, scope_records, subjects, at_cells, listings, snapshot, NonZeroU32::MIN, Some(once)));
                             let ns = crate::engine_times::ns(clock.elapsed()).saturating_sub(start);
                             Ok((made, ns, start))
                         })));
@@ -1520,7 +1514,7 @@ const IMPL_SLOW_CHUNK: usize = 8;
 const IMPL_FAST_CHUNK: usize = 32;
 
 /// Predicted impl-row cost for LPT dispatch of `ImplBucket` jobs (O(1) verified header read).
-fn impl_job_weight(job: &Job<'_>, g: std::alloc::Global) -> usize {
+fn impl_job_weight(job: &Job<'_>) -> usize {
     ItemsRecord::from_verified(job.own_crate.records.items_proof).impls()
 }
 
@@ -1548,9 +1542,9 @@ fn steal_impl_chunks<'n>(
     subjects: &'n Subjects,
     at_cells: bool,
     listings: &'n Listings,
-    g: std::alloc::Global,
-    shared: std::alloc::Global,
 ) -> Result<StolenImplChunks, TableReadRefused> {
+    let shared = std::alloc::Global;
+
     let rec = opened.records;
     let fa = std::alloc::Global;
     let recorder = Recorder::new(RecorderOpts { alloc: fa });
@@ -1564,7 +1558,7 @@ fn steal_impl_chunks<'n>(
                     "its impl tables were not written (`file_impl_rows_chunk`, rows {start}..{end}): {error}"
                 )))
             })?;
-            if let Some(why) = source_refusal(opened, g) {
+            if let Some(why) = source_refusal(opened) {
                 return Err(TableReadRefused(why));
             }
             local_chunks.push(chunk);
@@ -1572,8 +1566,8 @@ fn steal_impl_chunks<'n>(
         slot = cursor.fetch_add(1, Ordering::Relaxed);
     }
     let recorded = recorder.finish().map_err(|_| TableReadRefused("its impl tables read more names cells than the recorder holds (front2 tables/recorder.rs)"))?;
-    let (local_reads, local_heads) = place_table_reads(rec, crates, subjects, at_cells, listings, &recorded, g, shared)?;
-    if let Some(why) = source_refusal(opened, g) {
+    let (local_reads, local_heads) = place_table_reads(rec, crates, subjects, at_cells, listings, &recorded, shared)?;
+    if let Some(why) = source_refusal(opened) {
         return Err(TableReadRefused(why));
     }
     Ok((local_chunks, local_reads, local_heads))
@@ -1599,7 +1593,6 @@ fn place_table_reads<'n, A: core::alloc::Allocator>(
     at_cells: bool,
     listings: &'n Listings,
     done_reads: &[blaze_ladder::front2::tables::recorder::TableRead],
-    g: std::alloc::Global,
     out_alloc: A,
 ) -> Result<(std::vec::Vec<CellId, A>, std::vec::Vec<(CellId, Name), A>), TableReadRefused>
 where
@@ -1610,7 +1603,7 @@ where
     let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
     let mut reads: std::vec::Vec<CellId, A> = std::vec::Vec::with_capacity_in(done_reads.len(), out_alloc);
     let mut heads: std::vec::Vec<(CellId, Name), A> = std::vec::Vec::new_in(out_alloc);
-    let mut owners = at_cells.then(|| Owners::new(subjects, crates, listings, g));
+    let mut owners = at_cells.then(|| Owners::new(subjects, crates, listings));
     for read in done_reads.iter() {
         if read.is_source() {
             let cell = crate::engine_head_consts::source_read(records, subjects, *read).map_err(|unplaced| {
@@ -1634,7 +1627,7 @@ where
             }),
             // A header's head read: at cell grain placed as a body's is; a head of no crate the
             // records hold (or `Whole`) is left for the coordinator, which widens it.
-            Ok(Some(id)) if id.of.kind == Kind::Signature => match owners.as_mut().and_then(|owners| owners.place(records, &id, g)) {
+            Ok(Some(id)) if id.of.kind == Kind::Signature => match owners.as_mut().and_then(|owners| owners.place(records, &id)) {
                 Some(HeadAt::Cell { cell, file }) => heads.push((cell, file)),
                 // A body's own item or a head no task holds: its crate's record whole (a header
                 // reading the latter is refused at its body, `HeadAt::Unlisted`).
@@ -1665,21 +1658,21 @@ fn tables_of<'p>(
     scope_records: &HeadsScopeRecords<'_, '_>,
     subjects: &Subjects,
     at_cells: bool,
-    heap: std::alloc::Global,
     listings: &Listings,
     snapshot: &crate::store::StoreSnapshot,
     max_workers: NonZeroU32,
     once: Option<&crate::engine_heads_once::HeadsOnce>,
-    at_phase: std::alloc::Global,
 ) -> Result<Worked, &'static str> {
+    let at_phase = std::alloc::Global;
+
     let g = std::alloc::Global;
     let scope_crates = crate::run_names::ScopeCrates::ByNeed(scope_records.scope(job.own_crate, &job.rest)?);
     let names_storage = crate::run_names::NamesStorage::default();
     let opened = open_scope_by_need(root, outlined, scope_crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, &names_storage, snapshot).map_err(OpenScopeRefused::message)?;
     let records = opened.records;
     if let Some((framed_bytes, out, cached_defines, cached_reads)) = once.and_then(|o| o.member_impl(job.krate)) {
-        let (reads, heads) = place_table_reads(records, scope_crates, subjects, at_cells, listings, cached_reads, g, at_phase).map_err(|e| e.0)?;
-        if let Some(why) = source_refusal(&opened, g) {
+        let (reads, heads) = place_table_reads(records, scope_crates, subjects, at_cells, listings, cached_reads, at_phase).map_err(|e| e.0)?;
+        if let Some(why) = source_refusal(&opened) {
             return Err(why);
         }
         if let Some(why) = packs.refused() {
@@ -1693,7 +1686,7 @@ fn tables_of<'p>(
     }
     let mut rows: Vec<ImplRow<'_>> = Vec::new();
     if !NamesSource::each_impl_row(records, 0, &mut |row| rows.push(row)) {
-        if let Some(why) = source_refusal(&opened, g) {
+        if let Some(why) = source_refusal(&opened) {
             return Err(why);
         }
         if let Some(why) = packs.refused() {
@@ -1707,9 +1700,9 @@ fn tables_of<'p>(
     if let (Some(prev_framed), Some(changed_modules)) = (job.prev_framed.as_deref(), job.changed_modules.as_deref()) {
         let recorder = Recorder::new(RecorderOpts { alloc: std::alloc::Global });
         let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &recorder });
-        let (written, row_idx) = ImplTables::delta(view, 0, &rows, prev_framed, changed_modules, g)
+        let (written, row_idx) = ImplTables::delta(view, 0, &rows, prev_framed, changed_modules)
             .map_err(|error| crate::engine_head_notes::leak(format_args!("its impl tables were not written (`delta_impl_tables`): {error}")))?;
-        if let Some(why) = source_refusal(&opened, g) {
+        if let Some(why) = source_refusal(&opened) {
             return Err(why);
         }
         if let Some(why) = packs.refused() {
@@ -1718,13 +1711,13 @@ fn tables_of<'p>(
         let recorded = recorder
             .finish()
             .map_err(|_| "its impl tables read more names cells than the recorder holds (front2 tables/recorder.rs)")?;
-        let (mut reads, heads) = place_table_reads(records, scope_crates, subjects, at_cells, listings, &recorded, g, at_phase).map_err(|e| e.0)?;
+        let (mut reads, heads) = place_table_reads(records, scope_crates, subjects, at_cells, listings, &recorded, at_phase).map_err(|e| e.0)?;
         if let Some(prev_reads) = job.prev_reads.as_deref() {
             reads.extend_from_slice(prev_reads);
             reads.sort_unstable();
             reads.dedup();
         }
-        if let Some(why) = source_refusal(&opened, g) {
+        if let Some(why) = source_refusal(&opened) {
             return Err(why);
         }
         if let Some(why) = packs.refused() {
@@ -1743,7 +1736,6 @@ fn tables_of<'p>(
         if impl_tables_name(crate_key) != job.task.planned.name {
             return Err("its tables' crate key is not its task's (front2 buckets/records.rs `impl_tables_name`)");
         }
-        let shared = std::alloc::Global;
         // Partition slow `from_text` candidates into small chunks at the front of the queue (LPT),
         // followed by fast rows in their original `(trait_path, module, key)` order so `RowNames`
         // keeps resolving consecutive equal `(trait_path, module)` runs once per chunk.
@@ -1792,14 +1784,13 @@ fn tables_of<'p>(
                         return Ok(None);
                     }
                     let _checkout = checkout.enter();
-                    let g = std::alloc::Global;
                     let chunk_crates = scope_crates;
                     let names_storage = crate::run_names::NamesStorage::default();
                     let opened_chunk = match open_scope_by_need(root, outlined, chunk_crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, &names_storage, snapshot) {
                         Ok(opened_chunk) => opened_chunk,
                         Err(err) => return Err(err.message()),
                     };
-                    steal_impl_chunks(first, &opened_chunk, chunk_crates, ordered_slice, ranges_slice, cursor_ref, subjects, at_cells, listings, g, shared)
+                    steal_impl_chunks(first, &opened_chunk, chunk_crates, ordered_slice, ranges_slice, cursor_ref, subjects, at_cells, listings, )
                         .map(Some)
                         .map_err(|e| e.0)
                 }));
@@ -1808,7 +1799,7 @@ fn tables_of<'p>(
             // `opened` scope (zero redundant `open_scope_by_need`, zero idle parent core).
             let parent_first = cursor_ref.fetch_add(1, Ordering::Relaxed);
             if parent_first < ranges_slice.len() {
-                match steal_impl_chunks(parent_first, &opened, scope_crates, ordered_slice, ranges_slice, cursor_ref, subjects, at_cells, listings, g, shared) {
+                match steal_impl_chunks(parent_first, &opened, scope_crates, ordered_slice, ranges_slice, cursor_ref, subjects, at_cells, listings, ) {
                     Ok((local_chunks, local_reads, local_heads)) => {
                         chunks.extend(local_chunks.into_iter());
                         reads.extend_from_slice(&local_reads);
@@ -1834,7 +1825,7 @@ fn tables_of<'p>(
                 }
             }
         });
-        if let Some(why) = source_refusal(&opened, g) {
+        if let Some(why) = source_refusal(&opened) {
             return Err(why);
         }
         if let Some(why) = packs.refused() {
@@ -1843,7 +1834,7 @@ fn tables_of<'p>(
         if let Some(why) = chunk_err {
             return Err(why);
         }
-        let written = finish_impl_tables(crate_key, &chunks, g)
+        let written = finish_impl_tables(crate_key, &chunks)
             .map_err(|error| crate::engine_head_notes::leak(format_args!("its impl tables were not written (`finish_impl_tables`): {error}")))?;
         let out = impl_tables_out(&written.records);
         let mut defines: SVec<(Cell, ContentId)> = SVec::with_capacity(written.defines.len());
@@ -1854,8 +1845,8 @@ fn tables_of<'p>(
         heads.dedup();
         (out, defines, reads, heads, written.records)
     } else {
-        let done = impl_tables_task(records, 0, &rows, g);
-        if let Some(why) = source_refusal(&opened, g) {
+        let done = impl_tables_task(records, 0, &rows);
+        if let Some(why) = source_refusal(&opened) {
             return Err(why);
         }
         if let Some(why) = packs.refused() {
@@ -1872,8 +1863,8 @@ fn tables_of<'p>(
             return Err("its tables' crate key is not its task's (front2 buckets/records.rs `impl_tables_name`)");
         }
         let tables = done.records.ok_or("its impl tables' task made no records")?;
-        let (reads, heads) = place_table_reads(records, scope_crates, subjects, at_cells, listings, &done.reads, g, at_phase).map_err(|e| e.0)?;
-        if let Some(why) = source_refusal(&opened, g) {
+        let (reads, heads) = place_table_reads(records, scope_crates, subjects, at_cells, listings, &done.reads, at_phase).map_err(|e| e.0)?;
+        if let Some(why) = source_refusal(&opened) {
             return Err(why);
         }
         if let Some(why) = packs.refused() {
@@ -1883,7 +1874,7 @@ fn tables_of<'p>(
         defines.extend(done.defines.iter().copied());
         (done.out, defines, reads, heads, tables)
     };
-    let row_idx = ImplTables::row_index_of(&tables, &rows, g);
+    let row_idx = ImplTables::row_index_of(&tables, &rows);
     Ok(Worked { out, defines, reads, heads, payload: ImplTables::framed_with_rows(&tables, &row_idx, Global) })
 }
 
@@ -2290,7 +2281,6 @@ fn plan_head_shards<'a, 'p>(
     work: impl Iterator<Item = HeadWork<'a>>,
     split: HeadSplit,
     workers: usize,
-    alloc: std::alloc::Global,
 ) -> Result<HeadShardPlan, CliError> {
     let mut shards = SVec::new();
     let mut files = SVec::new();
@@ -2449,7 +2439,7 @@ pub(crate) fn outline_head_source(outline: &blaze_zir::file_items::Outline, at: 
 /// `signature_name`: the file and the entry's chain), so its name and key are known from text
 /// before any phase runs. Its source is the persisted signature part ([`outline_head_source`])
 /// and the edition.
-pub(crate) fn plan_items<'h>(outlined: &[Outlined], external: &[Name], alloc: std::alloc::Global) -> SVec<Planned> {
+pub(crate) fn plan_items<'h>(outlined: &[Outlined], external: &[Name]) -> SVec<Planned> {
     let mut planned = SVec::new();
     for one in outlined.iter() {
         if external.binary_search(&one.name).is_ok() {
@@ -2538,12 +2528,12 @@ pub(crate) struct Owners<'s> {
 impl<'s> Owners<'s> {
     /// `over`: the crates the readers' records are opened over, in their order; `listings`: the
     /// request's table ([`HeadsStage::listings`]).
-    pub(crate) fn new(subjects: &'s Subjects, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, _g: std::alloc::Global) -> Owners<'s> {
+    pub(crate) fn new(subjects: &'s Subjects, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings) -> Owners<'s> {
         Owners { subjects, body_indexes: None, over, listings, filled: std::vec::Vec::new() }
     }
 
     /// Share the immutable file inventory and the member's reader-order prefix index.
-    pub(crate) fn for_bodies(subjects: &'s SubjectDigests<'s>, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, _g: std::alloc::Global, first: &'s FirstByPrefix) -> Owners<'s> {
+    pub(crate) fn for_bodies(subjects: &'s SubjectDigests<'s>, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, first: &'s FirstByPrefix) -> Owners<'s> {
         Owners { subjects: subjects.rows, body_indexes: Some((subjects, first)), over, listings, filled: std::vec::Vec::new() }
     }
 
@@ -2569,10 +2559,12 @@ impl<'s> Owners<'s> {
     /// Where the head read `id` is read from; `None`: its crate is none of `records`'. By the
     /// reader's OWN key: `id`'s crate prefix is the reader's unit's view of the item's crate,
     /// so a member's head is the cell its head task froze under THAT unit ([`head_cell`]).
-    pub(crate) fn place<'n>(&mut self, records: &'n Records<'n>, id: &CellId, g: std::alloc::Global) -> Option<HeadAt>
+    pub(crate) fn place<'n>(&mut self, records: &'n Records<'n>, id: &CellId) -> Option<HeadAt>
     where
         's: 'n,
     {
+    let g = std::alloc::Global;
+
         let mut prefix = [0u8; 8];
         prefix.copy_from_slice(&id.of.subject.0[..8]);
         // Preserve first-in-reader-order precedence even for colliding prefixes.
@@ -2592,7 +2584,6 @@ impl<'s> Owners<'s> {
         }
         // `g`: the listing's lists are the request heap's, `Listings`' own (kept for the call's
         // shape, which the head tasks and the stretches share: engine_heads_once.rs `one_head`).
-        let _ = g;
         if let Ok(at) = self.filled.binary_search_by_key(&prefix, |(p, _)| *p) {
             if let Some((_, listing)) = self.filled.as_slice().get(at) {
                 return Some(match listing {
@@ -2842,7 +2833,7 @@ pub(crate) struct SubjectDigests<'s> {
 }
 
 impl<'s> SubjectDigests<'s> {
-    pub(crate) fn new(rows: &'s Subjects, _alloc: std::alloc::Global) -> Self {
+    pub(crate) fn new(rows: &'s Subjects) -> Self {
         Self { rows, slots: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
@@ -3061,7 +3052,7 @@ impl ListingError {
     /// JANK, INTERIM: the words of a heads-stage step whose own error is words (`crate_setup`,
     /// `heads_of`: `Result<_, &'static str>`, as `OpenScopeRefused::message` is): `Said` as is, a
     /// store fault said once on `g`. Goes when those steps return a typed error.
-    fn words(self, g: std::alloc::Global) -> &'static str {
+    fn words(self) -> &'static str {
         match &self {
             ListingError::Said(said) => said,
             ListingError::Unlisted(_) | ListingError::StoreRead { .. } | ListingError::Decode { .. } => crate::engine_head_notes::leak(format_args!("{self}")),
@@ -3088,7 +3079,9 @@ impl core::fmt::Display for ListingError {
 
 impl Listings {
     /// An empty table over the request's heap, reading listing records from `snapshot`.
-    pub(crate) fn new(heap: std::alloc::Global, plant: ListingsPlant, snapshot: Option<crate::store::SharedSnapshot>, tool: blaze_drive::Tool) -> Listings {
+    pub(crate) fn new(plant: ListingsPlant, snapshot: Option<crate::store::SharedSnapshot>, tool: blaze_drive::Tool) -> Listings {
+    let heap = std::alloc::Global;
+
         Listings {
             heap,
             plant,
@@ -3113,12 +3106,12 @@ impl Listings {
 
     fn keep_bytes(&self, bytes: Vec<u8>) -> Result<crate::engine_heads_once::SliceRef, &'static str> {
         let hint = (bytes.as_ptr().addr() as u64) >> 6;
-        self.records.get_or_init(|| crate::engine_heads_once::SliceSlab::new(std::alloc::Global))
+        self.records.get_or_init(|| crate::engine_heads_once::SliceSlab::new())
             .push_vec(hint, bytes).ok_or("the head listing byte slab is full")
     }
 
     fn bytes(&self, at: crate::engine_heads_once::SliceRef) -> &[u8] {
-        self.records.get_or_init(|| crate::engine_heads_once::SliceSlab::new(std::alloc::Global)).get(at)
+        self.records.get_or_init(|| crate::engine_heads_once::SliceSlab::new()).get(at)
     }
 
     /// Records crate `key`'s `CrateScope` CAS key (`Input::at`) so [`Self::list_crate`] can
@@ -3233,7 +3226,7 @@ impl Listings {
             }
         }
         let made = self.list_crate(records, over, k, key, subjects);
-        if let Some(why) = crate::engine_head_notes::source_failure(records, std::alloc::Global) {
+        if let Some(why) = crate::engine_head_notes::source_failure(records) {
             return Err(ListingError::Said(why));
         }
         let made = made?;
@@ -3283,7 +3276,7 @@ impl Listings {
         let from = subjects.partition_point(|one| one.prefix < prefix);
         let mine = &subjects[from..from + subjects[from..].iter().take_while(|one| one.prefix == prefix).count()];
         let items = records.items_record(k);
-        let mut files: Vec<listing_record::FileFacts> = { let alloc = g; Vec::with_capacity(mine.len()) };
+        let mut files: Vec<listing_record::FileFacts> = {  Vec::with_capacity(mine.len()) };
         {  files.extend(mine.iter().map(|one| file_facts(items, one))); }
         // The plant that takes the table away takes the store too (its control counts makes).
         let stores = self.plant != ListingsPlant::PerAsk;
@@ -3331,7 +3324,7 @@ impl Listings {
         }
         // MADE: the walk (no text), then each file's part.
         let before = Self::filed(records);
-        let walked = { let alloc = g; walk_crate(records, &over.expansions, k, alloc) };
+        let walked = {  walk_crate(records, &over.expansions, k) };
         let mut all = listing_record::Rows::new();
         {  all.unlisted.extend_from_slice(&walked.unlisted); }
         if walked.files.len() >= 8 {
@@ -3345,17 +3338,16 @@ impl Listings {
                 key: Option<Key>,
                 faulted: bool,
             }
-            let shared = std::alloc::Global;
-            let mut file_slots = { let alloc = g; Vec::with_capacity(walked.files.len()) };
+            let mut file_slots = {  Vec::with_capacity(walked.files.len()) };
             let mut pending: Vec<PendingPart<'n, '_>> = Vec::new();
             for file in walked.files.iter().copied() {
                 let Ok(at) = mine.binary_search_by_key(&file, |one| one.file) else { continue };
                 let subject = &mine[at];
                 let heads = &walked.placed[walked.placed.partition_point(|one| one.0 < file)..walked.placed.partition_point(|one| one.0 <= file)];
                 let calls = &walked.calls[walked.calls.partition_point(|one| one.0 < file)..walked.calls.partition_point(|one| one.0 <= file)];
-                let mut placed: Vec<listing_record::PlacedHead<'n>> = { let alloc = g; Vec::with_capacity(heads.len()) };
+                let mut placed: Vec<listing_record::PlacedHead<'n>> = {  Vec::with_capacity(heads.len()) };
                 {  placed.extend(heads.iter().map(|(_, one)| *one)); }
-                let mut called: Vec<listing_record::PlacedCall> = { let alloc = g; Vec::with_capacity(calls.len()) };
+                let mut called: Vec<listing_record::PlacedCall> = {  Vec::with_capacity(calls.len()) };
                 {  called.extend(calls.iter().map(|(_, one)| *one)); }
                 let part_key = join_key.map(|_| listing_record::part_key(&listing_record::PartKey { krate, file: files[at], heads: &placed, calls: &called }));
                 let slot = file_slots.len();
@@ -3405,7 +3397,7 @@ impl Listings {
                 }
             }
             for part in pending.iter() {
-                    let bytes = self.keep_bytes(encode_part_pure(part.text, edition, part.subject, part.heads, part.module_paths.as_slice(), part.calls, self.plant, g, shared))?;
+                    let bytes = self.keep_bytes(encode_part_pure(part.text, edition, part.subject, part.heads, part.module_paths.as_slice(), part.calls, self.plant, ))?;
                     let opened = listing_record::open_part(self.bytes(bytes)).map_err(|_| LISTING_NOT_OPENED)?;
                     self.parts_made.fetch_add(1, Ordering::Relaxed);
                     match part.key {
@@ -3429,9 +3421,9 @@ impl Listings {
                 let subject = &mine[at];
                 let heads = &walked.placed[walked.placed.partition_point(|one| one.0 < file)..walked.placed.partition_point(|one| one.0 <= file)];
                 let calls = &walked.calls[walked.calls.partition_point(|one| one.0 < file)..walked.calls.partition_point(|one| one.0 <= file)];
-                let mut placed: Vec<listing_record::PlacedHead<'n>> = { let alloc = g; Vec::with_capacity(heads.len()) };
+                let mut placed: Vec<listing_record::PlacedHead<'n>> = {  Vec::with_capacity(heads.len()) };
                 {  placed.extend(heads.iter().map(|(_, one)| *one)); }
-                let mut called: Vec<listing_record::PlacedCall> = { let alloc = g; Vec::with_capacity(calls.len()) };
+                let mut called: Vec<listing_record::PlacedCall> = {  Vec::with_capacity(calls.len()) };
                 {  called.extend(calls.iter().map(|(_, one)| *one)); }
                 let part_key = join_key.map(|_| listing_record::part_key(&listing_record::PartKey { krate, file: files[at], heads: &placed, calls: &called }));
                 let stored = match part_key {
@@ -3490,10 +3482,9 @@ impl Listings {
         calls: &[(u32, listing_record::PlacedCall)],
         key: Option<Key>,
     ) -> Result<listing_record::Rows<'_>, &'static str> {
-        let g = std::alloc::Global;
         let before = Self::filed(records);
         let mut rows: listing_record::Rows<'n> = listing_record::Rows::new();
-        file_rows(records, k, subject, edition, heads, calls, self.plant, g, &mut |row| {
+        file_rows(records, k, subject, edition, heads, calls, self.plant, &mut |row| {
             {  row.append_to(&mut rows); }
         });
         let mut bytes = Vec::new();
@@ -3514,7 +3505,7 @@ impl Listings {
     /// The answer writer visits every made record once, in key order.
     fn put_made(&self, store: &mut dyn crate::store::Store<'_>, ledger: &mut crate::engine_store::Ledger, stage: Stage) -> Result<u32, CliError> {
         let g = std::alloc::Global;
-        let mut puts: Vec<(Key, &[u8])> = { let alloc = g; Vec::new() };
+        let mut puts: Vec<(Key, &[u8])> = {  Vec::new() };
         {  puts.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
             (HeldKey::Record(key), HeldVal::Record(Held { bytes, made: true, .. })) => Some((*key, self.bytes(*bytes))),
             (HeldKey::Scope(_), _) | (HeldKey::Record(_), HeldVal::Record(Held { made: false, .. }) | HeldVal::Mapped { .. } | HeldVal::Scope(_)) => None,
@@ -3536,8 +3527,10 @@ impl Listings {
 
     /// The keys of every listing record this request read, or made and put, sorted: what the
     /// answer's root names, so each lives while the answer does and the next command reads it.
-    fn keys(&self, g: std::alloc::Global) -> Vec<Key> {
-        { let alloc = g;
+    fn keys(&self) -> Vec<Key> {
+    let g = std::alloc::Global;
+
+        {
             let mut keys = Vec::with_capacity(self.held.len());
             keys.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
                 (HeldKey::Record(key), HeldVal::Record(_) | HeldVal::Mapped { .. }) => Some(*key),
@@ -3551,7 +3544,7 @@ impl Listings {
     /// The counts as they stand.
     pub(crate) fn counts(&self) -> ListingCounts {
         let g = std::alloc::Global;
-        let mut lists: Vec<([u8; 32], [u8; 32], ContentId)> = { let alloc = g; Vec::with_capacity(self.lists.len()) };
+        let mut lists: Vec<([u8; 32], [u8; 32], ContentId)> = {  Vec::with_capacity(self.lists.len()) };
         {  lists.extend(self.lists.pin().iter().map(|(key, listing)| (key.krate, key.subjects, listing.digest))); }
         lists.sort_unstable();
         let mut rows = blaze_ids::Hasher::new(LISTINGS_ROWS_DOMAIN);
@@ -3560,7 +3553,7 @@ impl Listings {
             rows.update(krate).update(subjects).update(&digest.0);
             each.push(ContentId(*krate), ContentId(*subjects), *digest);
         }
-        let mut joins: Vec<(Key, ContentId)> = { let alloc = g; Vec::new() };
+        let mut joins: Vec<(Key, ContentId)> = {  Vec::new() };
         {  joins.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
             (HeldKey::Record(key), HeldVal::Record(held)) if held.join => Some((*key, listing_record::bytes_digest(self.bytes(held.bytes)))),
             (HeldKey::Record(key), HeldVal::Mapped { join_digest: Some(digest) }) => Some((*key, *digest)),
@@ -3823,7 +3816,7 @@ struct Walked<'n> {
 /// read); every call of the crate walked to the file entry it tops at. A head whose walk fails
 /// is listed unlisted with why, never left out (rule 3). What each file's entries make of these
 /// is [`file_rows`].
-fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize, alloc: std::alloc::Global) -> Walked<'n> {
+fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize) -> Walked<'n> {
     let mut unlisted: Vec<(Name, &'static str)> = Vec::new();
     let mut keys: Vec<(blaze_id::ItemKey, blaze_id::ItemKey)> = Vec::new();
     NamesSource::each_item(records, k, &mut |key, module| keys.push((key, module)));
@@ -3919,11 +3912,9 @@ fn encode_part_pure<'n>(
     module_paths: &[Option<&'n str>],
     at_calls: &[(u32, listing_record::PlacedCall)],
     plant: ListingsPlant,
-    g: std::alloc::Global,
-    shared: std::alloc::Global,
 ) -> Vec<u8> {
     let mut rows: listing_record::Rows<'n> = listing_record::Rows::new();
-    file_rows_over(text, edition, subject, heads, module_paths, at_calls, plant, g, &mut |row| {
+    file_rows_over(text, edition, subject, heads, module_paths, at_calls, plant, &mut |row| {
         {  row.append_to(&mut rows); }
     });
     let mut bytes = Vec::new();
@@ -3942,7 +3933,6 @@ fn file_rows_over<'n>(
     module_paths: &[Option<&'n str>],
     at_calls: &[(u32, listing_record::PlacedCall)],
     plant: ListingsPlant,
-    g: std::alloc::Global,
     each: &mut dyn FnMut(CrateRow<'n>),
 ) {
     #[cfg(not(test))]
@@ -4006,18 +3996,19 @@ fn file_rows<'n>(
     heads: &[(u32, listing_record::PlacedHead<'n>)],
     at_calls: &[(u32, listing_record::PlacedCall)],
     plant: ListingsPlant,
-    g: std::alloc::Global,
     each: &mut dyn FnMut(CrateRow<'n>),
 ) {
+    let g = std::alloc::Global;
+
     let text = NamesSource::file_text(records, k, subject.file);
     if text.is_none() || edition.is_none() {
         return;
     }
-    let mut module_paths: Vec<Option<&'n str>> = { let alloc = g; Vec::with_capacity(heads.len()) };
+    let mut module_paths: Vec<Option<&'n str>> = {  Vec::with_capacity(heads.len()) };
     for &(_, one) in heads.iter() {
         {  module_paths.push(NamesSource::module_path(records, one.module)); }
     }
-    file_rows_over(text, edition, subject, heads, module_paths.as_slice(), at_calls, plant, g, each);
+    file_rows_over(text, edition, subject, heads, module_paths.as_slice(), at_calls, plant, each);
 }
 
 /// A names read as its crate's task defines it (engine_bodies.rs `widen`'s rule): a cell of a
@@ -4049,9 +4040,7 @@ fn member_subjects<'r, 'p, 'h>(
     subject_entries: &mut SubjectEntries,
     subjects: &mut SVec<Subject>,
     loaded_prefixes: &mut SVec<[u8; 8]>,
-    heap: std::alloc::Global,
 ) -> Result<(), CliError> {
-    let g = std::alloc::Global;
     let mut members: Vec<usize> = Vec::new();
     for job in jobs.iter() {
         if list.member(job.own_crate.world_at) {
@@ -4071,12 +4060,11 @@ fn member_subjects<'r, 'p, 'h>(
     }
     let WorkspaceOutlines { by_path, members: member_outlines, .. } = workspace;
     let mut pending: Vec<([u8; 8], u32, usize)> = Vec::new();
-    let fa = std::alloc::Global;
     for member in members.iter().copied() {
         // A member whose own records cannot be read lists no file here (its heads placed as a
         // dependency's, coarser, never missed); its typed cause is printed by the refusal of
         // that member's own head tasks and bodies.
-        let (input, own_records) = match cache.records_of(read, store, names, list, member, g) {
+        let (input, own_records) = match cache.records_of(read, store, names, list, member) {
             Ok(found) => found,
             Err(why) => {
                 drop(why);
@@ -4089,8 +4077,8 @@ fn member_subjects<'r, 'p, 'h>(
         let root_name = Name::file(root.strip_prefix("/0/").unwrap_or(root).as_bytes());
         let mut cached_reach: Option<std::vec::Vec<Name>> = None;
         loaded_prefixes.push(prefix);
-        for &MemberOutline { file, chain } in member_outlines.for_items(member, input.at, &items, list.shown_from(member), by_path, fa) {
-            let idx = by_path.find_for_member(outlined, chain, root_name, &mut cached_reach, &[], g);
+        for &MemberOutline { file, chain } in member_outlines.for_items(member, input.at, &items, list.shown_from(member), by_path) {
+            let idx = by_path.find_for_member(outlined, chain, root_name, &mut cached_reach, &[]);
             pending.push((prefix, file, idx));
         }
     }
@@ -4195,7 +4183,7 @@ fn ctors_of<'n>(names: &'n Records<'n>, lib: blaze_id::ItemKey, into: &mut SVec<
 /// finding says why), and no typed record (a constructor has no body). Each is a function of
 /// what the row's out already holds (each cell's frozen digest or its failure's, each unit's
 /// prefix), so the trailer moves no reader on its own. Refused by name past a 32-bit count.
-fn ctor_facts(mut ctors: SVec<[u8; 16]>, adt_failed: bool, payload: &mut std::vec::Vec<u8>, alloc: std::alloc::Global) -> Result<(), &'static str> {
+fn ctor_facts(mut ctors: SVec<[u8; 16]>, adt_failed: bool, payload: &mut std::vec::Vec<u8>) -> Result<(), &'static str> {
     use crate::engine_body_facts::Class;
     ctors.sort_unstable();
     ctors.dedup();
@@ -4239,7 +4227,9 @@ struct UnitsMade {
 }
 
 impl<'a> UnitsMade {
-    fn new(alloc: std::alloc::Global) -> UnitsMade {
+    fn new() -> UnitsMade {
+    let alloc = std::alloc::Global;
+
         UnitsMade {
             alloc,
             ns: 0,
@@ -4305,7 +4295,7 @@ impl<'a> UnitsMade {
 /// An earlier definition stands until the engine's next wave if its producer moves.
 fn require_producers<'p>(
     accs: &mut [(Task, UnitsMade)], tasks: &[Task], today: &[(CellId, ContentId)],
-    view: View<'_, blaze_engine::Answer<'_>>, at_phase: std::alloc::Global, words: std::alloc::Global,
+    view: View<'_, blaze_engine::Answer<'_>>,
 ) {
     let mut entering = SVec::with_capacity(tasks.len());
     entering.extend(tasks.iter().map(|t| t.planned.name));
@@ -4370,8 +4360,6 @@ impl HeadsStage {
         view: View<'_, blaze_engine::Answer<'_>>,
         buffer: &mut Buffer,
         times: &mut crate::engine_times::Times,
-        alloc: std::alloc::Global,
-        at_phase: std::alloc::Global,
         snapshot: &crate::store::StoreSnapshot,
         snapshot_owner: &crate::store::SharedSnapshot,
         scope_cache: &mut Option<crate::front_load::CrateRecordsCache<'r>>,
@@ -4387,8 +4375,10 @@ impl HeadsStage {
         loaded_subjects: &mut SVec<[u8; 8]>,
         outline_mode: crate::engine_body_plan::OutlineReachMode,
     ) -> Result<SVec<ClosedWorked>, CliError> {
+    let alloc = std::alloc::Global;
+    let at_phase = std::alloc::Global;
+
         let heap = handles.env.heap;
-        let g = std::alloc::Global;
         if tasks.is_empty() {
             return Ok(SVec::new());
         }
@@ -4400,7 +4390,7 @@ impl HeadsStage {
         let mut refuse = |task: &Task, why: &'static str, cells: &[CellId], buffer: &mut Buffer| {
             let mut reads: SVec<(CellId, ContentId)> = SVec::with_capacity(cells.len());
             reads.extend(cells.iter().map(|id| (*id, view.cell(id))));
-            buffer.done.push(crate::engine_tasks::failed_with(task, reads, alloc));
+            buffer.done.push(crate::engine_tasks::failed_with(task, reads));
             // The whole task failed: named by the file its entry is in.
             let file = handles
                 .outlined
@@ -4441,13 +4431,13 @@ impl HeadsStage {
             }
         };
         let (packs, corrected) = (packs.as_ref(), corrected.as_ref());
-        let cache = scope_cache.get_or_insert_with(|| crate::front_load::CrateRecordsCache::new(CrateGraph::len(&list), g));
+        let cache = scope_cache.get_or_insert_with(|| crate::front_load::CrateRecordsCache::new(CrateGraph::len(&list)));
         let workers = usize::try_from(handles.workers.get()).unwrap_or(1).max(1);
         // 1. Only members whose module tree reaches an entered task's file have their check scope
         // built up front (with non-member dependencies deferred to [`HeadsScopeRecords`]); other
         // members are touched only if an entered task's file was not held by any reaching member,
         // or if they appear as a member dependency inside an active job's scope.
-        let workspace = WorkspaceOutlines::get(&mut kept.head_outlines, graph.out, outline_paths, handles.outlined, heap);
+        let workspace = WorkspaceOutlines::get(&mut kept.head_outlines, graph.out, outline_paths, handles.outlined);
         let WorkspaceOutlines { by_path, members: member_outlines, .. } = workspace;
         let mut task_files: Vec<Name> = Vec::with_capacity(tasks.len());
         // A `Signature` task is named by physical file (`SignatureFile`), so if one physical file
@@ -4534,9 +4524,9 @@ impl HeadsStage {
         let outlined_ref = handles.outlined;
         for &(root_name, mode) in unique_roots.iter() {
                 let reach_opt = match mode {
-                    Some(reach_mode) => crate::engine_body_plan::reached_in_mode(outlined_ref, root_name, reach_mode, g)
+                    Some(reach_mode) => crate::engine_body_plan::reached_in_mode(outlined_ref, root_name, reach_mode)
                         .map_err(EngineCheckError::Unoutlined)?,
-                    None => crate::engine_body_plan::reached(outlined_ref, root_name, g).ok(),
+                    None => crate::engine_body_plan::reached(outlined_ref, root_name).ok(),
                 };
                 let Some(reach) = reach_opt else {
                     reached_roots.push((SVec::new(), false));
@@ -4554,7 +4544,6 @@ impl HeadsStage {
         // one task file can ever match `task.planned.file`).
         let mut walks: Vec<(Name, [u8; 8], usize)> = Vec::with_capacity(member_count);
         let mut pending_subjects: Vec<([u8; 8], u32, usize)> = Vec::new();
-        let fa = std::alloc::Global;
         let make_job = |prefix, scope: HeadsScope<'r>, whole, cut_words, cells| ItemJob {
             prefix,
             own: scope.own,
@@ -4575,7 +4564,7 @@ impl HeadsStage {
                 continue;
             }
             walks.push((scope_name, prefix, reach_idx));
-            let (scope, whole) = match scope_by_need_heads(cache, read, store, snapshot, names, &list, member, at_phase, heap)? {
+            let (scope, whole) = match scope_by_need_heads(cache, read, store, snapshot, names, &list, member, )? {
                 Ok(made) => made,
                 Err(cause) => {
                     every_member_read = false;
@@ -4587,11 +4576,11 @@ impl HeadsStage {
                     continue;
                 }
             };
-            let cells = scope_cells(graph.name, &list, member, Some(&scope), at_phase);
+            let cells = scope_cells(graph.name, &list, member, Some(&scope));
             let cut_words = scope.cut_cause(&list).map(|cause| crate::engine_head_notes::leak(format_args!("its crate's {cause}")));
             let items = ItemsRecord::from_verified(scope.own.records.items_proof);
             let reach = reached_roots.get(reach_idx).map_or(&[][..], |(r, _)| r.as_slice());
-            for &MemberOutline { file, chain } in member_outlines.for_items(member, scope.own_input.at, &items, list.shown_from(member), by_path, fa) {
+            for &MemberOutline { file, chain } in member_outlines.for_items(member, scope.own_input.at, &items, list.shown_from(member), by_path) {
                 let idx = by_path.find_in_chain(handles.outlined, chain, reach, &[]);
                 pending_subjects.push((prefix, file, idx));
             }
@@ -4632,7 +4621,7 @@ impl HeadsStage {
         if task_files.iter().any(|file| held_files.binary_search(file).is_err()) {
             for member in unvisited_members.iter().copied() {
                 let prefix = list.key(member).prefix();
-                let (input, own_records) = match cache.records_of(read, store, names, &list, member, g) {
+                let (input, own_records) = match cache.records_of(read, store, names, &list, member) {
                     Ok(found) => found,
                     Err(cause) => {
                         every_member_read = false;
@@ -4645,7 +4634,7 @@ impl HeadsStage {
                     }
                 };
                 let items = ItemsRecord::from_verified(own_records.items_proof);
-                let member_rows = member_outlines.for_items(member, input.at, &items, list.shown_from(member), by_path, fa);
+                let member_rows = member_outlines.for_items(member, input.at, &items, list.shown_from(member), by_path);
                 let holds_task_file = member_rows.iter().any(|row| {
                     by_path.any_in_chain(row.chain.0, |idx| {
                         handles.outlined.get(idx).map_or(false, |one| task_files.binary_search(&one.name).is_ok())
@@ -4654,7 +4643,7 @@ impl HeadsStage {
                 if !holds_task_file {
                     continue;
                 }
-                let (scope, whole) = match scope_by_need_heads(cache, read, store, snapshot, names, &list, member, at_phase, heap)? {
+                let (scope, whole) = match scope_by_need_heads(cache, read, store, snapshot, names, &list, member, )? {
                     Ok(made) => made,
                     Err(cause) => {
                         every_member_read = false;
@@ -4666,13 +4655,13 @@ impl HeadsStage {
                         continue;
                     }
                 };
-                let cells = scope_cells(graph.name, &list, member, Some(&scope), at_phase);
+                let cells = scope_cells(graph.name, &list, member, Some(&scope));
                 let cut_words = scope.cut_cause(&list).map(|cause| crate::engine_head_notes::leak(format_args!("its crate's {cause}")));
                 let root = list.root(member);
                 let root_name = Name::file(root.strip_prefix("/0/").unwrap_or(root).as_bytes());
                 let mut cached_reach: Option<std::vec::Vec<Name>> = None;
                 for &MemberOutline { file, chain } in member_rows {
-                    let idx = by_path.find_for_member(handles.outlined, chain, root_name, &mut cached_reach, task_files.as_slice(), g);
+                    let idx = by_path.find_for_member(handles.outlined, chain, root_name, &mut cached_reach, task_files.as_slice());
                     pending_subjects.push((prefix, file, idx));
                 }
                 loaded_subjects.push(prefix);
@@ -4810,7 +4799,7 @@ impl HeadsStage {
                     if let Some(job) = jobs.get(first_whole) {
                         shows.push((task.planned.name, job.prefix));
                     }
-                    let mut made = UnitsMade::new(at_phase);
+                    let mut made = UnitsMade::new();
                     for at in holding.iter().copied() {
                         if let Some(job) = jobs.get_mut(at) {
                             match job.whole {
@@ -4871,7 +4860,7 @@ impl HeadsStage {
                 for member in dep_members.iter().copied() {
                     // As in `member_subjects`: a member whose own records cannot be read lists no
                     // file here; its own head tasks and bodies are refused with the cause by name.
-                    let (input, own_records) = match cache.records_of(read, store, names, &list, member, g) {
+                    let (input, own_records) = match cache.records_of(read, store, names, &list, member) {
                         Ok(found) => found,
                         Err(why) => {
                             drop(why);
@@ -4883,8 +4872,8 @@ impl HeadsStage {
                     let root = list.root(member);
                     let root_name = Name::file(root.strip_prefix("/0/").unwrap_or(root).as_bytes());
                     let mut cached_reach: Option<std::vec::Vec<Name>> = None;
-                    for &MemberOutline { file, chain } in member_outlines.for_items(member, input.at, &items, list.shown_from(member), by_path, fa) {
-                        let idx = by_path.find_for_member(handles.outlined, chain, root_name, &mut cached_reach, &[], g);
+                    for &MemberOutline { file, chain } in member_outlines.for_items(member, input.at, &items, list.shown_from(member), by_path) {
+                        let idx = by_path.find_for_member(handles.outlined, chain, root_name, &mut cached_reach, &[]);
                         pending_deps.push((prefix, file, idx));
                     }
                     loaded_subjects.push(prefix);
@@ -4899,14 +4888,14 @@ impl HeadsStage {
             }
         }
         let exp_cache = self.expansion_cache.get_or_insert_with(|| {
-            std::sync::Arc::new(crate::front_load::SharedExpansionCache::new(heap))
+            std::sync::Arc::new(crate::front_load::SharedExpansionCache::new())
         });
         let lazy = heads_lazy.get_or_insert_with(|| {
-            crate::front_load::ScopeRecords::new(lazy_snap, CrateGraph::len(&list), heap)
+            crate::front_load::ScopeRecords::new(lazy_snap, CrateGraph::len(&list))
                 .with_expansion_cache(Clone::clone(exp_cache))
         });
         let lazy_before = lazy.counts();
-        let scope_records = HeadsScopeRecords::new(cache, lazy, preopened, at_phase);
+        let scope_records = HeadsScopeRecords::new(cache, lazy, preopened);
         let scope_records = &scope_records;
         // Demand prioritizes crate setup. Once prepared, split signatures by
         // API relevance independently of the request's choice of body roots.
@@ -4929,7 +4918,7 @@ impl HeadsStage {
         type Ran = HeadSplitRan;
         type Setup = CrateSetupRan;
         // The request's crate listings, lent to every worker as the frozen heads are.
-        let listings: &Listings = self.listings.get_or_insert_with(|| Listings::new(heap, head_jobs.listings, Some(snapshot_owner.clone()), handles.tool));
+        let listings: &Listings = self.listings.get_or_insert_with(|| Listings::new(head_jobs.listings, Some(snapshot_owner.clone()), handles.tool));
         for (input, records) in cache.slots().iter().copied().flatten() {
             listings.record_scope_key(records.key, input.at).map_err(|what| CliError::Text { what })?;
         }
@@ -4945,10 +4934,10 @@ impl HeadsStage {
             // Plan both lists before spawning. The stable job indices still own the outputs.
             let setup_dispatch = ready_order(jobs.iter().map(|job| {
                 ((job.tasks.len() as u64), job.tasks.iter().any(|task| handles.is_reachable(task.planned.name)))
-            }), g)?;
+            }))?;
             let closed_dispatch = ready_order(closed_jobs.iter().map(|(_, job)| {
-                ((impl_job_weight(job, g) as u64), handles.is_reachable(job.task.planned.name))
-            }), g)?;
+                ((impl_job_weight(job) as u64), handles.is_reachable(job.task.planned.name))
+            }))?;
             let mut setups_paired: Vec<(usize, (Setup, u64))> = Vec::with_capacity(jobs.len());
             for batch in setup_dispatch.chunks(usize::try_from(max_workers.get()).unwrap_or(1).max(1)) {
                 std::thread::scope(|scope| -> Result<(), CliError> {
@@ -4959,7 +4948,7 @@ impl HeadsStage {
                         running.push((at, scope.spawn(move || -> Result<_, &'static str> {
                             let _checkout = checkout.enter();
                             let start = crate::engine_times::ns(clock.elapsed());
-                            let made = work::unwinding(|| crate_setup(root, outlined, packs, corrected, procs, job, scope_records, subjects, view, heap, listings, snapshot, at_phase));
+                            let made = work::unwinding(|| crate_setup(root, outlined, packs, corrected, procs, job, scope_records, subjects, view, listings, snapshot));
                             let ns = crate::engine_times::ns(clock.elapsed()).saturating_sub(start);
                             Ok((made, ns, start))
                         })));
@@ -4987,7 +4976,7 @@ impl HeadsStage {
                             let made = if board.stopping().is_some() {
                                 Ok(Err(NOT_BEGUN))
                             } else {
-                                work::unwinding(|| tables_of(root, outlined, packs, corrected, procs, job, scope_records, &[], at_cells, heap, listings, snapshot, NonZeroU32::MIN, None, at_phase))
+                                work::unwinding(|| tables_of(root, outlined, packs, corrected, procs, job, scope_records, &[], at_cells, listings, snapshot, NonZeroU32::MIN, None))
                             };
                             let ns = crate::engine_times::ns(clock.elapsed()).saturating_sub(start);
                             Ok((made, ns, start))
@@ -5029,12 +5018,12 @@ impl HeadsStage {
                     let api_end = holder.tasks.partition_point(api);
                     Some(HeadWork { job, tasks: &holder.tasks, weights: &setup.task_weights, api_end })
                 });
-                let plan = plan_head_shards(work, head_jobs.split, workers, at_phase)?;
+                let plan = plan_head_shards(work, head_jobs.split, workers)?;
                 total = plan.total;
                 split_files = plan.split_files;
                 most_splits = plan.most_splits;
                 splits = plan.shards;
-                let dispatch = ready_order(splits.iter().map(|shard| (shard.weight, shard.api)), g)?;
+                let dispatch = ready_order(splits.iter().map(|shard| (shard.weight, shard.api)))?;
                 // All split workers and recursive owners borrow one set of checks
                 // while the shelf and the request's aligned pages are pinned.
                 let pages = SharedPages::new(once);
@@ -5091,7 +5080,7 @@ impl HeadsStage {
             }
             read.add_by_need(by_need_delta(lazy.counts(), lazy_before));
         }
-        let worked = merge_head_shards(arrived, splits.len(), head_jobs.merge, at_phase, once, g)?;
+        let worked = merge_head_shards(arrived, splits.len(), head_jobs.merge, once)?;
         // 3. Each unit's results gathered by task (units in prefix order, a unit's splits in task
         // order), then each task as the engine's row, in task order.
         let acc = |accs: &[(Task, UnitsMade)], task: &Task| -> Option<usize> { accs.binary_search_by_key(&task.planned.name, |(one, _)| one.planned.name).ok() };
@@ -5227,7 +5216,7 @@ impl HeadsStage {
                     (job.task.planned.name, res.made.as_ref().ok().and_then(|r| r.as_ref().ok()).map(|one| &one.defines[..]))
                 })),
         );
-        require_producers(&mut accs, tasks, &today, view, at_phase, g);
+        require_producers(&mut accs, tasks, &today, view, );
         // Track top-5 slowest `Signature` tasks and keep human-readable labels for `profile.txt`.
         let mut top_slow: [Option<(Name, Name, Option<std::sync::Arc<str>>, u64)>; 5] = [const { None }; 5];
         for (task, mut made) in accs.into_iter() {
@@ -5261,7 +5250,7 @@ impl HeadsStage {
             };
             // Its record's payload: the runs, then the run facts ([`ctor_facts`]).
             let mut payload = one.payload;
-            if let Err(why) = ctor_facts(one.ctors, one.adt_failed, &mut payload, at_phase) {
+            if let Err(why) = ctor_facts(one.ctors, one.adt_failed, &mut payload) {
                 refuse(&task, why, &made.reads, buffer);
                 continue;
             }
@@ -5436,8 +5425,9 @@ struct HeadShard {
 /// Independent leaves of the outer engine DAG. Equal weights use admission order.
 pub(crate) fn ready_order(
     weights: impl ExactSizeIterator<Item = (u64, bool)>,
-    g: std::alloc::Global,
 ) -> Result<Vec<usize>, CliError> {
+    let g = std::alloc::Global;
+
     let tasks = weights.len();
     if u32::try_from(tasks).is_err() {
         return Err(EngineCheckError::Schedule(SchedulerError::NodeLimit).into());
@@ -5448,7 +5438,7 @@ pub(crate) fn ready_order(
         return Ok(order);
     }
     let mut dag = DagBuilder::new_in(g);
-    let mut roots = { let alloc = g; Vec::new() };
+    let mut roots = {  Vec::new() };
     for (weight, reachable) in weights {
         let node = dag.add_node(weight);
         if reachable {
@@ -5572,7 +5562,6 @@ fn setup_cell<'n>(
     members: &[Name],
     view: View<'_, blaze_engine::Answer<'_>>,
     labels: impl FnOnce() -> Vec<Crate<'n>>,
-    g: std::alloc::Global,
     read: blaze_ladder::front2::tables::recorder::TableRead,
 ) -> Result<Option<CellId>, &'static str> {
     let id = if read.is_source() {
@@ -5602,12 +5591,9 @@ fn crate_setup<'p>(
     scope_records: &HeadsScopeRecords<'_, '_>,
     subjects: &Subjects,
     view: View<'_, blaze_engine::Answer<'_>>,
-    heap: std::alloc::Global,
     listings: &Listings,
     snapshot: &crate::store::StoreSnapshot,
-    at_phase: std::alloc::Global,
 ) -> Result<CrateSetup, HeadAbort> {
-    let g = std::alloc::Global;
     let crates = crate::run_names::ScopeCrates::ByNeed(scope_records.scope(job.own, &job.rest)?);
     let names_storage = crate::run_names::NamesStorage::default();
     let opened = open_scope_by_need(root, outlined, crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, &names_storage, snapshot).map_err(OpenScopeRefused::message)?;
@@ -5619,8 +5605,8 @@ fn crate_setup<'p>(
     // The constant evaluator's lang index; what it read is read by every head that evaluates
     // (engine_head_consts.rs).
     let lang_recorder = Recorder::new(RecorderOpts { alloc: fa });
-    let index_in = blaze_ladder::front2::index::IndexIn::from_source_in(base.reading_into(&lang_recorder), lang, std::alloc::Global);
-    if let Some(why) = source_refusal(&opened, g) {
+    let index_in = blaze_ladder::front2::index::IndexIn::from_source_in(base.reading_into(&lang_recorder), lang);
+    if let Some(why) = source_refusal(&opened) {
         return Err(HeadAbort::Incomplete(why));
     }
     let index_in = index_in.map_err(|_| "two crates of its scope declare one lang item, so its constants have no index (front2 index.rs `LangTwice`)")?;
@@ -5643,8 +5629,8 @@ fn crate_setup<'p>(
     members.sort_unstable();
     members.dedup();
     let place_setup = |read| {
-        let result = setup_cell(base, subjects, &members, view, || scope_labels(job.own, &job.rest), g, read);
-        result.map_err(|why| HeadAbort::Incomplete(source_refusal(&opened, g).unwrap_or(why)))
+        let result = setup_cell(base, subjects, &members, view, || scope_labels(job.own, &job.rest), read);
+        result.map_err(|why| HeadAbort::Incomplete(source_refusal(&opened).unwrap_or(why)))
     };
     let mut pointer_reads: SVec<CellId> = SVec::new();
     for one in lang_recorder.finish().map_err(|_| HeadAbort::Incomplete("its lang index read more names cells than the recorder holds (front2 tables/recorder.rs)"))?.iter() {
@@ -5661,7 +5647,7 @@ fn crate_setup<'p>(
     // its `Alloc<'n>` (front2 index.rs IndexOwned; Vec's `Drop` takes no `#[may_dangle]`
     // allocator), so a view kept in scope where `index_in` moves into the setup is E0505.
     let pointers = blaze_ladder::front2::receiver::Pointers::find(&index_in.borrow(), blaze_ladder::resolve::Paths { names: base.reading_into(&pointer_recorder) });
-    if let Some(why) = source_refusal(&opened, g) {
+    if let Some(why) = source_refusal(&opened) {
         return Err(HeadAbort::Incomplete(why));
     }
     for one in pointer_recorder.finish().map_err(|_| HeadAbort::Incomplete("finding its receiver pointer types read more names cells than the recorder holds (front2 tables/recorder.rs)"))?.iter() {
@@ -5677,10 +5663,10 @@ fn crate_setup<'p>(
     let over = (job.own.records.key == crate_key).then_some(&job.own.records).ok_or("its crate is not the first of the crates its records were opened over (run_names.rs `names_records`)")?;
     let at = ListingKey { krate: crate_key.0.0, subjects: subjects_digest(subjects, job.prefix).0 };
     let listing = listings.listing_at(records, over, 0, at, subjects);
-    if let Some(why) = source_refusal(&opened, g) {
+    if let Some(why) = source_refusal(&opened) {
         return Err(HeadAbort::Incomplete(why));
     }
-    let listing = listing.map_err(|why| why.words(std::alloc::Global))?;
+    let listing = listing.map_err(|why| why.words())?;
     if let Some(why) = packs.refused() {
         return Err(HeadAbort::Incomplete(why));
     }
@@ -5710,9 +5696,7 @@ fn merge_head_shards<'p>(
     arrived: SVec<(u32, (HeadSplitRan, u64))>,
     count: usize,
     plant: MergePlant,
-    alloc: std::alloc::Global,
     once: &crate::engine_heads_once::HeadsOnce,
-    g: std::alloc::Global,
 ) -> Result<SVec<(HeadRun<HeadRows>, u64)>, CliError> {
     let ordered = in_split_order(arrived, count, plant)
         .map_err(|error: MergeError| CliError::Text { what: crate::engine_head_notes::leak(format_args!("{error}")) })?;
@@ -5810,8 +5794,8 @@ fn steal_head_splits<'p>(
 
 /// A missing answer is only a semantic failure if every source answered.
 /// Preserve the recorded source diagnostic before any secondary NoText or Needs.
-pub(crate) fn source_refusal<'n>(opened: &crate::run_names::Opened<'n>, g: std::alloc::Global) -> Option<&'static str> {
-    crate::engine_head_notes::source_failure(opened.records, g)
+pub(crate) fn source_refusal<'n>(opened: &crate::run_names::Opened<'n>) -> Option<&'static str> {
+    crate::engine_head_notes::source_failure(opened.records)
         .or_else(|| opened.load.refused().map(|(_, why)| why))
         .or_else(|| opened.load.with_first_unserved_error_since(0, |error| {
             crate::engine_head_notes::leak(format_args!("head expansion read failed: {error}"))
@@ -5851,7 +5835,7 @@ fn head_const_scope<'n>(
                 || !blaze_world::check_scope::has_check_scope(env.list, one.world_at)
                 || env.shelf.holds(one.key)
         });
-    let tables = all_closed_shelved.then(|| storage.tables.push_get(Box::new(TableSet::paged(env.shelf, env.pages, std::alloc::Global))));
+    let tables = all_closed_shelved.then(|| storage.tables.push_get(Box::new(TableSet::paged(env.shelf, env.pages))));
     Ok(crate::engine_heads_once::ConstScope { opened, lang, tables })
 }
 
@@ -5950,25 +5934,25 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
         let records = scope.opened.records;
         let recorder = Recorder::new(RecorderOpts { alloc: fa });
         let names = Tables::new(TablesOpts { records, impls: None, lang_crates: scope.lang, reads: &recorder });
-        let index = blaze_ladder::front2::index::Index::from_source_in(names, scope.lang, fa);
-        if let Some(why) = source_refusal(&scope.opened, g) {
+        let index = blaze_ladder::front2::index::Index::from_source_in(names, scope.lang);
+        if let Some(why) = source_refusal(&scope.opened) {
             return Err(why);
         }
         let index = index.map_err(|_| "duplicate lang item in recursive head owner's scope")?;
         let pointers = blaze_ladder::front2::receiver::Pointers::find(&index, blaze_ladder::resolve::Paths { names });
-        if let Some(why) = source_refusal(&scope.opened, g) {
+        if let Some(why) = source_refusal(&scope.opened) {
             return Err(why);
         }
         let unused = Recorder::new(RecorderOpts { alloc: fa });
         let base = names.reading_into(&unused);
         let mut reads = Vec::new();
         for &read in recorder.finish().map_err(|_| "recursive head owner's lang and receiver reads exceeded the recorder capacity")?.iter() {
-            let placed = setup_cell(base, env.subjects, members, env.view, || scope_labels(job.own, &job.rest), g, read)
-                .map_err(|why| source_refusal(&scope.opened, g).unwrap_or(why))?;
+            let placed = setup_cell(base, env.subjects, members, env.view, || scope_labels(job.own, &job.rest), read)
+                .map_err(|why| source_refusal(&scope.opened).unwrap_or(why))?;
             reads.extend(placed);
         }
         once_each(&mut reads);
-        if let Some(why) = source_refusal(&scope.opened, g) {
+        if let Some(why) = source_refusal(&scope.opened) {
             return Err(why);
         }
         let one = RecursiveOwner { scope, index, pointer_reads: reads, pointers };
@@ -6008,7 +5992,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
     let memo = outcomes.memo().map_err(HeadAbort::Incomplete)?;
     let (total_lowered, total_taken) = {
             let scratch_alloc = std::alloc::Global;
-            let mut owners = Owners::new(env.subjects, scope_crates, env.listings, scratch_alloc);
+            let mut owners = Owners::new(env.subjects, scope_crates, env.listings);
             if env.plant != ListingsPlant::PerAsk {
                 owners.seed_listing(job.prefix, listing.clone());
             }
@@ -6017,18 +6001,18 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
             let owned = || blaze_ladder::front2::tables::owned_reads::OwnedRecorder::new(blaze_ladder::front2::tables::owned_reads::OwnedRecorderOpts { alloc: scratch_alloc, owning: blaze_ladder::front2::tables::owned_reads::Owning::Each });
             let (freeze_names, eval_names) = (owned(), owned());
             let both = blaze_ladder::front2::tables::owned_reads::BothOwners { names: &freeze_names, evals: &eval_names };
-            let tracked = crate::engine_heads_once::TrackedOwners::new(both, env.once, env.on_board.clock, scratch_alloc, env.interface_reads);
+            let tracked = crate::engine_heads_once::TrackedOwners::new(both, env.once, env.on_board.clock, env.interface_reads);
             let shared = base.reading_into(&freeze_names);
             // Only the active frame can have made new lookups. Check it
             // before switching scopes, never scan the cache on a head hit.
             let active_source = core::cell::Cell::new(None::<&crate::run_names::Opened<'_>>);
             let refusal = || {
                 let why = tracked.refused()
-                    .or_else(|| active_source.get().and_then(|scope| source_refusal(scope, g)))
-                    .or_else(|| source_refusal(&opened, g))
+                    .or_else(|| active_source.get().and_then(|scope| source_refusal(scope)))
+                    .or_else(|| source_refusal(&opened))
                     .or_else(|| env.packs.refused())
                     .or_else(|| env.once.dependency_fault())
-                    .or_else(|| crate::engine_heads_once::job_refusal(&freeze_names, &eval_names, g));
+                    .or_else(|| crate::engine_heads_once::job_refusal(&freeze_names, &eval_names));
                 if let Some(why) = why {
                     tracked.refuse(why);
                 }
@@ -6118,7 +6102,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
                         if let Some(why) = refusal() {
                             return Err(HeadAbort::Incomplete(why));
                         }
-                        listed.map_err(|why| why.words(g))?
+                        listed.map_err(|why| why.words())?
                     } else {
                         listing.clone()
                     };
@@ -6265,7 +6249,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
                             cur.worked.payload.extend_from_slice(&made.bytes);
                         }
                         Err(cause) => {
-                            let head = crate::engine_head_consts::head_label(records, *want, g);
+                            let head = crate::engine_head_consts::head_label(records, *want);
                             let digest = cause.digest(HEAD_FAILED_DOMAIN);
                             cur.worked.defines.push((cell, digest));
                             cur.out.update(&cell.0).update(&digest.0);
@@ -6353,7 +6337,6 @@ use super::{
 
     #[test]
     fn direct_file_placement_matches_outline_listing_byte_for_byte() {
-        let heap = std::alloc::Global;
         let text = r#"
 pub fn f_0(x: u64) -> u64 {
     struct Local;
@@ -6428,8 +6411,6 @@ mod nested {
 
     #[test]
     fn outlined_by_path_skips_data_file_shadowing_mod_rs() {
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
         let path = b"crates/demo/src/front2/mod.rs";
         let data_name = Name::file(path);
         let rust_name = Name::file(b"crates/demo/src/front2.rs");
@@ -6450,15 +6431,13 @@ mod nested {
             made: Ok(crate::work::Record::new(rust_name)),
         };
         let outlined = [data_outline, rust_outline];
-        let by_path = OutlinedByPath::build(&outlined, alloc);
+        let by_path = OutlinedByPath::build(&outlined);
         assert_eq!(by_path.find_for_reach(&outlined, path, &[], &[]), Some(1));
         assert_eq!(crate::engine_body_plan::outline_at_path(&outlined, path, &[]), Some(1));
     }
 
     #[test]
     fn outlined_by_path_resolves_each_slot_for_shared_mod_rs() {
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
         let path = b"crates/blaze-ladder/tests/rungs/mod.rs";
         let mod_slot = Name::file(b"crates/blaze-ladder/tests/rungs.rs");
         let path_slot = Name::file(path);
@@ -6482,7 +6461,7 @@ mod nested {
         outlined.sort_unstable_by_key(|one| one.name);
         let first_slot = outlined[0].name;
         let second_slot = outlined[1].name;
-        let by_path = OutlinedByPath::build(&outlined, alloc);
+        let by_path = OutlinedByPath::build(&outlined);
         assert_eq!(by_path.find_for_reach(&outlined, path, &[first_slot], &[]), Some(0));
         assert_eq!(by_path.find_for_reach(&outlined, path, &[second_slot], &[]), Some(1));
         assert_eq!(by_path.find_for_reach(&outlined, path, &[], &[second_slot]), Some(1));
@@ -6500,14 +6479,14 @@ mod nested {
         let outline_paths = WorkspaceOutlines::path_key(&outlined);
         let member_record = blaze_drive::key::content_key(b"member record");
         {
-            let WorkspaceOutlines { by_path, members, .. } = WorkspaceOutlines::get(&mut workspace, graph, outline_paths, &outlined, heap);
+            let WorkspaceOutlines { by_path, members, .. } = WorkspaceOutlines::get(&mut workspace, graph, outline_paths, &outlined);
             for member in [2, 0] {
                 members.rows_of(member, member_record, |rows| {
                     rows.push(MemberOutline { file: 7, chain: by_path.map[path.as_slice()] });
                 });
             }
         }
-        let WorkspaceOutlines { by_path, members, .. } = WorkspaceOutlines::get(&mut workspace, graph, outline_paths, &outlined, heap);
+        let WorkspaceOutlines { by_path, members, .. } = WorkspaceOutlines::get(&mut workspace, graph, outline_paths, &outlined);
         for (member, reach) in [(0, [first_slot]), (2, [second_slot]), (0, [second_slot])] {
             let rows = members.rows_of(member, member_record, |_| panic!("member files already scanned"));
             assert_eq!(rows.len(), 1);
@@ -6536,16 +6515,15 @@ mod nested {
 
     #[test]
     fn mixed_file_cuts_at_api_boundary_and_dispatches_lpt_per_tier() {
-        let heap = std::alloc::Global;
         let tasks = shard_tasks(&[4]);
         let weights = [[2, 1, 30, 10], [4, 5, 70, 20]];
         let work = || weights.iter().enumerate().map(|(job, weights)| {
             HeadWork { job, tasks: &tasks, weights, api_end: 2 }
         });
         for workers in [1, 2, 8] {
-            let plan = plan_head_shards(work(), HeadSplit::Rule, workers, std::alloc::Global).expect("tier cuts");
+            let plan = plan_head_shards(work(), HeadSplit::Rule, workers).expect("tier cuts");
             assert_eq!(plan.split_files, 2);
-            let order = ready_order(plan.shards.iter().map(|s| (s.weight, s.api)), std::alloc::Global).expect("dispatch");
+            let order = ready_order(plan.shards.iter().map(|s| (s.weight, s.api))).expect("dispatch");
             assert_eq!(order.as_slice(), &[2, 0, 3, 1]);
             for (at, shard) in plan.shards.iter().enumerate() {
                 assert_eq!(usize::try_from(shard.merge_index), Ok(at));
@@ -6555,25 +6533,24 @@ mod nested {
         let mut mixed = shard_tasks(&[2, 2]);
         mixed.swap(1, 2);
         let work = HeadWork { job: 0, tasks: &mixed, weights: &weights[0], api_end: 2 };
-        let plan = plan_head_shards(core::iter::once(work), HeadSplit::Rule, 4, std::alloc::Global).expect("two mixed files");
+        let plan = plan_head_shards(core::iter::once(work), HeadSplit::Rule, 4).expect("two mixed files");
         assert_eq!(plan.split_files, 2);
         assert_eq!(plan.shards.len(), 4);
     }
 
     #[test]
     fn head_shards_cover_every_holder_once_in_canonical_order() {
-        let alloc = std::alloc::Global;
         for len in [0usize, 1, 255, 256, 257, 512, 513] {
             let tasks = shard_tasks(&[len]);
             let weights = std::vec![1usize; len];
             let work = || [0usize, 2].into_iter().map(|job| HeadWork { job, tasks: &tasks, weights: &weights, api_end: 0 });
-            let serial = plan_head_shards(work(), HeadSplit::Rule, 1, alloc).expect("serial plan");
+            let serial = plan_head_shards(work(), HeadSplit::Rule, 1).expect("serial plan");
             assert_eq!(serial.total, len * 2);
             assert_eq!(serial.most_splits, len / SHARD_TARGET_ITEMS + usize::from(len % SHARD_TARGET_ITEMS != 0));
             assert_eq!(serial.split_files, if len > SHARD_TARGET_ITEMS { 2 } else { 0 });
             let expected: std::vec::Vec<_> = [0u32, 2].into_iter().flat_map(|job| (0..len).map(move |at| (job, at))).collect();
             for workers in [1, 2, 4, 8] {
-                let plan = plan_head_shards(work(), HeadSplit::Rule, workers, alloc).expect("parallel plan");
+                let plan = plan_head_shards(work(), HeadSplit::Rule, workers).expect("parallel plan");
                 assert_eq!(plan.worker_count, workers.min(serial.shards.len()));
                 assert_eq!(plan.shards.as_slice(), serial.shards.as_slice());
                 let actual: std::vec::Vec<_> = plan.shards.iter().enumerate().flat_map(|(index, shard)| {
@@ -6616,9 +6593,7 @@ mod nested {
             fn expansion(&self, _: usize, _: blaze_id::ItemKey) -> Option<LoadedExpansion<'n>> { None }
         }
 
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let g = std::alloc::Global;
         let leaf = Want::Fn(blaze_id::ItemKey(ContentId([1; 32])));
         let parent = Want::Fn(blaze_id::ItemKey(ContentId([2; 32])));
         let sibling = Want::Fn(blaze_id::ItemKey(ContentId([3; 32])));
@@ -6627,25 +6602,24 @@ mod nested {
             reads: &[], blooms: &[], semantic_deps: &[], heads: &[leaf], consts: &[], record: None,
         };
         for dirty_slot in [0u32, 1] {
-            let once = HeadsOnce::new(heap, OncePlant::Rule, Sources::Job);
+            let once = HeadsOnce::new(OncePlant::Rule, Sources::Job);
             let clean = ShardOutcomes::default();
             clean.memo().expect("exclusive shard writer").put(frozen).expect("clean recursive freeze");
             let dirty = ShardOutcomes::default();
             let storage = blaze_ladder::front2::source::RecordsStorage::default();
-            let bump = std::alloc::Global;
-            let log = Log::new(&["leaf"], bump);
+            let log = Log::new(&["leaf"]);
             let keys = [blaze_id::CrateItemKey(leaf.key().0)];
-            let records = &Records::new(&keys, &MissingItems, &log, &storage, bump);
-            let refusal = || source_failure(records, g);
+            let records = &Records::new(&keys, &MissingItems, &log, &storage);
+            let refusal = || source_failure(records);
             let why = {
                 let memo = dirty.memo().expect("exclusive shard writer");
-                publish_head(&memo, &refusal, Ok(Entry { want: sibling, ..frozen }), g).expect("prior provisional head");
+                publish_head(&memo, &refusal, Ok(Entry { want: sibling, ..frozen })).expect("prior provisional head");
                 assert!(records.current_file(0, 0).is_none());
                 let why = refusal().expect("missing recursive source recorded");
                 assert!(why.contains("no items record"));
                 for (want, needs, words) in [(leaf, None, "NoText"), (parent, Some(leaf), "Needs")] {
                     let failed = FailedEntry { want, needs, cause: Cause::new(RootKind::Head, words), reads: &[], heads: &[] };
-                    assert_eq!(publish_head(&memo, &refusal, Err(failed), g), Err(why));
+                    assert_eq!(publish_head(&memo, &refusal, Err(failed)), Err(why));
                     assert!(memo.get(want).is_none());
                 }
                 why
@@ -6655,7 +6629,7 @@ mod nested {
             let mut arrived = SVec::new();
             arrived.push((dirty_slot, (Ok(Ok(HeadShardOutput { rows, outcomes: dirty })), 0)));
             arrived.push((1 - dirty_slot, (Ok(Ok(HeadShardOutput { rows: SVec::new(), outcomes: clean })), 0)));
-            let merged = merge_head_shards(arrived, 2, MergePlant::Rule, alloc, &once, g).expect("no false rule 21 conflict");
+            let merged = merge_head_shards(arrived, 2, MergePlant::Rule, &once).expect("no false rule 21 conflict");
             assert!(matches!(&merged[usize::try_from(dirty_slot).expect("dirty slot")].0, Ok(Err(HeadAbort::Incomplete(reason))) if *reason == why));
             assert_eq!(once.look(parent), Some(frozen));
             assert!(once.look_failed(parent).is_none() && once.look_failed(leaf).is_none());
@@ -6667,9 +6641,7 @@ mod nested {
     fn shard_commit_restores_rows_and_rejects_missing_or_duplicate_slots() {
         use crate::engine_heads_once::{HeadsOnce, OncePlant, ShardOutcomes, Sources};
 
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
-        let once = HeadsOnce::new(heap, OncePlant::Rule, Sources::Job);
+        let once = HeadsOnce::new(OncePlant::Rule, Sources::Job);
         let merge = |slots: &[u32]| {
             let mut arrived = SVec::new();
             for &slot in slots {
@@ -6681,7 +6653,7 @@ mod nested {
                 let output = HeadShardOutput { rows, outcomes: ShardOutcomes::default() };
                 arrived.push((slot, (Ok(Ok(output)), u64::from(slot))));
             }
-            merge_head_shards(arrived, 3, MergePlant::Rule, alloc, &once, std::alloc::Global)
+            merge_head_shards(arrived, 3, MergePlant::Rule, &once)
         };
         for slots in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
             for (index, (result, elapsed)) in merge(&slots).expect("complete merge").into_iter().enumerate() {
@@ -6706,10 +6678,9 @@ mod nested {
 
     #[test]
     fn small_files_run_independently_and_split_controls_remain_observable() {
-        let alloc = std::alloc::Global;
         let tasks = shard_tasks(&[5; 8]);
         let weights = [2usize; 40];
-        let plan = |split| plan_head_shards(core::iter::once(HeadWork { job: 0, tasks: &tasks, weights: &weights, api_end: 0 }), split, 8, alloc).expect("eight files");
+        let plan = |split| plan_head_shards(core::iter::once(HeadWork { job: 0, tasks: &tasks, weights: &weights, api_end: 0 }), split, 8).expect("eight files");
         let rule = plan(HeadSplit::Rule);
         assert_eq!(rule.worker_count, 8);
         assert_eq!(rule.split_files, 0);
@@ -6725,25 +6696,23 @@ mod nested {
 
     #[test]
     fn listing_scope_identity_rejects_placeholders_and_conflicting_publication_in_either_order() {
-        let heap = std::alloc::Global;
         let krate = blaze_id::CrateItemKey(ContentId([1; 32]));
         let a = Key(ContentId([2; 32]));
         let b = Key(ContentId([3; 32]));
         for (first, second) in [(a, b), (b, a)] {
-            let listings = Listings::new(heap, ListingsPlant::Rule, None, blaze_drive::Tool(ContentId([4; 32])));
+            let listings = Listings::new(ListingsPlant::Rule, None, blaze_drive::Tool(ContentId([4; 32])));
             assert!(listings.record_scope_key(krate, Key::default()).is_err());
             listings.record_scope_key(krate, first).expect("first real scope");
             listings.record_scope_key(krate, first).expect("same input from a second reader");
             assert!(listings.record_scope_key(krate, second).is_err());
             listings.record_scope_key(krate, first).expect("conflict did not replace the input");
-            assert!(listings.keys(heap).is_empty());
+            assert!(listings.keys().is_empty());
         }
     }
 
     #[test]
     fn mapped_listing_reads_keep_root_keys_and_join_digest_without_a_slab() {
-        let heap = std::alloc::Global;
-        let table = || Listings::new(heap, ListingsPlant::Rule, None, blaze_drive::Tool(ContentId([1; 32])));
+        let table = || Listings::new(ListingsPlant::Rule, None, blaze_drive::Tool(ContentId([1; 32])));
         let mapped = table();
         let owned = table();
         let rows = listing_record::Rows::new();
@@ -6758,14 +6727,12 @@ mod nested {
             owned.hold(key, slot, false, is_join).expect("owned read");
         }
         assert!(mapped.records.get().is_none());
-        assert_eq!(mapped.keys(heap).as_slice(), owned.keys(heap).as_slice());
+        assert_eq!(mapped.keys().as_slice(), owned.keys().as_slice());
         assert_eq!(mapped.counts().bytes, owned.counts().bytes);
     }
 
     #[test]
     fn heads_stage_reader_blooms_unions_and_prev_impl_delta_transfers() {
-        let heap = std::alloc::Global;
-        let at_phase = std::alloc::Global;
         let mut stage = HeadsStage::new(crate::engine_scope_reads::ScopeReadsAs::DEFAULT);
         assert!(stage.scope_reads.is_interface());
 
@@ -6791,7 +6758,7 @@ mod nested {
         stage.set_prev_impl_delta(krate, prev_bytes, changed_mods, prev_reads);
 
         let shelf = ImplShelf::new(blaze_ladder::front2::buckets::ImplShelfOpts {});
-        let (got_framed, got_mods, got_reads) = take_prev_impl_delta(&mut stage.prev_impl_deltas, krate, &shelf, at_phase);
+        let (got_framed, got_mods, got_reads) = take_prev_impl_delta(&mut stage.prev_impl_deltas, krate, &shelf);
         assert_eq!(got_framed.as_deref(), Some(&b"bzimpl3-payload"[..]));
         assert_eq!(got_mods.as_deref(), Some(&[mod_a][..]));
         assert_eq!(got_reads.as_deref(), Some(&[cell_a][..]));
@@ -6800,9 +6767,7 @@ mod nested {
 
     #[test]
     fn reentered_heads_clear_stale_refusals_and_require_producers_propagates_root_absent_to_cycles() {
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let at_phase = std::alloc::Global;
         let file = Name::file(b"src/parking_lot.rs");
 
         // Mutually recursive pair (A <-> B) in wave 0 where A also reads missing root C (from a
@@ -6822,10 +6787,10 @@ mod nested {
         };
         let task_a = mk_task(sig_a);
         let task_b = mk_task(sig_b);
-        let mut made_a = UnitsMade::new(at_phase);
+        let mut made_a = UnitsMade::new();
         made_a.reads.push(cell_b);
         made_a.reads.push(cell_c);
-        let mut made_b = UnitsMade::new(at_phase);
+        let mut made_b = UnitsMade::new();
         made_b.reads.push(cell_a);
         let mut accs = [(task_a, made_a), (task_b, made_b)];
         let wave_tasks = [task_a, task_b];
@@ -6841,7 +6806,7 @@ mod nested {
             blaze_engine::Plant::None,
         )
         .expect("empty engine");
-        require_producers(&mut accs, &wave_tasks, &today, engine.view(), at_phase, alloc);
+        require_producers(&mut accs, &wave_tasks, &today, engine.view(), );
         let reads_a = accs.first().and_then(|(_, m)| m.failed.as_ref()).map(|(_, r, _)| r.as_slice());
         let reads_b = accs.get(1).and_then(|(_, m)| m.failed.as_ref()).map(|(_, r, _)| r.as_slice());
         assert!(reads_a.is_some_and(|r| r.contains(&cell_c)), "A must record missing root C");
@@ -6863,7 +6828,7 @@ mod nested {
             payload: Default::default(),
             semantic_deps_part: None,
         });
-        stage.clear_reentered_rows(&wave_tasks, at_phase);
+        stage.clear_reentered_rows(&wave_tasks);
         assert_eq!(stage.refused.len(), 1, "re-entered tasks must have stale refusals cleared");
         assert_eq!(stage.refused.first().map(|r| r.name), Some(sig_unrelated));
         assert!(stage.made.is_empty(), "re-entered task must have prior Made row cleared");

@@ -24,8 +24,7 @@ fn check(source: &str, cases: &[(&str, &[&str])]) {
         SourceFile { path: "src/main.rs", text: &source },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
-    let alloc = std::alloc::Global;
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let new = NewFront { package: "private_inherent", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
     let texts = crate::must_ok(ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind), "fixture texts");
     let user = texts.user();
@@ -33,14 +32,14 @@ fn check(source: &str, cases: &[(&str, &[&str])]) {
     let crates = inputs.crates();
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files, alloc), "front2");
-    let bodies = world.bodies(alloc);
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files), "front2");
+    let bodies = world.bodies();
     for &(name, expected) in cases {
         let body = bodies.iter().find_map(|&(body, _)| match body {
             BodyRef::Free(key) => (names.item_text(key)?.name == Some(name)).then_some(body),
             BodyRef::Member { .. } => None,
         }).unwrap_or_else(|| panic!("missing fixture function `{name}`"));
-        let verdict = world.check(body, alloc);
+        let verdict = world.check(body);
         assert!(verdict.reads.is_some() && verdict.gaps.is_empty() && verdict.refused.is_none() && verdict.undecided.is_empty(), "{name}: {verdict:?}");
         let codes: Vec<_> = verdict.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes.as_slice(), expected, "{name}: {verdict:?}");

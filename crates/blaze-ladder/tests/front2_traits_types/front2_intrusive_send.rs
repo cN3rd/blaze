@@ -99,7 +99,6 @@ fn main() {}
 
 #[test]
 fn an_intrusive_list_is_send_through_its_unsafe_impls() {
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/list/src/main.rs";
@@ -113,14 +112,14 @@ fn an_intrusive_list_is_send_through_its_unsafe_impls() {
     let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
+    let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
     let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
     for name in ["notify_is_sync", "waiter_is_send", "spawn_changed"] {
-        let v = world.check(BodyRef::Free(key_of(name)), alloc);
+        let v = world.check(BodyRef::Free(key_of(name)));
         assert!(v.is_clean() && v.reads.is_some(), "ORACLE: `{name}` checks with no finding (rustc accepts it: the cycle through `Pointers<Waiter>` is of `Send` alone, coinductive): {v:?}");
         println!("{name}: clean");
     }
-    let v = world.check(BodyRef::Free(key_of("bare_is_send")), alloc);
+    let v = world.check(BodyRef::Free(key_of("bare_is_send")));
     assert!(v.gaps.is_empty() && v.refused.is_none(), "CONTROL: `bare_is_send` is decided: {v:?}");
     let [d] = v.diagnostics.as_slice() else { panic!("CONTROL: `bare_is_send` must be one Send error (raw pointers, no impl): {v:?}") };
     assert_eq!(d.code, "E0277", "CONTROL: {d:?}");
@@ -128,7 +127,7 @@ fn an_intrusive_list_is_send_through_its_unsafe_impls() {
     println!("bare_is_send: E0277 (Send)");
     // TWIN 2: a cycle of an ordinary trait is inductive: refused (rustc E0275), never a
     // coinductive success, and never left unchecked.
-    let v = world.check(BodyRef::Free(key_of("node_walks")), alloc);
+    let v = world.check(BodyRef::Free(key_of("node_walks")));
     assert!(v.gaps.is_empty() && v.refused.is_none(), "TWIN 2: `node_walks` is decided: {v:?}");
     assert!(!v.diagnostics.is_empty(), "TWIN 2: `node_walks` must be refused (a cycle of the non-auto trait `Walk` does not hold; rustc E0275): {v:?}");
     println!("node_walks: refused ({:?})", v.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());

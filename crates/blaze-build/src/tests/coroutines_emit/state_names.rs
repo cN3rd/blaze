@@ -122,7 +122,6 @@ fn every_slot_kept_across_a_suspension_names_a_flow_local() {
 
 #[test]
 fn lay_state_with_upvar_flags_places_flags_inside_region() {
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
     let saved_sizes = [(8u64, 3u8), (16, 3)];
     let saved_flags = [true, false];
@@ -380,7 +379,6 @@ fn partially_moved_local_across_await_keeps_rest_word_in_state() {
     let saved_sizes = [(16u64, 3u8), (16u64, 3u8)];
     let needs_flag = [true, false];
     let needs_rest = [true, false];
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
     let l = lay_state_with_flags((0, 0), &saved_sizes, &needs_flag, &needs_rest, &[], &[], 1, a, a)
         .unwrap_or_else(|e| panic!("lay_state_with_flags: {e}"));
@@ -522,7 +520,6 @@ fn partially_moved_temp_across_await_keeps_rest_word_in_state() {
     let root = b.async_block(body, Capture::Move);
     let progs = [Prog { item, b: &b, root, lits: &lits }];
     let view = b.view(item, root);
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
     let temp_partial = crate::coroutine_state::may_partial_move_temps(&view, a);
     assert!(temp_partial[tup.ix()], "may_partial_move_temps must flag `(mk_d(), mk_d())`");
@@ -818,7 +815,6 @@ fn may_partial_move_bindings_marks_expr_let_scrutinee() {
     let body = b.block(&[s0], Some(cond));
     let root = b.async_block(body, Capture::Move);
     let view = b.view(item, root);
-    let heap = alloc::alloc::Global;
     let a = alloc::alloc::Global;
     let mut ty = blaze_typeck::InferCtx::new();
     let checked = match blaze_typeck::check(&view, &w.fx, &mut ty, &blaze_typeck::Needs::new_in(a), a) {

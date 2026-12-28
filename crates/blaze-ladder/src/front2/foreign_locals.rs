@@ -137,7 +137,7 @@ fn slice(text: &str, r: Range) -> Result<&str, Refused> {
 /// (`link_name`, as the pinned library's `core::arch` writes it) stay in the declaration's
 /// text for its signature's lowering, which applies them under the same cfg
 /// (`blaze_zir::body::lower_signature`).
-pub(crate) fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, alloc: std::alloc::Global) -> Result<(&'t str, Vec<Declared<'t>>), Refused> {
+pub(crate) fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg) -> Result<(&'t str, Vec<Declared<'t>>), Refused> {
     let outline = blaze_zir::file_items::outline_with_syntax(
         block, edition, blaze_zir::Bodies::Skipped, parser::Extensions::NONE, cfg.verification_enabled(),
     );
@@ -171,7 +171,7 @@ pub(crate) fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn C
             } else {
                 raw
             };
-            if !attr_keeps(attr, a.kind, edition, cfg, alloc, Some(&mut wasm_import))? {
+            if !attr_keeps(attr, a.kind, edition, cfg, Some(&mut wasm_import))? {
                 return Ok((abi, Vec::new()));
             }
         } else if a.kind == AttrKind::Other {
@@ -201,7 +201,7 @@ pub(crate) fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn C
         let mut kept = true;
         for a in outline.attrs(child) {
             if kept && !a.inner && matches!(a.kind, AttrKind::Cfg | AttrKind::CfgAttr) {
-                kept = attr_keeps(slice(text, a.range)?, a.kind, edition, cfg, alloc, None)?;
+                kept = attr_keeps(slice(text, a.range)?, a.kind, edition, cfg, None)?;
             }
             if !a.inner {
                 head = head.max(a.range.end);
@@ -235,7 +235,7 @@ pub(crate) fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn C
 /// by name. The predicate's reading is blaze-expand's (`cfg_predicate_at`), the one every
 /// `#[cfg]` and `cfg!` is read by.
 fn attr_keeps(
-    attr: &str, kind: AttrKind, edition: Edition, cfg: &mut dyn Cfg, alloc: std::alloc::Global, mut wasm_import: Option<&mut bool>,
+    attr: &str, kind: AttrKind, edition: Edition, cfg: &mut dyn Cfg, mut wasm_import: Option<&mut bool>,
 ) -> Result<bool, Refused> {
     let tokens = blaze_expand::lex(attr, edition).map_err(|_| Refused::CfgForm)?;
     let cfg_version = cfg.cfg_version_enabled();
@@ -321,7 +321,6 @@ mod tests {
 
     #[test]
     fn body_wasm_import_uses_active_block_attributes() {
-        let alloc = std::alloc::Global;
         let mut cfg = CrateCfg::atoms_only(&[("on", None)]);
         for (block, expected) in [
             ("extern { #![cfg(false) // comment\n] fn f(); }", None),
@@ -334,10 +333,10 @@ mod tests {
             (r#"#[cfg_attr(on, link(wasm_import_module = "env"), cfg(off))] extern "C" { fn f(); }"#, None),
             (r#"#[cfg(off)] #[cfg_attr(not(), link(wasm_import_module = "env"))] extern "C" { fn f(); }"#, None),
         ] {
-            let (_, rows) = crate::must_ok(declared(block, Edition::E2021, &mut cfg, alloc), "block attributes read");
+            let (_, rows) = crate::must_ok(declared(block, Edition::E2021, &mut cfg), "block attributes read");
             assert_eq!(rows.first().map(|row| row.wasm_import), expected, "{block}");
         }
         let invalid = r#"#[cfg_attr(not(), link(wasm_import_module = "env"))] extern "C" { fn f(); }"#;
-        assert_eq!(declared(invalid, Edition::E2021, &mut cfg, alloc).err(), Some(Refused::CfgForm));
+        assert_eq!(declared(invalid, Edition::E2021, &mut cfg).err(), Some(Refused::CfgForm));
     }
 }

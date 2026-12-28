@@ -96,8 +96,8 @@ fn an_rc_across_an_await_is_not_send() {
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -115,7 +115,7 @@ fn an_rc_across_an_await_is_not_send() {
 
     // Held across the `.await`: one E0277 among the body's type diagnostics, inside the call.
     let held = find("held_across");
-    let (types, borrows) = world.check_borrows(held, std::alloc::Global);
+    let (types, borrows) = world.check_borrows(held);
     let item = text_of(held);
     assert!(types.refused.is_none() && types.gaps.is_empty(), "held_across: decided, not refused: {types:?} (borrows {borrows:?})");
     assert_eq!(types.diagnostics.len(), 1, "held_across: one diagnostic: {types:?}");
@@ -134,16 +134,16 @@ fn an_rc_across_an_await_is_not_send() {
 
     // Dropped before the `.await`: the exact interior holds no `Rc`: clean.
     let dropped = find("dropped_before");
-    let (types, borrows) = world.check_borrows(dropped, std::alloc::Global);
+    let (types, borrows) = world.check_borrows(dropped);
     assert!(types.is_clean(), "dropped_before: types {types:?} (borrows {borrows:?})");
     assert!(types.reads.is_some(), "dropped_before: a clean verdict has its read list's digest: {types:?}");
     println!("stalled dropped_before: clean");
 
     // The exact state asks Send of a user ADT. Plant a non-Send stored
     // value at exactly the same suspension, keeping the poll-time Rc in both.
-    let (packet, _) = world.check_borrows(find("replay_packet"), std::alloc::Global);
+    let (packet, _) = world.check_borrows(find("replay_packet"));
     assert!(packet.is_clean() && packet.reads.is_some(), "stored Packet(u8): {packet:?}");
-    let (rc_packet, _) = world.check_borrows(find("replay_rc_packet"), std::alloc::Global);
+    let (rc_packet, _) = world.check_borrows(find("replay_rc_packet"));
     assert!(rc_packet.refused.is_none() && rc_packet.gaps.is_empty(), "{rc_packet:?}");
     assert_eq!(rc_packet.diagnostics.len(), 1, "{rc_packet:?}");
     let finding = &rc_packet.diagnostics[0];
@@ -154,7 +154,7 @@ fn an_rc_across_an_await_is_not_send() {
     // The plain check (types only) takes the production path too (project.rs `check`:
     // `Stalls::Decide`, the witness lowered, the row decided): the same verdict as the borrow
     // check's, never the old path's interior gap (`INTERIOR_GAP`).
-    let plain = world.check(dropped, std::alloc::Global);
+    let plain = world.check(dropped);
     let gap = matches!(
         &plain.refused,
         Some(Refused::Check(CheckFail::Check { error: blaze_typeck::CheckError::FutureWitness { reason, .. }, .. }))
@@ -162,7 +162,7 @@ fn an_rc_across_an_await_is_not_send() {
     );
     assert!(!gap, "dropped_before under the plain check must be decided, not the old path's interior gap: {plain:?}");
     assert!(plain.is_clean(), "dropped_before under the plain check: clean, as under check_borrows: {plain:?}");
-    let held = world.check(find("held_across"), std::alloc::Global);
+    let held = world.check(find("held_across"));
     assert!(held.diagnostics.iter().any(|d| d.code == "E0277"), "CONTROL: held_across under the plain check is the same E0277: {held:?}");
     println!("stalled dropped_before (plain check): clean; held_across (plain check): E0277");
 }
@@ -181,7 +181,6 @@ fn pass() { need_send(outer_send()); }
 fn control() { need_send(outer_rc()); }
 fn main() {}
 "#;
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("open the installed toolchain");
     let files = [("/nested/src/main.rs".to_owned(), SOURCE.to_owned())];
@@ -194,13 +193,13 @@ fn main() {}
     let names = inputs.resolve(&crates).must("resolve names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("front end");
-    let bodies = world.bodies(alloc);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).must("front end");
+    let bodies = world.bodies();
     for name in ["pass", "control"] {
         let (body, _) = bodies.iter().find(|(b, _)| {
             matches!(b, BodyRef::Free(k) if names.item_text(*k).and_then(|t| t.name) == Some(name))
         }).must("fixture function");
-        let (types, _) = world.check_borrows(*body, alloc);
+        let (types, _) = world.check_borrows(*body);
         assert!(types.refused.is_none() && types.gaps.is_empty() && types.undecided.is_empty(), "{name}: {types:?}");
         if name == "pass" {
             assert!(types.is_clean() && types.findings.is_empty() && types.reads.is_some(), "{name}: {types:?}");

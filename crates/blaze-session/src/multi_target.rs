@@ -39,7 +39,9 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn new(count: usize, heap: std::alloc::Global) -> Self {
+    pub(crate) fn new(count: usize) -> Self {
+    let heap = std::alloc::Global;
+
         Self {
             store: None,
             inputs: Arc::new(Inputs {
@@ -166,7 +168,6 @@ impl Inputs {
         &self,
         text: &str,
         edition: crate::work::FileEdition,
-        alloc: std::alloc::Global,
     ) -> Outline {
         let key = (ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()), edition.byte());
         let slot = Arc::clone(
@@ -227,10 +228,9 @@ pub(crate) fn active_stats() -> Option<MultiTargetStats> {
 pub(crate) fn outline<'a>(
     text: &str,
     edition: crate::work::FileEdition,
-    alloc: std::alloc::Global,
 ) -> Outline {
     match active() {
-        Some(inputs) => inputs.outline(text, edition, alloc),
+        Some(inputs) => inputs.outline(text, edition),
         None => blaze_zir::file_items::outline_with_extensions(
             text,
             edition.syntax,
@@ -246,7 +246,7 @@ mod tests {
     fn source_change_between_targets_is_not_hidden_by_cache() {
         let dir = tempfile::tempdir_in(".").expect("workspace");
         let path = std::path::Path::new("src.rs");
-        let inputs = super::Session::new(2, std::alloc::Global).inputs;
+        let inputs = super::Session::new(2).inputs;
         std::fs::write(dir.path().join(path), b"first").expect("first source");
         let mut bytes = Vec::new();
         inputs.read_source(dir.path(), path, &mut bytes).expect("first read");

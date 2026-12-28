@@ -337,7 +337,9 @@ pub trait ConstWorld: LayoutFacts {
     }
     /// The item that runs for an associated fn or const at ground arguments `args` (impl
     /// selection: `blaze_typeck::resolve_instance`); an inherent item resolves to itself.
-    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>, scratch: alloc::alloc::Global) -> Option<(ItemKey, List)> {
+    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Option<(ItemKey, List)> {
+    let scratch = alloc::alloc::Global;
+
         let _ = (ground, scratch);
         Some((item, args))
     }

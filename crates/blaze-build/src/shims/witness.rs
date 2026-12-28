@@ -57,7 +57,6 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             ty,
             erased_args,
             self.subst.ground,
-            self.subst.scratch,
             self.adts.facts(),
         )?;
         if concrete == erased {
@@ -100,7 +99,6 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                         field.ty,
                         &erased_args,
                         self.subst.ground,
-                        self.subst.scratch,
                         self.adts.facts(),
                     )?;
                     *witness = is_witness(self.node(ty)?);
@@ -170,7 +168,6 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                 field,
                 &concrete_args,
                 self.subst.ground,
-                self.subst.scratch,
                 self.adts.facts(),
             )?;
             let id = self.layout(ty)?;
@@ -335,9 +332,9 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                     .map_err(BuildError::Erasure)?,
             );
         }
-        let mut inputs = shim_scratch(sig.inputs.len(), self.subst.scratch);
-        let mut own_passes = shim_scratch(sig.inputs.len() + 1, self.subst.scratch);
-        let mut callee_passes = shim_scratch(sig.inputs.len() + 1 + tables.len(), self.subst.scratch);
+        let mut inputs = shim_scratch(sig.inputs.len());
+        let mut own_passes = shim_scratch(sig.inputs.len() + 1);
+        let mut callee_passes = shim_scratch(sig.inputs.len() + 1 + tables.len());
         for ty in sig.call_inputs() {
             let concrete = self.ground_sig(sig.types, ty)?;
             let layout = self.layout(concrete)?;
@@ -368,7 +365,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
         }
         {  callee_passes.extend(tables.iter().map(|_| POINTER)); }
         let (callee_params, callee_rets) =
-            abi::sig_scratch(&callee_passes, &[], output_adapt.body_pass(output_pass), self.subst.scratch);
+            abi::sig_scratch(&callee_passes, &[], output_adapt.body_pass(output_pass));
         let registers = self.begin_signature(&own_passes, output_pass);
         let mut values = registers.iter().copied();
         let mut attrs = self.adts.fn_attrs(owner);
@@ -401,7 +398,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             Adapt::Enum(bridge) => Some(self.witness_enum_buffer(bridge)),
             Adapt::Indirect | Adapt::Unchanged => concrete_result,
         };
-        let mut call_args = shim_scratch(callee_params.len(), self.subst.scratch);
+        let mut call_args = shim_scratch(callee_params.len());
         {  call_args.extend(erased_result); }
         let mut needs_frame = caller_sret != erased_result;
         for &(layout, pass, adapt) in inputs.iter() {

@@ -116,7 +116,9 @@ impl Resolved {
 }
 
 impl Imports {
-    pub fn new_in(alloc: alloc::alloc::Global) -> Imports {
+    pub fn new_in() -> Imports {
+    let alloc = alloc::alloc::Global;
+
         Imports { text: String::new(), rows: Vec::new(), index: IndexSlots::new_in(alloc) }
     }
 
@@ -167,7 +169,7 @@ impl Imports {
     }
 
     /// Every symbol's address, `lookup` asked once per symbol in id order; the absent named.
-    pub fn resolve<'b>(&self, mut lookup: impl FnMut(&str) -> Option<u64>, alloc: alloc::alloc::Global) -> Result<Resolved, ResolveError<'_>> {
+    pub fn resolve<'b>(&self, mut lookup: impl FnMut(&str) -> Option<u64>) -> Result<Resolved, ResolveError<'_>> {
         let mut addrs = {
             crate::reserve::exact(self.rows.len()).map_err(ResolveError::Memory)?
         };
@@ -199,8 +201,7 @@ mod tests {
 
     #[test]
     fn reverse_order_names_keep_their_ids_across_index_growth() {
-        let h = alloc::alloc::Global;
-        let mut i = Imports::new_in(alloc::alloc::Global);
+        let mut i = Imports::new_in();
         let spelling = |n: u8| [b'a' + (n >> 4), b'a' + (n & 15)];
         for n in (0..=255u8).rev() {
             let bytes = spelling(n);
@@ -215,14 +216,13 @@ mod tests {
             assert_eq!(i.intern(name), Ok(id));
         }
         assert_eq!(i.len(), 256);
-        let Err(ResolveError::Absent(e)) = i.resolve(|_| Some(0), alloc::alloc::Global) else { panic!("resolved null") };
+        let Err(ResolveError::Absent(e)) = i.resolve(|_| Some(0)) else { panic!("resolved null") };
         assert_eq!(e, Absent { name: "pp", others: 255 });
     }
 
     #[test]
     fn each_name_is_one_symbol_resolved_once() {
-        let h = alloc::alloc::Global;
-        let mut i = Imports::new_in(alloc::alloc::Global);
+        let mut i = Imports::new_in();
         let Ok(write) = i.intern("write") else { panic!("failed to intern write") };
         let Ok(exit) = i.intern("exit") else { panic!("failed to intern exit") };
         assert_eq!(i.intern("write"), Ok(write), "a name named twice is one symbol");
@@ -238,7 +238,6 @@ mod tests {
                         _ => None,
                     }
                 },
-                alloc::alloc::Global,
             )
         {
             Ok(resolved) => resolved,
@@ -254,14 +253,13 @@ mod tests {
 
     #[test]
     fn an_absent_symbol_is_refused_by_name() {
-        let h = alloc::alloc::Global;
-        let mut i = Imports::new_in(alloc::alloc::Global);
+        let mut i = Imports::new_in();
         for n in ["write", "blaze_absent_one", "blaze_absent_two"] {
             if let Err(err) = i.intern(n) {
                 panic!("failed to intern {n}: {err:?}");
             }
         }
-        let Err(ResolveError::Absent(e)) = i.resolve(|n| (n == "write").then_some(8), alloc::alloc::Global) else { panic!("resolved") };
+        let Err(ResolveError::Absent(e)) = i.resolve(|n| (n == "write").then_some(8)) else { panic!("resolved") };
         assert_eq!(e, Absent { name: "blaze_absent_one", others: 1 });
         assert_eq!(e.to_string(), "the program imports `blaze_absent_one`, which no loaded library defines (1 more imported symbols are absent)");
     }

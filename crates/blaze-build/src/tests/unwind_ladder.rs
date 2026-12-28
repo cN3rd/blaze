@@ -85,7 +85,7 @@ fn two_locals(panic: crate::Panic) -> String {
     stmts.push(Stmt::Let { pat: second, ty: None, init: Some(g2), else_: None });
     let root = b.block(&stmts, None);
     let view = b.view(MAIN, root);
-    let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+    let checked = crate::tests::checked_fixture(&view, &w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
     let mut ground = PortableTys::new_in();
@@ -150,7 +150,7 @@ fn glue_of_p(panic: crate::Panic, own_drop: bool) -> String {
     }
     let root = b.block(&[], None);
     let view = b.view(DROP_IN_PLACE, root);
-    let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+    let checked = crate::tests::checked_fixture(&view, &w);
     let mut ground = PortableTys::new_in();
     let Ok(pt) = ground.intern(PNode::Adt(ItemKey(10), List::EMPTY)) else { panic!("intern") };
     let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("a signature") };

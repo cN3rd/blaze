@@ -430,7 +430,7 @@ fn span(start: usize, end: usize) -> (u32, u32) {
 }
 
 impl<'a> Rows {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> Rows {
+    pub(crate) fn new_in() -> Rows {
         Rows {
             data: std::vec::Vec::new(),
             named: std::vec::Vec::new(),
@@ -700,7 +700,7 @@ pub(crate) struct ListView<'b> {
 
 /// `bytes` as a start list (the module's table), every limit checked first; `alloc` holds the
 /// set the symbols are checked once against, dropped before the return.
-pub(crate) fn read<'b>(bytes: &'b [u8], alloc: std::alloc::Global) -> Result<ListView<'b>, ReadError> {
+pub(crate) fn read<'b>(bytes: &'b [u8]) -> Result<ListView<'b>, ReadError> {
     let len = bytes.len();
     if len > LONGEST {
         return Err(ReadError::Oversized { len });

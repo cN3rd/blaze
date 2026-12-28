@@ -166,14 +166,14 @@ fn pod_and_zeroable_end_to_end_and_head_record_roundtrip() {
         edition,
         panic: blaze_build::Panic::Abort,
     };
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).must("resolve");
     let sources = [SourceFile { path: "src/lib.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).must("front2");
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
+    let mut front = Front2::new(&names, &frame, &sources).must("front2");
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
 
     let resolve_in = |ns: Namespace, segs: &[&str]| {
         let found = names::path(
@@ -203,7 +203,7 @@ fn pod_and_zeroable_end_to_end_and_head_record_roundtrip() {
         assert_eq!(row.pod, want_pod, "{name}: pod flag mismatch");
         assert_eq!(row.zeroable, want_zeroable, "{name}: zeroable flag mismatch");
 
-        let bytes = encode(head, store.tys.view(), alloc).unwrap_or_else(|e| panic!("{name}: encode: {e}"));
+        let bytes = encode(head, store.tys.view()).unwrap_or_else(|e| panic!("{name}: encode: {e}"));
         let decoded = decode(&bytes, head.text(), &store.tys, alloc).unwrap_or_else(|e| panic!("{name}: decode: {e}"));
         let HeadRef::Adt { row: dec_row, .. } = decoded.as_ref() else { panic!("{name}: decoded not Adt") };
         assert_eq!(dec_row.pod, want_pod, "{name}: round-tripped pod mismatch");
@@ -211,11 +211,11 @@ fn pod_and_zeroable_end_to_end_and_head_record_roundtrip() {
     }
 
     // 2. End-to-end body checks through `ProjectWorld`.
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("ProjectWorld");
+    let mut world = ProjectWorld::new(&names, &frame, &sources).must("ProjectWorld");
 
     let mut check_fn = |name: &str| {
         let lib = resolve_in(Namespace::Values, &[name]);
-        let v = world.check(BodyRef::Free(lib), alloc);
+        let v = world.check(BodyRef::Free(lib));
         assert!(v.refused.is_none(), "{} refused: {:?}", name, v.refused);
         assert!(v.diagnostics.is_empty(), "{} diags: {:?}", name, v.diagnostics);
         v

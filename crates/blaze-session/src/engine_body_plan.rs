@@ -231,8 +231,10 @@ impl<'f> Holders<'f> {
     }
 
     /// The not-held proofs for each unit, shared by every decision in this phase.
-    pub(crate) fn unit_cells(&self, grains: &crate::engine_scope_reads::ReadGrains, g: std::alloc::Global) -> Vec<UnitCells> {
-        { let alloc = g;
+    pub(crate) fn unit_cells(&self, grains: &crate::engine_scope_reads::ReadGrains) -> Vec<UnitCells> {
+    let g = std::alloc::Global;
+
+        {
             let mut ids = Vec::with_capacity(self.units.len());
             ids.extend(self.units.iter().map(|one| UnitCells {
                 files: grains.place(files_cell(one.name, one.prefix), false),
@@ -362,15 +364,14 @@ pub(crate) fn reached_in_mode(
     outlined: &[Outlined],
     root: Name,
     mode: OutlineReachMode,
-    g: std::alloc::Global,
 ) -> Result<Option<Vec<Name>>, Unoutlined> {
     match mode {
-        OutlineReachMode::Complete => reached(outlined, root, g).map(Some),
+        OutlineReachMode::Complete => reached(outlined, root).map(Some),
         OutlineReachMode::PartialReady => {
             if outlined.binary_search_by(|one| one.name.cmp(&root)).is_err() {
                 return Ok(None);
             }
-            reached(outlined, root, g).map(Some)
+            reached(outlined, root).map(Some)
         }
     }
 }
@@ -380,8 +381,8 @@ pub(crate) fn reached_in_mode(
 /// them (engine_check.rs `plan`), cfg-blind: a file two crates reach is in both crates' walks, and
 /// a unit whose cfg cuts a `mod` still reaches its file (whether it HOLDS it is its items record's
 /// word, [`not_held_cell`]). A reached file with no outline in `outlined` is [`Unoutlined`]. In `g`.
-pub(crate) fn reached(outlined: &[Outlined], root: Name, g: std::alloc::Global) -> Result<Vec<Name>, Unoutlined> {
-    reached_with_found(outlined, root, &[], g)
+pub(crate) fn reached(outlined: &[Outlined], root: Name) -> Result<Vec<Name>, Unoutlined> {
+    reached_with_found(outlined, root, &[])
 }
 
 /// Walk one unit's root and discovered files together. Overlapping subtrees
@@ -390,9 +391,8 @@ pub(crate) fn reached_with_found(
     outlined: &[Outlined],
     root: Name,
     found: &[FoundEdge],
-    g: std::alloc::Global,
 ) -> Result<Vec<Name>, Unoutlined> {
-    walk_files(outlined, None, root, Tri::Unknown, found, None, g)
+    walk_files(outlined, None, root, Tri::Unknown, found, None)
 }
 
 /// The files (by name, sorted) the module tree of a unit whose `test` is `test`
@@ -406,8 +406,8 @@ pub(crate) fn reached_with_found(
 /// [`reached`] walks it. `found`: the unit's found files ([`FoundEdge`], [`Reach::found_of`]),
 /// walked from as the root is (each its own `#![cfg]` read, then its file parts): the files its
 /// names read that no `mod` the walk follows names. In `g`.
-pub(crate) fn reached_under(outlined: &[Outlined], cuts: &PlanCuts<'_>, root: Name, test: Tri, found: &[FoundEdge], g: std::alloc::Global) -> Result<Vec<Name>, Unoutlined> {
-    walk_files(outlined, Some(cuts), root, test, found, None, g)
+pub(crate) fn reached_under(outlined: &[Outlined], cuts: &PlanCuts<'_>, root: Name, test: Tri, found: &[FoundEdge]) -> Result<Vec<Name>, Unoutlined> {
+    walk_files(outlined, Some(cuts), root, test, found, None)
 }
 
 /// Like [`reached_under`], also recording into `test_cut` every file (and its transitive file
@@ -421,9 +421,10 @@ fn walk_files(
     test: Tri,
     found: &[FoundEdge],
     test_cut: Option<&mut HashSet<Name, foldhash::fast::FixedState>>,
-    g: std::alloc::Global,
 ) -> Result<Vec<Name>, Unoutlined> {
-    { let alloc = g;
+    let g = std::alloc::Global;
+
+    {
         let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut reached = Vec::new();
         let mut next: Vec<Name> = Vec::new();
@@ -537,8 +538,10 @@ fn identity<'a>(view: MemberView<'a>) -> impl Ord + 'a {
 }
 
 impl<'a> UnitViews<'a> {
-    pub(crate) fn new(list: &CrateList<'a>, g: std::alloc::Global) -> Self {
-        { let alloc = g;
+    pub(crate) fn new(list: &CrateList<'a>) -> Self {
+    let g = std::alloc::Global;
+
+        {
             let mut members: Vec<usize> = Vec::new();
             members.extend((0..CrateGraph::len(list)).filter(|&at| list.member(at)));
             members.sort_unstable_by_key(|&at| identity(member_view_of(list, at)));
@@ -607,8 +610,10 @@ pub(crate) struct FoundEdge {
 /// units may share `(root, test)` — for example a workspace library compiled for both
 /// `Side::Target` and `Side::Macro` (used by a member proc-macro) or under distinct feature sets.
 /// In `g`.
-pub(crate) fn found_units(list: &CrateList<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, g: std::alloc::Global) -> Vec<(Name, bool, Name)> {
-    { let alloc = g;
+pub(crate) fn found_units(list: &CrateList<'_>, scoped: Option<&crate::engine_check::ScopedUnits>) -> Vec<(Name, bool, Name)> {
+    let g = std::alloc::Global;
+
+    {
         let mut units = Vec::new();
         for at in (0..CrateGraph::len(list)).filter(|at| list.member(*at) && scoped.map_or(true, |s| s.allows(*at))) {
             units.push((root_file(list, at), list.test(at), blaze_drive::key::crate_scope_name(&list.key(at))));
@@ -632,8 +637,10 @@ fn edges_of(sorted: &[FoundEdge], unit: Name) -> &[FoundEdge] {
 /// the edge so its reach includes the file, and any unit whose own cfg/items record does not hold
 /// it settles to `FileIs::NotHeld` (`Decision::NotHeld`). A flag whose `(root, test)` `list` no
 /// longer has is no edge (its file goes when no names row reads it). Sorted. In `g`.
-pub(crate) fn found_edges(units: &[(Name, bool, Name)], places: &[(Name, blaze_engine::pages::FilePlace)], g: std::alloc::Global) -> Vec<FoundEdge> {
-    { let alloc = g;
+pub(crate) fn found_edges(units: &[(Name, bool, Name)], places: &[(Name, blaze_engine::pages::FilePlace)]) -> Vec<FoundEdge> {
+    let g = std::alloc::Global;
+
+    {
         let mut edges = Vec::new();
         for (file, place) in places.iter() {
             for test in [false, true] {
@@ -671,8 +678,10 @@ enum ReachFiles {
 }
 
 impl ReachFiles {
-    fn flat(mut files: Vec<(Name, u32)>, g: std::alloc::Global) -> Self {
-        { let alloc = g;
+    fn flat(mut files: Vec<(Name, u32)>) -> Self {
+    let g = std::alloc::Global;
+
+        {
             files.sort_unstable();
             dedup_sorted(&mut files);
             let mut by_rank: Vec<usize> = Vec::with_capacity(files.len());
@@ -710,8 +719,9 @@ impl LazyReach {
     fn new(
         members: std::rc::Rc<crate::engine_members_record::OpenedMembers>,
         member_at: Vec<u32>,
-        alloc: std::alloc::Global,
     ) -> Self {
+    let alloc = std::alloc::Global;
+
         Self {
             members,
             member_at,
@@ -796,10 +806,12 @@ pub(crate) struct Reach {
 impl Reach {
     /// The member units of `list` in rank, each with its list row; their crates' names into
     /// `names`.
-    fn ranked(list: &CrateList<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, names: &mut Vec<u8>, g: std::alloc::Global) -> Vec<(usize, Reacher)> {
-        { let alloc = g;
+    fn ranked(list: &CrateList<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, names: &mut Vec<u8>) -> Vec<(usize, Reacher)> {
+    let g = std::alloc::Global;
+
+        {
             let mut units: Vec<(usize, Reacher)> = Vec::new();
-            let views = UnitViews::new(list, g);
+            let views = UnitViews::new(list);
             for at in (0..CrateGraph::len(list)).filter(|at| list.member(*at) && scoped.map_or(true, |s| s.allows(*at))) {
                 let key = list.key(at);
                 let from = names.len();
@@ -812,8 +824,10 @@ impl Reach {
         }
     }
 
-    fn of(ranked: &[(usize, Reacher)], files: ReachFiles, names: Vec<u8>, found: Vec<FoundEdge>, test_cut: Vec<Name>, g: std::alloc::Global) -> Reach {
-        { let alloc = g;
+    fn of(ranked: &[(usize, Reacher)], files: ReachFiles, names: Vec<u8>, found: Vec<FoundEdge>, test_cut: Vec<Name>) -> Reach {
+    let g = std::alloc::Global;
+
+        {
             let mut units: Vec<Reacher> = Vec::with_capacity(ranked.len());
             units.extend(ranked.iter().map(|(_, one)| *one));
             let mut by_name = Vec::with_capacity(units.len());
@@ -823,8 +837,10 @@ impl Reach {
         }
     }
 
-    fn sorted_found(found: &[FoundEdge], g: std::alloc::Global) -> Vec<FoundEdge> {
-        { let alloc = g;
+    fn sorted_found(found: &[FoundEdge]) -> Vec<FoundEdge> {
+    let g = std::alloc::Global;
+
+        {
             let mut kept: Vec<FoundEdge> = Vec::with_capacity(found.len());
             kept.extend_from_slice(found);
             kept.sort_unstable();
@@ -857,11 +873,13 @@ impl Reach {
     /// what plan time knows of its `test` ([`reached_under`]), each (root, `test`) once (a lib
     /// with no build script and its test build walk one root twice, unless their found files
     /// differ: [`FoundEdge`]). `found`: every member unit's found files. In `g`.
-    pub(crate) fn walk(list: &CrateList<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, outlined: &[Outlined], found: &[FoundEdge], g: std::alloc::Global) -> Result<Reach, Unoutlined> {
-        { let alloc = g;
+    pub(crate) fn walk(list: &CrateList<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, outlined: &[Outlined], found: &[FoundEdge]) -> Result<Reach, Unoutlined> {
+    let g = std::alloc::Global;
+
+        {
             let mut names: Vec<u8> = Vec::new();
-            let ranked = Reach::ranked(list, scoped, &mut names, g);
-            let sorted = Self::sorted_found(found, g);
+            let ranked = Reach::ranked(list, scoped, &mut names);
+            let sorted = Self::sorted_found(found);
             let mut by_root: Vec<(Name, u8, u32)> = Vec::with_capacity(ranked.len());
             for (rank, (_, one)) in ranked.iter().enumerate() {
                 by_root.push((one.root, match one.test_atom { Tri::No => 0, Tri::Yes => 1, Tri::Unknown => 2 }, u32::try_from(rank).map_err(|_| Unoutlined { file: one.root, root: one.root })?));
@@ -869,7 +887,7 @@ impl Reach {
             by_root.sort_unstable();
             let mut files: Vec<(Name, u32)> = Vec::new();
             let mut test_cut = HashSet::with_hasher(foldhash::fast::FixedState::default());
-            let cuts = PlanCuts::of(outlined, g);
+            let cuts = PlanCuts::of(outlined);
             for group in crate::adjacent_runs(&by_root, |a, b| (a.0, a.1) == (b.0, b.1)) {
                 let Some(&(root, _, rank)) = group.first() else { break };
                 let unit = |rank: u32| ranked.get(rank as usize).map(|row| row.1).ok_or(Unoutlined { file: root, root });
@@ -886,7 +904,7 @@ impl Reach {
                     }
                 }
                 if same {
-                    let tree = walk_files(outlined, Some(&cuts), root, test, first, Some(&mut test_cut), g)?;
+                    let tree = walk_files(outlined, Some(&cuts), root, test, first, Some(&mut test_cut))?;
                     for (_, _, rank) in group.iter() {
                         files.extend(tree.iter().map(|file| (*file, *rank)));
                     }
@@ -894,14 +912,14 @@ impl Reach {
                 }
                 for (_, _, rank) in group.iter() {
                     let found = edges_of(&sorted, unit(*rank)?.unit);
-                    let tree = walk_files(outlined, Some(&cuts), root, test, found, Some(&mut test_cut), g)?;
+                    let tree = walk_files(outlined, Some(&cuts), root, test, found, Some(&mut test_cut))?;
                     files.extend(tree.iter().map(|file| (*file, *rank)));
                 }
             }
             let mut skipped = Vec::with_capacity(test_cut.len());
             skipped.extend(test_cut.iter().copied());
             skipped.sort_unstable();
-            Ok(Reach::of(&ranked, ReachFiles::flat(files, g), names, sorted, skipped, g))
+            Ok(Reach::of(&ranked, ReachFiles::flat(files), names, sorted, skipped))
         }
     }
 
@@ -920,19 +938,20 @@ impl Reach {
         scoped: Option<&crate::engine_check::ScopedUnits>,
         members: std::rc::Rc<crate::engine_members_record::OpenedMembers>,
         found: &[FoundEdge],
-        g: std::alloc::Global,
     ) -> Result<Reach, ReachUnknown> {
-        { let alloc = g;
+    let g = std::alloc::Global;
+
+        {
             let mut names: Vec<u8> = Vec::new();
-            let ranked = Reach::ranked(list, scoped, &mut names, g);
+            let ranked = Reach::ranked(list, scoped, &mut names);
             let mut member_at = Vec::with_capacity(ranked.len());
             for (at, one) in ranked.iter() {
                 let at_u32 = u32::try_from(*at).map_err(|_| ReachUnknown { unit: one.unit })?;
                 members.view().member(at_u32).filter(|kept| kept.unit.name == one.unit).ok_or(ReachUnknown { unit: one.unit })?;
                 member_at.push(at_u32);
             }
-            let files = ReachFiles::Lazy(LazyReach::new(members, member_at, g));
-            Ok(Self::of(&ranked, files, names, Self::sorted_found(found, g), Vec::new(), g))
+            let files = ReachFiles::Lazy(LazyReach::new(members, member_at));
+            Ok(Self::of(&ranked, files, names, Self::sorted_found(found), Vec::new()))
         }
     }
 
@@ -963,7 +982,7 @@ impl Reach {
     /// any file in `files`, sorted and deduplicated: passed as `closed` to `read_needed` in
     /// `ready_pre_heads` so every member reaching an entering `Signature` task has its complete
     /// module tree outlined before `HeadsStage::run_phase` runs.
-    pub(crate) fn roots_reaching(&self, files: &[Name], out: &mut std::vec::Vec<Name>, alloc: std::alloc::Global) {
+    pub(crate) fn roots_reaching(&self, files: &[Name], out: &mut std::vec::Vec<Name>) {
         let mut visited = HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &file in files {
             for &(_, rank) in self.ranks(file) {
@@ -1063,8 +1082,10 @@ pub(crate) struct TaskRow {
 /// `reach` exactly as the plan named them (engine_bodies.rs `plan_views` under the same `P`). A
 /// task that is no row of a body of its file under `reach` is the plan's and the setup's
 /// disagreement: `Err` with its name (rule 3). In `g`.
-pub(crate) fn task_rows<P: ViewPlan>(tasks: &[Task], outlined: &[Outlined], reach: &Reach, g: std::alloc::Global) -> Result<Vec<TaskRow>, Name> {
-    { let alloc = g;
+pub(crate) fn task_rows<P: ViewPlan>(tasks: &[Task], outlined: &[Outlined], reach: &Reach) -> Result<Vec<TaskRow>, Name> {
+    let g = std::alloc::Global;
+
+    {
         let mut files = Vec::with_capacity(tasks.len());
         files.extend(tasks.iter().map(|task| task.planned.file));
         files.sort_unstable();
@@ -1076,7 +1097,7 @@ pub(crate) fn task_rows<P: ViewPlan>(tasks: &[Task], outlined: &[Outlined], reac
             let Ok(at) = outlined.binary_search_by(|one| one.name.cmp(&file)) else { continue };
             let Ok(record) = &outlined[at].made else { continue };
             let reached = !reach.ranks(file).is_empty();
-            let cuts = file_cuts(&outlined[at], g).map_err(|error| error.file)?;
+            let cuts = file_cuts(&outlined[at]).map_err(|error| error.file)?;
             for part in record.parts.iter().filter(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)))) {
                 let cut = part_cut(cuts.as_ref(), part);
                 ranks.clear();
@@ -1622,7 +1643,6 @@ mod tests {
         use blaze_typeck::checked_record::{CHECKED_RECORD_MAGIC, COLS, HEADER_LEN, decode, encode};
         use blaze_typeck::{ItemKey, Question};
 
-        let alloc = std::alloc::Global;
         let mut empty = [0u8; HEADER_LEN];
         let offset = CHECKED_RECORD_MAGIC.len();
         empty[..offset].copy_from_slice(&CHECKED_RECORD_MAGIC);
@@ -1644,7 +1664,6 @@ mod tests {
 
     #[test]
     fn found_edges_fans_out_to_all_units_sharing_root_and_kind() {
-        let heap = std::alloc::Global;
         let root_a = Name::file(b"crates/shared/src/lib.rs");
         let root_b = Name::file(b"crates/other/src/lib.rs");
         let found_a = Name::file(b"crates/shared/src/generated.rs");
@@ -1665,7 +1684,7 @@ mod tests {
         // 1. A found file on root_a (non-test) fans out to BOTH non-test units sharing root_a,
         //    never to the test unit on root_a or to root_b.
         let places = [(found_a, FilePlace { unit: root_a, edition: 0, flags: crate::engine_check::PLACE_FOUND_LIB })];
-        let edges = found_edges(&units, &places, std::alloc::Global);
+        let edges = found_edges(&units, &places);
         let mut expected = [
             FoundEdge { unit: unit_a_target, file: found_a },
             FoundEdge { unit: unit_a_macro, file: found_a },
@@ -1675,12 +1694,12 @@ mod tests {
 
         // 2. A found file on root_b alone is unaffected by root_a having two non-test units.
         let places_b = [(found_b, FilePlace { unit: root_b, edition: 0, flags: crate::engine_check::PLACE_FOUND_LIB })];
-        let edges_b = found_edges(&units, &places_b, std::alloc::Global);
+        let edges_b = found_edges(&units, &places_b);
         assert_eq!(edges_b.as_slice(), &[FoundEdge { unit: unit_b_lib, file: found_b }]);
 
         // 3. Both flags set on root_a emit edges for both non-test units and the test unit.
         let places_both = [(found_a, FilePlace { unit: root_a, edition: 0, flags: crate::engine_check::PLACE_FOUND })];
-        let edges_both = found_edges(&units, &places_both, std::alloc::Global);
+        let edges_both = found_edges(&units, &places_both);
         let mut expected_both = [
             FoundEdge { unit: unit_a_target, file: found_a },
             FoundEdge { unit: unit_a_macro, file: found_a },
@@ -1695,7 +1714,7 @@ mod tests {
         let g = std::alloc::Global;
         let u0 = Name::new(Kind::CrateScope, ContentId([1; 32]));
         let u1 = Name::new(Kind::CrateScope, ContentId([2; 32]));
-        { let alloc = g;
+        {
 
             use std::vec::Vec as CapVec;
             let mut h0 = CapVec::new();
@@ -1732,7 +1751,7 @@ mod tests {
             let rc = std::rc::Rc::new(view);
             let mut member_at = Vec::with_capacity(2);
             member_at.extend_from_slice(&[0, 1]);
-            let lazy = LazyReach::new(rc, member_at, g);
+            let lazy = LazyReach::new(rc, member_at);
             let flat = lazy.build_flat();
             // First query does NOT materialize `flat`.
             let first = lazy.ranks(all_files[0]);
@@ -1875,9 +1894,7 @@ mod tests {
     ///   root whose child submodule `ui.rs` is missing (preserving rule 3).
     #[test]
     fn reached_in_mode_handles_deferred_ready_siblings_and_still_catches_missing_children() {
-        let heap = std::alloc::Global;
         let g = std::alloc::Global;
-        let shared = std::alloc::Global;
         let edition = blaze_surface::Edition::E2021.byte();
 
         let swarm_root = Name::file(b"scripts/src/bin/swarm/main.rs");
@@ -1914,7 +1931,7 @@ mod tests {
 
         // Control: `Complete` (Phases path) MUST refuse missing `docs.rs` with `Unoutlined`.
         assert_eq!(
-            reached_in_mode(&partial, docs_root, OutlineReachMode::Complete, g),
+            reached_in_mode(&partial, docs_root, OutlineReachMode::Complete),
             Err(Unoutlined { file: docs_root, root: docs_root }),
             "Complete mode control must refuse an absent member root"
         );
@@ -1922,11 +1939,11 @@ mod tests {
         // Fix: `PartialReady` skips the deferred standing sibling root (`Ok(None)`) while walking
         // the loaded `swarm` tree completely.
         assert_eq!(
-            reached_in_mode(&partial, docs_root, OutlineReachMode::PartialReady, g),
+            reached_in_mode(&partial, docs_root, OutlineReachMode::PartialReady),
             Ok(None),
             "PartialReady must skip a deferred standing sibling root instead of failing Unoutlined"
         );
-        let walked = reached_in_mode(&partial, swarm_root, OutlineReachMode::PartialReady, g)
+        let walked = reached_in_mode(&partial, swarm_root, OutlineReachMode::PartialReady)
             .unwrap_or_else(|e| panic!("PartialReady walks loaded swarm root: {e:?}"))
             .unwrap_or_else(|| panic!("swarm root is present in partial outlines"));
         let mut expected_walked = [swarm_root, swarm_ui];
@@ -1938,7 +1955,7 @@ mod tests {
         let mut incomplete_child: GuardedVec<Outlined> = GuardedVec::new();
         incomplete_child.push(make_outlined(swarm_root, b"scripts/src/bin/swarm/main.rs", &[swarm_ui]));
         assert_eq!(
-            reached_in_mode(&incomplete_child, swarm_root, OutlineReachMode::PartialReady, g),
+            reached_in_mode(&incomplete_child, swarm_root, OutlineReachMode::PartialReady),
             Err(Unoutlined { file: swarm_ui, root: swarm_root }),
             "PartialReady must still catch a missing child of an outlined root"
         );
@@ -1950,14 +1967,14 @@ mod tests {
         let swarm_found = Name::file(b"scripts/src/bin/swarm/gen.rs");
         let seeds = [FoundEdge { unit: swarm_unit, file: swarm_found }];
         assert_eq!(
-            reached_with_found(&partial, swarm_root, &seeds, g),
+            reached_with_found(&partial, swarm_root, &seeds),
             Err(Unoutlined { file: swarm_found, root: swarm_root }),
         );
         partial.push(make_outlined(swarm_found, b"scripts/src/bin/swarm/gen.rs", &[swarm_ui]));
         partial.sort_unstable_by_key(|one| one.name);
         let mut union = [swarm_root, swarm_found, swarm_ui];
         union.sort_unstable();
-        assert_eq!(reached_with_found(&partial, swarm_root, &seeds, g).unwrap_or_else(|e| panic!("complete walk: {e:?}")).as_slice(), union.as_slice());
+        assert_eq!(reached_with_found(&partial, swarm_root, &seeds).unwrap_or_else(|e| panic!("complete walk: {e:?}")).as_slice(), union.as_slice());
         let swarm_reacher = Reacher {
             unit: swarm_unit,
             root: swarm_root,
@@ -1974,26 +1991,25 @@ mod tests {
             test_atom: Tri::No,
             name: (0, 0),
         };
-        let reach = { let alloc = g;
+        let reach = {
             let mut files: Vec<(Name, u32)> = Vec::new();
             files.push((swarm_root, 0));
             files.push((swarm_ui, 0));
             files.push((docs_root, 1));
             Reach::of(
                 &[(0, swarm_reacher), (1, docs_reacher)],
-                ReachFiles::flat(files, g),
+                ReachFiles::flat(files),
                 Vec::new(),
-                Reach::sorted_found(&seeds, g),
+                Reach::sorted_found(&seeds),
                 Vec::new(),
-                g,
             )
         };
         assert_eq!(reach.disagrees(swarm_unit, &expected_walked), None);
         assert_eq!(reach.disagrees(swarm_unit, &[swarm_root]), Some(swarm_ui));
         assert_eq!(reach.disagrees(docs_unit, &[]), Some(docs_root));
-        let roots = { let alloc = g;
+        let roots = {
             let mut roots = std::vec::Vec::new();
-            reach.roots_reaching(&[swarm_ui], &mut roots, alloc);
+            reach.roots_reaching(&[swarm_ui], &mut roots);
             roots
         };
         let mut expected_roots = [swarm_root, swarm_found];

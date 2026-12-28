@@ -186,7 +186,7 @@ pub(crate) struct TemplateUnread {
 /// Every `format_args!` of `body` whose template could be made, by expression, sorted; `Err`
 /// for the first whose lowering's rows could not be read. All in `alloc`, the allocator the
 /// program keeps the body's literals in (program.rs `Literals`).
-pub(crate) fn templates(body: &Body<'_>, alloc: std::alloc::Global) -> Result<Vec<(ExprId, Template)>, TemplateUnread> {
+pub(crate) fn templates(body: &Body<'_>) -> Result<Vec<(ExprId, Template)>, TemplateUnread> {
     let view = body.lowered.view();
     let mut out = Vec::new();
     let typed = body.typeck.view(blaze_typeck::PTys::EMPTY);
@@ -197,7 +197,7 @@ pub(crate) fn templates(body: &Body<'_>, alloc: std::alloc::Global) -> Result<Ve
             what: "format expression index exceeds the expression ID space",
         })?);
         let id = typed.source_expr(expr);
-        if let Some(t) = template(&view, id, alloc).map_err(|error| TemplateUnread {
+        if let Some(t) = template(&view, id).map_err(|error| TemplateUnread {
             expr,
             what: error.what,
         })? {
@@ -223,7 +223,7 @@ fn unread_at<E>(expr: ExprId, what: &'static str) -> impl FnOnce(E) -> TemplateU
 /// `Ok(None)`: the text is one the module doc refuses (the builder names it); `Err`: a row of
 /// the lowering the view does not hold. The template's text and pieces are in `alloc`, as is
 /// the scratch of its cutting.
-fn template(view: &ZirBodyView<'_>, id: ExprId, alloc: std::alloc::Global) -> Result<Option<Template>, TemplateUnread> {
+fn template(view: &ZirBodyView<'_>, id: ExprId) -> Result<Option<Template>, TemplateUnread> {
     let LExpr::FormatArgs { row } = view.expr(id).map_err(unread_at(id, "its expression row"))? else {
         return Err(TemplateUnread { expr: id, what: "its expression row, which is no `FormatArgs`" });
     };
@@ -237,7 +237,7 @@ fn template(view: &ZirBodyView<'_>, id: ExprId, alloc: std::alloc::Global) -> Re
         match view.fmt_piece(n).map_err(unread_at(id, "a piece"))? {
             LPiece::Text(r) => {
                 let start = text.len();
-                if push_text(view.text_at(r).map_err(unread_at(id, "a piece's text"))?, raw, &mut text, alloc).is_none() {
+                if push_text(view.text_at(r).map_err(unread_at(id, "a piece's text"))?, raw, &mut text).is_none() {
                     return Ok(None);
                 }
                 if text.len() > start {
@@ -247,7 +247,7 @@ fn template(view: &ZirBodyView<'_>, id: ExprId, alloc: std::alloc::Global) -> Re
             LPiece::Arg { spec, .. } => {
                 // The spec's escapes are the template string's, processed the same way.
                 let start = text.len();
-                if push_text(view.text_at(spec).map_err(unread_at(id, "a placeholder's spec"))?, raw, &mut text, alloc).is_none() {
+                if push_text(view.text_at(spec).map_err(unread_at(id, "a placeholder's spec"))?, raw, &mut text).is_none() {
                     return Ok(None);
                 }
                 parts.push(Part::Arg(start, text.len()));
@@ -301,7 +301,7 @@ fn is_raw(whole: &str, source: &str) -> Option<bool> {
 /// Appends the output of template text `src` to `out`: `{{` and `}}` as one brace each, then
 /// (in a non-raw string) its escapes processed; whole UTF-8 `str`s only. `scratch` holds the
 /// unescaped bytes for the call.
-fn push_text(src: &str, raw: bool, out: &mut Vec<u8>, scratch: std::alloc::Global) -> Option<()> {
+fn push_text(src: &str, raw: bool, out: &mut Vec<u8>) -> Option<()> {
     let mut braces = String::with_capacity(src.len() + 2);
     if !raw {
         braces.push('"');
@@ -321,7 +321,7 @@ fn push_text(src: &str, raw: bool, out: &mut Vec<u8>, scratch: std::alloc::Globa
         return ok.then_some(());
     }
     braces.push('"');
-    let bytes = string_bytes(&braces, scratch)?;
+    let bytes = string_bytes(&braces)?;
     out.extend_from_slice(core::str::from_utf8(&bytes).ok()?.as_bytes());
     Some(())
 }

@@ -106,7 +106,6 @@ fn origins_of(call: ItemKey, bump: &'static blaze_scope::resolve::ScopeStorage<'
 /// `ROOT` solved: its names and items records, its root file, and its one macro call with the
 /// text the solve made for it.
 fn solved(bump: &'static blaze_scope::resolve::ScopeStorage<'static>) -> (CrateItemKey, OneExpansion<'static>) {
-    let alloc = std::alloc::Global;
     let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let key = CrateItemKey(ContentId::of("front2_text_marks_once crate", b"app"));
     let crates = [CrateInput {
@@ -146,13 +145,12 @@ fn an_expansion_asked_five_hundred_times_is_opened_once() {
     // records may be `&'static`).
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let bump: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let alloc: std::alloc::Global = std::alloc::Global;
     let (key, one) = solved(bump);
     let (call, text) = (one.call, one.text);
     let load: &'static OneExpansion<'static> = Box::leak(Box::new(one));
     let keys: &'static [CrateItemKey] = Box::leak(Box::new([key]));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(&["app"], alloc)));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), alloc)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(&["app"])));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     let source = records;
     assert_eq!(records.opened().origins, 0, "nothing opened before the first ask");
     for ask in 0..ASKS {

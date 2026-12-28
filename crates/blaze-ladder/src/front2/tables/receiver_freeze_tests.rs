@@ -37,14 +37,14 @@ const APP_AT: usize = 0;
 /// them (engine_heads.rs `heads_of`), or with none looked up (the control).
 fn verdict(looked_up: bool) -> Result<(), MemberVerdict> {
     let (names, sized, frame) = world_of(APP);
-    let index = Index::from_source_in(names, &[APP_AT, CORE_AT], a()).unwrap_or_else(|_| panic!("the fixture's lang index"));
+    let index = Index::from_source_in(names, &[APP_AT, CORE_AT]).unwrap_or_else(|_| panic!("the fixture's lang index"));
     let pointers = match looked_up {
         true => Pointers::find(&index, Paths { names }),
         false => Pointers::NOT_LOOKED_UP,
     };
-    let tys = Store::new(sized, frame, a());
-    let mut today = Store::new(sized, frame, a());
-    let mut keys = crate::front2::keys::Keys::new_in(a());
+    let tys = Store::new(sized, frame);
+    let mut today = Store::new(sized, frame);
+    let mut keys = crate::front2::keys::Keys::new_in();
     let mut found = None;
     // Why each head that did not freeze or import did not: named when no trait head is found
     // (first run, 2026-11-18: "froze no trait head" with nothing said).
@@ -53,7 +53,7 @@ fn verdict(looked_up: bool) -> Result<(), MemberVerdict> {
         // A trait is listed by its `Members` want (by_origin.rs `item_want`: its predicates and
         // its fns' signatures, which the dyn verdict reads); `Head` is its header alone.
         let (Want::Head(_) | Want::Members(_)) = w else { continue };
-        let made = match freeze(names, sized, pointers, w, frame, a(), a()) {
+        let made = match freeze(names, sized, pointers, w, frame, ) {
             Ok(made) => made,
             Err(e) => {
                 skipped.push(std::format!("freeze {w:?}: {e}"));
@@ -72,7 +72,7 @@ fn verdict(looked_up: bool) -> Result<(), MemberVerdict> {
                 | HeadAt::Alias(_) | HeadAt::TraitAlias(_) | HeadAt::Opaque(_) => None,
             }
         };
-        let heads = match import(&frozen, &mut text_of, &tys.tys, a(), a()) {
+        let heads = match import(&frozen, &mut text_of, &tys.tys, ) {
             Ok(heads) => heads,
             Err(e) => {
                 skipped.push(std::format!("import {w:?}: {e:?}"));

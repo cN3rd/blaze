@@ -77,8 +77,8 @@ fn a_callers_type_parameter_owes_the_callees_outlives_bound() {
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -96,7 +96,7 @@ fn a_callers_type_parameter_owes_the_callees_outlives_bound() {
 
     // `U` is not known to be `'static`: E0310 (accepted before).
     let b = find("caller_unbounded");
-    let (types, v) = world.check_borrows(b, std::alloc::Global);
+    let (types, v) = world.check_borrows(b);
     let item = text_of(b);
     println!("borrows caller_unbounded: {}", shown(item, &v));
     assert!(types.is_clean(), "caller_unbounded's types: {types:?}");
@@ -105,7 +105,7 @@ fn a_callers_type_parameter_owes_the_callees_outlives_bound() {
 
     // Declared `U: 'static`: clean.
     let b = find("caller_static");
-    let (types, v) = world.check_borrows(b, std::alloc::Global);
+    let (types, v) = world.check_borrows(b);
     let item = text_of(b);
     println!("borrows caller_static: {}", shown(item, &v));
     assert!(types.is_clean(), "caller_static's types: {types:?}");
@@ -114,7 +114,7 @@ fn a_callers_type_parameter_owes_the_callees_outlives_bound() {
 
     // `U: 'x` owed through `'a` into the result, implied by the input `&'x U`: clean.
     let b = find("implied");
-    let (types, v) = world.check_borrows(b, std::alloc::Global);
+    let (types, v) = world.check_borrows(b);
     let item = text_of(b);
     println!("borrows implied: {}", shown(item, &v));
     assert!(types.is_clean(), "implied's types: {types:?}");
@@ -123,7 +123,7 @@ fn a_callers_type_parameter_owes_the_callees_outlives_bound() {
 
     // A trait bound whose implied outlives are not read: refused by name, never an error.
     let b = find("caller_traited");
-    let (types, v) = world.check_borrows(b, std::alloc::Global);
+    let (types, v) = world.check_borrows(b);
     let item = text_of(b);
     let line = shown(item, &v);
     println!("borrows caller_traited: {line}");

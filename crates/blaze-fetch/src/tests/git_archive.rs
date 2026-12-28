@@ -27,7 +27,6 @@ fn a_git_archive_with_a_pax_global_header_unpacks() {
     entry(&mut tar, "Cargo.toml", tar::EntryType::Regular, b"[package]\nname = \"itoa\"\n");
     entry(&mut tar, "src/lib.rs", tar::EntryType::Regular, b"pub fn f() {}\n");
     let bytes = tar.into_inner().expect("a tar");
-    let alloc = Global;
-    let made = git_record_in(Oid([0x8f; 20]), &bytes, &Limits::REAL, std::vec::Vec::new(), alloc);
+    let made = git_record_in(Oid([0x8f; 20]), &bytes, &Limits::REAL, std::vec::Vec::new());
     assert!(made.is_ok(), "{:?}", made.err());
 }

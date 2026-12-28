@@ -87,8 +87,8 @@ fn a_macro_nested_user_fn_is_borrow_checked() {
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -108,7 +108,7 @@ fn a_macro_nested_user_fn_is_borrow_checked() {
 
     // The expansion: `given.checking()` read by its head, `user(..)` by its own: checked, clean.
     let b = find("main");
-    let (types, v) = world.check_borrows(b, std::alloc::Global);
+    let (types, v) = world.check_borrows(b);
     println!("borrows main: {}", shown(text_of(b), &v));
     assert!(types.is_clean(), "main's types: {types:?}");
     assert!(v.refused.is_none(), "main not checked: {}", shown(text_of(b), &v));

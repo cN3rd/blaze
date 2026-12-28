@@ -72,7 +72,6 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
     let world = tempfile::Builder::new().prefix("blaze-render-replay-").tempdir_in(".").expect("test directory");
     let root = world.path();
     let mut out = std::sync::Mutex::new(Bytes::new());
-    let alloc = std::alloc::Global;
     let source = if moved { MOVED } else { BODY };
     let mut rows = crate::sweep::Rows::new();
     for (kind, path, text) in [(crate::sweep::LeafKind::Slot, FILE, source), (crate::sweep::LeafKind::Manifest, "Cargo.toml", MANIFEST)] {
@@ -80,7 +79,7 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
         rows.push(kind, 0, path, None, ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()));
     }
     let sources = Sources::default();
-    let mut lines = Lines::builder_in(alloc);
+    let mut lines = Lines::builder_in();
     let edition = crate::fix::ITEM_GRAMMAR;
     let (_, _, chain) = crate::fix::item_of(BODY, 3, Some(edition));
     lines.placed(Name::file(FILE.as_bytes()), crate::work::SYNTAX, 3, 9, FILE.as_bytes(), chain, edition, b"expected an expression");
@@ -94,7 +93,7 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
     let Ok(lines) = lines.validated() else { panic!("invalid diagnostic fixture") };
     let render_storage = print::RenderStorage::default();
     let mut fresh = shown(view, &render_storage);
-    let tally = print_all(root, lines.blocks(), &mut fresh, alloc, &out).unwrap();
+    let tally = print_all(root, lines.blocks(), &mut fresh, &out).unwrap();
     crate::engine_head_notes::print_grouped(lines.blocks(), &fresh, &out).unwrap();
     let expected = out.lock().expect("output lock").clone();
     let said = core::str::from_utf8(&expected).unwrap();
@@ -118,7 +117,7 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
     };
     let render_storage = print::RenderStorage::default();
     let mut actual = shown(view, &render_storage);
-    let (actual_tally, pending) = slot.draw(root, lines.blocks(), &sources, &mut actual, alloc).unwrap();
+    let (actual_tally, pending) = slot.draw(root, lines.blocks(), &sources, &mut actual).unwrap();
     assert_eq!(actual_tally.listed, tally.listed);
     if let Some(old) = previous {
         let Rendering::Published { blocks, reused, .. } = actual_tally.rendering else { panic!("draw produces a new rendering") };
@@ -406,21 +405,20 @@ fn a_new_view_is_pinned_and_read_after_reopening_the_store() {
         let mut chunk = Bytes::new();
         let out = std::sync::Mutex::new(&mut chunk as &mut (dyn std::io::Write + Send));
         let mut err = Bytes::new();
-        let heap = std::alloc::Global;
-        let opened = crate::store::open_for_command(Some(crate::store::HomeRoot::UserHome(home.to_str().expect("UTF-8 home"))), None, &root, "ws", &mut err, heap).unwrap();
-        let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns, std::alloc::Global).unwrap();
+        let opened = crate::store::open_for_command(Some(crate::store::HomeRoot::UserHome(home.to_str().expect("UTF-8 home"))), None, &root, "ws", &mut err).unwrap();
+        let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns).unwrap();
         let render_storage = print::RenderStorage::default();
         let mut request = shown(view, &render_storage);
         let slot = ViewSlot::load(&opened.lent, "engine.replay.fixture", false, &request, &tools()).unwrap();
         let tally = if let Some(key) = lines_key {
             if pass == 2 || pass == 4 {
                 assert!(slot.certified(key, &mut request, &out).unwrap().is_none());
-                slot.standing(&root, &mut store, key, &mut request, std::alloc::Global, &out).unwrap().unwrap()
+                slot.standing(&root, &mut store, key, &mut request, &out).unwrap().unwrap()
             } else {
                 slot.certified(key, &mut request, &out).unwrap().expect("the previous process published this view")
             }
         } else {
-            let mut lines = Lines::builder_in(std::alloc::Global);
+            let mut lines = Lines::builder_in();
             lines.note(Name::file(b"lib.rs"), Class::Unchecked, b"not checked");
             let mut rows = crate::sweep::Rows::new();
             let (tally, (key, bytes)) = slot.render(&root, &mut store, &lines, &mut rows, &mut request, &out).unwrap();

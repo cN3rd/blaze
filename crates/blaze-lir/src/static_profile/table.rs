@@ -545,7 +545,6 @@ pub trait ParallelStaticProfile<R>: Sized {
 
     fn estimate_parallel(
         module: &[Self],
-        alloc: alloc::alloc::Global,
         runner: &R,
     ) -> Result<PgoSiteTable<alloc::alloc::Global>, Self::Error>;
 }
@@ -578,7 +577,7 @@ impl<A: Allocator> Drop for PgoSiteTable<A> {
     }
 }
 
-fn scratch<'a, T>(capacity: usize, cx: alloc::alloc::Global) -> Vec<T> {
+fn scratch<'a, T>(capacity: usize) -> Vec<T> {
     let rows = { Vec::with_capacity(capacity) };
     rows
 }
@@ -682,8 +681,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
 
     fn finish(self) -> Self {
         let owner = self.alloc;
-        let cx = alloc::alloc::Global;
-        match self.canonicalize::<core::convert::Infallible>(cx, |candidates, targets| {
+        match self.canonicalize::<core::convert::Infallible>(|candidates, targets| {
             candidates.extend_from_slice(targets);
             Ok(())
         }) {
@@ -694,9 +692,8 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
 
     fn try_finish(
         self,
-        cx: alloc::alloc::Global,
     ) -> Result<Self, alloc::collections::TryReserveError> {
-        self.canonicalize(cx, |candidates, targets| {
+        self.canonicalize(|candidates, targets| {
             candidates.try_reserve(targets.len())?;
             candidates.extend_from_slice(targets);
             Ok(())
@@ -706,7 +703,6 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     // Projection may supply rows with a total but no resolved target.
     fn canonicalize<E>(
         mut self,
-        cx: alloc::alloc::Global,
         mut append: impl FnMut(&mut Vec<IndirectTargetCount>, &[IndirectTargetCount]) -> Result<(), E>,
     ) -> Result<Self, E> {
         let Self { sites, bodies, indirect_sites, identities, .. } = &mut self;
@@ -743,7 +739,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
             a.caller.cmp(&b.caller).then_with(|| a.site_inst.cmp(&b.site_inst))
         });
         // Rank the whole run in its first row before discarding any candidates.
-        let mut candidates = scratch::<IndirectTargetCount>(0, cx);
+        let mut candidates = scratch::<IndirectTargetCount>(0);
         let mut rows = indirect_sites.as_mut_slice().iter_mut().peekable();
         while let Some(entry) = rows.next() {
             let key = (entry.caller, entry.site_inst);
@@ -1009,10 +1005,9 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     ) -> (PgoSiteTable<A>, StaleMatchStats) {
         let mut stats = StaleMatchStats::ZERO;
         let owner = alloc;
-        let cx = alloc::alloc::Global;
-        let mut current_bodies = scratch::<BodyId>(current.len(), cx);
+        let mut current_bodies = scratch::<BodyId>(current.len());
         let mut old_to_new =
-            scratch::<(BodyId, MatchConfidence, Option<BodyId>, u64)>(current.len(), cx);
+            scratch::<(BodyId, MatchConfidence, Option<BodyId>, u64)>(current.len());
         let mut table = Self::empty(self.default_weight, alloc);
         table.bodies.reserve_exact(self.bodies.len().saturating_add(current.len()));
         table.sites.reserve_exact(self.sites.len());
@@ -1144,10 +1139,9 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     /// across `runner` and merges deterministically into a byte-identical [`PgoSiteTable`] (Rule 25).
     pub fn estimate_static_par<R, M: ParallelStaticProfile<R>>(
         module: &[M],
-        alloc: alloc::alloc::Global,
         runner: &R,
     ) -> Result<PgoSiteTable<alloc::alloc::Global>, M::Error> {
-        M::estimate_parallel(module, alloc, runner)
+        M::estimate_parallel(module, runner)
     }
 
     /// Cross-run exponential moving decay merge: `new_w = old_w * decay_num / decay_den + fresh_w`.
@@ -1450,7 +1444,6 @@ impl ProjectedPortableWeights<'_> {
         alloc: A,
     ) -> Result<PgoSiteTable<A>, alloc::collections::TryReserveError> {
         let owner = alloc;
-        let cx = alloc::alloc::Global;
         let mut table = PgoSiteTable::empty(default_weight, alloc);
         table.bodies.try_reserve_exact(self.bodies.len())?;
         for b in self.bodies() {
@@ -1480,7 +1473,7 @@ impl ProjectedPortableWeights<'_> {
                 table.indirect_sites.push(entry);
             }
         }
-        table.try_finish(cx)
+        table.try_finish()
     }
 
     /// Resolve a local profile against current identities and return stale-match statistics.
@@ -1493,11 +1486,10 @@ impl ProjectedPortableWeights<'_> {
         alloc: A,
     ) -> Result<(PgoSiteTable<A>, StaleMatchStats), alloc::collections::TryReserveError> {
         let owner = alloc;
-        let cx = alloc::alloc::Global;
         let mut table = PgoSiteTable::empty(default_weight, alloc);
         let mut stats = StaleMatchStats::ZERO;
         let mut old_to_new =
-            scratch::<(PortableBodyKey, MatchConfidence, Option<BodyId>, u64)>(0, cx);
+            scratch::<(PortableBodyKey, MatchConfidence, Option<BodyId>, u64)>(0);
         table.bodies.try_reserve_exact(targets.len())?;
         table.identities.try_reserve_exact(targets.len())?;
         old_to_new.try_reserve_exact(targets.len())?;
@@ -1566,7 +1558,7 @@ impl ProjectedPortableWeights<'_> {
                 }
             }
         }
-        Ok((table.try_finish(cx)?, stats))
+        Ok((table.try_finish()?, stats))
     }
 }
 

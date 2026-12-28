@@ -37,7 +37,6 @@ impl QuadRoutines for NoRoutines {
 
 #[test]
 fn reduce_and_saturate() {
-    let heap = alloc::alloc::Global;
     let mut w = World::default();
     let vector = w.strukt(1, &[F::P(0)], SIMD);
     let alloc = alloc::alloc::Global;
@@ -106,7 +105,7 @@ fn reduce_and_saturate() {
 
     // As the Reference and Fast tiers take it: scalar lanes.
     let mut legal = f.view().to_func_in(alloc);
-    let made = match legalize(&mut legal, &NoRoutines, alloc) {
+    let made = match legalize(&mut legal, &NoRoutines) {
         Ok(made) => made,
         Err(err) => panic!("the vector operations legalize: {err:?}"),
     };
@@ -134,7 +133,6 @@ fn reduce_and_saturate() {
 /// sum `start + sum(1..=32) = 100 + 528 = 628`.
 #[test]
 fn wide_cast_and_reduce_sum() {
-    let heap = alloc::alloc::Global;
     let mut w = World::default();
     let vector = w.strukt(1, &[F::P(0)], SIMD);
     let alloc = alloc::alloc::Global;

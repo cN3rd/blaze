@@ -214,7 +214,7 @@ fn fixture(text: &str) -> Fixture {
     let a = alloc();
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
@@ -235,9 +235,9 @@ fn fixture(text: &str) -> Fixture {
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -280,8 +280,8 @@ fn walk_into(f: &Fixture, store: &mut MemoryStore) -> Result<Counts, String> {
     let main = fn_named(f, "main");
     let names = reader(f);
     let b = builder();
-    let mut maker = Maker::new(names, Some(main), &b, alloc());
-    match walk_records(main, &EveryItem, store, &b, &producer(), &mut maker, alloc()) {
+    let mut maker = Maker::new(names, Some(main), &b);
+    match walk_records(main, &EveryItem, store, &b, &producer(), &mut maker) {
         Ok((_, counts)) if logged(names.records).is_empty() => Ok(counts),
         Ok((_, counts)) => Err(format!("the walk ({counts}) left the records' log {:?}", logged(names.records))),
         Err(e) => Err(format!("the record walk: {e}; the records filed {:?}", logged(names.records))),
@@ -292,7 +292,7 @@ fn walk_into(f: &Fixture, store: &mut MemoryStore) -> Result<Counts, String> {
 fn run_whole(text: &str) -> Result<u8, String> {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
-    blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global).map_err(|e| e.to_string())
+    blaze_ladder::run::run(&files, "src/main.rs", None, new).map_err(|e| e.to_string())
 }
 
 /// The row `name`: `HEAD` + `tail` walked over names records (every instance made, the gap's
@@ -300,7 +300,7 @@ fn run_whole(text: &str) -> Result<u8, String> {
 fn row(name: &str, tail: &str, want: u8) {
     let text = program(tail);
     let f = fixture(&text);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let counts = walk_into(&f, &mut store).unwrap_or_else(|e| panic!("{name}: {e}"));
     let status = run_whole(&text).unwrap_or_else(|e| panic!("{name}: the whole run refused: {e}"));
     println!("const fn pointers {name}: walk {counts}; status {status}");
@@ -736,7 +736,7 @@ pub extern \"C-unwind\" fn main() -> i32 {
 fn twice(name: &str, tail: &str, want: u8) {
     let text = program(tail);
     let f = fixture(&text);
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let first = walk_into(&f, &mut store).unwrap_or_else(|e| panic!("{name}, first walk: {e}"));
     assert!(first.reached > 1 && first.made == first.reached && first.found == 0, "{name}: the first walk makes every instance, the pointer's too: {first}");
     let second = walk_into(&f, &mut store).unwrap_or_else(|e| panic!("{name}, second walk: {e}"));

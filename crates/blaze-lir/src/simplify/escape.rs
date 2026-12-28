@@ -127,7 +127,7 @@ pub fn summarize_escape<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Escape
     }
 
     let allocator = alloc;
-    let sources = escape_sources(view, alloc::alloc::Global);
+    let sources = escape_sources(view);
     EscapeSummary { param_escapes: sources.local | sources.calls, returns_fresh_alloc: false }
 }
 
@@ -145,9 +145,10 @@ fn propagate<T: Copy + Eq>(
     view: &View<'_>,
     state: &mut [T],
     empty: T,
-    wave_alloc: alloc::alloc::Global,
     mut join: impl FnMut(T, T, usize) -> T,
 ) -> Option<()> {
+    let wave_alloc = alloc::alloc::Global;
+
     let mut heads = super::scratch_filled(view.len(), usize::MAX, wave_alloc);
     let mut links = super::scratch_vec(0, wave_alloc);
     let mut complete = true;
@@ -363,7 +364,9 @@ fn propagate<T: Copy + Eq>(
 }
 
 /// Compute once for a nonempty function, before consulting any callee summaries.
-pub(crate) fn escape_sources<'a>(view: View<'_>, alloc: alloc::alloc::Global) -> EscapeSources {
+pub(crate) fn escape_sources<'a>(view: View<'_>) -> EscapeSources {
+    let alloc = alloc::alloc::Global;
+
     let len = view.len();
     // Per-SSA-value bitmask of entry parameters (0..64) from which this value may be derived.
     let mut taint = super::scratch_filled(len, 0u64, alloc);
@@ -374,7 +377,7 @@ pub(crate) fn escape_sources<'a>(view: View<'_>, alloc: alloc::alloc::Global) ->
         }
     }
 
-    if propagate(&view, &mut taint, 0, alloc, |dst, src, _| dst | src).is_none() {
+    if propagate(&view, &mut taint, 0, |dst, src, _| dst | src).is_none() {
         taint.fill(u64::MAX);
         return EscapeSources { taint, local: u64::MAX, calls: u64::MAX };
     }
@@ -655,7 +658,7 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
         return Ok(EscapeOutput { func: view.to_func_in(alloc), stats: EscapeStats::default() });
     }
 
-    let inst_block = scratch_owners(&view, wave_alloc);
+    let inst_block = scratch_owners(&view);
     let mut stats = EscapeStats::default();
     let mut cands = super::scratch_vec(0, wave_alloc);
 
@@ -724,7 +727,7 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
         offsets.push(to_u32(successors.len()));
     }
     let component = {
-        let components = crate::lto::checked_sccs(blocks, &offsets, &successors, wave_alloc)
+        let components = crate::lto::checked_sccs(blocks, &offsets, &successors)
             .ok_or(SimplifyError::Refused { inst: 0, what: "invalid escape analysis graph" })?;
         let mut component = super::scratch_filled(blocks, NONE, wave_alloc);
         for k in 0..components.len() {
@@ -745,7 +748,7 @@ pub fn promote_heap_to_stack<A: Allocator + Copy>(
         set_at(&mut origin, cand.inst, Origin::Cand { id: to_u32(id), is_base: true });
     }
 
-    propagate(&view, &mut origin, Origin::None, wave_alloc, |dst, mut src, inst| {
+    propagate(&view, &mut origin, Origin::None, |dst, mut src, inst| {
         if view.op(inst) == Op::PtrAdd {
             let off = at_u32(view.extra, to_idx(at_u32(view.data, inst)) + 1);
             if let Origin::Cand { is_base, .. } = &mut src {

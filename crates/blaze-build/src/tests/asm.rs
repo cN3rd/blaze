@@ -231,7 +231,6 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     );
     assert!(built.traps.is_empty(), "naked fn must not emit TrapSource rows: {:?}", built.traps);
 
-    let heap = alloc::alloc::Global;
     let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
     let (record, _called) = emit_record(
         built.func.verified(),

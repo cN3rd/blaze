@@ -157,7 +157,6 @@ pub(crate) fn run_program<'a, R: Resolve + ?Sized>(
     needs: &mut Needs<'a>,
     resolve: &mut R,
     ahead: &[u8],
-    alloc: std::alloc::Global,
 ) -> Result<Ran, LoopError> {
     let command = Command {
         program: launch.launcher.into(),
@@ -542,8 +541,7 @@ mod tests {
             until,
             grace,
         };
-        let alloc = std::alloc::Global;
-        let mut needs = Needs::new(alloc);
+        let mut needs = Needs::new();
         let mut inbox = std::vec::Vec::new();
         let mut out = std::vec::Vec::new();
         drive(child, &mut channel, &mut needs, resolve, &[], &bounds, signals, &mut inbox, &mut out)

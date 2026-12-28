@@ -59,7 +59,7 @@ fn run(main: &str) -> Result<u8, String> {
         SourceFile { path: "src/main.rs", text: &text },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
         .map_err(|e| format!("{e}").replace('\n', " "))
 }
 

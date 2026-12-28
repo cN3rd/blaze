@@ -181,7 +181,9 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 }
 
 impl SliceAliasTracker {
-    fn check_aliases(&self, alloc: alloc::alloc::Global) -> Result<(), EvalOutcome> {
+    fn check_aliases(&self) -> Result<(), EvalOutcome> {
+    let alloc = alloc::alloc::Global;
+
         // Tokens index the registration order. Sort only a temporary index of live ranges.
         let mut active = guard_vec(Vec::new(), alloc);
         for slice in self.slices.iter() {
@@ -226,8 +228,9 @@ impl EvalMem {
         readonly: bool,
         align: u8,
         ptr_bits: u32,
-        alloc: alloc::alloc::Global,
     ) -> Result<AllocId, EvalOutcome> {
+    let alloc = alloc::alloc::Global;
+
         // u32::MAX is reserved for pointers without provenance.
         let Ok(raw_id) = u32::try_from(self.bufs.len()) else {
             return Err(EvalOutcome::EvalFailed("allocation ID space exhausted"));
@@ -313,10 +316,9 @@ impl EvalMem {
         state: ByteState,
         readonly: bool,
         align: u8,
-        alloc: alloc::alloc::Global,
     ) -> AllocId {
         // The guest pointer width is unknown until frame entry.
-        match self.allocate(len, state, readonly, align, 64, alloc) {
+        match self.allocate(len, state, readonly, align, 64) {
             Ok(id) => id,
             Err(error) => {
                 self.next_base = Err(error);
@@ -326,8 +328,8 @@ impl EvalMem {
     }
 
     /// Allocation failure reserves no buffer and returns u32::MAX. Evaluation reports the cause.
-    pub fn alloc_buf(&mut self, len: usize, alloc: alloc::alloc::Global) -> u32 {
-        self.seed(len, ByteState::Init, false, 16, alloc).0
+    pub fn alloc_buf(&mut self, len: usize) -> u32 {
+        self.seed(len, ByteState::Init, false, 16).0
     }
 
     pub fn alloc_bytes(
@@ -335,9 +337,8 @@ impl EvalMem {
         bytes: &[u8],
         readonly: bool,
         align: u8,
-        alloc: alloc::alloc::Global,
     ) -> AllocId {
-        self.alloc_bytes_with_state(bytes, ByteState::Init, readonly, align, alloc)
+        self.alloc_bytes_with_state(bytes, ByteState::Init, readonly, align)
     }
 
     /// Seed external memory. Alignment is a base-two exponent. Failure follows `alloc_buf`.
@@ -347,9 +348,8 @@ impl EvalMem {
         state: ByteState,
         readonly: bool,
         align: u8,
-        alloc: alloc::alloc::Global,
     ) -> AllocId {
-        let id = self.seed(bytes.len(), state, readonly, align, alloc);
+        let id = self.seed(bytes.len(), state, readonly, align);
         if let Some(buf) = self.bufs.as_mut_slice().get_mut(crate::index(id.0)) {
             buf.bytes.as_mut_slice().copy_from_slice(bytes);
         }
@@ -795,7 +795,6 @@ impl EvalMem {
         reference: RefId,
         data_bufs: &mut DataBuffers,
         pending: &mut Vec<(DataId, u32)>,
-        alloc: alloc::alloc::Global,
     ) -> Result<u32, EvalOutcome> {
         let reference = view.reference(reference);
         if RefKind::from_word(reference.kind) != Some(RefKind::Data) {
@@ -816,7 +815,7 @@ impl EvalMem {
             return Err(EvalOutcome::EvalFailed("invalid data alignment"));
         };
         let id =
-            self.allocate(bytes.len(), ByteState::Init, true, align, view.head.ptr_bits, alloc)?.0;
+            self.allocate(bytes.len(), ByteState::Init, true, align, view.head.ptr_bits)?.0;
         // Publish before visiting edges. Cycles and long chains consume no host stack.
         let buf =
             self.bufs.as_mut_slice().get_mut(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?;
@@ -834,10 +833,11 @@ impl EvalMem {
         view: View<'_>,
         reference: RefId,
         data_bufs: &mut DataBuffers,
-        alloc: alloc::alloc::Global,
     ) -> Result<u32, EvalOutcome> {
+    let alloc = alloc::alloc::Global;
+
         let mut pending = guard_vec(Vec::new(), alloc);
-        let id = self.queue_data(view, reference, data_bufs, &mut pending, alloc)?;
+        let id = self.queue_data(view, reference, data_bufs, &mut pending)?;
         let width = view.head.ptr_bits;
         let ptr_len = crate::index(width) / 8;
         let tag_width =
@@ -845,7 +845,7 @@ impl EvalMem {
         while let Some((data, owner)) = pending.pop() {
             for reloc in view.data_relocs_of(data) {
                 let target =
-                    self.queue_data(view, RefId(reloc.target), data_bufs, &mut pending, alloc)?;
+                    self.queue_data(view, RefId(reloc.target), data_bufs, &mut pending)?;
                 let offset = pointer_offset(
                     u128::from_ne_bytes(i128::from(reloc.addend).to_ne_bytes()),
                     width,
@@ -1501,8 +1501,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         &mut self,
         verified: crate::Verified<'v>,
         args: &[SimVal],
-        alloc: alloc::alloc::Global,
     ) -> Result<CallFrame<'v>, EvalOutcome> {
+    let alloc = alloc::alloc::Global;
+
         let view = verified.view();
         let ptr_bits = view.head.ptr_bits;
         self.mem.check_layout(ptr_bits)?;
@@ -1559,7 +1560,6 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 false,
                 slot.align,
                 ptr_bits,
-                alloc,
             )?;
             self.mem
                 .bufs
@@ -1633,11 +1633,12 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         &mut self,
         entry: crate::Verified<'v>,
         args: &[SimVal],
-        alloc: alloc::alloc::Global,
     ) -> Result<Returns, EvalOutcome>
     where
         'm: 'v,
     {
+    let alloc = alloc::alloc::Global;
+
         let view = entry.view();
         let sig = view.sig(SigId(view.head.sig));
         same_sig(sig, sig).map_err(EvalOutcome::EvalFailed)?;
@@ -1647,7 +1648,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
             proofs.insert(body_key(view), entry);
         }
         let mut callers = guard_vec(Vec::new(), alloc);
-        let mut active = self.enter(entry, args, alloc)?;
+        let mut active = self.enter(entry, args)?;
         let mut scratch = guard_vec(Vec::new(), alloc);
         'blocks: loop {
             let view = active.view;
@@ -1717,7 +1718,6 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             view,
                             o.reference(),
                             self.data_bufs,
-                            alloc,
                         )?;
                         SimVal::Ptr { alloc: id, offset: 0 }
                     }
@@ -2343,7 +2343,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         }
                         if op == Op::TailCall {
                             self.mem.kill_stack_slots(first_slot, view.slots.len());
-                            active = self.enter(verified, scratch.as_slice(), alloc)?;
+                            active = self.enter(verified, scratch.as_slice())?;
                         } else {
                             let Ok(_) = callers.try_reserve(1) else {
                                 return Err(EvalOutcome::EvalFailed(
@@ -2351,7 +2351,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                                 ));
                             };
                             active.next = inst + 1;
-                            let child = self.enter(verified, scratch.as_slice(), alloc)?;
+                            let child = self.enter(verified, scratch.as_slice())?;
                             callers.push(core::mem::replace(&mut active, child));
                         }
                         continue 'blocks;
@@ -2493,9 +2493,8 @@ pub fn eval<C: CalleeProvider>(
     args: &[SimVal],
     mem: &mut EvalMem,
     callees: &C,
-    alloc: alloc::alloc::Global,
 ) -> EvalReport {
-    eval_with_config(view, args, mem, callees, InterpConfig::default(), alloc)
+    eval_with_config(view, args, mem, callees, InterpConfig::default())
 }
 
 /// Verify and evaluate a function. All its callees share the same step budget.
@@ -2505,8 +2504,9 @@ pub fn eval_with_config<C: CalleeProvider>(
     mem: &mut EvalMem,
     callees: &C,
     config: InterpConfig,
-    alloc: alloc::alloc::Global,
 ) -> EvalReport {
+    let alloc = alloc::alloc::Global;
+
     let writes_before = mem.writes;
     let mut data_bufs = DataBuffers::new();
     let mut interpreter = Interpreter {
@@ -2519,7 +2519,7 @@ pub fn eval_with_config<C: CalleeProvider>(
         volatile: blake3::Hasher::new(),
     };
     let aliases = if config.check_slice_aliasing {
-        interpreter.mem.aliases.check_aliases(alloc)
+        interpreter.mem.aliases.check_aliases()
     } else {
         Ok(())
     };
@@ -2527,7 +2527,7 @@ pub fn eval_with_config<C: CalleeProvider>(
         let first = interpreter.mem.bufs.len();
         let result = crate::verify_in(view, alloc)
             .map_err(|e| EvalOutcome::EvalFailed(e.rule))
-            .and_then(|verified| interpreter.run(verified, args, alloc));
+            .and_then(|verified| interpreter.run(verified, args));
         if result.is_err() {
             // Include suspended callers and any partially initialized frame.
             let count = interpreter.mem.bufs.len() - first;
@@ -2629,7 +2629,7 @@ mod tests {
         b.ret(&[bits, mask]);
         let func = must_ok_msg(b.finish_verified(), "verified vector overflow");
         let mut mem = EvalMem::new();
-        let result = eval(func.view(), &[], &mut mem, &NoCallees, alloc);
+        let result = eval(func.view(), &[], &mut mem, &NoCallees);
         assert_eq!(result.outcome, EvalOutcome::Returned([0xfe02_00fe, 0b1011], 2));
     }
 
@@ -2653,7 +2653,7 @@ mod tests {
         b.ret(&[lo, hi]);
         let func = must_ok_msg(b.finish_verified(), "verified half reductions");
         let mut mem = EvalMem::new();
-        let result = eval(func.view(), &[], &mut mem, &NoCallees, alloc);
+        let result = eval(func.view(), &[], &mut mem, &NoCallees);
         assert_eq!(result.outcome, EvalOutcome::Returned([0x4000, 0x4600], 2));
     }
 
@@ -2676,9 +2676,9 @@ mod tests {
             b.ret(&[frozen]);
             let func = must_ok_msg(b.finish_verified(), "verified frozen load");
             let mut mem = EvalMem::new();
-            let id = mem.alloc_bytes_with_state(&[1], ByteState::Uninit, false, 0, alloc);
+            let id = mem.alloc_bytes_with_state(&[1], ByteState::Uninit, false, 0);
             let arg = SimVal::Ptr { alloc: id.0, offset: 0 };
-            assert_eq!(eval(func.view(), &[arg], &mut mem, &NoCallees, alloc).outcome, expected);
+            assert_eq!(eval(func.view(), &[arg], &mut mem, &NoCallees).outcome, expected);
         }
     }
 
@@ -2693,16 +2693,16 @@ mod tests {
         b.ret(&[]);
         let func = must_ok_msg(b.finish_verified(), "verified return");
         let mut mem = EvalMem::new();
-        let id = AllocId(mem.alloc_buf(8, alloc));
+        let id = AllocId(mem.alloc_buf(8));
         let first = must_ok_msg(mem.register_exclusive_slice(id, 0, 4), "first slice");
         let adjacent = must_ok_msg(mem.register_exclusive_slice(id, 4, 4), "adjacent");
         let empty = must_ok_msg(mem.register_exclusive_slice(id, 2, 0), "empty");
         let second = must_ok_msg(mem.register_exclusive_slice(id, 3, 5), "overlap");
-        let report = eval(func.view(), &[], &mut mem, &NoCallees, alloc);
+        let report = eval(func.view(), &[], &mut mem, &NoCallees);
         assert_eq!(report.outcome, ub(UbKind::OverlappingSliceAlias));
         assert_eq!(report.steps_executed, 0);
         mem.release_exclusive_slice(second);
-        let report = eval(func.view(), &[], &mut mem, &NoCallees, alloc);
+        let report = eval(func.view(), &[], &mut mem, &NoCallees);
         assert_eq!(report.outcome, EvalOutcome::Returned([0, 0], 0));
         mem.release_exclusive_slice(empty);
         mem.release_exclusive_slice(adjacent);
@@ -2772,7 +2772,6 @@ mod tests {
                 &mut mem,
                 &provider,
                 config,
-                alloc,
             );
             assert_eq!(report.outcome, EvalOutcome::Returned([u128::from(depth), 0], 1));
             if !tail {
@@ -2782,7 +2781,6 @@ mod tests {
                     &mut mem,
                     &provider,
                     config,
-                    alloc,
                 );
                 assert_eq!(report.outcome, EvalOutcome::OutOfFuel);
             }
@@ -2817,7 +2815,7 @@ mod tests {
         let caller = must_ok_msg(b.finish_verified(), "verified address comparison");
         let mut mem = EvalMem::new();
         let provider = OneCallee(target, callee.view());
-        let report = eval(caller.view(), &[], &mut mem, &provider, alloc);
+        let report = eval(caller.view(), &[], &mut mem, &provider);
         assert_eq!(report.outcome, EvalOutcome::Returned([1, 0], 1));
     }
 
@@ -2862,7 +2860,6 @@ mod tests {
             &[SimVal::Scalar(2)],
             &mut mem,
             &OneCallee(target, wrong.view()),
-            alloc,
         );
         assert_eq!(result.outcome, EvalOutcome::EvalFailed("callee signature mismatch"));
         for view in [caller.view(), double.view()] {
@@ -2885,7 +2882,6 @@ mod tests {
                 &mut mem,
                 &callees,
                 config,
-                alloc,
             );
             assert_eq!(report.outcome, expected);
             assert_eq!(report.steps_executed, max_steps);
@@ -2913,9 +2909,9 @@ mod tests {
             b.ret(&[result]);
             let func = must_ok_msg(b.finish_verified(), "verified bulk memory case");
             let mut mem = EvalMem::new();
-            let id = mem.alloc_bytes_with_state(&[1, 2, 3], ByteState::Uninit, false, 0, alloc);
+            let id = mem.alloc_bytes_with_state(&[1, 2, 3], ByteState::Uninit, false, 0);
             let arg = SimVal::Ptr { alloc: id.0, offset: 0 };
-            let report = eval(func.view(), &[arg], &mut mem, &NoCallees, alloc);
+            let report = eval(func.view(), &[arg], &mut mem, &NoCallees);
             if op == Op::Memcpy {
                 assert_eq!(
                     report.outcome,
@@ -2954,12 +2950,12 @@ mod tests {
         let mut mem = EvalMem::new();
         let args = [SimVal::Ptr { alloc: 0, offset: 0 }];
         assert_eq!(
-            eval(func.view(), &args, &mut mem, &NoCallees, alloc).outcome,
+            eval(func.view(), &args, &mut mem, &NoCallees).outcome,
             ub(UbKind::DanglingPointer)
         );
-        assert_eq!(mem.alloc_bytes(&[17], false, 0, alloc), AllocId(0));
+        assert_eq!(mem.alloc_bytes(&[17], false, 0), AllocId(0));
         assert_eq!(
-            eval(func.view(), &args, &mut mem, &NoCallees, alloc).outcome,
+            eval(func.view(), &args, &mut mem, &NoCallees).outcome,
             EvalOutcome::Returned([17, 0], 1)
         );
     }
@@ -2983,7 +2979,7 @@ mod tests {
         let func = must_ok_msg(b.finish_verified(), "verified relocation");
         let mut mem = EvalMem::new();
         assert_eq!(
-            eval(func.view(), &[], &mut mem, &NoCallees, alloc).outcome,
+            eval(func.view(), &[], &mut mem, &NoCallees).outcome,
             EvalOutcome::Returned([7, 0], 1)
         );
         assert_eq!(mem.ptr_addr(1, 0) & ((1 << 18) - 1), 0);
@@ -3005,7 +3001,7 @@ mod tests {
         let func = must_ok_msg(b.finish_verified(), "relocations are individually in bounds");
         let mut mem = EvalMem::new();
         assert_eq!(
-            eval(func.view(), &[], &mut mem, &NoCallees, alloc).outcome,
+            eval(func.view(), &[], &mut mem, &NoCallees).outcome,
             EvalOutcome::EvalFailed("overlapping pointer relocations"),
         );
     }
@@ -3039,17 +3035,16 @@ mod tests {
             b.ret(&[value]);
             let func = must_ok_msg(b.finish_verified(), "verified promised load");
             let mut mem = EvalMem::new();
-            let id = mem.alloc_bytes(&[byte, 0, 0, 0], false, 0, alloc);
+            let id = mem.alloc_bytes(&[byte, 0, 0, 0], false, 0);
             let arg = SimVal::Ptr { alloc: id.0, offset: 0 };
-            assert_eq!(eval(func.view(), &[arg], &mut mem, &NoCallees, alloc).outcome, expected);
+            assert_eq!(eval(func.view(), &[arg], &mut mem, &NoCallees).outcome, expected);
         }
     }
 
     #[test]
     fn partial_pointer_bytes_cannot_be_reinterpreted_at_a_narrower_width() {
-        let alloc = alloc::alloc::Global;
         let mut mem = EvalMem::new();
-        let id = mem.alloc_buf(8, alloc);
+        let id = mem.alloc_buf(8);
         let ptr = SimVal::Ptr { alloc: id, offset: 1 };
         assert_eq!(mem.ptr_offset(id, -1, 1, 32, Flags::NONE), Ok(0));
         assert_eq!(
@@ -3069,11 +3064,11 @@ mod tests {
         assert!(mem.load(id, &(0..8), Ty::PTR, 64).is_err());
         assert_eq!(mem.bulk_range(u32::MAX, 0, 0, 2, true, 32), Ok(0..0));
         assert_eq!(mem.bulk_range(u32::MAX, 1, 0, 2, false, 32), Err(ub(UbKind::MisalignedAccess)));
-        let weak = mem.alloc_bytes(&[0; 8], false, 0, alloc).0;
+        let weak = mem.alloc_bytes(&[0; 8], false, 0).0;
         assert_eq!(mem.range(weak, 0, 1, 3, false), Ok(0..1));
         assert_eq!(mem.bulk_range(weak, 0, 0, 3, false, 32), Ok(0..0));
         assert_eq!(mem.range(weak, 1, 1, 3, false), Err(ub(UbKind::MisalignedAccess)));
-        let _ = mem.alloc_bytes(&[0], false, 32, alloc);
+        let _ = mem.alloc_bytes(&[0], false, 32);
         assert!(mem.check_layout(32).is_err());
         assert_eq!(mem.check_layout(64), Ok(()));
     }
@@ -3093,7 +3088,7 @@ mod tests {
             let func = must_ok_msg(b.finish_verified(), "verified conversion");
             let mut mem = EvalMem::new();
             let report =
-                eval(func.view(), &[SimVal::Scalar(input_bits)], &mut mem, &NoCallees, alloc);
+                eval(func.view(), &[SimVal::Scalar(input_bits)], &mut mem, &NoCallees);
             let EvalOutcome::Returned([bits, _], 1) = report.outcome else {
                 panic!("{op:?} {from_ty:?}->{to_ty:?} unexpected outcome: {:?}", report.outcome);
             };

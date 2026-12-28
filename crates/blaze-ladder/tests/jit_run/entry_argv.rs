@@ -77,10 +77,10 @@ fn program(body: &str) -> String {
 fn run_given(text: &str, rest: &[&str]) -> Result<u8, String> {
     let files = [SourceFile { path: "src/main.rs", text }];
     let argv = Argv::new(NEW.package, rest).map_err(|e| format!("{e}"))?;
-    let built = build_new(&files, "src/main.rs", NEW, std::alloc::Global).map_err(|e| format!("{e}"))?;
+    let built = build_new(&files, "src/main.rs", NEW).map_err(|e| format!("{e}"))?;
     // `argv` lives past the call: the C form points into it.
     let given = Given { host: None, args: Some(argv.c()) };
-    let ran = ran_built_given(built, given, std::alloc::Global).map_err(|e| format!("{e}"));
+    let ran = ran_built_given(built, given).map_err(|e| format!("{e}"));
     drop(argv);
     ran.map(|ran| ran.status)
 }
@@ -118,7 +118,7 @@ fn a_c_main_of_three_parameters_is_refused_by_name() {
 fn a_c_main_given_no_vector_is_refused_by_name() {
     let text = program(ARGC);
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let said = match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
+    let said = match run(&files, "src/main.rs", None, NEW) {
         Err(e) => format!("{e}"),
         Ok(status) => panic!("C MAIN NO VECTOR: ran to status {status} with no argument vector"),
     };

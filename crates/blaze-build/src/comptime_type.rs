@@ -159,7 +159,6 @@ impl<'w> ComptimeTypes<'w> {
         occupied: &dyn Fn(ItemKey) -> bool,
         key: ItemKey,
         row: Option<usize>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), Error> {
         if crate::synthetic_item::is_synthetic_item_key(key)
             || occupied(key) || index.contains_key(&key)
@@ -177,9 +176,8 @@ impl<'w> ComptimeTypes<'w> {
         key: ComptimeTypeKey,
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-        alloc: alloc::alloc::Global,
     ) -> Result<Registered, Error> {
-        self.materialize(key, def, None, resolve, alloc)
+        self.materialize(key, def, None, resolve)
     }
 
     fn materialize(
@@ -188,7 +186,6 @@ impl<'w> ComptimeTypes<'w> {
         def: ComptimeTypeDef<'_>,
         checked: Option<ContentId>,
         mut resolve: impl FnMut(ContentId) -> Option<PTy>,
-        alloc: alloc::alloc::Global,
     ) -> Result<Registered, Error> {
         let (id, _) = self.nominal.intern(key, def)?;
         let digest = self.nominal.digest(id).ok_or(SynthTypeError::MissingDigest { id })?;
@@ -203,7 +200,7 @@ impl<'w> ComptimeTypes<'w> {
                     return Err(Error::WrongArena);
                 }
                 if let Some(key) = alias.filter(|_| entry.checked.is_none()) {
-                    Self::claim(&mut self.index, self.occupied, key, Some(row), alloc)?;
+                    Self::claim(&mut self.index, self.occupied, key, Some(row))?;
                 }
                 entry.checked = checked;
             }
@@ -235,7 +232,7 @@ impl<'w> ComptimeTypes<'w> {
         let row = self.entries.len();
         // Publish the complete set of keys or roll back just this insertion.
         for (n, (key, target)) in entry.keys(item, alias, row).enumerate() {
-            if let Err(error) = Self::claim(&mut self.index, self.occupied, key, target, alloc) {
+            if let Err(error) = Self::claim(&mut self.index, self.occupied, key, target) {
                 for (prior, _) in entry.keys(item, alias, row).take(n) {
                     self.index.remove(&prior);
                 }

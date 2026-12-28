@@ -238,9 +238,8 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
         0,
         "hoist_loop_invariants must leave 0 calls in loop body"
     );
-    let erased = alloc::alloc::Global;
     let after_eg =
-        must_ok(aegraph_optimize(after_licm.view(), AegraphOpts::new(true), alloc::alloc::Global));
+        must_ok(aegraph_optimize(after_licm.view(), AegraphOpts::new(true)));
     assert_eq!(
         count_op(after_eg.func.view(), Op::Call),
         1,
@@ -343,7 +342,7 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     let sem_ptr =
         must_ok(apply_semantic_proofs_auto(ptr_pure_fn.view(), alloc::alloc::Global)).func;
     let eg_ptr =
-        must_ok(aegraph_optimize(ptr_pure_fn.view(), AegraphOpts::new(true), alloc::alloc::Global))
+        must_ok(aegraph_optimize(ptr_pure_fn.view(), AegraphOpts::new(true)))
             .func;
     let (pre_ptr, _) =
         must_ok(eliminate_partial_redundancies(ptr_pure_fn.view(), alloc::alloc::Global));

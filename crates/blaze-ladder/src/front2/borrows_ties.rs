@@ -62,7 +62,7 @@ pub(super) struct TiesTable {
 }
 
 impl<'a> TiesTable {
-    pub(super) fn new_in(_alloc: std::alloc::Global) -> TiesTable {
+    pub(super) fn new_in() -> TiesTable {
         TiesTable {
             index: Vec::new(),
             ties: Vec::new(),
@@ -335,7 +335,7 @@ mod tests {
         let views: std::vec::Vec<ClauseView<'_>> = laid.iter().map(|col| ClauseView { nth: 0, binders: 0, col: ColView::of(col), outlives: None }).collect();
         let params = tr_count.map(|n| LifetimeParams::new_in(n));
         let facts = Facts { clauses: &views, tr: params.as_ref() };
-        let mut table = TiesTable::new_in(a());
+        let mut table = TiesTable::new_in();
         { 
             table.rows(F, None, &clauses, tys.view(), &facts);
         }
@@ -378,7 +378,7 @@ mod tests {
         let clauses = [tc::PClause::Trait { trait_: TR, args }];
         let params = LifetimeParams::new_in(0);
         let facts = Facts { clauses: &[], tr: Some(&params) };
-        let mut table = TiesTable::new_in(a());
+        let mut table = TiesTable::new_in();
         { 
             table.rows(F, None, &clauses, tys.view(), &facts);
         }

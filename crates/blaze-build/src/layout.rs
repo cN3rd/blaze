@@ -396,7 +396,6 @@ pub fn closure_facts(
     ordinal: u32,
     generics: u32,
     out: &mut PortableTys<'_>,
-    scratch: alloc::alloc::Global,
 ) -> Result<(crate::FnTrait, PTy, PTy), BuildError> {
     let row = crate::u32_to_usize(ordinal);
     let rows = &checked.closures;
@@ -429,8 +428,8 @@ pub fn closure_facts(
         }
         {  params.push(out.intern(node).map_err(BuildError::Erasure)?); }
     }
-    let sig = crate::copy_written(checked.types.view(), sig, &params, body, out, scratch)?;
-    let env = environment(body, checked, e, &params, out, scratch)?;
+    let sig = crate::copy_written(checked.types.view(), sig, &params, body, out)?;
+    let env = environment(body, checked, e, &params, out)?;
     let kind = match kind {
         blaze_typeck::ClosureKind::Fn => crate::FnTrait::Fn,
         blaze_typeck::ClosureKind::FnMut => crate::FnTrait::FnMut,
@@ -472,9 +471,8 @@ pub(crate) fn environment(
     e: ExprId,
     params: &[PTy],
     out: &mut PortableTys<'_>,
-    scratch: alloc::alloc::Global,
 ) -> Result<PTy, BuildError> {
-    environment_by::<BuildEnv>(body, checked, e, params, out, scratch)
+    environment_by::<BuildEnv>(body, checked, e, params, out)
 }
 
 /// [`environment`] under the environment strategy `R` (blaze-typeck env_fields.rs, rule 78):
@@ -487,17 +485,16 @@ pub(crate) fn environment_by<R: blaze_typeck::EnvRule>(
     e: ExprId,
     params: &[PTy],
     out: &mut PortableTys<'_>,
-    scratch: alloc::alloc::Global,
 ) -> Result<PTy, BuildError> {
     let from = checked.types.view();
     let mut fields = CapVec::new();
     for f in checked.env_fields_by::<R>(e) {
         if let Some(stored) = f.stored {
-            {  fields.push(crate::copy_written(from, stored, params, body, out, scratch)?); }
+            {  fields.push(crate::copy_written(from, stored, params, body, out)?); }
             continue;
         }
         let lt = *checked.local_ty.get(f.base.ix()).ok_or(BuildError::Malformed { what: "a captured binding without a type" })?;
-        let t = crate::copy_written(from, lt, params, body, out, scratch)?;
+        let t = crate::copy_written(from, lt, params, body, out)?;
         let ty = match f.how {
             blaze_typeck::CaptureKind::ByRef => out.intern(PNode::Ref(blaze_typeck::Mutbl::Not, t)).map_err(BuildError::Erasure)?,
             blaze_typeck::CaptureKind::ByMutRef => out.intern(PNode::Ref(blaze_typeck::Mutbl::Mut, t)).map_err(BuildError::Erasure)?,
@@ -1095,7 +1092,6 @@ fn repr_soa_plan_and_repr_wire_declaration_order() {
     let plain_ty = g.adt(plain, &[]);
     let wire_ty = g.adt(wire_pkt, &[]);
 
-    let heap = alloc::alloc::Global;
     let mut ls = Layouts::new_in(alloc::alloc::Global);
     let mut cols = CapVec::new();
     let plan = { 
@@ -2408,7 +2404,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 let args = { 
                     <[_]>::to_vec(args)
                 };
-                out(ground(c.types, c.env, args.as_slice(), cx.ground, cx.scratch, facts).map_err(Refusal::Ground)?);
+                out(ground(c.types, c.env, args.as_slice(), cx.ground, facts).map_err(Refusal::Ground)?);
             }
             // A coroutine's state (coroutine.rs): its upvars' tuple first, a fact of its
             // identity grounded at the owner's arguments; the rest is the pass's (`compute`).
@@ -2420,7 +2416,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 let args = { 
                     <[_]>::to_vec(args)
                 };
-                out(ground(c.types, c.env, args.as_slice(), cx.ground, cx.scratch, facts).map_err(Refusal::Ground)?);
+                out(ground(c.types, c.env, args.as_slice(), cx.ground, facts).map_err(Refusal::Ground)?);
             }
             PNode::Adt(key, l) => {
                 let facts = cx.facts;
@@ -2435,7 +2431,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 for (i, f) in adt.fields.iter().enumerate() {
                     let field = u32::try_from(i).map_err(|_| Refusal::TooLarge)?;
                     let named = |error| Refusal::FieldGround { adt: key, field, name: f.name, error };
-                    out(ground(adt.types, f.ty, &args, cx.ground, cx.scratch, cx.facts).map_err(named)?);
+                    out(ground(adt.types, f.ty, &args, cx.ground, cx.facts).map_err(named)?);
                 }
             }
             PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
@@ -2743,7 +2739,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 }
             }
             PNode::Tuple(_) | PNode::Record(..) | PNode::Closure { .. } => {
-                let mut u = self.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false, cx.scratch)?;
+                let mut u = self.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false)?;
                 u.thin_data_ptr &= !matches!(node, PNode::Closure { .. });
                 self.struct_row(t, u)
             }
@@ -2762,7 +2758,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     }
                     if let [only] = parts {
                         let inner = *layouts.get(layouts.done(*only).ok_or(Refusal::Malformed("a union member not laid out"))?);
-                        let u = layouts.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false, cx.scratch)?;
+                        let u = layouts.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false)?;
                         let mut row = layouts.struct_row(t, u);
                         row.call_ty = inner.call_ty;
                         row.niche_scalar = inner.niche_scalar;
@@ -2776,7 +2772,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                             .and_then(|end| parts.get(v..end))
                             .ok_or(Refusal::Malformed("a union variant past its parts"))
                     };
-                    layouts.repr_rust_variants(t, parts.len(), ReprAttrs::RUST, &fields_of, discrs, false, cx.scratch)
+                    layouts.repr_rust_variants(t, parts.len(), ReprAttrs::RUST, &fields_of, discrs, false)
                 });
             }
             PNode::Adt(key, _) => return self.adt(t, key, cx, parts),
@@ -2793,7 +2789,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     Ok(None) => return Err(Refusal::Unsupported("a coroutine whose state the world did not answer")),
                     Ok(Some(state)) => state,
                 };
-                let u = self.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false, cx.scratch)?;
+                let u = self.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false)?;
                 if u64::from(state.size) < u.size || state.align < u.align || u64::from(state.tag_offset) < u.size {
                     return Err(Refusal::Malformed("a coroutine's state smaller than its upvars"));
                 }
@@ -2919,7 +2915,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     };
                     let field = variant.fields.start + (variant.fields.len - 1);
                     let named = |error| Refusal::FieldGround { adt: key, field, name: last.name, error };
-                    p = ground(adt.types, last.ty, &args, cx.ground, cx.scratch, cx.facts).map_err(named)?;
+                    p = ground(adt.types, last.ty, &args, cx.ground, cx.facts).map_err(named)?;
                 }
                 PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error => {
                     return Err(Refusal::Malformed("a pointee with no ground form"));
@@ -2937,7 +2933,7 @@ impl<A: Allocator + Clone> Layouts<A> {
     /// Fields `parts` (by declaration) placed in `order` from offset `start`, the alignment at
     /// least `min_align`, with `attrs`' packing and alignment. A sized result's size is rounded
     /// up to the alignment; an unsized one's is its tail's offset, unrounded.
-    fn univariant(&mut self, parts: &[PTy], order: Order, attrs: ReprAttrs, start: u64, min_align: u8, fix_last: bool, scratch: alloc::alloc::Global) -> Result<Uni, Refusal> {
+    fn univariant(&mut self, parts: &[PTy], order: Order, attrs: ReprAttrs, start: u64, min_align: u8, fix_last: bool) -> Result<Uni, Refusal> {
         let (first, len) = column_span(self.offsets.len(), parts.len())?;
         let mut place = {  CapVec::with_capacity(parts.len()) };
         for (i, &p) in (0..len).zip(parts) {
@@ -3072,7 +3068,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 } else if bit_packed {
                     self.bit_packed_struct(fields, attrs, cx)?
                 } else {
-                    self.univariant(fields, Order::Decreasing, attrs, 0, 0, fix_last, cx.scratch)?
+                    self.univariant(fields, Order::Decreasing, attrs, 0, 0, fix_last)?
                 };
                 let range = facts.valid_range(key).map_err(Missing::head)?;
                 if range.start.is_some() || range.end.is_some() {
@@ -3148,7 +3144,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     discrs: (0, 0),
                 })
             }
-            AdtKind::Enum => self.enum_(t, key, &adt, attrs, facts, parts, cx.scratch),
+            AdtKind::Enum => self.enum_(t, key, &adt, attrs, facts, parts),
         }
     }
 
@@ -3305,7 +3301,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         build(self, (discr_first, count))
     }
 
-    fn enum_(&mut self, t: PTy, key: ItemKey, adt: &Adt<'_>, attrs: ReprAttrs, facts: &dyn LayoutFacts, parts: &[PTy], scratch: alloc::alloc::Global) -> Result<LayoutId, Refusal> {
+    fn enum_(&mut self, t: PTy, key: ItemKey, adt: &Adt<'_>, attrs: ReprAttrs, facts: &dyn LayoutFacts, parts: &[PTy]) -> Result<LayoutId, Refusal> {
         let mut prev = None;
         let ptr_bytes = self.ptr_bytes_typed().ok_or(Refusal::Malformed("invalid target pointer width"))?.bytes_u64();
         self.with_discriminants(
@@ -3316,11 +3312,11 @@ impl<A: Allocator + Clone> Layouts<A> {
                 prev = Some(d);
                 Ok(d)
             },
-            |layouts, discrs| layouts.enum_layout(t, adt, attrs, parts, scratch, discrs),
+            |layouts, discrs| layouts.enum_layout(t, adt, attrs, parts, discrs),
         )
     }
 
-    fn enum_layout(&mut self, t: PTy, adt: &Adt<'_>, attrs: ReprAttrs, parts: &[PTy], scratch: alloc::alloc::Global, discrs: (u32, u32)) -> Result<LayoutId, Refusal> {
+    fn enum_layout(&mut self, t: PTy, adt: &Adt<'_>, attrs: ReprAttrs, parts: &[PTy], discrs: (u32, u32)) -> Result<LayoutId, Refusal> {
         let n = adt.variants.len();
         let discr_first = discrs.0;
         let fields_of = |v: usize| {
@@ -3384,7 +3380,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 let mut union_align = 0u8;
                 let mark = self.mark();
                 for v in 0..n {
-                    let u = self.univariant(fields_of(v)?, Order::Declaration, ReprAttrs { c: true, ..ReprAttrs::RUST }, 0, 0, false, scratch)?;
+                    let u = self.univariant(fields_of(v)?, Order::Declaration, ReprAttrs { c: true, ..ReprAttrs::RUST }, 0, 0, false)?;
                     union_align = union_align.max(u.align);
                     self.rollback(mark);
                 }
@@ -3393,10 +3389,10 @@ impl<A: Allocator + Clone> Layouts<A> {
                 tag_size
             };
             let c_attrs = ReprAttrs { c: true, align: attrs.align, ..ReprAttrs::RUST };
-            return self.tagged(t, n, tag, 0, start, c_attrs, Order::Declaration, &fields_of, discrs, scratch);
+            return self.tagged(t, n, tag, 0, start, c_attrs, Order::Declaration, &fields_of, discrs);
         }
 
-        self.repr_rust_variants(t, n, attrs, &fields_of, discrs, true, scratch)
+        self.repr_rust_variants(t, n, attrs, &fields_of, discrs, true)
     }
 
     /// `repr(Rust)` multi-variant layout: rustc's `layout_of_enum`
@@ -3409,7 +3405,6 @@ impl<A: Allocator + Clone> Layouts<A> {
         fields_of: &dyn Fn(usize) -> Result<&'p [PTy], Refusal>,
         discrs: (u32, u32),
         data_enum: bool,
-        scratch: alloc::alloc::Global,
     ) -> Result<LayoutId, Refusal> {
         let discr_first = discrs.0;
         // repr(Rust): rustc's `layout_of_enum` (crates/rustc_abi/src/layout.rs, the pinned
@@ -3423,7 +3418,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 let l = self.get(self.done(p).ok_or(Refusal::Malformed("a field not laid out"))?);
                 one_zst &= l.is_zst() && l.align == 0;
             }
-            let u = self.univariant(fs, Order::Decreasing, attrs, 0, 0, false, scratch)?;
+            let u = self.univariant(fs, Order::Decreasing, attrs, 0, 0, false)?;
             self.rollback(mark);
             // `absent`: uninhabited and every field a 1-ZST (size 0 AND alignment 1: a variant
             // holding `([u64; 0], !)` keeps the enum's alignment, so it is laid out).
@@ -3443,7 +3438,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         }
         if present_count == 1 {
             let v = probes.iter().position(|p| !p.absent).ok_or(Refusal::Malformed("an enum's one present variant not found"))?;
-            let u = self.univariant(fields_of(v)?, Order::Decreasing, attrs, 0, 0, false, scratch)?;
+            let u = self.univariant(fields_of(v)?, Order::Decreasing, attrs, 0, 0, false)?;
             let mut l = self.struct_row(t, u);
             l.variants = Variants::Single { index: u32::try_from(v).map_err(|_| Refusal::TooLarge)? };
             l.thin_data_ptr = false;
@@ -3479,7 +3474,7 @@ impl<A: Allocator + Clone> Layouts<A> {
             let mut start_align: Option<u8> = None;
             for v in 0..n {
                 let fs = fields_of(v)?;
-                let u = self.univariant(fs, Order::Increasing, ReprAttrs { align: None, ..attrs }, min_prim.size(), min_prim.align(), false, scratch)?;
+                let u = self.univariant(fs, Order::Increasing, ReprAttrs { align: None, ..attrs }, min_prim.size(), min_prim.align(), false)?;
                 let mut lowest: Option<(u64, u8)> = None;
                 for (i, &p) in fs.iter().enumerate() {
                     let l = *self.get(self.done(p).ok_or(Refusal::Malformed("a field not laid out"))?);
@@ -3508,7 +3503,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 *value &= mask(tag_bits);
             }
             let tag = Scalar { prim: tag_prim, valid: smallest_range(&mut values, tag_bits) };
-            self.tagged(t, n, tag, 0, tag_prim.size(), attrs, Order::Increasing, fields_of, discrs, scratch)
+            self.tagged(t, n, tag, 0, tag_prim.size(), attrs, Order::Increasing, fields_of, discrs)
         };
         let tagged = match probe_tagged() {
             Ok(id) => Some(id),
@@ -3535,7 +3530,7 @@ impl<A: Allocator + Clone> Layouts<A> {
             layouts.rollback(mark);
             let (first, count) = column_span(layouts.variant_rows.len(), n)?;
             for v in 0..n {
-                let u = layouts.univariant(fields_of(v)?, Order::Decreasing, attrs, 0, 0, false, scratch)?;
+                let u = layouts.univariant(fields_of(v)?, Order::Decreasing, attrs, 0, 0, false)?;
                 let mut row = layouts.struct_row(t, u);
                 row.size = PTR_BYTES;
                 row.align = PTR_ALIGN;
@@ -3620,7 +3615,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         self.rollback(mark);
         let (variants_first, count) = column_span(self.variant_rows.len(), n)?;
         for (v, (probe, &delta)) in probes.iter().zip(shift.iter()).enumerate() {
-            let u = self.univariant(fields_of(v)?, Order::Decreasing, attrs, 0, 0, false, scratch)?;
+            let u = self.univariant(fields_of(v)?, Order::Decreasing, attrs, 0, 0, false)?;
             let slots = crate::u32_to_usize(u.first)..crate::u32_to_usize(u.first + u.len);
             for off in self.offsets.get_mut(slots).ok_or(Refusal::Malformed("variant offsets past their column"))? {
                 *off += delta;
@@ -3738,7 +3733,6 @@ impl<A: Allocator + Clone> Layouts<A> {
         order: Order,
         fields_of: &dyn Fn(usize) -> Result<&'p [PTy], Refusal>,
         discrs: (u32, u32),
-        scratch: alloc::alloc::Global,
     ) -> Result<LayoutId, Refusal> {
         let tag_align = tag.prim.align();
         let mut unis = {  CapVec::with_capacity(n) };
@@ -3746,7 +3740,7 @@ impl<A: Allocator + Clone> Layouts<A> {
         let mut align = tag_align;
         let mut uninhabited = true;
         for v in 0..n {
-            let u = self.univariant(fields_of(v)?, order, ReprAttrs { align: None, ..attrs }, start, tag_align, false, scratch)?;
+            let u = self.univariant(fields_of(v)?, order, ReprAttrs { align: None, ..attrs }, start, tag_align, false)?;
             size = size.max(u.size);
             align = align.max(u.align);
             uninhabited &= u.uninhabited;

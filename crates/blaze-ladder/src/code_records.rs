@@ -550,7 +550,7 @@ pub(crate) struct IndexedNames<'n> {
 }
 
 impl<'n> Routed<'n> {
-    pub(crate) fn indexed<'a>(self, scratch: std::alloc::Global) -> IndexedNames<'n> {
+    pub(crate) fn indexed<'a>(self) -> IndexedNames<'n> {
         let foreign = {
             let mut index = CapMap::with_capacity_and_hasher(self.names.c_statics.len(), foldhash::fast::FixedState::default());
             for (at, row) in self.names.c_statics.iter().enumerate() {
@@ -670,9 +670,8 @@ pub(crate) fn make_entry<'a, 'd>(
     routines: crate::front2::builtins_shim::Routines<'d>,
     declared: &mut CapVec<Declared<'d>>,
     isa: Isa,
-    alloc: std::alloc::Global,
 ) -> Result<EncodedRecord<'a>, CodeRecordError> {
-    make_entry_reading(func, names, routines, declared, &ReadList::empty(alloc), isa, alloc)
+    make_entry_reading(func, names, routines, declared, &ReadList::empty(), isa)
 }
 
 /// [`make_entry`] with the build's read list `reads` ([`reads::ReadLog::seal`]).
@@ -683,9 +682,8 @@ pub(crate) fn make_entry_reading<'a, 'd>(
     declared: &mut CapVec<Declared<'d>>,
     reads: &ReadList,
     isa: Isa,
-    alloc: std::alloc::Global,
 ) -> Result<EncodedRecord<'a>, CodeRecordError> {
-    make_entry_with_vtables(func, names, &mut [], routines, declared, reads, &[], isa, alloc)
+    make_entry_with_vtables(func, names, &mut [], routines, declared, reads, &[], isa)
 }
 
 /// Target declarer for sealing `bzcode10` code records emitted by `make_entry_with_vtables`
@@ -700,7 +698,7 @@ struct EntryDeclares<'d> {
 }
 
 impl<'a, 'd> EntryDeclares<'d> {
-    fn new(declared: &[Declared<'d>], names: &InstanceNames<'_>, scratch: std::alloc::Global) -> Self {
+    fn new(declared: &[Declared<'d>], names: &InstanceNames<'_>) -> Self {
         {
             let mut index = Self {
                 funcs: CapMap::with_capacity_and_hasher(declared.len() + names.funcs.len(), foldhash::fast::FixedState::default()),
@@ -778,11 +776,10 @@ fn entry_declarations_require_known_targets() {
         vtables: &[synth_vt],
         tls: &[tls_item],
     };
-    let alloc = std::alloc::Global;
     let declares = EntryDeclares::new(&[
         Declared { tabled: ItemKey(5), name: b"declared_fn" },
         Declared { tabled: ItemKey(4), name: b"declared_fn" },
-    ], &names, alloc);
+    ], &names);
     for (space, symbol, kind, item) in [
         (Space::Func, real_fn, DeclaredKind::Instance, 5),
         (Space::Func, tls_getter_symbol(), DeclaredKind::TlsGetter, 0),
@@ -904,7 +901,6 @@ fn is_safe_for_cold_preserve_all_direct(view: blaze_lir::View<'_>) -> bool {
 fn collect_direct_call_clobbers<'a>(
     view: blaze_lir::View<'_>,
     callee_clobbers: &[(u32, CallClobbers)],
-    _alloc: std::alloc::Global,
 ) -> CapVec<(u32, CallClobbers)> {
     let mut inst_call_clobbers = CapVec::new();
     if !callee_clobbers.is_empty() {
@@ -973,7 +969,6 @@ pub(crate) fn try_emit_direct_fast_isel_a64<'a>(
     preserve_all_cold: bool,
     inst_call_clobbers: &'a [(u32, CallClobbers)],
     internal_fast: bool,
-    alloc: std::alloc::Global,
 ) -> Result<Option<(blaze_tier::Emitted, u32, CallClobbers)>, CodeRecordError> {
     if machine.arch != Arch::Arm64 {
         return Ok(None);
@@ -983,7 +978,7 @@ pub(crate) fn try_emit_direct_fast_isel_a64<'a>(
     opts.call_clobbers = inst_call_clobbers;
     opts.internal_fast = internal_fast;
 
-    if !is_verified_lir_direct_eligible(func, Some(machine.os), internal_fast, alloc) {
+    if !is_verified_lir_direct_eligible(func, Some(machine.os), internal_fast) {
         return Ok(None);
     }
 
@@ -991,14 +986,13 @@ pub(crate) fn try_emit_direct_fast_isel_a64<'a>(
     opts.preserve_all_cold =
         preserve_all_cold && !internal_fast && is_safe_for_cold_preserve_all_direct(view);
 
-    let out = select_stage_b_cold_direct_isel(&func, names, opts, alloc).map_err(sink_error)?;
-    finish_direct_record(out, traps, alloc).map(Some)
+    let out = select_stage_b_cold_direct_isel(&func, names, opts).map_err(sink_error)?;
+    finish_direct_record(out, traps).map(Some)
 }
 
 fn finish_direct_record<'a>(
     mut out: DirectIselOut,
     traps: &[TrapSource],
-    alloc: std::alloc::Global,
 ) -> Result<(blaze_tier::Emitted, u32, CallClobbers), CodeRecordError> {
     blaze_emit::apply_trap_sources(&mut out.emitted, traps);
     let insts = u32::try_from(out.emitted.code.len())
@@ -1016,10 +1010,9 @@ pub(crate) fn make_entry_with_vtables<'a, 'd>(
     reads: &ReadList,
     traps: &[TrapSource],
     isa: Isa,
-    alloc: std::alloc::Global,
 ) -> Result<EncodedRecord<'a>, CodeRecordError> {
     let (out, _attempt) =
-        make_entry_with_vtables_tracked(func, names, vtables, routines, declared, reads, traps, isa, alloc)?;
+        make_entry_with_vtables_tracked(func, names, vtables, routines, declared, reads, traps, isa)?;
     Ok(out)
 }
 
@@ -1035,9 +1028,8 @@ pub(crate) fn make_entry_with_vtables_tracked<'a, 'd>(
     reads: &ReadList,
     traps: &[TrapSource],
     isa: Isa,
-    alloc: std::alloc::Global,
 ) -> Result<(EncodedRecord<'a>, DirectIselAttempt), CodeRecordError> {
-    make_body_entry_with_vtables(CodeBody::Lir(func), names, vtables, routines, declared, reads, traps, isa, alloc)
+    make_body_entry_with_vtables(CodeBody::Lir(func), names, vtables, routines, declared, reads, traps, isa)
 }
 
 #[expect(clippy::too_many_arguments, reason = "the entry's parts, each its own input")]
@@ -1050,25 +1042,26 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
     reads: &ReadList,
     traps: &[TrapSource],
     isa: Isa,
-    alloc: std::alloc::Global,
 ) -> Result<(EncodedRecord<'a>, DirectIselAttempt), CodeRecordError> {
+    let alloc = std::alloc::Global;
+
     // The entry key records the target ISA and LSE setting. Use the same baseline
     // on every host that can build this entry.
     let opts = portable_selection(isa);
-    let indexed = Routed { names, routines: names.routines() }.indexed(alloc);
+    let indexed = Routed { names, routines: names.routines() }.indexed();
     let (mut record, insts, called, attempt) = match body {
         CodeBody::PreparedAir(air) => {
-            let selected = air.select(&indexed, opts, alloc).map_err(|error| match error {
+            let selected = air.select(&indexed, opts).map_err(|error| match error {
                 blaze_build::BuildError::AirSink(why) => sink_error(why),
                 error => CodeRecordError::AirBuild(error),
             })?;
-            let (record, insts, _) = finish_direct_record(selected, traps, alloc)?;
+            let (record, insts, _) = finish_direct_record(selected, traps)?;
             (record, insts, blaze_emit::Called::NONE, DirectIselAttempt::AirStreamHit)
         }
         CodeBody::Lir(func) => {
             let machine = opts.machine;
             let selected = try_emit_direct_fast_isel_a64(
-                func, &indexed, traps, machine, opts.call_mode, None, false, &[], false, alloc,
+                func, &indexed, traps, machine, opts.call_mode, None, false, &[], false
             )?;
             if let Some((record, insts, _)) = selected {
                 (record, insts, blaze_emit::Called::NONE, DirectIselAttempt::Hit)
@@ -1090,7 +1083,7 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
     declared.sort_unstable_by(|a, b| (a.tabled, a.name).cmp(&(b.tabled, b.name)));
     dedup_sorted(declared);
     // Seal into canonical `bzcode10` (carries landing pads, unwind frame/rows, traps, positions).
-    declare(&mut record, &EntryDeclares::new(declared.as_slice(), names, alloc))
+    declare(&mut record, &EntryDeclares::new(declared.as_slice(), names))
         .map_err(CodeRecordError::Seal)?;
     let sealed = seal(record).map_err(CodeRecordError::Seal)?;
     let mut out = EncodedRecord::new_in(alloc);
@@ -1112,12 +1105,12 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
         out.extend_from_slice(&len(d.name.len(), "declared instance's name")?.to_le_bytes());
         out.extend_from_slice(d.name);
     }
-    let own = local_statics(names.statics, names.c_statics, alloc);
-    put_statics(&own, |bytes| out.extend_from_slice(bytes), alloc)
+    let own = local_statics(names.statics, names.c_statics);
+    put_statics(&own, |bytes| out.extend_from_slice(bytes))
         .map_err(|what| CodeRecordError::Seal(FormError::TooLarge { what }))?;
     // Form 5: the thread-locals, in the same keys form (each one's template is sent before the
     // record, as a static is).
-    put_statics(names.tls, |bytes| out.extend_from_slice(bytes), alloc)
+    put_statics(names.tls, |bytes| out.extend_from_slice(bytes))
         .map_err(|what| CodeRecordError::Seal(FormError::TooLarge { what }))?;
     // Form 6: the vtables' data, ascending by symbol, each once (one vtable named at two sites
     // is one datum: its symbol is its whole identity).
@@ -1190,7 +1183,6 @@ pub fn emit_code_record_for_machine<'a, 'd>(
     routines: crate::front2::builtins_shim::Routines<'d>,
     traps: &[TrapSource],
     machine: blaze_tier::Machine,
-    alloc: std::alloc::Global,
 ) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>), CodeRecordError> {
     let (code, extra_declared, _clobbers) = emit_code_record_for_machine_with_abi(
         func,
@@ -1198,7 +1190,6 @@ pub fn emit_code_record_for_machine<'a, 'd>(
         routines,
         traps,
         blaze_emit::OptRecordAbiOpts::for_machine(machine),
-        alloc,
     )?;
     Ok((code, extra_declared))
 }
@@ -1218,11 +1209,10 @@ pub(crate) fn emit_code_record_for_machine_with_profile_and_abi<'a, 'd>(
     traps: &[TrapSource],
     profile: EmitProfile,
     abi_opts: blaze_emit::OptRecordAbiOpts<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>, CallClobbers), CodeRecordError> {
     let (code, extra_declared, clobbers, _attempt) =
         emit_code_record_for_machine_with_profile_and_abi_tracked(
-            func, names, routines, traps, profile, abi_opts, alloc,
+            func, names, routines, traps, profile, abi_opts
         )?;
     Ok((code, extra_declared, clobbers))
 }
@@ -1237,14 +1227,15 @@ pub(crate) fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     traps: &[TrapSource],
     profile: EmitProfile,
     abi_opts: blaze_emit::OptRecordAbiOpts<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>, CallClobbers, Option<DirectIselAttempt>), CodeRecordError> {
-    let indexed = Routed { names, routines: names.routines() }.indexed(alloc);
+    let alloc = std::alloc::Global;
+
+    let indexed = Routed { names, routines: names.routines() }.indexed();
     let inst_call_clobbers = if profile == EmitProfile::Fast
         && abi_opts.machine.arch == Arch::Arm64
         && abi_opts.internal_fast_callees.is_empty()
     {
-        collect_direct_call_clobbers(func.view(), abi_opts.callee_clobbers, alloc)
+        collect_direct_call_clobbers(func.view(), abi_opts.callee_clobbers)
     } else {
         CapVec::new()
     };
@@ -1262,7 +1253,6 @@ pub(crate) fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
                 abi_opts.preserve_all_cold,
                 inst_call_clobbers.as_slice(),
                 abi_opts.internal_fast,
-                alloc,
             )?
         } else {
             None
@@ -1300,7 +1290,7 @@ pub(crate) fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     for r in called.iter() {
         extra_declared.push(routines.declared(r)?);
     }
-    declare(&mut record, &EntryDeclares::new(extra_declared.as_slice(), names, alloc))
+    declare(&mut record, &EntryDeclares::new(extra_declared.as_slice(), names))
         .map_err(CodeRecordError::Seal)?;
     let sealed = seal(record).map_err(CodeRecordError::Seal)?;
     let mut code = EncodedRecord::new_in(alloc);
@@ -1317,7 +1307,6 @@ pub(crate) fn emit_code_record_for_machine_with_abi<'a, 'd>(
     routines: crate::front2::builtins_shim::Routines<'d>,
     traps: &[TrapSource],
     abi_opts: blaze_emit::OptRecordAbiOpts<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>, blaze_tier::CallClobbers), CodeRecordError> {
     emit_code_record_for_machine_with_profile_and_abi(
         func,
@@ -1326,7 +1315,6 @@ pub(crate) fn emit_code_record_for_machine_with_abi<'a, 'd>(
         traps,
         abi_opts.emit_profile(),
         abi_opts,
-        alloc,
     )
 }
 
@@ -1334,7 +1322,6 @@ pub(crate) fn emit_code_record_for_machine_with_abi<'a, 'd>(
 pub(crate) fn local_statics<'a>(
     statics: &[ItemKey],
     foreign: &[ForeignStatic<'_>],
-    alloc: std::alloc::Global,
 ) -> CapVec<ItemKey> {
     {
         let mut excluded = hashbrown::HashSet::with_capacity_and_hasher(foreign.len(), foldhash::fast::FixedState::default());
@@ -1349,7 +1336,7 @@ pub(crate) fn local_statics<'a>(
 
 /// Emit the declared statics block, their count (4), then each item key (16), ascending
 /// and each once (a record may name one static at two places). `Err` names what is too large.
-pub(crate) fn put_statics(statics: &[ItemKey], mut write: impl FnMut(&[u8]), _alloc: std::alloc::Global) -> Result<(), &'static str> {
+pub(crate) fn put_statics(statics: &[ItemKey], mut write: impl FnMut(&[u8])) -> Result<(), &'static str> {
     let mut sorted = { <[_]>::to_vec(statics) };
     sorted.sort_unstable();
     dedup_sorted(&mut sorted);
@@ -1385,12 +1372,14 @@ pub fn getter_parts() -> KeyParts {
 
 /// The thread-local getter's entry: its LIR emitted with its calls named as the C functions
 /// they are, declaring no instance.
-pub fn make_getter_entry<'a>(isa: Isa, alloc: std::alloc::Global) -> Result<EncodedRecord<'a>, CodeRecordError> {
+pub fn make_getter_entry<'a>(isa: Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
+    let alloc = std::alloc::Global;
+
     let func = tls::index::getter(alloc).map_err(CodeRecordError::Getter)?;
     let funcs = tls::index::GETTER_IMPORTS.map(Callee::C);
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = CapVec::new();
-    make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa, alloc)
+    make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa)
 }
 
 /// Why an entry's bytes do not read.
@@ -1778,7 +1767,7 @@ pub struct MemoryStore {
 }
 
 impl<'a> MemoryStore {
-    pub fn new_in(_alloc: std::alloc::Global) -> MemoryStore {
+    pub fn new_in() -> MemoryStore {
         MemoryStore {
             rows: CapVec::new(),
             pointers: CapVec::new(),
@@ -1892,7 +1881,6 @@ pub(crate) fn instance_declares(
     vtables: &[blaze_build::vtable::VtableRef],
     ground: blaze_typeck::PTys<'_>,
     routines: &crate::front2::builtins_shim::Routines<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<crate::declared_names::DeclaredNames, CodeRecordError> {
     let large = |_| CodeRecordError::Seal(FormError::TooLarge { what: "an instance's declared names" });
     let mut d = crate::declared_names::DeclaredNames::new();
@@ -1905,15 +1893,15 @@ pub(crate) fn instance_declares(
             d.instance(row.tabled, row.name).map_err(large)?;
         }
     }
-    let own = local_statics(names.statics, names.c_statics, alloc);
+    let own = local_statics(names.statics, names.c_statics);
     for &s in own.iter() {
         d.static_item(s).map_err(large)?;
     }
     let mut trees = CapVec::new();
     for &table in vtables {
         trees.clear();
-        vtable_trees(table, ground, &mut trees, alloc).map_err(CodeRecordError::Symbol)?;
-        d.vtable(table.principal, &trees, alloc).map_err(large)?;
+        vtable_trees(table, ground, &mut trees).map_err(CodeRecordError::Symbol)?;
+        d.vtable(table.principal, &trees).map_err(large)?;
     }
     for &t in names.tls {
         d.thread_local(t).map_err(large)?;
@@ -1952,41 +1940,41 @@ impl<'s> RecordRun<'s> {
     /// A walk over `store` for `builder`, refused when the builder names a tier whose emitter
     /// does not make entries ([`Builder::emits`]). `alloc` holds its read log
     /// ([`reads::ReadLog`]), kept across the walk's builds.
-    pub fn new_in(store: &'s mut dyn CodeStore, builder: Builder, alloc: std::alloc::Global) -> Result<RecordRun<'s>, NotEmitting> {
-        RecordRun::planted(store, builder, reads::ReadPlant::None, alloc)
+    pub fn new_in(store: &'s mut dyn CodeStore, builder: Builder) -> Result<RecordRun<'s>, NotEmitting> {
+        RecordRun::planted(store, builder, reads::ReadPlant::None)
     }
 
     /// [`RecordRun::new_in`] for the callers outside blaze-ladder not yet handing an allocator
     /// (tools/switches.txt: blaze-cli src/code_store_tests.rs).
     pub fn new(store: &'s mut dyn CodeStore, builder: Builder) -> Result<RecordRun<'s>, NotEmitting> {
-        RecordRun::new_in(store, builder, std::alloc::Global)
+        RecordRun::new_in(store, builder)
     }
 
     /// [`RecordRun::new_in`] with `plant` in its recorder.
-    pub fn planted(store: &'s mut dyn CodeStore, builder: Builder, plant: reads::ReadPlant, alloc: std::alloc::Global) -> Result<RecordRun<'s>, NotEmitting> {
-        Ok(RecordRun { store, builder: builder.emits()?, met: std::vec::Vec::new(), seen: None, reads: reads::ReadLog::new(plant, alloc), stale: 0 })
+    pub fn planted(store: &'s mut dyn CodeStore, builder: Builder, plant: reads::ReadPlant) -> Result<RecordRun<'s>, NotEmitting> {
+        Ok(RecordRun { store, builder: builder.emits()?, met: std::vec::Vec::new(), seen: None, reads: reads::ReadLog::new(plant), stale: 0 })
     }
 
     /// A census walk: as [`RecordRun::new_in`], but each instance built is handed to `seen` and
     /// no record is made for it (the thread-local getter and ender, made from no text, still
     /// are).
-    pub fn census_in(store: &'s mut dyn CodeStore, builder: Builder, seen: &'s mut dyn LirSeen, alloc: std::alloc::Global) -> Result<RecordRun<'s>, NotEmitting> {
-        Ok(RecordRun { store, builder: builder.emits()?, met: std::vec::Vec::new(), seen: Some(seen), reads: reads::ReadLog::new(reads::ReadPlant::None, alloc), stale: 0 })
+    pub fn census_in(store: &'s mut dyn CodeStore, builder: Builder, seen: &'s mut dyn LirSeen) -> Result<RecordRun<'s>, NotEmitting> {
+        Ok(RecordRun { store, builder: builder.emits()?, met: std::vec::Vec::new(), seen: Some(seen), reads: reads::ReadLog::new(reads::ReadPlant::None), stale: 0 })
     }
 
     /// The special record `which` (run/special.rs: the shim, the getter, the ender): found in
     /// the store, or made and put, by the one find-or-make (`special::make_special`); met under
     /// its name. `alloc` is the caller's scratch for the entry until it is put.
-    pub(crate) fn special(&mut self, which: crate::run::special::Special<'_>, alloc: std::alloc::Global) -> Result<(), CodeRecordError> {
-        let made = crate::run::special::make_special(which, &self.builder, &mut *self.store, alloc)?;
+    pub(crate) fn special(&mut self, which: crate::run::special::Special<'_>) -> Result<(), CodeRecordError> {
+        let made = crate::run::special::make_special(which, &self.builder, &mut *self.store)?;
         self.met.push(Met { symbol: made.symbol, key: made.key, parts: made.parts, function: Box::from(which.name()), found: made.found });
         Ok(())
     }
 
     /// The thread-local getter's entry ([`getter_parts`]): found in the store, or made and put;
     /// met as [`GETTER_NAME`]. `alloc` is the caller's scratch for the entry until it is put.
-    pub fn getter(&mut self, alloc: std::alloc::Global) -> Result<(), CodeRecordError> {
-        self.special(crate::run::special::Special::Getter, alloc)
+    pub fn getter(&mut self) -> Result<(), CodeRecordError> {
+        self.special(crate::run::special::Special::Getter)
     }
 
     /// Instances whose entries were made by this walk.
@@ -2026,7 +2014,6 @@ mod entry_tests {
     fn indexed_static_names_keep_first_binding_and_local_order() {
         use super::{ForeignStatic, ItemKey, Named, Names, Outside, Routed, local_statics, static_symbol};
 
-        let alloc = std::alloc::Global;
         let statics = [ItemKey(4), ItemKey(3), ItemKey(2), ItemKey(1), ItemKey(3)];
         let c_statics = [
             ForeignStatic { item: ItemKey(3), name: "first", weak: true },
@@ -2034,13 +2021,13 @@ mod entry_tests {
             ForeignStatic { item: ItemKey(3), name: "late", weak: false },
         ];
         let names = InstanceNames { funcs: &[], statics: &statics, c_statics: &c_statics, vtables: &[], tls: &[] };
-        let indexed = Routed { names: &names, routines: names.routines() }.indexed(alloc);
+        let indexed = Routed { names: &names, routines: names.routines() }.indexed();
         assert_eq!(indexed.name(Outside::Static(0)), Some(Named::Symbol(static_symbol(ItemKey(4)))));
         assert_eq!(indexed.name(Outside::Static(1)), Some(Named::WeakC("first")));
         assert_eq!(indexed.name(Outside::Static(3)), Some(Named::C("strong")));
         assert_eq!(indexed.name(Outside::Static(4)), Some(Named::WeakC("first")));
         assert_eq!(indexed.name(Outside::Static(5)), None);
-        let own = local_statics(&statics, &c_statics, alloc);
+        let own = local_statics(&statics, &c_statics);
         assert_eq!(own.as_slice(), &[ItemKey(4), ItemKey(2)]);
     }
 
@@ -2067,7 +2054,7 @@ mod entry_tests {
         let names = InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
         let (record, _, _, attempt) = crate::must_ok(emit_code_record_for_machine_with_profile_and_abi_tracked(
             func.verified(), &names, Routines::NONE, &[], EmitProfile::Fast,
-            OptRecordAbiOpts::for_machine_fast(machine), alloc,
+            OptRecordAbiOpts::for_machine_fast(machine)
         ), "direct selector emits the vector-predicate function");
         assert_eq!(attempt, Some(DirectIselAttempt::Hit));
         assert!(!crate::must_ok(read_record(&record), "sealed AArch64 record").code().is_empty());
@@ -2075,10 +2062,9 @@ mod entry_tests {
 
     #[test]
     fn x86_64_entries_emit_and_decode_as_bzcode10() {
-        let alloc = std::alloc::Global;
         let x64_isa = Isa { arch: Arch::X86_64, lse: false, os: Os::Linux };
 
-        let getter = crate::must_ok(make_getter_entry(x64_isa, alloc), "x86-64 TLS getter entry must emit");
+        let getter = crate::must_ok(make_getter_entry(x64_isa), "x86-64 TLS getter entry must emit");
         let getter_view = crate::must_ok(EntryView::read(getter.as_slice()), "x86-64 TLS getter entry must decode");
         let proof = getter_view.record.verified_bytes();
         let reopened = crate::must_ok(EntryView::read_pinned(getter.as_slice(), Some(proof)), "same record reopens");
@@ -2090,7 +2076,7 @@ mod entry_tests {
         assert!(!getter_view.record.code().is_empty());
         assert_eq!(crate::must_ok(statics::entry_record(getter.as_slice()), "entry_record"), getter_view.record.bytes());
 
-        let ender = crate::must_ok(make_ender_entry(x64_isa, alloc), "x86-64 TLS ender entry must emit");
+        let ender = crate::must_ok(make_ender_entry(x64_isa), "x86-64 TLS ender entry must emit");
         let ender_view = crate::must_ok(EntryView::read(ender.as_slice()), "x86-64 TLS ender entry must decode");
         assert!(matches!(
             EntryView::read_pinned(ender.as_slice(), Some(proof)),

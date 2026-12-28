@@ -78,7 +78,7 @@ fn module_of(unit: [u8; 8], mount: u32) -> blaze_id::ItemKey {
 }
 
 /// Every head of `TEXT` under `(unit, mount)`, its task named by `name_of` (the rule or the plant).
-fn heads_in(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf, alloc: std::alloc::Global) -> GuardedVec<Modelled> {
+fn heads_in(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf) -> GuardedVec<Modelled> {
     let file = file_subject("m/src/lib.rs");
     let module = module_of(unit, mount);
     let mut heads = GuardedVec::new();
@@ -115,13 +115,13 @@ fn heads_in(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf, alloc
 }
 
 /// Every head of `TEXT` under `unit` (mount 0), its task named by `name_of` (the rule or the plant).
-fn heads(outline: &Outline, unit: [u8; 8], name_of: NameOf, alloc: std::alloc::Global) -> GuardedVec<Modelled> {
-    heads_in(outline, unit, 0, name_of, alloc)
+fn heads(outline: &Outline, unit: [u8; 8], name_of: NameOf) -> GuardedVec<Modelled> {
+    heads_in(outline, unit, 0, name_of)
 }
 
 /// Each pair of heads under one (task, cell) in `heads`, in words: two heads of two entries
 /// under one task name, or of one entry under one cell.
-fn under_one_cell(heads: &[Modelled], alloc: std::alloc::Global) -> GuardedVec<String> {
+fn under_one_cell(heads: &[Modelled]) -> GuardedVec<String> {
     let mut found = GuardedVec::new();
     for (i, one) in heads.iter().enumerate() {
         for other in heads[i + 1..].iter() {
@@ -134,7 +134,7 @@ fn under_one_cell(heads: &[Modelled], alloc: std::alloc::Global) -> GuardedVec<S
 }
 
 /// Each pair of distinct entries with a task under one task name, in words.
-fn entries_under_one_name(outline: &Outline, name_of: NameOf, alloc: std::alloc::Global) -> GuardedVec<String> {
+fn entries_under_one_name(outline: &Outline, name_of: NameOf) -> GuardedVec<String> {
     let file = file_subject("m/src/lib.rs");
     let mut named: GuardedVec<(Name, ItemIndex)> = GuardedVec::new();
     for (i, item) in outline.items().iter().enumerate() {
@@ -171,16 +171,15 @@ fn print(what: &str, lines: &[String]) {
 /// impl headers fall under one cell: the very collision `meters` printed; the test names them.
 #[test]
 fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
-    let alloc = std::alloc::Global;
     let outline = blaze_zir::file_items::outline(TEXT, Edition::E2021);
 
-    let shared = entries_under_one_name(&outline, signature_name, alloc);
+    let shared = entries_under_one_name(&outline, signature_name);
     print("entries under one task name", &shared);
     assert!(shared.is_empty(), "every entry with a task has a name of its own (printed above)");
-    let lib = heads(&outline, UNITS[0], signature_name, alloc);
-    let test = heads(&outline, UNITS[1], signature_name, alloc);
+    let lib = heads(&outline, UNITS[0], signature_name);
+    let test = heads(&outline, UNITS[1], signature_name);
     for (unit, listed) in [(UNITS[0], &lib), (UNITS[1], &test)] {
-        let collided = under_one_cell(listed, alloc);
+        let collided = under_one_cell(listed);
         println!("unit {unit:?}: {} heads", listed.len());
         for one in listed.iter() {
             println!("  {}", one.words);
@@ -200,7 +199,7 @@ fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
 
     // Two distinct module mounts of the same file within ONE unit (`#[path = "shared.rs"] mod a;`
     // and `#[path = "shared.rs"] mod b;`) share every task name yet get distinct cells per mount.
-    let mount_b = heads_in(&outline, UNITS[0], 1, signature_name, alloc);
+    let mount_b = heads_in(&outline, UNITS[0], 1, signature_name);
     assert_eq!(lib.len(), mount_b.len(), "both module mounts list every head");
     let mut combined = GuardedVec::with_capacity(lib.len() + mount_b.len());
     for (one, other) in lib.iter().zip(mount_b.iter()) {
@@ -210,7 +209,7 @@ fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
         combined.push(Modelled { entry: one.entry, task: one.task, cell: one.cell, words: std::fmt::format(format_args!("a::{}", one.words)) });
         combined.push(Modelled { entry: other.entry, task: other.task, cell: other.cell, words: std::fmt::format(format_args!("b::{}", other.words)) });
     }
-    let cross_mount_collided = under_one_cell(&combined, alloc);
+    let cross_mount_collided = under_one_cell(&combined);
     assert!(cross_mount_collided.is_empty(), "two mounts of one file in one unit never collide: {:?}", cross_mount_collided);
 
     // Negative control: two duplicate heads with the SAME (module, want_kind, name) under one entry
@@ -222,11 +221,11 @@ fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
     assert_ne!(dup_a, dup_other_mod, "distinct module in same unit produces distinct cell");
 
     // CONTROL: the old task name.
-    let before = entries_under_one_name(&outline, signature_name_before, alloc);
+    let before = entries_under_one_name(&outline, signature_name_before);
     print("before: entries under one task name", &before);
     assert!(before.iter().any(|pair| pair.matches("Impl ``").count() == 2), "control: the two impls of `Tr` were one task name (printed above)");
     assert!(before.iter().any(|pair| pair.matches("Function `a`").count() == 2), "control: their fns `a` were one task name (printed above)");
-    let collided = under_one_cell(&heads(&outline, UNITS[0], signature_name_before, alloc), alloc);
+    let collided = under_one_cell(&heads(&outline, UNITS[0], signature_name_before));
     print("before: under one cell", &collided);
     assert!(collided.iter().any(|pair| pair.matches("Impl ``").count() == 2), "control: the two impl headers fell under one cell (the `meters` failure; printed above)");
 }

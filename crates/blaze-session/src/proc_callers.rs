@@ -194,7 +194,6 @@ mod tests {
 
     #[test]
     fn a_fetched_crate_is_shown_its_own_record() -> Result<(), String> {
-        let alloc = std::alloc::Global;
         let limits = Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
         let mut builder = Builder::new(Kind::Crate, SHA, limits, 0).map_err(|e| format!("a builder: {e:?}"))?;
         for (path, text) in [("Cargo.toml", MANIFEST), ("abi/Token.json", ABI), ("src/lib.rs", LIB)] {
@@ -237,7 +236,6 @@ mod tests {
     fn a_member_s_macro_sees_its_workspace_mount() -> Result<(), String> {
         use std::string::ToString;
 
-        let alloc = std::alloc::Global;
         let member = super::shown(Place::Checkout { dir: "crates/app" }, "/ws")
             .map_err(|e| e.to_string())?;
         let seen = member.seen();

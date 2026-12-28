@@ -88,8 +88,8 @@ fn with_hello(each: impl FnOnce(&Names<'_>, &Inputs<'_>)) {
 fn a_std_hello_starts_at_the_shim() {
     with_hello(|names, _| {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let got: Roots = roots(names, &frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the roots: {e}"));
-        let lang_start = linked_lang_start(names, alloc()).unwrap_or_else(|e| panic!("the start rule: {e}")).must("std links `#[lang = \"start\"]`");
+        let got: Roots = roots(names, &frame, ).unwrap_or_else(|e| panic!("the roots: {e}"));
+        let lang_start = linked_lang_start(names).unwrap_or_else(|e| panic!("the start rule: {e}")).must("std links `#[lang = \"start\"]`");
         let main = main_of(names);
         assert_eq!(got.start, StartOf::LangStart(lang_start), "a Rust program with std starts through `#[lang = \"start\"]`");
         assert_eq!(got.form, EntryForm::CMain, "the shim is `main(argc, argv)`");
@@ -127,7 +127,7 @@ fn row_of(key: u128, name: &mut Vec<u8>) -> (ItemKey, Symbol) {
     let mut out = blaze_ladder::body_ids::EntryBuffer::new();
     let item = ItemKey(key);
     { let alloc = a;
-        encode_instance_into(item, List::EMPTY, tys.view(), &mut out, alloc).unwrap_or_else(|e| panic!("the name: {e}"));
+        encode_instance_into(item, List::EMPTY, tys.view(), &mut out).unwrap_or_else(|e| panic!("the name: {e}"));
     }
     name.extend_from_slice(&out);
     (item, fn_symbol_of_name(&out))
@@ -142,14 +142,14 @@ fn each_special_is_found_the_second_time() {
     let (other, other_symbol) = row_of(0x33, &mut c);
     let shim = Shim { lang_start: RootRow { tabled: ls, name: &a, symbol: ls_symbol }, main: RootRow { tabled: main, name: &b, symbol: main_symbol } };
     let builder = builder();
-    let mut store = MemoryStore::new_in(alloc());
+    let mut store = MemoryStore::new_in();
     let mut keys = Vec::new();
     for which in [Special::Shim(shim), Special::Getter, Special::Ender] {
-        let first = make_special(which, &builder, &mut store, alloc()).unwrap_or_else(|e| panic!("{}: {e}", which.name()));
+        let first = make_special(which, &builder, &mut store).unwrap_or_else(|e| panic!("{}: {e}", which.name()));
         assert!(!first.found, "{}: made the first time", which.name());
         let puts = store.puts;
         assert!(store.get(first.key).must("the store reads").is_some(), "{}: put under its key", which.name());
-        let second = make_special(which, &builder, &mut store, alloc()).unwrap_or_else(|e| panic!("{}: {e}", which.name()));
+        let second = make_special(which, &builder, &mut store).unwrap_or_else(|e| panic!("{}: {e}", which.name()));
         assert!(second.found, "{}: found the second time, not made", which.name());
         assert_eq!(second.key, first.key, "{}: one key", which.name());
         assert_eq!(store.puts, puts, "{}: no second write", which.name());
@@ -160,7 +160,7 @@ fn each_special_is_found_the_second_time() {
     assert_eq!(keys.len(), 3, "the three specials are three keys");
     // The control: the shim of other callees is another key (its key holds the roots).
     let moved = Shim { main: RootRow { tabled: other, name: &c, symbol: other_symbol }, ..shim };
-    let made = make_special(Special::Shim(moved), &builder, &mut store, alloc()).unwrap_or_else(|e| panic!("the moved shim: {e}"));
+    let made = make_special(Special::Shim(moved), &builder, &mut store).unwrap_or_else(|e| panic!("the moved shim: {e}"));
     assert!(!made.found, "a shim of another `main` is not found under the first one's key");
     assert_ne!(made.symbol, shim_symbol(ls_symbol, main_symbol));
 }
@@ -202,9 +202,9 @@ fn leak(s: &str) -> &'static str {
 fn the_start_rule_agrees_over_records() {
     with_hello(|names, _| {
         let g = alloc();
-        let solved = start_of(names, g).unwrap_or_else(|e| panic!("the start rule over the solved names: {e}"));
+        let solved = start_of(names).unwrap_or_else(|e| panic!("the start rule over the solved names: {e}"));
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let solved_roots = roots(names, &frame, g, g).unwrap_or_else(|e| panic!("the roots over the solved names: {e}"));
+        let solved_roots = roots(names, &frame, ).unwrap_or_else(|e| panic!("the roots over the solved names: {e}"));
         // The records written from the solve.
         let crates = names.crates();
         let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
@@ -217,14 +217,14 @@ fn the_start_rule_agrees_over_records() {
             kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
         }
         let reader_frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-        let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, g)));
+        let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
         let load: &'static Kept = Box::leak(Box::new(kept));
-        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)));
-        let over_records = start_of(records, g).unwrap_or_else(|e| panic!("the start rule over records: {e}"));
+        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+        let over_records = start_of(records).unwrap_or_else(|e| panic!("the start rule over records: {e}"));
         let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
         assert!(errors.is_empty(), "the records filed {errors:?}");
         assert_eq!(over_records, solved, "one start rule, one answer, over either source");
-        let records_roots = roots(records, reader_frame, g, g).unwrap_or_else(|e| panic!("the roots over records: {e}"));
+        let records_roots = roots(records, reader_frame, ).unwrap_or_else(|e| panic!("the roots over records: {e}"));
         assert_eq!(records_roots.entry, solved_roots.entry, "the same entry");
         assert_eq!(records_roots.form, solved_roots.form, "the same form");
         assert_eq!(records_roots.len(), solved_roots.len());

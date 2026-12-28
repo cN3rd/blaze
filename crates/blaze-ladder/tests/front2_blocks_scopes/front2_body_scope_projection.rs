@@ -103,14 +103,13 @@ fn two_crates(user: &'static str, dep: &'static str) -> (&'static [CrateInput<'s
 }
 
 /// `name` walked as a type from `module` in `world`: its key, or `None`.
-fn type_key<W: names::World<&'static str>>(world: &W, module: ItemKey, name: &'static str, alloc: std::alloc::Global) -> Option<ItemKey> {
+fn type_key<W: names::World<&'static str>>(world: &W, module: ItemKey, name: &'static str) -> Option<ItemKey> {
     let segments = [name];
     names::path(world, module, Namespace::Types, Written { kind: PathKind::Plain, segments: &segments[..] }).ok().and_then(|r| r.whole(1)).map(|d| d.key)
 }
 
 #[test]
 fn a_projection_through_a_body_impl_is_the_same_under_both() {
-    let alloc = std::alloc::Global;
     let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (crates, sysroot, texts, dep) = two_crates(USER, DEP);
     let modules: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}"))));
@@ -126,8 +125,8 @@ fn a_projection_through_a_body_impl_is_the_same_under_both() {
 
     // The answer: `Local` read in `up`'s block, under each strategy.
     let world = BodyWorld { krate: c_bod, body: &scope };
-    let under_modules = type_key(modules, block, "Local", alloc);
-    let under_bodies = type_key(&world, block, "Local", alloc);
+    let under_modules = type_key(modules, block, "Local");
+    let under_bodies = type_key(&world, block, "Local");
     let same = under_modules.is_some() && under_modules == under_bodies;
     println!("projection: Local modules {under_modules:?} bodies {under_bodies:?}: {}", if same { "SAME" } else { "DIFFER" });
 
@@ -142,7 +141,7 @@ fn a_projection_through_a_body_impl_is_the_same_under_both() {
 
     // The control: the crate's names alone under `Bodies` hold no block, so `Local` is not
     // found there; the body's record is what answers it.
-    let without_record = type_key(&OwnNames(c_bod), block, "Local", alloc);
+    let without_record = type_key(&OwnNames(c_bod), block, "Local");
     println!("projection: control: Local without the body's record {without_record:?}: {}", if without_record.is_none() { "NOT FOUND (caught)" } else { "FOUND (the control proves nothing)" });
 
     assert!(same, "`Local` in up's block: Modules {under_modules:?}, Bodies {under_bodies:?}");

@@ -32,7 +32,7 @@ pub(crate) struct SurfaceNames<'n, S> {
 }
 
 impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, S> {
-    pub(crate) fn new(names: S, alloc: std::alloc::Global) -> SurfaceNames<'n, S> {
+    pub(crate) fn new(names: S) -> SurfaceNames<'n, S> {
         SurfaceNames { names, sources: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))) }
     }
 
@@ -40,7 +40,7 @@ impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, S> {
     fn keep(&self, at: MacroAt<'n>) -> ItemKey {
         if let Some(src) = at.src {
             let mut sources = self.sources.borrow_mut();
-            { let _alloc = std::alloc::Global;
+            {
                 sources.insert(at.def.key, src);
             }
         }
@@ -145,9 +145,9 @@ impl core::fmt::Display for SurfaceError {
 /// body's range, module and placement) and the record (its surface bodies and its read list). `text` is
 /// the file's text in crate `krate`; `bodies` the bodies in it the caller lowers, each with its
 /// module. Scratch and the record are in `alloc`.
-pub fn surface_of<'n, 'o, S: NamesSource<'n>>(names: S, krate: usize, text: &'n str, bodies: &[PlacedBodyAt], plant: Plant, alloc: std::alloc::Global) -> Result<(ContentId, FileSurface), SurfaceError> {
+pub fn surface_of<'n, 'o, S: NamesSource<'n>>(names: S, krate: usize, text: &'n str, bodies: &[PlacedBodyAt], plant: Plant) -> Result<(ContentId, FileSurface), SurfaceError> {
     let root = names.root_module(krate).ok_or(SurfaceError::NoRoot { krate })?;
-    let read = SurfaceNames::new(names, alloc);
+    let read = SurfaceNames::new(names);
     let record = file_surface_placed(&read, root, text, bodies, plant);
     Ok((surface_key_placed(root, text, bodies), record))
 }
@@ -220,7 +220,6 @@ pub fn main() {}
     #[test]
     fn a_renamed_macro_makes_a_surface_body_on_real_names() {
         let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-        let alloc = std::alloc::Global;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -282,7 +281,7 @@ pub fn main() {}
             BodyAt { range: line_of(USER, "pub fn later"), module: root }.placed(),
         ];
 
-        let (key, real) = surface_of(&solved, 0, USER, &bodies, Plant::None, alloc).unwrap_or_else(|e| panic!("{e}"));
+        let (key, real) = surface_of(&solved, 0, USER, &bodies, Plant::None).unwrap_or_else(|e| panic!("{e}"));
         let g = real.rows.iter().find(|r| r.body == 0).map(|r| r.why);
         println!("surface: g: {}", g.map_or("no".to_string(), |w| format!("{w:?}")));
         println!("surface: h: {}", if real.is_surface(1) { "yes" } else { "no" });
@@ -292,11 +291,11 @@ pub fn main() {}
         assert!(real.is_surface(2), "the later call sees the textual `fine!`: {:?}", real.rows);
         assert!(!real.reads.is_empty(), "the record names what it read");
 
-        let (again_key, again) = surface_of(&solved, 0, USER, &bodies, Plant::None, alloc).unwrap_or_else(|e| panic!("{e}"));
+        let (again_key, again) = surface_of(&solved, 0, USER, &bodies, Plant::None).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(again_key, key, "the key is the text's, made before the work");
         assert_eq!(again.reads_digest(), real.reads_digest(), "two builders of one key write one read list");
 
-        let (_, planted) = surface_of(&solved, 0, USER, &bodies, Plant::SkipEffect, alloc).unwrap_or_else(|e| panic!("{e}"));
+        let (_, planted) = surface_of(&solved, 0, USER, &bodies, Plant::SkipEffect).unwrap_or_else(|e| panic!("{e}"));
         assert!(!planted.is_surface(0), "the planted bug (no MacroEffect lookup) must miss `g`, or this test proves nothing");
     }
 }

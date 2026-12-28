@@ -115,7 +115,7 @@ pub(crate) fn run_is_public(_crate_public: bool, ran_as: RanAs) -> bool {
 
 /// How the run of build-script unit `script` is placed: D112 / D175 zero-Wasm choice point,
 /// made before anything runs; the same function the job asks (`job`), so the key and the run agree.
-pub(crate) fn placement(home_root: Option<crate::store::HomeRoot<'_>>, graph: &UnitGraph, script: UnitId, alloc: std::alloc::Global) -> RanAs {
+pub(crate) fn placement(home_root: Option<crate::store::HomeRoot<'_>>, graph: &UnitGraph, script: UnitId) -> RanAs {
     match home_root {
         Some(home_root) => {
             let store = home_root.store_dir();
@@ -170,7 +170,7 @@ const MACRO_TARGET: &str = "wasm32-wasip1";
 /// `blaze_world::script_subject`, over the unit it serves (package, version, features) and the
 /// world's side, never `for_host` (ruling D115 (2)). `None`: no build-script unit, or one that
 /// serves no unit.
-pub(crate) fn subject(graph: &UnitGraph, script: UnitId, side: Side, alloc: std::alloc::Global) -> Option<ContentId> {
+pub(crate) fn subject(graph: &UnitGraph, script: UnitId, side: Side) -> Option<ContentId> {
     let unit = graph.units.get(script.index())?;
     if unit.kind != UnitKind::BuildScript {
         return None;
@@ -184,8 +184,8 @@ pub(crate) fn subject(graph: &UnitGraph, script: UnitId, side: Side, alloc: std:
 }
 
 /// The `Script` name of the run of build-script unit `script` for `side`.
-pub(crate) fn name_of(graph: &UnitGraph, script: UnitId, side: Side, alloc: std::alloc::Global) -> Option<Name> {
-    subject(graph, script, side, alloc).map(|subject| Name::new(Kind::Script, subject))
+pub(crate) fn name_of(graph: &UnitGraph, script: UnitId, side: Side) -> Option<Name> {
+    subject(graph, script, side).map(|subject| Name::new(Kind::Script, subject))
 }
 
 /// Platform-neutral target C library sysroot identity hashed into a native `Script` task's
@@ -225,7 +225,6 @@ fn target_sysroot_kind<'h, 't>(
 /// Resolves the pinned cross-sysroot SHA-256 for `target`, auto-fetching Blaze's pinned
 /// sysroot archive first when `env.target_sysroot_env` is unset and `pins/clang.json` pins a URL.
 fn cross_pinned_sysroot_sha256(env: &FetchEnv<'_>, target: &str) -> Option<[u8; 32]> {
-    let alloc: std::alloc::Global = std::alloc::Global;
     if let Some(home) = env.home.filter(|home| {
         env.target_sysroot_env.map_or(true, |v| v.trim_end_matches('/').is_empty())
             && blaze_proc_macro::clang_shelf::resolve_cross_sysroot_paths(home, target).is_ok()
@@ -343,7 +342,7 @@ pub(crate) fn command_parts(
     let identity = sdk_identity(env);
     if let Some(NativeSysrootId::Macos(id)) = identity {
         let sdk = env.sdk.map_err(|why| CliError::Sdk(std::fmt::format(core::format_args!("{why}"))))?;
-        let tree = probes.encode_sdk_hex(sdk, env.heap).map_err(|why| CliError::Sdk(why.detail))?;
+        let tree = probes.encode_sdk_hex(sdk).map_err(|why| CliError::Sdk(why.detail))?;
         return Ok(darwin_parts(keys, id, tree));
     }
     Ok(parts(keys, identity))
@@ -386,7 +385,7 @@ pub(crate) fn parts(keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>, s
 
 /// The cfg `cfg` (a world row's, sorted, each once) as the atoms a script's environment is made
 /// from, in `alloc`, in the same order.
-pub(crate) fn side_atoms<'a>(cfg: &[(&str, Option<&str>)], alloc: std::alloc::Global) -> std::vec::Vec<CfgAtom> {
+pub(crate) fn side_atoms<'a>(cfg: &[(&str, Option<&str>)]) -> std::vec::Vec<CfgAtom> {
     {
         let mut atoms = std::vec::Vec::with_capacity(cfg.len());
         for (name, value) in cfg.iter() {
@@ -664,7 +663,7 @@ impl<'f> Scripts<'f> {
         members: Option<&[crate::graph::CheckoutDir]>,
         frame: &'f ScriptStorage<'f>,
     ) -> Result<Scripts<'f>, SetupError<'f>> {
-        let by_subject = names.script_runs(Global);
+        let by_subject = names.script_runs();
         let graph = Self::decode_graph(graph_record, frame)?;
         Self::finish_open(env, graph, None, by_subject, graph_record, lock, members.map(|dirs| Self::checkout_paths(dirs, frame)), frame)
     }
@@ -695,7 +694,7 @@ impl<'f> Scripts<'f> {
         let sw = blaze_world::script_world(graph, listed, &NO_CHECKOUT, &frame.world)
             .map_err(|e| SetupError::Setting(frame.strings.push_get(std::fmt::format(format_args!("script world: {e}")))))?;
         let sw = frame.worlds.push_get(Box::new(sw));
-        let by_subject = names.script_runs(Global);
+        let by_subject = names.script_runs();
         Self::finish_open(env, graph, Some(sw), by_subject, graph_record, lock, Some(member_slice), frame)
     }
 
@@ -749,7 +748,7 @@ impl<'f> Scripts<'f> {
     /// a refusal) on the coordinator, which owns the mutable record store.
     pub(crate) fn native_table(
         &mut self, names: Option<&crate::names::Names<'f>>,
-        records: &mut dyn Store<'_>, tool: blaze_drive::Tool, alloc: std::alloc::Global, frame: &'f ScriptStorage<'f>,
+        records: &mut dyn Store<'_>, tool: blaze_drive::Tool, frame: &'f ScriptStorage<'f>,
     ) -> Result<&'f Arc<std::vec::Vec<Row>>, &'f str> {
         if let Some(table) = self.native_table {
             return table;
@@ -838,7 +837,6 @@ impl<'f> Scripts<'f> {
     pub(crate) fn verify_linux_sysroot_unchanged<'a>(
         &self,
         host: &str,
-        alloc: std::alloc::Global,
     ) -> Result<(), blaze_proc_macro::native_setting::NativeSettingError<'a>> {
         if let Some(linux) = self.shared.and_then(Result::ok).and_then(|shared| shared.linux_sysroot) {
             linux.verify_unchanged(host)?;
@@ -861,7 +859,6 @@ fn linux_native_setting_for_env<'f>(
     work_dir: &str,
     linux_sysroot: Result<Option<crate::sdk::ResolvedLinuxHost<'_>>, &str>,
     host: &'f str,
-    alloc: std::alloc::Global,
 ) -> Result<blaze_proc_macro::native_setting::OwnedNativeSetting, String> {
     match linux_sysroot {
         Err(why) => Err(why.to_owned()),
@@ -977,7 +974,7 @@ impl ProbeSetupError {
         Self { kind, detail }
     }
 
-    pub(crate) fn from_str(kind: ProbeErrorKind, detail: &str, shared: std::alloc::Global) -> Self {
+    pub(crate) fn from_str(kind: ProbeErrorKind, detail: &str) -> Self {
         Self { kind, detail: String::from(detail) }
     }
 
@@ -1147,7 +1144,6 @@ impl SharedCommandProbes {
     pub(crate) fn encode_sdk_hex(
         &self,
         sdk: blaze_apple_sdk::Sdk<'_>,
-        shared: std::alloc::Global,
     ) -> Result<&str, ProbeSetupError> {
         match self.sdk_hex.get_or_init(|| {
             crate::sdk::darwin_tree_digest(sdk.folder()).map(|tree| {
@@ -1203,10 +1199,10 @@ impl<'a> CommandProbes<'a> {
         let shared = self.shared();
         match self.inner.fs_root.get_or_init(|| {
             let home = self.env.home_root().ok_or_else(|| ProbeSetupError::from_str(
-                ProbeErrorKind::NativeRunOpen, "BLAZE_HOME and HOME are not set: cannot open filesystem root", shared,
+                ProbeErrorKind::NativeRunOpen, "BLAZE_HOME and HOME are not set: cannot open filesystem root"
             ))?;
             home.open_dir().map_err(|error| ProbeSetupError::from_str(
-                ProbeErrorKind::NativeRunOpen, &format!("opening command filesystem root: {error}"), shared,
+                ProbeErrorKind::NativeRunOpen, &format!("opening command filesystem root: {error}")
             ))
         }) {
             Ok(path) => Ok(path.clone()),
@@ -1217,7 +1213,7 @@ impl<'a> CommandProbes<'a> {
     pub(crate) fn native_run(&self, workers: u32) -> Result<Arc<SharedNativeRun>, ProbeSetupError> {
         let shared = self.shared();
         let root = self.fs_root()?;
-        match self.inner.native_run.get_or_init(|| open_native_run(self.env, self.sdk, workers, root, shared, true)) {
+        match self.inner.native_run.get_or_init(|| open_native_run(self.env, self.sdk, workers, root, true)) {
             Ok(run) => Ok(Arc::clone(run)),
             Err(why) => Err(why.duplicate()),
         }
@@ -1228,7 +1224,7 @@ impl<'a> CommandProbes<'a> {
         if can_skip_clang_shelf && self.env.home_root().is_some_and(|hr| !clang_shelf_dir_present(&hr.store_dir(), crate::graph::TRIPLE)) {
             let shared = self.shared();
             let root = self.fs_root()?;
-            return match self.inner.safe_native_run.get_or_init(|| open_native_run(self.env, self.sdk, workers, root, shared, false)) {
+            return match self.inner.safe_native_run.get_or_init(|| open_native_run(self.env, self.sdk, workers, root, false)) {
                 Ok(run) => Ok(Arc::clone(run)),
                 Err(why) => Err(why.duplicate()),
             };
@@ -1245,11 +1241,11 @@ impl<'a> CommandProbes<'a> {
     pub(crate) fn c_probes(&self) -> Result<Option<blaze_proc_macro::probe_clang::CProbeSetting>, ProbeSetupError> {
         let Some(home_root) = self.env.home_root() else { return Ok(None) };
         let sdk_pair = match self.sdk {
-            Ok(sdk) => Some((sdk.folder(), self.inner.encode_sdk_hex(sdk, self.shared())?)),
+            Ok(sdk) => Some((sdk.folder(), self.inner.encode_sdk_hex(sdk)?)),
             Err(_) => None,
         };
         Ok(self.inner.c_probes.get_or_init(|| Some(open_c_probes_with_sdk(
-            self.env, sdk_pair, home_root, crate::graph::TRIPLE, self.env.heap,
+            self.env, sdk_pair, home_root, crate::graph::TRIPLE
         ))).as_ref().map(Clone::clone))
     }
 
@@ -1262,12 +1258,12 @@ impl<'a> CommandProbes<'a> {
                 Some(p) => p,
                 None => {
                     default_producers = crate::producers::scripts_source().and_then(|source| crate::producers::table(&source))
-                        .map_err(|why| ProbeSetupError::from_str(ProbeErrorKind::RustcProbesOpen, why, shared))?;
+                        .map_err(|why| ProbeSetupError::from_str(ProbeErrorKind::RustcProbesOpen, why))?;
                     &default_producers
                 }
             };
-            crate::probe_checker::open_command_rustc_probes(home_root, self.env.toolchain, prod, self.env.heap)
-                .map(Some).map_err(|why| ProbeSetupError::from_str(ProbeErrorKind::RustcProbesOpen, &why, shared))
+            crate::probe_checker::open_command_rustc_probes(home_root, self.env.toolchain, prod)
+                .map(Some).map_err(|why| ProbeSetupError::from_str(ProbeErrorKind::RustcProbesOpen, &why))
         });
         match slot {
             Ok(opt) => Ok(opt.as_ref().map(Clone::clone)),
@@ -1276,7 +1272,7 @@ impl<'a> CommandProbes<'a> {
     }
 
     pub(crate) fn spawn_setting(&self) -> Result<&'a SpawnSetting, ProbeSetupError> {
-        match self.inner.spawn_setting.get_or_init(|| open_spawn_setting(self.env, self.shared())) {
+        match self.inner.spawn_setting.get_or_init(|| open_spawn_setting(self.env)) {
             Ok(setting) => Ok(setting),
             Err(why) => Err(why.duplicate()),
         }
@@ -1295,13 +1291,13 @@ impl<'a> CommandProbes<'a> {
         use blaze_proc_macro::probe_clang::CProbeSetting;
         let sdk_id = match c_probes.as_ref() {
             Some(CProbeSetting::Unavailable(_)) => match self.sdk {
-                Ok(sdk) => Some(self.inner.encode_sdk_hex(sdk, self.shared())?),
+                Ok(sdk) => Some(self.inner.encode_sdk_hex(sdk)?),
                 Err(_) => None,
             },
             Some(CProbeSetting::Ready(_)) | None => None,
         };
         crate::native_module_compile::dep_probe_identity_from_setting(
-            crate::graph::TRIPLE, spawn, c_probes.as_ref(), sdk_id, self.env.heap, self.shared(),
+            crate::graph::TRIPLE, spawn, c_probes.as_ref(), sdk_id,
         )
     }
 }
@@ -1332,7 +1328,6 @@ fn open_native_run(
     sdk: Result<blaze_apple_sdk::Sdk<'_>, blaze_apple_sdk::SdkRefused<'_>>,
     workers: u32,
     fs_root: PathBuf,
-    shared: std::alloc::Global,
     require_clang_shelf: bool,
 ) -> Result<Arc<SharedNativeRun>, ProbeSetupError> {
 
@@ -1340,7 +1335,6 @@ fn open_native_run(
         return Err(ProbeSetupError::from_str(
             ProbeErrorKind::NativeRunOpen,
             "BLAZE_HOME and HOME are not set: the native runner's clang shelf and work folder are under them",
-            shared,
         ));
     };
     let store_dir = home_root.store_dir();
@@ -1349,7 +1343,6 @@ fn open_native_run(
         return Err(ProbeSetupError::from_str(
             ProbeErrorKind::NativeRunOpen,
             "the native runner's clang shelf root path is not UTF-8",
-            shared,
         ));
     };
     let work_leaf = if require_clang_shelf { NATIVE_WORK } else { "native-safe" };
@@ -1358,14 +1351,12 @@ fn open_native_run(
         return Err(ProbeSetupError::from_str(
             ProbeErrorKind::NativeRunOpen,
             "the native runner's work folder path is not UTF-8",
-            shared,
         ));
     };
     let Some(workers) = core::num::NonZeroU32::new(workers) else {
         return Err(ProbeSetupError::from_str(
             ProbeErrorKind::NativeRunOpen,
             "the command's worker count is 0: the native runner's jobserver needs at least one (scripts.rs)",
-            shared,
         ));
     };
     let host = crate::graph::TRIPLE;
@@ -1439,7 +1430,6 @@ fn open_native_run(
                 work_str,
                 env.linux_sysroot,
                 host,
-                scratch_alloc,
             ) {
                 Ok(owned) => owned,
                 Err(why) => return Err(ProbeSetupError::new(ProbeErrorKind::NativeRunOpen, why)),
@@ -1450,7 +1440,7 @@ fn open_native_run(
                 TargetSysrootKind::Host(blaze_build_script::toolchain::Sysroot::Pinned { sha256 }) => (host, Some(sha256)),
                 TargetSysrootKind::CrossPinned(cross_target) => (cross_target, None),
                 TargetSysrootKind::Host(blaze_build_script::toolchain::Sysroot::LinuxHost | blaze_build_script::toolchain::Sysroot::MacosSdk) => {
-                    return Err(ProbeSetupError::from_str(ProbeErrorKind::NativeRunOpen, "expected a pinned native sysroot", shared));
+                    return Err(ProbeSetupError::from_str(ProbeErrorKind::NativeRunOpen, "expected a pinned native sysroot"));
                 }
             };
             let ensured_shelf = if require_clang_shelf {
@@ -1505,8 +1495,8 @@ fn open_native_run(
             ) {
                 Ok(v) => v,
                 Err(error) => {
-                    let msg = { let alloc = scratch_alloc; error.format_message() };
-                    return Err(ProbeSetupError::from_str(ProbeErrorKind::NativeRunOpen, msg.as_str(), shared));
+                    let msg = {  error.format_message() };
+                    return Err(ProbeSetupError::from_str(ProbeErrorKind::NativeRunOpen, msg.as_str()));
                 }
             };
             let built = match ensured_shelf.as_ref() {
@@ -1602,7 +1592,6 @@ fn open_native_run(
 
 fn open_spawn_setting(
     env: &FetchEnv<'_>,
-    shared: std::alloc::Global,
 ) -> Result<SpawnSetting, ProbeSetupError> {
     blaze_proc_macro::fact_pins::command_spawn_setting(crate::graph::TRIPLE).map_err(|error| {
         let mut msg = String::new();
@@ -1623,7 +1612,6 @@ fn open_c_probes_with_sdk(
     sdk_pair: Option<(&str, &str)>,
     home_root: crate::store::HomeRoot<'_>,
     host: &str,
-    alloc: std::alloc::Global,
 ) -> blaze_proc_macro::probe_clang::CProbeSetting {
     let (home_parent, home_leaf) = match home_root.split_for_fs() {
         Ok(pair) => pair,
@@ -2021,7 +2009,7 @@ pub(crate) fn job<'f: 'j, 'j>(
     for (input, links, direct) in closure.iter() {
         // A producer of a reader on one side is that side's run (its `links` crate is a crate
         // of the same side's list).
-        let Some(dep) = name_of(graph, *input, side, std::alloc::Global) else {
+        let Some(dep) = name_of(graph, *input, side) else {
             return Ok(Prepared::Said { what: "a `links` input that serves no unit", words: jobs.text(std::fmt::format(format_args!("the build script of {} {} reads the `links` metadata of a script that serves no unit", unit.name.as_str(), unit.version.as_str()))), hole: false });
         };
         match task.inputs.iter().find(|handed: &&Input| handed.name == dep) {
@@ -2127,7 +2115,6 @@ fn fold_script_dep_probes<'j>(
             true if planned_script_probes.is_some() => Err(ProbeSetupError::from_str(
                 ProbeErrorKind::PlannedDrift,
                 "build script has dependency build scripts at job time without a planned module probe identity",
-                probes.shared(),
             )),
             true => {
                 let probes_hex = probes.dep_probe_identity_hex()?;
@@ -2203,7 +2190,6 @@ fn failed_text(what: &'static str, text: &str, hole: bool) -> Ran {
 /// The run on the worker; a kept member run's reads of the checkout onto `checkout`, or why its
 /// record is right for this command only onto `unkept`.
 fn run(job: &ScriptJob<'_>, checkout: &mut crate::engine_script_reads::ReadList, unkept: &mut Option<crate::engine_script_reads::NoCell>) -> Ran {
-    let alloc = std::alloc::Global;
     let shared = job.shared;
     let decoded = {
         match blaze_unit_graph::record::decode(shared.graph_record) {
@@ -2306,7 +2292,7 @@ fn run(job: &ScriptJob<'_>, checkout: &mut crate::engine_script_reads::ReadList,
     // row copies.
     let side_cfg = match job.side {
         Side::Target => None,
-        Side::Macro => Some(side_atoms(job.cfg, alloc.clone())),
+        Side::Macro => Some(side_atoms(job.cfg)),
     };
     let checkout_prefix = match job.files {
         Files::Member { .. } | Files::External { .. } => Some(""),
@@ -2424,7 +2410,7 @@ fn run(job: &ScriptJob<'_>, checkout: &mut crate::engine_script_reads::ReadList,
     // just the first observation: traced runs can have a different order,
     // and this says nothing about whether admission will keep the record.
     match job.checkout {
-        CheckoutReads::Kept { plant, status } => match admit_reads_with_probes(&ran.reads, ran_as, &shared.spawn, c_probes.as_ref().and_then(|answerer| answerer.ready()), checkout_prefix, plant, status, checkout, alloc) {
+        CheckoutReads::Kept { plant, status } => match admit_reads_with_probes(&ran.reads, ran_as, &shared.spawn, c_probes.as_ref().and_then(|answerer| answerer.ready()), checkout_prefix, plant, status, checkout) {
             Ok(()) => {
                 for read in checkout.iter() {
                     reads.push((read.name(), read.answer));
@@ -2466,7 +2452,7 @@ fn run(job: &ScriptJob<'_>, checkout: &mut crate::engine_script_reads::ReadList,
 /// Rebases a package-relative sandbox read subject (`file:`, `stat:`, `dir:`, `git:`) under
 /// `prefix` (checkout-relative external package dir) so `collect_reads` tracks the real checkout
 /// leaf path.
-fn rebase_read_subject<'a>(prefix: &str, subject: &str, _alloc: std::alloc::Global) -> Option<std::string::String> {
+fn rebase_read_subject<'a>(prefix: &str, subject: &str) -> Option<std::string::String> {
     let mut out = std::string::String::new();
     if let Some((tag, rel)) = subject.split_once(':') {
         match tag {
@@ -2513,9 +2499,8 @@ pub(crate) fn admit_reads(
     plant: crate::engine_script_reads::ReadsPlant,
     status: Option<crate::engine_script_reads::StatusView>,
     cells: &mut crate::engine_script_reads::ReadList,
-    alloc: std::alloc::Global,
 ) -> Result<(), crate::engine_script_reads::NoCell> {
-    match admit_reads_with_probes(observed, ran_as, setting, None, checkout_prefix, plant, status, cells, alloc) {
+    match admit_reads_with_probes(observed, ran_as, setting, None, checkout_prefix, plant, status, cells) {
         Ok(()) => Ok(()),
         Err(AdmitError::Unkept(no_cell)) => Err(no_cell),
         Err(AdmitError::FactFailed(why)) => Err(crate::engine_script_reads::NoCell::Unobserved {
@@ -2534,7 +2519,6 @@ pub(crate) fn admit_reads_with_probes<'a>(
     plant: crate::engine_script_reads::ReadsPlant,
     status: Option<crate::engine_script_reads::StatusView>,
     cells: &mut crate::engine_script_reads::ReadList,
-    alloc: std::alloc::Global,
 ) -> Result<(), AdmitError> {
     let result_alloc = *cells.allocator();
     if let Some(extra) = observed.get(READS_CAP) {
@@ -2610,14 +2594,14 @@ pub(crate) fn admit_reads_with_probes<'a>(
         Some(prefix) => {
             let mut rebased = std::vec::Vec::new();
             for (subject, digest) in tree_reads {
-                let text = rebase_read_subject(prefix, subject, alloc).unwrap_or_else(|| {
+                let text = rebase_read_subject(prefix, subject).unwrap_or_else(|| {
                     str::to_owned(subject)
                 });
                 rebased.push((text, digest));
             }
             reads::collect_reads(rebased.iter().map(|(s, d)| (s.as_str(), *d)), plant, status, cells).map_err(AdmitError::Unkept)
         },
-        None => reads::pinned_reads(tree_reads, result_alloc).map_err(AdmitError::Unkept),
+        None => reads::pinned_reads(tree_reads).map_err(AdmitError::Unkept),
     }
 }
 

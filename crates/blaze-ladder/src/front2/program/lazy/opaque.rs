@@ -154,7 +154,7 @@ pub(super) struct Owners {
 }
 
 impl<'n> Owners {
-    pub(super) fn new_in(alloc: std::alloc::Global) -> Self {
+    pub(super) fn new_in() -> Self {
         Self { crates: HashMap::with_hasher(foldhash::fast::FixedState::default()), seen: HashMap::with_hasher(foldhash::fast::FixedState::default()), twins: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
@@ -202,7 +202,7 @@ fn same_crate_opaque_queries_share_one_reverse_index() {
     use blaze_ids::ContentId;
 
     let alloc = std::alloc::Global;
-    let shared = super::SharedLazyFront::new_in(alloc);
+    let shared = super::SharedLazyFront::new_in();
     let krate = CrateItemKey(ContentId([0x42; 32]));
     let first = shared.opaque_catalog(krate);
     let second = shared.opaque_catalog(krate);

@@ -138,15 +138,16 @@ struct UnrollPlan {
 fn find_unrollable_loop<'a, A: Allocator + Copy>(
     view: &View<'_>,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<UnrollPlan> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 2 {
         return None;
     }
 
-    let inst_block = scratch_owners(view, wave_alloc);
+    let inst_block = scratch_owners(view);
     let preds = AllPreds::build(view, alloc);
 
     // Index cross-block uses once, including branch arguments. A candidate consists
@@ -775,7 +776,7 @@ pub fn unroll_scalar_loops<A: Allocator + Copy>(
 ) -> Result<UnrollOutput<A>, SimplifyError> {
     let wave_allocator = alloc;
     let wave_alloc = alloc::alloc::Global;
-    let Some(plan) = find_unrollable_loop(&view, alloc, wave_alloc) else {
+    let Some(plan) = find_unrollable_loop(&view, alloc) else {
         return Ok(UnrollOutput { func: view.to_func_in(alloc), stats: UnrollStats::default() });
     };
 
@@ -1961,11 +1962,10 @@ fn rotate_one_loop<A: Allocator + Copy>(
         return Ok(Scan::Done(declines));
     }
     let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
-    let cfg = rotate_cfg(view, alloc, wave_alloc);
+    let cfg = rotate_cfg(view, alloc);
     // Rotate the first loop (layout order) whose header is a pure guard; count the others.
     for h in 1..blocks {
-        match plan_rotation(view, h, &cfg, alloc, wave_alloc) {
+        match plan_rotation(view, h, &cfg, alloc) {
             Ok(plan) => return rewrite_rotation(view, &plan, alloc).map(Scan::Rotated),
             Err(Refusal::NotLoopHeader) => {}
             Err(Refusal::Declined(reason)) => declines.count(reason),
@@ -1988,9 +1988,10 @@ struct RotateCfg<A: Allocator> {
 fn rotate_cfg<'a, A: Allocator + Copy>(
     view: View<'_>,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> RotateCfg<A> {
-    let inst_block = scratch_owners(&view, wave_alloc);
+    let wave_alloc = alloc::alloc::Global;
+
+    let inst_block = scratch_owners(&view);
     let preds = AllPreds::build(&view, alloc);
     let mut use_heads = scratch_filled(view.len(), None::<usize>, wave_alloc);
     let mut uses = scratch_vec(0, wave_alloc);
@@ -2018,8 +2019,9 @@ fn plan_rotation<'a, A: Allocator + Copy>(
     h: usize,
     cfg: &RotateCfg<A>,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<RotatePlan<A>, Refusal> {
+    let wave_alloc = alloc::alloc::Global;
+
     let no = |reason: NotRotated| Err(Refusal::Declined(reason));
     let preds = &cfg.preds;
     let inst_block: &[u32] = &cfg.inst_block;
@@ -2718,7 +2720,6 @@ mod tests {
         let func = must_ok(b.finish_checked());
         let plan = must_some(find_unrollable_loop(
             &func.view(),
-            alloc::alloc::Global,
             alloc::alloc::Global,
         ));
         assert_eq!(plan.reductions.len(), 2);
@@ -3505,9 +3506,9 @@ mod tests {
         );
         assert!(seen_as_use, "the full use walk must see the edge argument");
 
-        let cfg = rotate_cfg(view, alloc::alloc::Global, alloc::alloc::Global);
+        let cfg = rotate_cfg(view, alloc::alloc::Global);
         let mut plan =
-            match plan_rotation(view, 1, &cfg, alloc::alloc::Global, alloc::alloc::Global) {
+            match plan_rotation(view, 1, &cfg, alloc::alloc::Global) {
                 Ok(plan) => plan,
                 Err(why) => panic!("the loop must be planned: {why:?}"),
             };
@@ -3701,10 +3702,10 @@ mod tests {
     fn rotate_dropping_exit_params(
         view: View<'_>,
     ) -> Result<Func<alloc::alloc::Global>, SimplifyError> {
-        let cfg = rotate_cfg(view, alloc::alloc::Global, alloc::alloc::Global);
+        let cfg = rotate_cfg(view, alloc::alloc::Global);
         for h in 1..view.blocks() {
             if let Ok(mut plan) =
-                plan_rotation(view, h, &cfg, alloc::alloc::Global, alloc::alloc::Global)
+                plan_rotation(view, h, &cfg, alloc::alloc::Global)
             {
                 plan.promoted_params.clear();
                 return rewrite_rotation(view, &plan, alloc::alloc::Global);

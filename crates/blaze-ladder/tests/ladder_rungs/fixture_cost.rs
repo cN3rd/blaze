@@ -58,7 +58,7 @@ fn user() -> &'static UserCrate<'static> {
 
 fn world() -> OverRecords {
     // Matched, not `unwrap_or_else`: that discards the must-handle error by its kind.
-    match front_over_records(&shelf_dir(), user(), std::alloc::Global) {
+    match front_over_records(&shelf_dir(), user()) {
         Ok(over) => over,
         Err(e) => panic!("the std world: {e}"),
     }
@@ -157,7 +157,6 @@ fn a_changed_key_makes_the_world_again() {
     // The world made under the real key, so "not made" below is the key's doing, not an
     // empty store's.
     let made = world();
-    let alloc = std::alloc::Global;
     let tc: &'static Toolchain = Box::leak(Box::new(Toolchain::open(&mut DirShelf::new(shelf_dir())).must("the toolchain shelf")));
     let inputs: &'static Inputs<'static> = Box::leak(Box::new(Inputs::new(user(), tc).must("the program's crates")));
     let crates: &'static [CrateInput<'static>] = Vec::leak(inputs.crates());
@@ -171,7 +170,7 @@ fn a_changed_key_makes_the_world_again() {
     let key = world_key(PINNED, build_id, toolchain);
     assert_eq!(key, world_key(PINNED, build_id, toolchain), "one set of inputs, two keys: the key holds something not of its inputs");
     assert_eq!(key, made.world, "the harness keys the world as `world_key` does");
-    let found = match is_made(key, alloc) {
+    let found = match is_made(key) {
         Ok(found) => found,
         Err(e) => panic!("the store under the real key: {e}"),
     };
@@ -199,7 +198,7 @@ fn a_changed_key_makes_the_world_again() {
     moved[core].cfg = Vec::leak(cfg);
     let other = world_key(PINNED, build_id, &moved);
     assert_ne!(key, other, "a toolchain crate's cfg moved and the world's key did not");
-    let other_found = match is_made(other, alloc) {
+    let other_found = match is_made(other) {
         Ok(found) => found,
         Err(e) => panic!("the store under the moved key: {e}"),
     };

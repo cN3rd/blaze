@@ -189,7 +189,6 @@ pub(crate) fn crates_unasked(list: &CrateList<'_>) -> std::vec::Vec<CrateAt> {
 pub(crate) fn closed_crates_from_answer(
     list: &CrateList<'_>,
     names_at: &dyn Fn(Name) -> Option<blaze_drive::Input>,
-    alloc: std::alloc::Global,
 ) -> std::vec::Vec<CrateAt> {
     let mut crates: std::vec::Vec<CrateAt> = std::vec::Vec::with_capacity(CrateGraph::len(list));
     each_crate_by(list, &|_: Name| None::<Key>, &mut |one| crates.push(one));
@@ -229,16 +228,14 @@ pub(crate) struct StandingPolyCodeBacking {
 impl StandingPolyCodeBacking {
     pub(crate) fn handle(
         snapshot: crate::store::SharedSnapshot,
-        alloc: std::alloc::Global,
     ) -> blaze_ladder::front2::program::lazy::BackingPolyCodeHandle {
         std::sync::Arc::new(Self { snapshot, fault: OnceLock::new() })
     }
 
     pub(crate) fn from_store(
         store: &dyn crate::store::Store<'_>,
-        alloc: std::alloc::Global,
     ) -> Result<Option<blaze_ladder::front2::program::lazy::BackingPolyCodeHandle>, CliError> {
-        Ok(store.snapshot()?.map(|snapshot| Self::handle(snapshot, alloc)))
+        Ok(store.snapshot()?.map(|snapshot| Self::handle(snapshot)))
     }
 }
 
@@ -246,7 +243,6 @@ impl blaze_ladder::front2::program::lazy::PolyCodeBacking for StandingPolyCodeBa
     fn load_poly_code(
         &self,
         key: blaze_ladder::code_records::CodeKey,
-        alloc: std::alloc::Global,
     ) -> Option<LoadedPolyCode> {
         let (target, bytes) = match self.snapshot.get_pointed_code(key) {
             Ok(found) => found?,
@@ -284,8 +280,9 @@ impl blaze_ladder::front2::program::lazy::FrozenHeadSource for StandingFrozenHea
     fn load_head(
         &self,
         cell: Want,
-        alloc: std::alloc::Global,
     ) -> Option<blaze_ladder::front2::program::lazy::shared::SharedBytes> {
+    let alloc = std::alloc::Global;
+
         let prefix = unit_of(cell);
         let from = self.crates.partition_point(|one| one.prefix < prefix);
         let at = *self.crates.get(from)?;
@@ -814,8 +811,8 @@ pub(crate) struct PagedHeads<'p> {
 }
 
 impl<'p> PagedHeads<'p> {
-    pub(crate) fn new(pages: &'p dyn blaze_engine::StoredPages, files: &'p [(Name, &'p [Planned])], plant: PagedPlant, heap: std::alloc::Global) -> PagedHeads<'p> {
-        Self::with_overlay(pages, files, std::vec::Vec::new(), plant, heap)
+    pub(crate) fn new(pages: &'p dyn blaze_engine::StoredPages, files: &'p [(Name, &'p [Planned])], plant: PagedPlant) -> PagedHeads<'p> {
+        Self::with_overlay(pages, files, std::vec::Vec::new(), plant)
     }
 
     /// [`Self::new`] with a sorted in-memory `overlay` of `Signature` rows produced in
@@ -825,7 +822,6 @@ impl<'p> PagedHeads<'p> {
         files: &'p [(Name, &'p [Planned])],
         overlay: std::vec::Vec<(Name, HeadEntry)>,
         plant: PagedPlant,
-        _heap: std::alloc::Global,
     ) -> PagedHeads<'p> {
         PagedHeads {
             pages,
@@ -976,9 +972,8 @@ impl<'p> RequestTable<'p> {
         (crates, names): (std::vec::Vec<CrateAt>, crate::engine_names::NamesKeys<'p>),
         root: &str,
         tool: Tool,
-        heap: std::alloc::Global,
     ) -> Result<RequestTable<'p>, CliError> {
-        Self::of(store, HeadEntries::Paged(heads), (crates, CrateNames::ByNeed(names)), root, tool, heap)
+        Self::of(store, HeadEntries::Paged(heads), (crates, CrateNames::ByNeed(names)), root, tool)
     }
 
     /// Crate `at`'s names record key this request (`None`: its names failed, or it has no
@@ -1006,9 +1001,7 @@ impl<'p> RequestTable<'p> {
         crates: std::vec::Vec<CrateAt>,
         root: &str,
         tool: Tool,
-        heap: std::alloc::Global,
     ) -> Result<RequestTable<'p>, CliError> {
-        let shared = std::alloc::Global;
         let mut entries = std::vec::Vec::new();
         let mut failed: std::vec::Vec<Name> = std::vec::Vec::new();
         for one in planned.iter().filter(|one| one.name.kind == Kind::Signature) {
@@ -1032,7 +1025,7 @@ impl<'p> RequestTable<'p> {
         }
         entries.sort_unstable_by_key(|(name, _)| *name);
         failed.sort_unstable();
-        Self::of(store, HeadEntries::Built { entries, failed }, (crates, CrateNames::Listed), root, tool, heap)
+        Self::of(store, HeadEntries::Built { entries, failed }, (crates, CrateNames::Listed), root, tool)
     }
 
     /// The table over `heads`: the snapshot and the keys the root lists (none of their records
@@ -1043,8 +1036,9 @@ impl<'p> RequestTable<'p> {
         (crates, names): (std::vec::Vec<CrateAt>, CrateNames<'p>),
         root: &str,
         tool: Tool,
-        heap: std::alloc::Global,
     ) -> Result<RequestTable<'p>, CliError> {
+    let heap = std::alloc::Global;
+
         let (had_root, listed_from_root) = match store.named(root)? {
             Some(keys) => {
                 if keys.len() % 32 != 0 {
@@ -1056,7 +1050,7 @@ impl<'p> RequestTable<'p> {
         };
         let shared = std::alloc::Global;
         Ok(RequestTable {
-            imports: blaze_ladder::front2::tables::head::FrozenImportPlans::new(shared),
+            imports: blaze_ladder::front2::tables::head::FrozenImportPlans::new(),
             views: blaze_ladder::front2::borrows::MethodViews::new(shared),
             world: None,
             globals: None,
@@ -1260,7 +1254,7 @@ impl<'p> RequestTable<'p> {
         match dependency_head_decoded(bytes, names_at, cell, std::alloc::Global) {
             Ok(crate::store::record_codec::Decoded::Borrowed(_)) => DependencyRead::Found,
             Ok(crate::store::record_codec::Decoded::Owned(decoded)) => {
-                let slab = self.decoded_deps.get_or_init(|| crate::engine_heads_once::SliceSlab::new(std::alloc::Global));
+                let slab = self.decoded_deps.get_or_init(|| crate::engine_heads_once::SliceSlab::new());
                 let hint = u64::from_le_bytes(key.0.0[..8].try_into().unwrap_or([0; 8]));
                 match slab.push_vec(hint, decoded) {
                     Some(slice) => DependencyRead::FoundDecoded(slice),
@@ -1347,7 +1341,6 @@ impl<'p> RequestTable<'p> {
     /// Mount the body's newly frozen closed dependencies for later stages. The
     /// command's answer commit owns the only write to the store.
     pub(crate) fn seal_into(&self, globals: &mut Globals) -> Result<(), CliError> {
-        let alloc = std::alloc::Global;
         let mut pending = { std::vec::Vec::with_capacity(self.fresh.len()) };
         self.visit_pending(|entry| { pending.push(entry); });
         pending.sort_unstable_by_key(|entry| entry.0);
@@ -1446,7 +1439,7 @@ impl<'p> RequestTable<'p> {
                 return Err(CliError::Text { what: "the dependency heads' root expired before merge (engine_seeds.rs `merge`)" });
             }
         } else if !self.added_listed.is_empty() || self.listed_from_root > 0 {
-            let mut keys = { let alloc = g; std::vec::Vec::with_capacity(self.listed_from_root + self.added_listed.len()) };
+            let mut keys = {  std::vec::Vec::with_capacity(self.listed_from_root + self.added_listed.len()) };
             if let Some(existing) = store.named(root)? {
                 if existing.len() % 32 != 0 {
                     return Err(CliError::Text { what: "the dependency heads' root lists bytes that are no whole keys (engine_seeds.rs `root_name`)" });
@@ -1697,10 +1690,12 @@ pub(crate) struct StretchHeads<'t, 's: 'n, 'n> {
 
 impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
     /// Place heads through the same immutable member inventory and reader order as `widen`.
-    pub(crate) fn new(table: &'t RequestTable<'t>, failed: &'t Failed, names: &'n Records<'n>, owners: Owners<'s>, g: std::alloc::Global) -> StretchHeads<'t, 's, 'n>
+    pub(crate) fn new(table: &'t RequestTable<'t>, failed: &'t Failed, names: &'n Records<'n>, owners: Owners<'s>) -> StretchHeads<'t, 's, 'n>
     where
         't: 'n,
     {
+    let g = std::alloc::Global;
+
         names.share_method_views(&table.views);
         StretchHeads {
             table,
@@ -1720,7 +1715,7 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
 
     /// Where `want`'s head is, by this stretch's names: the one placing (module docs).
     fn place(&self, want: Want) -> Placed {
-        match self.owners.borrow_mut().place(self.names, &head_cell_id(want), self.g) {
+        match self.owners.borrow_mut().place(self.names, &head_cell_id(want)) {
             Some(HeadAt::Cell { cell, file }) => Placed::Member { id: cell, slot: file },
             Some(HeadAt::Unlisted { why, .. }) => Placed::Unlisted(why),
             Some(HeadAt::OfTheBody(_)) => Placed::OfTheBody,
@@ -1963,7 +1958,7 @@ impl<'t> RequestHeads for StretchHeads<'t, '_, '_> {
 
     fn refused(&self, cell: Want, error: &FreezeError) {
         let g = self.table.heap;
-        let head = crate::engine_head_consts::head_label(self.names, cell, g);
+        let head = crate::engine_head_consts::head_label(self.names, cell);
         let why = crate::engine_head_notes::leak(format_args!("{}", crate::engine_head_notes::Reason(error)));
         self.table.keep_first_failure(cell, FirstFailure { head, why });
     }
@@ -2029,9 +2024,8 @@ mod renew_tests {
     fn racing_member_asks_share_one_read_and_merge_reports_the_lowest_bad_key() {
         let folder = tempfile::tempdir().expect("store root");
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(folder.path().to_str().expect("UTF-8 path")))).expect("home");
-        let heap = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 48 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let root = "engine-dependency-heads.race";
         let table = RequestTable::of(
             &mut store,
@@ -2039,7 +2033,6 @@ mod renew_tests {
             (std::vec::Vec::new(), CrateNames::Listed),
             root,
             Tool(ContentId([1; 32])),
-            heap,
         ).expect("request table");
         let cell = Want::Fn(blaze_id::ItemKey(ContentId([7; 32])));
         let id = head_cell_id(cell);
@@ -2072,9 +2065,8 @@ mod renew_tests {
     fn merge_with_no_new_heads_renews_root_with_zero_probes() {
         let folder = tempfile::tempdir().expect("store root");
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(folder.path().to_str().expect("UTF-8 path")))).expect("home");
-        let heap = std::alloc::Global;
         let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 47 }, std::alloc::Global).expect("store");
-        let mut store = CommandStore::new(&lent, false, 0, std::alloc::Global).expect("command store");
+        let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         let root = "engine-dependency-heads.test";
 
         // Seed 500 committed dependency head records under `root`.
@@ -2095,7 +2087,6 @@ mod renew_tests {
             (std::vec::Vec::new(), CrateNames::Listed),
             root,
             Tool(ContentId([1; 32])),
-            heap,
         ).expect("open request table");
         table.list_too(&[]);
         let probes_before = lent.put_tally().disk.root_probes;
@@ -2115,7 +2106,6 @@ mod renew_tests {
             (std::vec::Vec::new(), CrateNames::Listed),
             root,
             Tool(ContentId([1; 32])),
-            heap,
         ).expect("open request table 2");
         table2.list_too(&[extra]);
         let counts2 = table2.merge(&mut store, root, &mut ledger, SeedTally::default()).expect("merge with extra");

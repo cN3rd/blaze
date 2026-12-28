@@ -90,8 +90,8 @@ fn generic_calls_related_by_the_callee_signature() {
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -109,7 +109,7 @@ fn generic_calls_related_by_the_callee_signature() {
 
     // Was refused `CallWritesLifetimes`; now checked, and clean: `y`'s borrow is not the result's.
     let b = find("short_y");
-    let (types, v) = world.check_borrows(b, std::alloc::Global);
+    let (types, v) = world.check_borrows(b);
     println!("borrows short_y: {}", shown(text_of(b), &v));
     assert!(types.is_clean(), "short_y's types: {types:?}");
     assert!(v.refused.is_none(), "short_y not checked: {}", shown(text_of(b), &v));
@@ -117,7 +117,7 @@ fn generic_calls_related_by_the_callee_signature() {
 
     // The result borrows `rb` (and `b` through `T`), both dead before `**r`: found.
     let b = find("too_short");
-    let (types, v) = world.check_borrows(b, std::alloc::Global);
+    let (types, v) = world.check_borrows(b);
     let item = text_of(b);
     println!("borrows too_short: {}", shown(item, &v));
     assert!(types.is_clean(), "too_short's types: {types:?}");
@@ -127,7 +127,7 @@ fn generic_calls_related_by_the_callee_signature() {
 
     // `T: 'static` instantiated with a borrow of a local: found.
     let b = find("stash");
-    let (types, v) = world.check_borrows(b, std::alloc::Global);
+    let (types, v) = world.check_borrows(b);
     println!("borrows stash: {}", shown(text_of(b), &v));
     assert!(types.is_clean(), "stash's types: {types:?}");
     assert!(v.refused.is_none(), "stash not checked: {}", shown(text_of(b), &v));

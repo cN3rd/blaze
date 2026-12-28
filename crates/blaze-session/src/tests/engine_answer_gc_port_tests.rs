@@ -34,7 +34,6 @@ fn current_heads_overlay_survives_collection_of_an_equal_old_record() {
     use crate::store::{CommandStore, Store as _};
     let temp = tempfile::tempdir_in(std::env::current_dir().expect("cwd")).expect("home");
     let home = Home::of(Some(HomeRoot::BlazeHome(temp.path().to_str().expect("path")))).expect("home");
-    let heap = std::alloc::Global;
     let settings = Settings::default();
     let key = Key(ContentId::of("current head", b"same bytes"));
     let stored = blaze_cas::Key(key.0);
@@ -47,7 +46,7 @@ fn current_heads_overlay_survives_collection_of_an_equal_old_record() {
 
     let heads = home.open_store_with_liveness(&settings, Facts { boot: Some(1), nonce: 321 }, Liveness::Reached, std::alloc::Global).expect("heads");
     heads.release_lease();
-    let mut current = CommandStore::new(&heads, false, 0, std::alloc::Global).expect("current heads");
+    let mut current = CommandStore::new(&heads, false, 0).expect("current heads");
     current.put_head_parts(key, &[b"same bytes"]).expect("stage equal current head");
 
     let gc = home.open_store_with_liveness(&settings, Facts { boot: Some(1), nonce: 322 }, Liveness::Reached, std::alloc::Global).expect("GC");

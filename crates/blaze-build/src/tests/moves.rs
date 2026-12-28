@@ -94,7 +94,7 @@ fn a_field_moved_out_then_assigned_drops_by_its_bit() {
         {
             let mut gb = BodyBuf::new();
             let p = gb.bind("to_drop");
-            { let alloc = alloc::alloc::Global;
+            {
                 gb.params.0.push(p);
             }
             let groot = gb.block(&[], None);
@@ -205,7 +205,7 @@ fn whole_local_scrutinee_bound_in_or_pattern_drops_once() {
         {
             let mut gb = BodyBuf::new();
             let p = gb.bind("to_drop");
-            { let alloc = alloc::alloc::Global;
+            {
                 gb.params.0.push(p);
             }
             let groot = gb.block(&[], None);
@@ -300,7 +300,7 @@ fn whole_local_scrutinee_or_pattern_unwind_verifies_with_flag_guard() {
     ];
     let root = b.block(&stmts, None);
     let view = b.view(MAIN, root);
-    let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+    let checked = crate::tests::checked_fixture(&view, &w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
     let mut ground = PortableTys::new_in();

@@ -105,7 +105,7 @@ fn named_pin(name: &str, bytes: &[u8], tree: TreePin) -> Archive {
 
 fn record(bytes: &[u8], pin: &Archive) -> Result<alloc::vec::Vec<u8>, NativeError> {
     let verified = verify(bytes, pin, &Limits::REAL)?;
-    let (out, _made) = record_in(verified, pin, &Limits::REAL, Vec::new(), alloc())?;
+    let (out, _made) = record_in(verified, pin, &Limits::REAL, Vec::new())?;
     Ok(out.as_slice().to_vec())
 }
 

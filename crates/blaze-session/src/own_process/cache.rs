@@ -291,7 +291,7 @@ pub(super) struct OptInlinedDep {
     pub(super) callee_lir_digest: [u8; 32],
 }
 
-pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: std::alloc::Global) -> Option<std::vec::Vec<u8>> {
+pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep]) -> Option<std::vec::Vec<u8>> {
     if deps.is_empty() || deps.len() > MAX_OPT_INLINED_DEPS {
         return None;
     }
@@ -310,7 +310,7 @@ pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: std:
     }
 }
 
-pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8], alloc: std::alloc::Global) -> Option<std::vec::Vec<OptInlinedDep>> {
+pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8]) -> Option<std::vec::Vec<OptInlinedDep>> {
     if bytes.len() < 8 || bytes[0..4] != OPT_INLINED_DEPS_MAGIC {
         return None;
     }
@@ -350,7 +350,6 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
     inlined_callees: &[([u8; 32], [u8; 32])],
     mut base_key_of: impl FnMut(&[u8; 32]) -> Option<[u8; 32]>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
-    alloc: std::alloc::Global,
 ) -> Result<bool, LentError> {
     if inlined_callees.len() > MAX_OPT_INLINED_DEPS {
         return Ok(false);
@@ -361,7 +360,7 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
         let Some(callee_base_key) = base_key_of(&callee_sym) else { return Ok(false) };
         deps.push(OptInlinedDep { callee_sym, callee_base_key, callee_lir_digest });
     }
-    let manifest = encode_opt_inlined_deps_in(&deps, alloc);
+    let manifest = encode_opt_inlined_deps_in(&deps);
     if !deps.is_empty() && manifest.is_none() {
         return Ok(false);
     }
@@ -399,7 +398,6 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
     mut base_key_of: impl FnMut(&[u8; 32]) -> Option<[u8; 32]>,
     selected_deps: Option<&mut CapVec<([u8; 32], [u8; 32])>>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
-    alloc: std::alloc::Global,
 ) -> Result<OptLookup<'m>, LentError> {
     let portable = portable_opt_machine(isa).features;
     let mut miss = OptLookup::Miss;
@@ -414,7 +412,7 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
             if held.tag != ReservedTag::Code.tag() || ContentId::of(OPT_DEPS_REC_DOMAIN, held.bytes) != deps_rec.0 {
                 return Ok(OptLookup::Malformed);
             }
-            let Some(deps) = decode_opt_inlined_deps_in(held.bytes, alloc) else {
+            let Some(deps) = decode_opt_inlined_deps_in(held.bytes) else {
                 return Ok(OptLookup::Malformed);
             };
             if deps.iter().all(|d| base_key_of(&d.callee_sym) == Some(d.callee_base_key)) {
@@ -684,7 +682,6 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver>(
     roots: &mut CapVec<(CasKey, CasKey)>,
     overrides: &mut ByHash<[u8; 32], OptOverride<'f>, foldhash::fast::FixedState>,
 ) -> Result<bool, ParentError> {
-    let alloc = std::alloc::Global;
     let mut rows = ByHash::with_hasher(foldhash::fast::FixedState::default());
     let mut probes = { std::vec::Vec::new() };
     for group in needs.first().groups() {
@@ -707,7 +704,6 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
     scan: ImageOptScan<'_, 'f>,
 ) -> Result<bool, ParentError> {
     let ImageOptScan { storage, scratch, roots, overrides } = scan;
-    let alloc = std::alloc::Global;
     let mut complete = true;
     let mut pending = { std::vec::Vec::new() };
     pending.extend(probes);
@@ -723,7 +719,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
         let (ptr, rec, code_bytes) = match load_opt_cas_for_machine_with_deps(
             front.lent, symbol, row.key.0.0, front.isa, front.machine.features, front.producer(),
             |s| rows.get(s).map(|r| r.key.0.0).or_else(|| live.as_ref()?.symbol_slot_key(s).map(|(_, k)| k.0.0)),
-            Some(&mut selected), roots, alloc,
+            Some(&mut selected), roots
         ).map_err(ParentError::OptStore)? {
             OptLookup::Hit(hit) => hit,
             OptLookup::Miss => continue,
@@ -741,7 +737,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
         let cold = if run_parent::opt_functions_known(&view, |target| rows.contains_key(&target.0)) {
             None
         } else {
-            crate::run_bytes::admitted_functions(row, lazy.image_sources(), alloc)?
+            crate::run_bytes::admitted_functions(row, lazy.image_sources())?
         };
         if let Some(needs) = live.as_deref_mut() {
             required.clear();

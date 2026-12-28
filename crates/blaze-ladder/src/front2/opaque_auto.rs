@@ -171,7 +171,7 @@ impl<'a> HiddenTable<'a> {
             tys: PortableTys::new_in(),
             rows: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             opaque_owner: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            definers: super::tait::Definers::new_in(alloc),
+            definers: super::tait::Definers::new_in(),
             leaking: CapVec::new(),
             defining: CapVec::new(),
             wanted: None,
@@ -275,7 +275,6 @@ impl<'a> HiddenTable<'a> {
     /// flow was refused: exact_interior.rs's module doc).
     fn file_row(
         &mut self, body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>, done: &Checked<'_>, exacts: Option<&Exacts>,
-        alloc: std::alloc::Global,
     ) -> Result<(), HiddenFail> {
         #[derive(Clone, Copy)]
         enum InteriorRoots<'r> {
@@ -319,7 +318,7 @@ impl<'a> HiddenTable<'a> {
                 }
             }
         }
-        let copied = copy_reached(from, &roots, &mut self.tys, body, head, alloc).map_err(|why| HiddenFail::Copy { owner, why })?;
+        let copied = copy_reached(from, &roots, &mut self.tys, body, head).map_err(|why| HiddenFail::Copy { owner, why })?;
         let missing = || HiddenFail::Copy { owner, why: "a root missing from the copied hidden types" };
         let mut hidden = CapVec::with_capacity(done.hidden.len());
         for (i, &(k, _)) in done.hidden.iter().enumerate() {
@@ -333,7 +332,7 @@ impl<'a> HiddenTable<'a> {
                 InteriorRoots::Superset => FiledInterior::Superset(single()?),
                 InteriorRoots::CapturesUnknown => FiledInterior::CapturesUnknown(single()?),
                 InteriorRoots::Checked => FiledInterior::Exact(single()?),
-                InteriorRoots::Flow(parts) => FiledInterior::Exact(self.exact_tuple(owner, parts, rest.get(..parts.len()).ok_or_else(missing)?, alloc)?),
+                InteriorRoots::Flow(parts) => FiledInterior::Exact(self.exact_tuple(owner, parts, rest.get(..parts.len()).ok_or_else(missing)?)?),
             };
             coroutines.push((at, output, interior));
         }
@@ -371,7 +370,7 @@ impl<'a> HiddenTable<'a> {
 
     /// The exact interior is a set for structural auto traits. Two callers file that
     /// set in the same order even when their tables interned its elements differently.
-    fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy], _alloc: std::alloc::Global) -> Result<PTy, HiddenFail> {
+    fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy]) -> Result<PTy, HiddenFail> {
         let full = || HiddenFail::Copy { owner, why: "the hidden types' table is full" };
         let mut elems = CapVec::with_capacity(parts.len());
         let elems = &mut elems;
@@ -528,7 +527,7 @@ pub(crate) fn file<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, body: &Bo
         done.coroutine_witness(block) == Some(tc::CoroutineWitness::NeedsSavedLocals)
     });
     let exacts = if needs_flow {
-        exact_interiors(r, body, &exec, alloc).map_err(|error| CheckFail::Check { owner, error })?
+        exact_interiors(r, body, &exec).map_err(|error| CheckFail::Check { owner, error })?
     } else {
         None
     };
@@ -536,7 +535,7 @@ pub(crate) fn file<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, body: &Bo
         owner, why: "missing function head for the coroutine owner's generic arguments",
     }))?;
     ({ let alloc = r.store.hidden.alloc;
-        r.store.hidden.file_row(&view, head, done, exacts.as_ref(), alloc)
+        r.store.hidden.file_row(&view, head, done, exacts.as_ref())
     })
     .map_err(|f| gap(owner, f))
 }
@@ -785,7 +784,7 @@ fn check_defining<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: It
     let checked = super::body_reads::check_body_filed_as(r, &lowered, &scope, None, None, super::stalled_goals::Stalls::Decide)
         .and_then(|(_, filed)| {
             let scratch = r.store.work_alloc();
-            r.store.reads.file(lowered.typeck.owner, &filed.reads, scratch)
+            r.store.reads.file(lowered.typeck.owner, &filed.reads)
         });
     match checked {
         Ok(()) => Ok(Ok(())),
@@ -807,7 +806,6 @@ fn check_defining<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: It
 fn copy_reached<'a>(
     from: PTys<'_>, roots: &[PTy], out: &mut PortableTys<'a>,
     body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<CapVec<PTy>, &'static str> {
     const PAST: &str = "a type past its record's table";
     const FULL: &str = "the hidden types' table is full";
@@ -827,7 +825,7 @@ fn copy_reached<'a>(
         let node = from.node(t).map_err(|_| PAST)?;
         // A nested future becomes a coroutine carrying `owner_args`, never its own output/interior.
         if !matches!(node, PNode::Future(..)) {
-            super::types::type_children_into(from, node, work, alloc).map_err(|_| PAST)?;
+            super::types::type_children_into(from, node, work).map_err(|_| PAST)?;
         }
     }
     let mut mapped = CapVec::with_capacity(n);
@@ -968,7 +966,6 @@ fn reads_send_bad() { require_send(spawns_local_holds_rc()); }
 fn reads_send_of_bad() { require_send(spawns_local_bad()); }
 fn main() {}
 "#;
-        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/spawned/src/main.rs".to_owned(), SOURCE.to_owned())];
         let user = UserCrate {
@@ -980,8 +977,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fixture world");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies.iter().find_map(|&(body, _)| match body {
                 BodyRef::Free(k) if names.item_text(k)?.name == Some(name) => Some(body),
@@ -990,19 +987,19 @@ fn main() {}
         };
 
         // The callers FIRST: each defining body is checked for them (`check_defining`).
-        let pass = world.check(body("reads_send"), alloc);
+        let pass = world.check(body("reads_send"));
         assert!(pass.is_clean() && pass.undecided.is_empty() && pass.reads.is_some(), "reads_send: {pass:?}");
-        let of_bad = world.check(body("reads_send_of_bad"), alloc);
+        let of_bad = world.check(body("reads_send_of_bad"));
         assert!(of_bad.is_clean() && of_bad.undecided.is_empty(), "reads_send_of_bad: {of_bad:?}");
-        let control = world.check(body("reads_send_bad"), alloc);
+        let control = world.check(body("reads_send_bad"));
         assert!(control.refused.is_none() && control.gaps.is_empty() && control.undecided.is_empty(), "reads_send_bad: {control:?}");
         let [d] = control.diagnostics.as_slice() else { panic!("one error for the Rc across the await: {control:?}") };
         assert_eq!(d.code, "E0277", "{control:?}");
 
         // Then the defining bodies themselves: the stalled row decided on the exact interior.
-        let defining = world.check(body("spawns_local"), alloc);
+        let defining = world.check(body("spawns_local"));
         assert!(defining.is_clean() && defining.undecided.is_empty(), "spawns_local: {defining:?}");
-        let bad = world.check(body("spawns_local_bad"), alloc);
+        let bad = world.check(body("spawns_local_bad"));
         assert!(bad.refused.is_none() && bad.gaps.is_empty(), "spawns_local_bad: {bad:?}");
         let [d] = bad.diagnostics.as_slice() else { panic!("one error for the inner block's Rc across its await: {bad:?}") };
         assert_eq!(d.code, "E0277", "{bad:?}");
@@ -1067,8 +1064,8 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: EXACT_INTERIOR_SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
-        let bodies = world.bodies(alloc);
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fixture world");
+        let bodies = world.bodies();
         let body = |name: &str| {
             bodies.iter().find_map(|&(body, _)| match body {
                 BodyRef::Free(k) if names.item_text(k)?.name == Some(name) => Some(body),
@@ -1081,11 +1078,11 @@ fn main() {}
         // defining check constant across the two reads.
         let mut provisional = HiddenTable::new();
         let mut root_coroutine = None;
-        let producer = world.check_then(body("dropped_before"), Stalls::Gap, alloc, |r, lowered, done| {
+        let producer = world.check_then(body("dropped_before"), Stalls::Gap, |r, lowered, done| {
             let view = lowered.typeck.view(blaze_typeck::PTys::EMPTY);
             let head = crate::must_some(r.store.fns.get(&view.owner), "the defining fn's signature");
             { let alloc = provisional.alloc;
-                crate::must_ok(provisional.file_row(&view, head, done, None, alloc), "file without flow facts");
+                crate::must_ok(provisional.file_row(&view, head, done, None), "file without flow facts");
             }
             let (ordinal, ..) = crate::must_some(crate::must_ok(done.coroutine_at(&view, view.root), "the root block's facts"), "an async fn");
             root_coroutine = Some((view.owner, ordinal));
@@ -1093,11 +1090,11 @@ fn main() {}
         assert!(producer.is_clean() && producer.reads.is_some(), "{producer:?}");
         let (owner, ordinal) = crate::must_some(root_coroutine, "the defining check ran");
         let mut bytes_coroutine = None;
-        let bytes = world.check_then(body("bytes_only"), Stalls::Gap, alloc, |r, lowered, done| {
+        let bytes = world.check_then(body("bytes_only"), Stalls::Gap, |r, lowered, done| {
             let view = lowered.typeck.view(blaze_typeck::PTys::EMPTY);
             let head = crate::must_some(r.store.fns.get(&view.owner), "the defining fn's signature");
             { let alloc = provisional.alloc;
-                crate::must_ok(provisional.file_row(&view, head, done, None, alloc), "file without flow facts");
+                crate::must_ok(provisional.file_row(&view, head, done, None), "file without flow facts");
             }
             let (ordinal, ..) = crate::must_some(crate::must_ok(done.coroutine_at(&view, view.root), "the root block's facts"), "an async fn");
             bytes_coroutine = Some((view.owner, ordinal));
@@ -1108,7 +1105,7 @@ fn main() {}
         // Both rows are supersets now.
         assert!(matches!(world.store.hidden.coroutine(owner, ordinal),
             super::CoroutineAnswer::Facts(f) if f.is == blaze_typeck::InteriorIs::Superset));
-        let output_only = world.check(body("output_only"), alloc);
+        let output_only = world.check(body("output_only"));
         assert!(output_only.is_clean() && output_only.undecided.is_empty() && output_only.reads.is_some(), "{output_only:?}");
         // A LOCAL async block's interior is never another fn's record: `ProjectWorld::check`
         // (`Stalls::Decide`) lowers the block's own witness (borrows.rs `witness_and_decide`)
@@ -1119,9 +1116,9 @@ fn main() {}
         // expected for `local_send` was the `Stalls::Gap` entry's, which lowers no witness; the
         // decision with its witness removed stays a gap (stalled_goals.rs
         // `a_refused_witness_never_decides_a_local_send`).
-        let local = world.check(body("local_send"), alloc);
+        let local = world.check(body("local_send"));
         assert!(local.is_clean() && local.undecided.is_empty() && local.reads.is_some(), "local_send: {local:?}");
-        let local_rc = world.check(body("local_send_rc"), alloc);
+        let local_rc = world.check(body("local_send_rc"));
         assert!(local_rc.refused.is_none() && local_rc.gaps.is_empty() && local_rc.undecided.is_empty(), "local_send_rc: {local_rc:?}");
         let [d] = local_rc.diagnostics.as_slice() else { panic!("one error for the local block's Rc across its await: {local_rc:?}") };
         assert_eq!(d.code, "E0277", "{local_rc:?}");
@@ -1135,7 +1132,7 @@ fn main() {}
             ("pinned", blaze_typeck::INTERIOR_GAP, None),
             ("boxed", blaze_typeck::INTERIOR_GAP, None),
         ] {
-            let waiting = world.check(body(caller), alloc);
+            let waiting = world.check(body(caller));
             assert!(waiting.diagnostics.is_empty() && waiting.reads.is_none() && waiting.undecided.is_empty(), "{caller}: {waiting:?}");
             let shown = format!("{:?} {:?}", waiting.refused, waiting.gaps);
             assert!(shown.contains(reason) && !waiting.is_clean(), "{caller}: {waiting:?}");
@@ -1146,19 +1143,19 @@ fn main() {}
         }
         assert_ne!(bytes_root.0, owner, "CONTROL: the two producers are different fns");
 
-        let exact_bytes = world.check(body("bytes_only"), alloc);
+        let exact_bytes = world.check(body("bytes_only"));
         assert!(exact_bytes.is_clean() && exact_bytes.reads.is_some(), "{exact_bytes:?}");
         for caller in ["superset_send", "pinned", "boxed"] {
-            let v = world.check(body(caller), alloc);
+            let v = world.check(body(caller));
             assert!(v.is_clean() && v.undecided.is_empty() && v.reads.is_some(), "{caller}: {v:?}");
         }
 
-        let exact = world.check(body("dropped_before"), alloc);
+        let exact = world.check(body("dropped_before"));
         assert!(exact.is_clean() && exact.reads.is_some(), "{exact:?}");
-        let pass = world.check(body("pass"), alloc);
+        let pass = world.check(body("pass"));
         assert!(pass.is_clean() && pass.undecided.is_empty() && pass.reads.is_some(), "{pass:?}");
 
-        let control = world.check(body("control"), alloc);
+        let control = world.check(body("control"));
         assert!(control.refused.is_none() && control.gaps.is_empty() && control.undecided.is_empty(), "{control:?}");
         let [d] = control.diagnostics.as_slice() else { panic!("one error for the Rc across the await: {control:?}") };
         assert_eq!(d.code, "E0277", "{control:?}");
@@ -1179,7 +1176,6 @@ async fn make_val() -> u8 { 7 }
 fn caller() { let _ = make_val(); }
 fn main() {}
 "#;
-        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/prepared_const_at/src/main.rs".into(), SOURCE.into())];
         let user = UserCrate {
@@ -1191,9 +1187,9 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fixture world");
         let make_val_lib = crate::must_some(
-            world.bodies(alloc).iter().find_map(|&(body, _)| match body {
+            world.bodies().iter().find_map(|&(body, _)| match body {
                 BodyRef::Free(k) if names.item_text(k)?.name == Some("make_val") => Some(k),
                 BodyRef::Free(_) | BodyRef::Member { .. } => None,
             }),
@@ -1252,7 +1248,6 @@ async fn make_val() -> u8 {
 fn caller() { let _ = make_val(); }
 fn main() {}
 "#;
-        let alloc = std::alloc::Global;
         let tc = fixture_toolchain();
         let files = [("/nested_const_opaque/src/main.rs".into(), SOURCE.into())];
         let user = UserCrate {
@@ -1264,9 +1259,9 @@ fn main() {}
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "fixture world");
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fixture world");
         let make_val_lib = crate::must_some(
-            world.bodies(alloc).iter().find_map(|&(body, _)| match body {
+            world.bodies().iter().find_map(|&(body, _)| match body {
                 BodyRef::Free(k) if names.item_text(k)?.name == Some("make_val") => Some(k),
                 BodyRef::Free(_) | BodyRef::Member { .. } => None,
             }),

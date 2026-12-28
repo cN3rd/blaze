@@ -113,8 +113,9 @@ impl CredentialProcess for ScriptedProcess {
         extra_env: &[(&str, &str)],
         timeout_ms: u64,
         max_output_bytes: usize,
-        alloc: Global,
     ) -> Result<ProcessOutput, ProcessFailure> {
+    let alloc = Global;
+
         let a = self::alloc();
         self.last_program = Some(program.to_owned());
         {
@@ -155,7 +156,7 @@ impl EnvLookup for DeniedEnv {
 #[test]
 fn token_redaction_and_store_key_invariance() {
     let a = alloc();
-    let token = AuthToken::new_in(SECRET_TOKEN, a).expect("valid token");
+    let token = AuthToken::new_in(SECRET_TOKEN).expect("valid token");
     assert_eq!(token.as_header_value(), SECRET_TOKEN);
     assert_eq!(token.len(), SECRET_TOKEN.len());
     assert!(!token.is_empty());
@@ -166,21 +167,21 @@ fn token_redaction_and_store_key_invariance() {
     assert!(!debugged(&token).as_str().contains(SECRET_TOKEN));
 
     // Token validation refuses empty, oversized, and header-injection control chars.
-    assert_eq!(AuthToken::new_in("", a), Err(TokenRefused::Empty));
-    assert_eq!(AuthToken::new_in("tok\r\nX-Evil: 1", a), Err(TokenRefused::ControlChar));
-    assert_eq!(AuthToken::new_in("tok\n", a), Err(TokenRefused::ControlChar));
-    assert_eq!(AuthToken::new_in("tok\0", a), Err(TokenRefused::ControlChar));
+    assert_eq!(AuthToken::new_in(""), Err(TokenRefused::Empty));
+    assert_eq!(AuthToken::new_in("tok\r\nX-Evil: 1"), Err(TokenRefused::ControlChar));
+    assert_eq!(AuthToken::new_in("tok\n"), Err(TokenRefused::ControlChar));
+    assert_eq!(AuthToken::new_in("tok\0"), Err(TokenRefused::ControlChar));
     let mut huge = OwnString::with_capacity(crate::auth::MAX_TOKEN_BYTES + 1);
     for _ in 0..=crate::auth::MAX_TOKEN_BYTES {
         huge.push('x');
     }
-    assert!(matches!(AuthToken::new_in(huge.as_str(), a), Err(TokenRefused::TooLong { .. })));
+    assert!(matches!(AuthToken::new_in(huge.as_str()), Err(TokenRefused::TooLong { .. })));
 
     // ProcessOutput DebugForm redacts stdout.
     {
         let alloc = a;
         let output = ScriptedProcess::ok(SECRET_TOKEN.as_bytes())
-            .run("helper", &[], &[], &[], 1000, SECRET_TOKEN.len(), alloc)
+            .run("helper", &[], &[], &[], 1000, SECRET_TOKEN.len())
             .expect("scripted token");
         let po = output;
         let po_dbg = debugged(&po);
@@ -199,7 +200,7 @@ fn token_redaction_and_store_key_invariance() {
     // ResolvedCredential, IndexEffect::Http, and fetch::Effect::Http DebugForm never leak token bytes.
     let input = ResolveInput::new("my-corp", PRIVATE_INDEX, CredentialsFiles::default());
     let env: &[(&str, &str)] = &[("CARGO_REGISTRIES_MY_CORP_TOKEN", SECRET_TOKEN)];
-    let outcome = resolve_credential(&input, &env, &mut NoCredentialProcess, a).expect("resolve");
+    let outcome = resolve_credential(&input, &env, &mut NoCredentialProcess).expect("resolve");
     let dbg_outcome = debugged(&outcome);
     assert!(dbg_outcome.as_str().contains("<redacted>"), "outcome debug: {}", dbg_outcome.as_str());
     assert!(
@@ -208,7 +209,7 @@ fn token_redaction_and_store_key_invariance() {
         dbg_outcome.as_str()
     );
 
-    let auth = IndexAuth::from_outcome(outcome, true, a);
+    let auth = IndexAuth::from_outcome(outcome, true);
     let asks = [IndexAsk { name: "exp-verdict", kind: QueryKind::Exact }];
     let mut index = Index::with_auth(
         PRIVATE_INDEX,
@@ -217,7 +218,6 @@ fn token_redaction_and_store_key_invariance() {
         Limits::REAL,
         IndexLimits::REAL,
         auth,
-        a,
     )
     .expect("index");
     let read_eff = index.poll(0).expect("read");
@@ -260,8 +260,8 @@ fn token_redaction_and_store_key_invariance() {
     let units = [unit];
     let mut limits = Limits::REAL;
     limits.peer_race = false;
-    let mut machine = Machine::new(units.as_slice().into(), limits, a);
-    let outcome2 = resolve_credential(&input, &env, &mut NoCredentialProcess, a).expect("resolve");
+    let mut machine = Machine::new(units.as_slice().into(), limits);
+    let outcome2 = resolve_credential(&input, &env, &mut NoCredentialProcess).expect("resolve");
     machine.set_crate_origin(
         0,
         CrateOrigin::from_outcome(
@@ -269,7 +269,6 @@ fn token_redaction_and_store_key_invariance() {
             "https://registry.corp.example/dl/{crate}/{version}/download",
             true,
             outcome2,
-            a,
         ),
     );
     let Effect::Lookup { unit: u, .. } = machine.poll(0).expect("lookup") else { panic!("lookup") };
@@ -296,11 +295,11 @@ fn credential_precedence_and_registry_name_lookup() {
 
     // Env var normalization matches Cargo.
     assert_eq!(
-        registry_env_var_in("my-private-reg", "TOKEN", a).as_str(),
+        registry_env_var_in("my-private-reg", "TOKEN").as_str(),
         "CARGO_REGISTRIES_MY_PRIVATE_REG_TOKEN"
     );
     assert_eq!(
-        registry_env_var_in(DEFAULT_REGISTRY_NAME, "TOKEN", a).as_str(),
+        registry_env_var_in(DEFAULT_REGISTRY_NAME, "TOKEN").as_str(),
         "CARGO_REGISTRY_TOKEN"
     );
 
@@ -314,14 +313,14 @@ fn credential_precedence_and_registry_name_lookup() {
         project_config_toml: None,
     };
     assert_eq!(
-        registry_name_for_index(PRIVATE_INDEX, &files, a)
+        registry_name_for_index(PRIVATE_INDEX, &files)
             .expect("lookup")
             .as_ref()
             .map(|s| s.as_str()),
         Some("my-private")
     );
     assert_eq!(
-        registry_name_for_index(CRATES_IO_INDEX, &files, a)
+        registry_name_for_index(CRATES_IO_INDEX, &files)
             .expect("lookup")
             .as_ref()
             .map(|s| s.as_str()),
@@ -331,7 +330,7 @@ fn credential_precedence_and_registry_name_lookup() {
     let input = ResolveInput::new("my-private", PRIVATE_INDEX, files);
     let env: &[(&str, &str)] = &[("CARGO_REGISTRIES_MY_PRIVATE_TOKEN", "from_env_var")];
     let ResolveOutcome::Found(cred) =
-        resolve_credential(&input, &env, &mut NoCredentialProcess, a).expect("env wins")
+        resolve_credential(&input, &env, &mut NoCredentialProcess).expect("env wins")
     else {
         panic!("expected Found")
     };
@@ -340,7 +339,7 @@ fn credential_precedence_and_registry_name_lookup() {
 
     // 2. Without env var, credentials.toml beats legacy credentials.
     let ResolveOutcome::Found(cred) =
-        resolve_credential(&input, &NoEnv, &mut NoCredentialProcess, a)
+        resolve_credential(&input, &NoEnv, &mut NoCredentialProcess)
             .expect("credentials.toml wins")
     else {
         panic!("expected Found")
@@ -356,7 +355,7 @@ fn credential_precedence_and_registry_name_lookup() {
     };
     let legacy_input = ResolveInput::new("my-private", PRIVATE_INDEX, legacy_only);
     let ResolveOutcome::Found(cred) =
-        resolve_credential(&legacy_input, &NoEnv, &mut NoCredentialProcess, a)
+        resolve_credential(&legacy_input, &NoEnv, &mut NoCredentialProcess)
             .expect("legacy works")
     else {
         panic!("expected Found")
@@ -372,7 +371,7 @@ fn credential_precedence_and_registry_name_lookup() {
     let crates_input = ResolveInput::new(DEFAULT_REGISTRY_NAME, CRATES_IO_INDEX, crates_files);
     let crates_env: &[(&str, &str)] = &[("CARGO_REGISTRY_TOKEN", "crates_io_env_tok")];
     let ResolveOutcome::Found(cred) =
-        resolve_credential(&crates_input, &crates_env, &mut NoCredentialProcess, a)
+        resolve_credential(&crates_input, &crates_env, &mut NoCredentialProcess)
             .expect("crates env wins")
     else {
         panic!("expected Found")
@@ -380,7 +379,7 @@ fn credential_precedence_and_registry_name_lookup() {
     assert_eq!(cred.token.as_header_value(), "crates_io_env_tok");
 
     let ResolveOutcome::Found(cred) =
-        resolve_credential(&crates_input, &NoEnv, &mut NoCredentialProcess, a)
+        resolve_credential(&crates_input, &NoEnv, &mut NoCredentialProcess)
             .expect("crates file works")
     else {
         panic!("expected Found")
@@ -421,7 +420,7 @@ fn unported_keychain_providers_and_errors_are_refused_loudly() {
             ..CredentialsFiles::default()
         };
         let input = ResolveInput::new("corp-reg", PRIVATE_INDEX, files);
-        let err = resolve_credential(&input, &NoEnv, &mut NoCredentialProcess, a)
+        let err = resolve_credential(&input, &NoEnv, &mut NoCredentialProcess)
             .expect_err("must refuse keychain");
         let msg = shown(&err);
         assert!(
@@ -452,7 +451,7 @@ fn unported_keychain_providers_and_errors_are_refused_loudly() {
     let files =
         CredentialsFiles { cargo_config_toml: Some(global_cfg), ..CredentialsFiles::default() };
     let input = ResolveInput::new("corp-reg", PRIVATE_INDEX, files);
-    let err = resolve_credential(&input, &NoEnv, &mut NoCredentialProcess, a)
+    let err = resolve_credential(&input, &NoEnv, &mut NoCredentialProcess)
         .expect_err("global keychain refused");
     assert!(matches!(err, AuthError::UnportedProvider { .. }));
 
@@ -464,13 +463,13 @@ credential-provider = []
     let files = CredentialsFiles { project_config_toml: Some(cfg), ..CredentialsFiles::default() };
     let input = ResolveInput::new("corp-reg", PRIVATE_INDEX, files);
     assert!(matches!(
-        resolve_credential(&input, &NoEnv, &mut NoCredentialProcess, a),
+        resolve_credential(&input, &NoEnv, &mut NoCredentialProcess),
         Err(AuthError::InvalidConfig { field: "credential-provider", .. })
     ));
 
     // Denied env capability fails loudly (never treated as unset).
     let input = ResolveInput::new("corp-reg", PRIVATE_INDEX, CredentialsFiles::default());
-    let err = resolve_credential(&input, &DeniedEnv, &mut NoCredentialProcess, a)
+    let err = resolve_credential(&input, &DeniedEnv, &mut NoCredentialProcess)
         .expect_err("denied env refused");
     assert!(matches!(err, AuthError::EnvAccess { why: EnvReadError::NotAllowed, .. }));
 
@@ -480,7 +479,7 @@ credential-provider = []
         ..CredentialsFiles::default()
     };
     let input = ResolveInput::new("corp-reg", PRIVATE_INDEX, broken);
-    let err = resolve_credential(&input, &NoEnv, &mut NoCredentialProcess, a)
+    let err = resolve_credential(&input, &NoEnv, &mut NoCredentialProcess)
         .expect_err("malformed toml refused");
     let msg = shown(&err);
     assert!(matches!(err, AuthError::MalformedToml { .. }));
@@ -501,7 +500,7 @@ fn token_from_stdout_and_credential_process_v1_providers() {
     let input = ResolveInput::new("corp", PRIVATE_INDEX, files);
     let mut runner = ScriptedProcess::ok(b"tok_from_stdout_123\r\n");
     let ResolveOutcome::Found(cred) =
-        resolve_credential(&input, &NoEnv, &mut runner, a).expect("stdout ok")
+        resolve_credential(&input, &NoEnv, &mut runner).expect("stdout ok")
     else {
         panic!("expected Found")
     };
@@ -518,7 +517,7 @@ fn token_from_stdout_and_credential_process_v1_providers() {
 
     // 2. Non-zero exit is refused loudly without leaking stdout.
     let mut failing = ScriptedProcess::exit(42, SECRET_TOKEN.as_bytes(), "vault locked");
-    let err = resolve_credential(&input, &NoEnv, &mut failing, a).expect_err("non-zero refused");
+    let err = resolve_credential(&input, &NoEnv, &mut failing).expect_err("non-zero refused");
     let msg = shown(&err);
     assert!(matches!(err, AuthError::ProcessExitedNonZero { exit_code: 42, .. }));
     assert!(
@@ -534,7 +533,7 @@ fn token_from_stdout_and_credential_process_v1_providers() {
 
     // 3. Timeout is refused loudly.
     let mut timed_out = ScriptedProcess::fail(ProcessFailure::TimedOut { timeout_ms: 5000 });
-    let err = resolve_credential(&input, &NoEnv, &mut timed_out, a).expect_err("timeout refused");
+    let err = resolve_credential(&input, &NoEnv, &mut timed_out).expect_err("timeout refused");
     assert!(matches!(
         err,
         AuthError::ProcessFailed { failure: ProcessFailure::TimedOut { timeout_ms: 5000 }, .. }
@@ -548,7 +547,7 @@ fn token_from_stdout_and_credential_process_v1_providers() {
     let mut proc_runner =
         ScriptedProcess::ok(br#"{"v":1,"ok":true,"token":"proc_v1_secret_token"}"#);
     let ResolveOutcome::Found(cred) =
-        resolve_credential(&proc_input, &NoEnv, &mut proc_runner, a).expect("proc v1 ok")
+        resolve_credential(&proc_input, &NoEnv, &mut proc_runner).expect("proc v1 ok")
     else {
         panic!("expected Found")
     };
@@ -573,14 +572,14 @@ fn token_from_stdout_and_credential_process_v1_providers() {
     );
     let mut rej_runner = ScriptedProcess::ok(rej_json.as_bytes());
     let err =
-        resolve_credential(&proc_input, &NoEnv, &mut rej_runner, a).expect_err("ok:false refused");
+        resolve_credential(&proc_input, &NoEnv, &mut rej_runner).expect_err("ok:false refused");
     let msg = shown(&err);
     assert!(matches!(err, AuthError::CredentialProcessProtocol { .. }));
     assert!(msg.as_str().contains("token expired"), "msg: {}", msg.as_str());
     assert!(!msg.as_str().contains(SECRET_TOKEN), "protocol error leaked token: {}", msg.as_str());
 
     let mut trailing = ScriptedProcess::ok(br#"{"v":1,"ok":true,"token":"valid"}{"v":1}"#);
-    let err = resolve_credential(&proc_input, &NoEnv, &mut trailing, a)
+    let err = resolve_credential(&proc_input, &NoEnv, &mut trailing)
         .expect_err("second response refused");
     assert!(matches!(err, AuthError::CredentialProcessProtocol { .. }));
 
@@ -591,7 +590,7 @@ fn token_from_stdout_and_credential_process_v1_providers() {
         r#"","token":"other"}"#
     );
     let mut duplicate_runner = ScriptedProcess::ok(duplicate.as_bytes());
-    let err = resolve_credential(&proc_input, &NoEnv, &mut duplicate_runner, a)
+    let err = resolve_credential(&proc_input, &NoEnv, &mut duplicate_runner)
         .expect_err("duplicate token refused");
     let message = shown(&err);
     assert!(message.as_str().contains("duplicate key"));
@@ -642,7 +641,7 @@ fn index_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     let cfg_json = alloc::format!(
         r#"{{"dl":"https://registry.corp.example/dl/{{crate}}/{{version}}/download","auth-required":{auth_required}}}"#
     );
-    let cfg = config_in(cfg_json.as_bytes(), a).map_err(|e| oracle(shown(&e).as_str()))?;
+    let cfg = config_in(cfg_json.as_bytes()).map_err(|e| oracle(shown(&e).as_str()))?;
     if cfg.auth_required != auth_required {
         return Err(oracle("config.json auth-required mismatch"));
     }
@@ -651,9 +650,9 @@ fn index_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     let env_pairs: [(&str, &str); 1] = [("CARGO_REGISTRIES_CORP_TOKEN", env_val)];
     let env_slice: &[(&str, &str)] = if missing_creds { &[] } else { &env_pairs };
     let input = ResolveInput::new("corp", PRIVATE_INDEX, CredentialsFiles::default());
-    let outcome = resolve_credential(&input, &env_slice, &mut NoCredentialProcess, a)
+    let outcome = resolve_credential(&input, &env_slice, &mut NoCredentialProcess)
         .map_err(|e| oracle(shown(&e).as_str()))?;
-    let auth = IndexAuth::from_outcome(outcome, cfg.auth_required, a);
+    let auth = IndexAuth::from_outcome(outcome, cfg.auth_required);
 
     let asks = [IndexAsk { name: "exp-verdict", kind: QueryKind::Exact }];
     let mut index = Index::with_auth(
@@ -663,7 +662,6 @@ fn index_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
         Limits::REAL,
         IndexLimits::REAL,
         auth,
-        a,
     )
     .map_err(|e| oracle(shown(&e).as_str()))?;
 
@@ -886,7 +884,6 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
         sha256,
         archive.as_slice(),
         &Limits::REAL.unpack,
-        a,
     )
     .map_err(|e| oracle(shown(&e).as_str()))?;
 
@@ -906,7 +903,7 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     let env_pairs = [("CARGO_REGISTRIES_CORP_TOKEN", actual_tok)];
     let env_slice: &[(&str, &str)] = if use_file { &[] } else { &env_pairs };
     let input = ResolveInput::new("corp", PRIVATE_INDEX, files);
-    let outcome = resolve_credential(&input, &env_slice, &mut NoCredentialProcess, a)
+    let outcome = resolve_credential(&input, &env_slice, &mut NoCredentialProcess)
         .map_err(|e| oracle(shown(&e).as_str()))?;
 
     let units = [Unit::Crate {
@@ -918,10 +915,10 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     let mut limits = Limits::REAL;
     limits.reserve_from = u64::MAX;
     limits.peer_race = true; // Verify authenticated crates are NEVER probed over LAN UDP!
-    let mut machine = Machine::new(units.as_slice().into(), limits, a);
+    let mut machine = Machine::new(units.as_slice().into(), limits);
     machine.set_crate_origin(
         0,
-        CrateOrigin::from_outcome(PRIVATE_INDEX, dl, auth_required, outcome, a),
+        CrateOrigin::from_outcome(PRIVATE_INDEX, dl, auth_required, outcome),
     );
 
     let mut io = PrivateCrateIo {

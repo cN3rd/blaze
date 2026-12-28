@@ -155,7 +155,6 @@ pub(crate) fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &Trait
     if !may_have_rows(head) {
         return Ok(None);
     }
-    let _alloc = std::alloc::Global;
     let view = store.tys.view();
     let mut rows: Vec<Synthetic> = Vec::new();
     let mut placed = std::vec::Vec::new();
@@ -172,7 +171,7 @@ pub(crate) fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &Trait
             return Err(Need::Fn(fk));
         };
         placed.clear();
-        blaze_build::instance::rpitit_opaques(view, fh.output, &mut placed, store.work_alloc()).map_err(|why| Need::Refused(fk, why))?;
+        blaze_build::instance::rpitit_opaques(view, fh.output, &mut placed).map_err(|why| Need::Refused(fk, why))?;
         for &(o, _, args) in placed.iter() {
             if store.opaques.get(&o).map(|&(owner, _)| owner) != Some(fk) {
                 continue;
@@ -284,7 +283,6 @@ pub(crate) fn impl_assoc<'s>(store: &'s Store<'_>, impl_: ItemKey, head: &ImplHe
     if let Some(v) = store.rpitit_impls.get(&impl_) {
         return Ok(v.as_slice());
     }
-    let _alloc = std::alloc::Global;
     let view = store.tys.view();
     let mut all: Vec<(Name, PTy)> = Vec::new();
     all.extend_from_slice(&head.assoc);
@@ -298,7 +296,7 @@ pub(crate) fn impl_assoc<'s>(store: &'s Store<'_>, impl_: ItemKey, head: &ImplHe
         };
         // Made by `trait_rows` before the row was.
         let Some(tf) = store.fns.get(&s.trait_fn) else { return Err(Need::Fn(s.trait_fn)) };
-        let value = blaze_build::instance::rpitit_place(view, tf.output, view, fh.output, s.opaque, store.work_alloc())
+        let value = blaze_build::instance::rpitit_place(view, tf.output, view, fh.output, s.opaque)
             .map_err(|why| Need::Refused(f, why))?;
         all.push((s.name, value));
     }

@@ -118,7 +118,6 @@ enum Piece {
 /// `ty` (of ground table `tys`) printed as `type_name` prints it.
 pub fn type_name_text(tys: PTys<'_>, ty: PTy, names: &dyn TypeNames) -> Result<String, TypeNameError> {
     let mut out = String::new();
-    let cap_alloc = alloc::alloc::Global;
     {
         let mut stack = Vec::new();
         // One node's pieces in reading order, pushed onto `stack` reversed.

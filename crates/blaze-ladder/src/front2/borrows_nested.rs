@@ -133,7 +133,7 @@ fn run_of(closures: &[tc::ExprId], closure: tc::ExprId) -> (usize, usize) {
 /// every maker is lowered with the requirements of what it makes (lane B14: async blocks in the
 /// one mechanism of closures, rule 30; a closure inside an async block, or an async block inside
 /// a closure, either way).
-pub(crate) fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: std::alloc::Global) -> Vec<FlowOf> {
+pub(crate) fn nested_inner_first<'a>(view: &tc::BodyView<'_>) -> Vec<FlowOf> {
     // Span length is normally enough, but macro expansion can give two nested expressions
     // overlapping ranges.  The owner must still be lowered after every body it contains, so
     // order by strict containment depth first and use length only as the stable tie-breaker.
@@ -148,7 +148,7 @@ pub(crate) fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: std::alloc:
         }
     }
     {
-        order_nested(&mut out, alloc);
+        order_nested(&mut out);
         let mut flows = Vec::with_capacity(out.len());
         for &(_, _, _, e) in out.iter() {
             flows.push(if matches!(view.exprs.get(e.ix()), Some(tc::Expr::AsyncBlock { .. })) {
@@ -163,7 +163,7 @@ pub(crate) fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: std::alloc:
 
 /// Order (start, end, length, expression) by strict containment depth in O(n log n).
 /// Reuse the first two columns for depth and descending end rank.
-fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)], _alloc: std::alloc::Global) {
+fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)]) {
     if rows.is_empty() {
         return;
     }
@@ -222,7 +222,6 @@ pub(crate) fn closure_flow_of<'a>(
     done: &tc::Checked<'_>,
     closure: tc::ExprId,
     facts: &NestedFacts<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<ClosureFlow, Refusal> {
     lower_closure_external(view, done, closure, facts)
 }
@@ -236,7 +235,6 @@ pub(crate) fn closure_flow_of_as_fn_once<'a>(
     done: &tc::Checked<'_>,
     closure: tc::ExprId,
     facts: &NestedFacts<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<ClosureFlow, Refusal> {
     lower_closure_as_fn_once(view, done, closure, facts)
 }
@@ -451,7 +449,6 @@ pub(crate) fn flow_of<'a>(
     view: &tc::BodyView<'_>,
     done: &tc::Checked<'_>,
     facts: &NestedFacts<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<(
     Flow,
     std::vec::Vec<ParamOrigin>,
@@ -467,9 +464,9 @@ pub(crate) fn flow_of<'a>(
         FlowOf::Owner => lower(view, done, facts).map(|l| (l.flow, l.params, None, l.coarse)),
         FlowOf::Closure(e) => {
             let closure = if usage == Some(ClosureEnvUse::FnOnceOnly) {
-                closure_flow_of_as_fn_once(view, done, e, facts, alloc)?
+                closure_flow_of_as_fn_once(view, done, e, facts)?
             } else {
-                closure_flow_of(view, done, e, facts, alloc)?
+                closure_flow_of(view, done, e, facts)?
             };
             let l = closure.lowered;
             Ok((l.flow, l.params, Some(closure.externals), l.coarse))
@@ -569,7 +566,6 @@ pub(crate) fn classify_closure_env_use<'a>(
     store: &super::heads::Store<'_>,
     langs: &BorrowLangs,
     facts: &ReadBy<'_>,
-    _alloc: std::alloc::Global,
 ) -> ClosureEnvUse {
     let Some(row) = done.closures.column::<0>().iter().position(|&c| c == closure) else {
         return ClosureEnvUse::Unknown;
@@ -842,7 +838,6 @@ pub(crate) fn apply_closure_env<'a>(
     usage: ClosureEnvUse,
     externals: &mut [(Origin, External)],
     forbid_env_escape: &mut Vec<Origin>,
-    _alloc: std::alloc::Global,
 ) -> bool {
     if env_caps.is_empty() {
         return true;
@@ -912,7 +907,6 @@ pub(crate) fn prepare_closure_env<'a>(
     usage: ClosureEnvUse,
     externals: &mut [(Origin, External)],
     forbid_env_escape: &mut Vec<Origin>,
-    alloc: std::alloc::Global,
 ) {
     let Some(row) = done.closures.column::<0>().iter().position(|&c| c == closure) else {
         return;
@@ -929,7 +923,7 @@ pub(crate) fn prepare_closure_env<'a>(
             env_caps.push(f.how);
         }
     }
-    let _ = apply_closure_env(&env_caps, usage, externals, forbid_env_escape, alloc);
+    let _ = apply_closure_env(&env_caps, usage, externals, forbid_env_escape);
 }
 
 /// Whether an outlives result `from: into` of a closure's flow is an illegal escape of a
@@ -943,7 +937,6 @@ pub(crate) fn env_escapes_closure<'a>(
     forbid_env_escape: &[Origin],
     from: Origin,
     into: Origin,
-    _alloc: std::alloc::Global,
 ) -> bool {
     let end = |o: Origin| externals.iter().find(|(x, _)| *x == o).map(|&(_, w)| w);
     let owner_names = |w: Option<External>| {
@@ -1007,7 +1000,6 @@ fn non_local_bound(
     known: &[(Origin, Origin)],
     late: Origin,
     direction: BoundDirection,
-    alloc: std::alloc::Global,
 ) -> Option<Need> {
     #[derive(Clone, Copy, Default)]
     struct Vertex {
@@ -1186,7 +1178,6 @@ pub(crate) fn propagate_nested_requirement<'a>(
     known: &[(Origin, Origin)],
     from: Origin,
     into: Origin,
-    alloc: std::alloc::Global,
 ) -> Option<Requirement> {
     if let Some(direct) = blaze_typeck::borrow_air::requirement(externals, from, into) {
         return Some(direct);
@@ -1194,13 +1185,13 @@ pub(crate) fn propagate_nested_requirement<'a>(
     let end = |o: Origin| externals.iter().find(|(x, _)| *x == o).map(|&(_, w)| w);
     let from_ext = end(from)?;
     let from_need = if let External::Late = from_ext {
-        non_local_bound(externals, known, from, BoundDirection::Lower, alloc)?
+        non_local_bound(externals, known, from, BoundDirection::Lower)?
     } else {
         owner_need_of(from_ext)?
     };
     let into_ext = end(into)?;
     let into_need = if let External::Late = into_ext {
-        non_local_bound(externals, known, into, BoundDirection::Upper, alloc)?
+        non_local_bound(externals, known, into, BoundDirection::Upper)?
     } else {
         owner_need_of(into_ext)?
     };
@@ -1222,8 +1213,8 @@ mod env_tests {
             (7, 11, 4, tc::ExprId(5)),
             (7, 8, 1, tc::ExprId(6)),
         ];
-        { let alloc = std::alloc::Global;
-            order_nested(&mut rows, alloc);
+        {
+            order_nested(&mut rows);
         }
         assert_eq!(rows.map(|row| (row.3.0, row.0)), [(6, 6), (4, 3), (3, 3), (2, 1), (1, 1), (5, 0), (0, 0)]);
     }
@@ -1237,7 +1228,6 @@ mod env_tests {
     /// forbidden) while `ByValue` is still forbidden.
     #[test]
     fn apply_closure_env_promotes_only_fnonce_by_mut_ref_and_forbids_by_value_and_fn_mut() {
-        let alloc = std::alloc::Global;
         let env_caps = [
             tc::CaptureKind::ByValue,  // o2: 0 inner regions -> no value slot
             tc::CaptureKind::ByValue,  // o3: 1 inner region (o4 = Capture(2)) -> no value slot
@@ -1259,38 +1249,38 @@ mod env_tests {
         // FnOnceOnly: o5 -> Capture(3), o6 -> Capture(4); o2 and o3 stay Env and are forbidden.
         let mut ext = base;
         let mut forbid = Vec::new();
-        assert!(apply_closure_env(&env_caps, ClosureEnvUse::FnOnceOnly, &mut ext, &mut forbid, alloc));
+        assert!(apply_closure_env(&env_caps, ClosureEnvUse::FnOnceOnly, &mut ext, &mut forbid));
         assert_eq!(ext[2].1, External::Env);
         assert_eq!(ext[3].1, External::Env);
         assert_eq!(ext[5].1, External::Capture(3));
         assert_eq!(ext[6].1, External::Capture(4));
         assert_eq!(forbid.as_slice(), &[Origin(2), Origin(3)]);
-        assert!(env_escapes_closure(&ext, &[], &forbid, Origin(2), Origin(8), alloc));
-        assert!(!env_escapes_closure(&ext, &[], &forbid, Origin(5), Origin(8), alloc));
+        assert!(env_escapes_closure(&ext, &[], &forbid, Origin(2), Origin(8)));
+        assert!(!env_escapes_closure(&ext, &[], &forbid, Origin(5), Origin(8)));
 
         // FnOrFnMut: nothing promoted; all 4 Env origins forbidden.
         let mut ext = base;
         let mut forbid = Vec::new();
-        assert!(apply_closure_env(&env_caps, ClosureEnvUse::FnOrFnMut, &mut ext, &mut forbid, alloc));
+        assert!(apply_closure_env(&env_caps, ClosureEnvUse::FnOrFnMut, &mut ext, &mut forbid));
         assert_eq!(ext[5].1, External::Env);
         assert_eq!(ext[6].1, External::Env);
         assert_eq!(forbid.as_slice(), &[Origin(2), Origin(3), Origin(5), Origin(6)]);
-        assert!(env_escapes_closure(&ext, &[], &forbid, Origin(5), Origin(8), alloc));
+        assert!(env_escapes_closure(&ext, &[], &forbid, Origin(5), Origin(8)));
 
         // Unknown: ByMutRef stays unpromoted and unforbidden (conservative NestedOutlives); ByValue still forbidden.
         let mut ext = base;
         let mut forbid = Vec::new();
-        assert!(apply_closure_env(&env_caps, ClosureEnvUse::Unknown, &mut ext, &mut forbid, alloc));
+        assert!(apply_closure_env(&env_caps, ClosureEnvUse::Unknown, &mut ext, &mut forbid));
         assert_eq!(ext[5].1, External::Env);
         assert_eq!(forbid.as_slice(), &[Origin(2), Origin(3)]);
-        assert!(!env_escapes_closure(&ext, &[], &forbid, Origin(5), Origin(8), alloc));
-        assert!(env_escapes_closure(&ext, &[], &forbid, Origin(2), Origin(8), alloc));
+        assert!(!env_escapes_closure(&ext, &[], &forbid, Origin(5), Origin(8)));
+        assert!(env_escapes_closure(&ext, &[], &forbid, Origin(2), Origin(8)));
 
         // Misaligned prefix fails atomically with no mutation.
         let mut bad = base;
         bad[7].1 = External::Capture(99);
         let mut forbid = Vec::new();
-        assert!(!apply_closure_env(&env_caps, ClosureEnvUse::FnOnceOnly, &mut bad, &mut forbid, alloc));
+        assert!(!apply_closure_env(&env_caps, ClosureEnvUse::FnOnceOnly, &mut bad, &mut forbid));
         assert_eq!(bad[5].1, External::Env);
         assert!(forbid.is_empty());
     }
@@ -1310,28 +1300,27 @@ mod env_tests {
             (local, External::Env),
             (local, External::Param(3)),
         ];
-        { let alloc = std::alloc::Global;
+        {
             let cycle = [(b, late), (a, late), (a, b), (b, a), (b, late)];
-            assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Upper, alloc), Some(Need::Capture(2)));
-            assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Lower, alloc), None);
+            assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Upper), Some(Need::Capture(2)));
+            assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Lower), None);
 
             // Same Need in another minimal SCC agrees only with the first representative.
             let agree = [(b, late), (a, b), (b, a), (same, late)];
             let disagree = [(a, late), (a, b), (b, a), (same, late)];
-            assert_eq!(non_local_bound(&ext, &agree, late, BoundDirection::Upper, alloc), Some(Need::Capture(2)));
-            assert_eq!(non_local_bound(&ext, &disagree, late, BoundDirection::Upper, alloc), None);
+            assert_eq!(non_local_bound(&ext, &agree, late, BoundDirection::Upper), Some(Need::Capture(2)));
+            assert_eq!(non_local_bound(&ext, &disagree, late, BoundDirection::Upper), None);
 
             // a is found first but strictly dominated through a local vertex. An unrelated
             // incoming edge in the transpose must not introduce an unreachable candidate.
             let chain = [(a, late), (b, late), (a, local), (local, b), (b, same)];
-            assert_eq!(non_local_bound(&ext, &chain, late, BoundDirection::Upper, alloc), Some(Need::Capture(2)));
-            assert_eq!(non_local_bound(&ext, &[(local, late)], late, BoundDirection::Upper, alloc), Some(Need::Static));
+            assert_eq!(non_local_bound(&ext, &chain, late, BoundDirection::Upper), Some(Need::Capture(2)));
+            assert_eq!(non_local_bound(&ext, &[(local, late)], late, BoundDirection::Upper), Some(Need::Static));
         }
     }
 
     #[test]
     fn bounds_on_long_owner_chain_and_cycle() {
-        let alloc = std::alloc::Global;
         let mut ext = Vec::new();
         let mut known = Vec::new();
         ext.push((Origin(0), External::Late));
@@ -1339,18 +1328,17 @@ mod env_tests {
             ext.push((Origin(i), External::Param(i)));
             known.push((Origin(i), Origin(i - 1)));
         }
-        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
+        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper), Some(Need::Param(1)));
         known.push((Origin(0), Origin(500)));
-        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
-        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower, alloc), Some(Need::Param(500)));
+        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper), Some(Need::Param(1)));
+        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower), Some(Need::Param(500)));
         ext.push((Origin(501), External::Static));
         known.push((Origin(250), Origin(501)));
-        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower, alloc), Some(Need::Static));
+        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower), Some(Need::Static));
     }
 
     #[test]
     fn propagate_nested_requirement_handles_late_upper_and_lower_bounds_soundly() {
-        let alloc = std::alloc::Global;
         let ext = [
             (Origin(0), External::Capture(0)),
             (Origin(1), External::Param(0)),
@@ -1366,52 +1354,52 @@ mod env_tests {
         // Capture(0): 'scope -> Capture(0): 'env; Param(0): 'scope -> Param(0): 'env.
         let scope_known = [(Origin(2), Origin(3))];
         assert_eq!(
-            propagate_nested_requirement(&ext, &scope_known, Origin(0), Origin(3), alloc),
+            propagate_nested_requirement(&ext, &scope_known, Origin(0), Origin(3)),
             Some(Requirement { from: Need::Capture(0), into: Need::Sig(0) }),
         );
         assert_eq!(
-            propagate_nested_requirement(&ext, &scope_known, Origin(1), Origin(3), alloc),
+            propagate_nested_requirement(&ext, &scope_known, Origin(1), Origin(3)),
             Some(Requirement { from: Need::Param(0), into: Need::Sig(0) }),
         );
 
         // 2. Domination: `'owner: 'env: 'scope` selects minimal `'env`, not `'owner` or `'static`.
         let dom_known = [(Origin(7), Origin(5)), (Origin(5), Origin(2)), (Origin(2), Origin(3))];
         assert_eq!(
-            propagate_nested_requirement(&ext, &dom_known, Origin(0), Origin(3), alloc),
+            propagate_nested_requirement(&ext, &dom_known, Origin(0), Origin(3)),
             Some(Requirement { from: Need::Capture(0), into: Need::Sig(0) }),
         );
 
         // 3. Unbounded late region (`for<'a>` with no owner upper bound):
         // `Capture(0): 'a` for all `'a` requires `Capture(0): 'static` (never silently dropped!).
         assert_eq!(
-            propagate_nested_requirement(&ext, &scope_known, Origin(0), Origin(4), alloc),
+            propagate_nested_requirement(&ext, &scope_known, Origin(0), Origin(4)),
             Some(Requirement { from: Need::Capture(0), into: Need::Static }),
         );
         assert_eq!(
-            propagate_nested_requirement(&ext, &scope_known, Origin(1), Origin(4), alloc),
+            propagate_nested_requirement(&ext, &scope_known, Origin(1), Origin(4)),
             Some(Requirement { from: Need::Param(0), into: Need::Static }),
         );
 
         // 4. Ambiguous incomparable upper bounds (`'env: 'scope` AND `'owner: 'scope`, unrelated):
         // stays `None` (conservative `NestedOutlives`).
         let ambig_known = [(Origin(2), Origin(3)), (Origin(5), Origin(3))];
-        assert_eq!(propagate_nested_requirement(&ext, &ambig_known, Origin(0), Origin(3), alloc), None);
+        assert_eq!(propagate_nested_requirement(&ext, &ambig_known, Origin(0), Origin(3)), None);
 
         // 5. NEGATIVE: `Late -> Owner` with no lower bound returns `None` (so `escapes_closure` emits E0521).
-        assert_eq!(propagate_nested_requirement(&ext, &scope_known, Origin(3), Origin(0), alloc), None);
+        assert_eq!(propagate_nested_requirement(&ext, &scope_known, Origin(3), Origin(0)), None);
         assert!(blaze_borrow::lower::escapes_closure(&ext, &scope_known, Origin(3), Origin(0)));
 
         // 6. NEGATIVE: `Late -> Late` with no lower bound on `from` returns `None` (never accepted).
-        assert_eq!(propagate_nested_requirement(&ext, &scope_known, Origin(4), Origin(3), alloc), None);
-        assert_eq!(propagate_nested_requirement(&ext, &scope_known, Origin(3), Origin(4), alloc), None);
+        assert_eq!(propagate_nested_requirement(&ext, &scope_known, Origin(4), Origin(3)), None);
+        assert_eq!(propagate_nested_requirement(&ext, &scope_known, Origin(3), Origin(4)), None);
 
         // 7. NEGATIVE: `Env -> Late` is never promoted when `Env` is not an owner capture.
-        assert_eq!(propagate_nested_requirement(&ext, &scope_known, Origin(6), Origin(3), alloc), None);
+        assert_eq!(propagate_nested_requirement(&ext, &scope_known, Origin(6), Origin(3)), None);
 
         // 8. Symmetric lower bound: `'late: 'env` allows `'late: Capture(0)` -> `'env: Capture(0)`.
         let lower_known = [(Origin(4), Origin(2))];
         assert_eq!(
-            propagate_nested_requirement(&ext, &lower_known, Origin(4), Origin(0), alloc),
+            propagate_nested_requirement(&ext, &lower_known, Origin(4), Origin(0)),
             Some(Requirement { from: Need::Sig(0), into: Need::Capture(0) }),
         );
     }

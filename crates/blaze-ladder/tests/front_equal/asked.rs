@@ -58,7 +58,7 @@ pub(super) struct Asked<P> {
 }
 
 impl<P: FrontEnd> Asked<P> {
-    pub(super) fn new(inner: P, plant: Option<ItemKey>, a: std::alloc::Global) -> Asked<P> {
+    pub(super) fn new(inner: P, plant: Option<ItemKey>) -> Asked<P> {
         Asked { inner, log: RefCell::new(Vec::new()), plant, first_abi: Cell::new(None) }
     }
 
@@ -221,8 +221,8 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn adt_drop_impl(&self, i: usize, drop_trait: ItemKey, adt: ItemKey, alloc: std::alloc::Global) -> Result<Option<ItemKey>, ResolveError> {
-        let r = self.inner.adt_drop_impl(i, drop_trait, adt, alloc);
+    fn adt_drop_impl(&self, i: usize, drop_trait: ItemKey, adt: ItemKey) -> Result<Option<ItemKey>, ResolveError> {
+        let r = self.inner.adt_drop_impl(i, drop_trait, adt);
         self.note(format_args!("adt_drop_impl in {:?}: {drop_trait:?} {adt:?}", self.key_of(i)), |o| write!(o, "{r:?}"));
         r
     }
@@ -271,8 +271,8 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         self.inner.can_share_resolve(item, resolved)
     }
 
-    fn key_origin(&self, key: ItemKey, alloc: std::alloc::Global) -> Option<SharedKeyOrigin> {
-        self.inner.key_origin(key, alloc)
+    fn key_origin(&self, key: ItemKey) -> Option<SharedKeyOrigin> {
+        self.inner.key_origin(key)
     }
 
     fn ensure_key_origin(&mut self, key: ItemKey, origin: &SharedKeyOrigin) -> bool {
@@ -291,8 +291,8 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         self.inner.specialize_inline_for(i, args, ground)
     }
 
-    fn soft_float_routines(&self, alloc: std::alloc::Global) -> Builtins {
-        let r = self.inner.soft_float_routines(alloc);
+    fn soft_float_routines(&self) -> Builtins {
+        let r = self.inner.soft_float_routines();
         self.note(format_args!("soft_float_routines"), |o| write!(o, "{r:?}"));
         r
     }
@@ -393,9 +393,8 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         &self,
         i: usize,
         adt: ItemKey,
-        alloc: std::alloc::Global,
     ) -> Result<bool, ResolveError> {
-        self.inner.adt_is_bump_alloc(i, adt, alloc)
+        self.inner.adt_is_bump_alloc(i, adt)
     }
 
     fn drop_with_types(&self) -> PTys<'_> {
@@ -407,9 +406,8 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         i: usize,
         drop_with_trait: ItemKey,
         shape: blaze_typeck::Shape,
-        alloc: std::alloc::Global,
     ) -> Result<Vec<blaze_ladder::front2::drop_with::ImplPattern>, ResolveError> {
-        self.inner.drop_with_impls(i, drop_with_trait, shape, alloc)
+        self.inner.drop_with_impls(i, drop_with_trait, shape)
     }
 
     fn lang_item(&self, item: LangItem) -> Result<Option<ItemKey>, LangRefusal> {
@@ -613,8 +611,8 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn const_fn_instance(&self, key: InstanceKey, ground: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Option<Instance> {
-        let r = self.inner.const_fn_instance(key, ground, scratch);
+    fn const_fn_instance(&self, key: InstanceKey, ground: &mut PortableTys<'_>) -> Option<Instance> {
+        let r = self.inner.const_fn_instance(key, ground);
         let mut o = self.text();
         must_write(match &r {
             Some(Instance { item, args }) => instance(&mut o, ground, *item, *args),
@@ -626,8 +624,8 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn const_vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>, scratch: std::alloc::Global) -> Option<blaze_build::vtable::VtableRef> {
-        let r = self.inner.const_vtable_ref(key, ground, scratch);
+    fn const_vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>) -> Option<blaze_build::vtable::VtableRef> {
+        let r = self.inner.const_vtable_ref(key, ground);
         let mut o = self.text();
         must_write(match &r {
             Some(v) => write!(o, "{v:?}"),

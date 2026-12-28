@@ -39,7 +39,7 @@ fn scope(bytes: &[u8], name: Name, source: ContentId) -> Result<(ContentId, &[u8
     Ok((record.out, record.payload, directory))
 }
 
-fn children(directory: &Directory<'_>, alloc: std::alloc::Global) -> Result<GuardedVec<ContentId>, CliError> {
+fn children(directory: &Directory<'_>) -> Result<GuardedVec<ContentId>, CliError> {
     let mut keys = GuardedVec::with_capacity(directory.len());
     for at in 0..directory.len() {
         let child = directory.entry_at(at).map_err(|_| CliError::Text { what: "invalid global Names expansion entry" })?;
@@ -54,8 +54,10 @@ fn children(directory: &Directory<'_>, alloc: std::alloc::Global) -> Result<Guar
 }
 
 pub(crate) fn probe(
-    store: &mut dyn Store<'_>, key: Key, task: &Task, kept: std::alloc::Global,
+    store: &mut dyn Store<'_>, key: Key, task: &Task
 ) -> Result<Option<Resolved>, CliError> {
+    let kept = std::alloc::Global;
+
     let Some(held) = store.get(key)? else { return Ok(None) };
     let view = SealedShardView::from_bytes(held.bytes)
         .map_err(|_| CliError::Text { what: "cannot open sealed global Names shard" })?;
@@ -75,7 +77,7 @@ pub(crate) fn probe(
     let (out, payload, directory) = scope(read(key.0)?, task.planned.name, task.planned.source)?;
     let mut extras = crate::work::Extras::none();
     extras.calls = u32::try_from(directory.len()).map_err(|_| CliError::Text { what: "too many global Names expansions" })?;
-    for child in children(&directory, kept)? {
+    for child in children(&directory)? {
         let bytes = read(child)?;
         // These bytes will be published independently under the directory's full key.
         if blaze_scope::expansion_records::record_key(bytes) != child {
@@ -83,7 +85,7 @@ pub(crate) fn probe(
         }
         extras.records.push((child, (bytes).to_vec()));
     }
-    Ok(Some(crate::names::resolved_from_host_sysroot(std::boxed::Box::<[_]>::from(payload), out, extras, kept)))
+    Ok(Some(crate::names::resolved_from_host_sysroot(std::boxed::Box::<[_]>::from(payload), out, extras)))
 }
 
 /// A fresh global scope is mounted before its dependents are released. The

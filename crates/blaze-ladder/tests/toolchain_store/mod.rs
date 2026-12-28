@@ -229,7 +229,9 @@ struct TestStore {
 }
 
 impl TestStore {
-    fn open(root: PathBuf, alloc: std::alloc::Global) -> Result<TestStore, TestStoreError> {
+    fn open(root: PathBuf) -> Result<TestStore, TestStoreError> {
+    let alloc = std::alloc::Global;
+
         let driven = Driven::open(&root, &Settings::default(), alloc)
             .map_err(|why| TestStoreError::Store { root: root.clone(), why: LentError::Store { doing: "opening the test store", why } })?;
         let lent: &'static Lent<blaze_core::Native, std::alloc::Global> = Box::leak(Box::new(Lent::new(driven, alloc)));
@@ -312,12 +314,12 @@ fn done_key(world: ContentId) -> ContentId {
 
 /// Whether the store already holds the world `world`, without making a store where none is:
 /// what a lookup under a key finds before anything is solved.
-pub fn is_made(world: ContentId, alloc: std::alloc::Global) -> Result<bool, TestStoreError> {
+pub fn is_made(world: ContentId) -> Result<bool, TestStoreError> {
     let root = store_root(world)?;
     if !root.exists() {
         return Ok(false);
     }
-    Ok(TestStore::open(root, alloc)?.get(done_key(world))?.is_some())
+    Ok(TestStore::open(root)?.get(done_key(world))?.is_some())
 }
 
 /// The sysroot as `Inputs` makes it (each role's crate at its unit's index plus one), found
@@ -391,7 +393,6 @@ fn write_toolchain(
     toolchain: &'static [CrateInput<'static>],
     texts: &Counted<'static>,
     sysroot: Sysroot,
-    alloc: std::alloc::Global,
 ) -> Result<usize, TestStoreError> {
     let bump = &blaze_scope::resolve::ScopeStorage::default();
     let (scopes, _needs) = resolve_by_records(toolchain, sysroot, texts, &Serial, &Ready::serial(SOLVE_WAIT), bump)
@@ -434,16 +435,15 @@ fn ensure_made(
     toolchain: &'static [CrateInput<'static>],
     texts: &Counted<'static>,
     sysroot: Sysroot,
-    alloc: std::alloc::Global,
 ) -> Result<(Made, Option<TestStore>), TestStoreError> {
     let mut made = MADE.lock();
     if *made == Some(world) {
         return Ok((Made::Read, None));
     }
-    let store = TestStore::open(root.to_path_buf(), alloc)?;
+    let store = TestStore::open(root.to_path_buf())?;
     let answer = match store.get(done_key(world))? {
         Some(_) => Made::Read,
-        None => Made::Written { crates: write_toolchain(&store, world, toolchain, texts, sysroot, alloc)? },
+        None => Made::Written { crates: write_toolchain(&store, world, toolchain, texts, sysroot)? },
     };
     *made = Some(world);
     Ok((answer, Some(store)))
@@ -545,7 +545,9 @@ pub fn build_id_self() -> std::io::Result<[u8; 32]> {
 /// leaked: a `Records` borrows its loader and log for its whole life, as in front2_records.rs.
 /// `alloc` is the test's root heap (`blaze_own::testing::heap().alloc()`): any thread may use
 /// it, as the by-records solve needs.
-pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>, alloc: std::alloc::Global) -> Result<OverRecords, TestStoreError> {
+pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>) -> Result<OverRecords, TestStoreError> {
+    let alloc = std::alloc::Global;
+
     let start = Instant::now();
     let tc: &'static Toolchain = Box::leak(Box::new(
         Toolchain::open(&mut DirShelf::new(shelf_dir.to_owned())).map_err(|why| TestStoreError::Toolchain { shelf: shelf_dir.to_owned(), why })?,
@@ -560,10 +562,10 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>, al
 
     let reads: &'static AtomicUsize = Box::leak(Box::new(AtomicUsize::new(0)));
     let shifted = Counted { texts: inputs.texts(), shift: 1, reads };
-    let (made, opened) = ensure_made(world, &root, toolchain, &shifted, sysroot, alloc)?;
+    let (made, opened) = ensure_made(world, &root, toolchain, &shifted, sysroot)?;
     let store = match opened {
         Some(store) => store,
-        None => TestStore::open(root, alloc)?,
+        None => TestStore::open(root)?,
     };
 
     // The program's crate alone, over the toolchain's exports records read in place.
@@ -610,9 +612,9 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>, al
         expansions,
         question_reads: AtomicUsize::new(0),
     }));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, alloc)));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), alloc)));
-    let front = Front2::from_records(records, frame, lang_crates, std::alloc::Global).map_err(TestStoreError::Front)?;
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let front = Front2::from_records(records, frame, lang_crates).map_err(TestStoreError::Front)?;
     Ok(OverRecords {
         front,
         records,

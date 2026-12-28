@@ -111,8 +111,8 @@ impl<'n> NamesStorage<'n> {
         names: &'n [&'n str],
         items: &'n dyn Load<'n>,
     ) -> &'n Records<'n> {
-        let log = self.logs.push_get(Box::new(Log::new(names, Global)));
-        self.records.push_get(Box::new(Records::new(keys, items, log, &self.record_storage, Global)))
+        let log = self.logs.push_get(Box::new(Log::new(names)));
+        self.records.push_get(Box::new(Records::new(keys, items, log, &self.record_storage)))
     }
 
     pub(crate) fn open(
@@ -454,7 +454,6 @@ impl<'b> TestsDeltaCache<'b> {
     /// with every payload slice padded to a 16-byte boundary (rule 25).
     pub(crate) fn encode<'a>(
         entries: &[(Key, blaze_id::CrateItemKey, &[u8])],
-        alloc: std::alloc::Global,
     ) -> Option<Vec<u8>> {
         let mut sorted = {
             let mut sorted = Vec::with_capacity(entries.len());
@@ -736,7 +735,7 @@ impl Program {
     /// first, then every other crate of its check scope, each by its key and its names row.
     /// Read from the one crate list this program already holds: the unit graph is not read
     /// again for it. `closed` is not a fact the image reads, and is `false` for every crate.
-    pub(crate) fn closure_in<'a>(&self, alloc: std::alloc::Global) -> Vec<crate::engine_seeds::CrateAt> {
+    pub(crate) fn closure_in<'a>(&self) -> Vec<crate::engine_seeds::CrateAt> {
         let at_of = |at: usize, names_at: Option<Key>| {
             let key = self.list.key(at);
             let mut prefix = [0u8; 8];
@@ -950,7 +949,7 @@ fn unit_map<'f, 'm>(
     crate::body_types::names_world(root, store, facts, graph)
         .map_err(stored)?.map_err(|why| RunNamesError::Scope { rule: why })?;
     let names = facts.names.as_ref().ok_or_else(|| RunNamesError::WorldNotMade)?;
-    let made = test_map(names, list, std::alloc::Global)?;
+    let made = test_map(names, list)?;
     store.put(map_key, &made).map_err(stored)?;
     Ok(Cow::Owned(made))
 }
@@ -1064,7 +1063,6 @@ impl<'k, 'a> MemberUnitIndex<'k> {
         units: &'k [blaze_unit_graph::Unit],
         rows: impl IntoIterator<Item = (usize, MemberUnitSig<'k>)>,
         rows_cap: usize,
-        alloc: std::alloc::Global,
     ) -> Self {
         let mut unit_counts = { Map::<MemberUnitSig<'k>, u32, foldhash::fast::FixedState>::with_capacity_and_hasher(units.len(), foldhash::fast::FixedState::default()) };
         for unit in units {
@@ -1101,7 +1099,7 @@ impl<'k, 'a> MemberUnitIndex<'k> {
         }
     }
 
-    pub(crate) fn build_scanned(units: &[blaze_unit_graph::record::ScannedUnit<'k>], list: &'k CrateList<'_>, alloc: std::alloc::Global) -> Self {
+    pub(crate) fn build_scanned(units: &[blaze_unit_graph::record::ScannedUnit<'k>], list: &'k CrateList<'_>) -> Self {
         let mut unit_counts = { Map::<MemberUnitSig<'k>, u32, foldhash::fast::FixedState>::with_capacity_and_hasher(units.len(), foldhash::fast::FixedState::default()) };
         for unit in units {
             if let Some(sig) = scanned_unit_member_sig(unit) {
@@ -1159,7 +1157,7 @@ pub(crate) fn program_row<'f, 'm>(
     let list = facts.bodies.list(store, &graph).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
     let bytes = crate::work::payload(store, &graph).map_err(stored)?;
     let units = blaze_unit_graph::record::scan_units(bytes.unit_graph(graph.name).map_err(stored)?.graph).map_err(RunNamesError::TestGraph)?;
-    let direct = MemberUnitIndex::build_scanned(units.as_slice(), &list, std::alloc::Global);
+    let direct = MemberUnitIndex::build_scanned(units.as_slice(), &list);
     let mut mapping = None;
     let mut owner: Option<usize> = None;
     for unit in units.iter() {
@@ -1209,7 +1207,6 @@ fn cached_unit_map<'a, 'm>(
 fn test_map(
     names: &crate::names::Names<'_>,
     list: &CrateList<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<Vec<u8>, RunNamesError> {
     let world = names.made().ok_or_else(|| RunNamesError::WorldNotMade)?.world();
     let capacity = world.crate_of_unit.len().checked_mul(4)
@@ -1340,12 +1337,12 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
     let graph = answer.graph;
     let bytes = crate::work::payload(store, &graph).map_err(stored)?;
     let units = blaze_unit_graph::record::scan_units(bytes.unit_graph(graph.name).map_err(stored)?.graph).map_err(RunNamesError::TestGraph)?;
-    let direct = MemberUnitIndex::build_scanned(units.as_slice(), &list, std::alloc::Global);
+    let direct = MemberUnitIndex::build_scanned(units.as_slice(), &list);
     let mut mapping = None;
     let snapshot = run_snapshot(store)?;
     let delta = prev_cache.and_then(TestsDeltaCache::open);
     let scratch = std::alloc::Global;
-    let mut delta_entries = { let alloc = scratch; Vec::new() };
+    let mut delta_entries = {  Vec::new() };
     let mut delta_dirty = false;
     let alloc = std::alloc::Global;
     let mut suites = { Vec::new() };
@@ -1409,7 +1406,7 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
             }
             (TestRows::Harness(rows), crate::units::syntax_of(unit.edition.syntax))
         } else {
-            let records = read.records(store, &input, key, std::alloc::Global).map_err(|why| unread(name, why))?;
+            let records = read.records(store, &input, key).map_err(|why| unread(name, why))?;
             (TestRows::Main(main_test(records, package, name)?), records.edition)
         };
         let target = if target_name.is_empty() {
@@ -1454,7 +1451,7 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
             let name = CrateGraph::name(&list, at);
             let key = list.key(at);
             let input = answer.crate_input(at, blaze_drive::key::crate_scope_name(&key)).ok_or_else(|| RunNamesError::NotAnswered { crate_name: name })?;
-            let records = read.records(store, &input, key, std::alloc::Global).map_err(|why| unread(name, why))?;
+            let records = read.records(store, &input, key).map_err(|why| unread(name, why))?;
             let Some((package, version)) = list.env_facts(at).package else {
                 return Err(RunNamesError::TestMap { unit: index, why: "the advertised binary target's crate has no package" });
             };
@@ -1484,7 +1481,7 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
         // filtered `-p <pkg>` run updates one suite) while replacing stale entries for any
         // `crate_key` refreshed in this run.
         if let Some(prev) = delta {
-            let mut refreshed_keys = { let alloc = scratch;
+            let mut refreshed_keys = {
                 let mut keys = Vec::with_capacity(delta_entries.len());
                 keys.extend(delta_entries.iter().map(|&(_, ck, _)| ck));
                 keys
@@ -1499,7 +1496,7 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
                 }
             }
         }
-        TestsDeltaCache::encode(delta_entries.as_slice(), std::alloc::Global)
+        TestsDeltaCache::encode(delta_entries.as_slice())
     } else {
         None
     };
@@ -1528,11 +1525,10 @@ pub(crate) fn program_of<'m>(
     };
     let input_of = |at: usize| answered.crate_input(at, blaze_drive::key::crate_scope_name(&list.key(at))).ok_or_else(|| RunNamesError::NotAnswered { crate_name: CrateGraph::name(&list, at) });
     let own = input_of(owner)?;
-    let records = read.records(store, &own, list.key(owner), std::alloc::Global).map_err(|error| unread(CrateGraph::name(&list, owner), error))?;
+    let records = read.records(store, &own, list.key(owner)).map_err(|error| unread(CrateGraph::name(&list, owner), error))?;
     // A `#![no_core]` program links no sysroot crate (body_types.rs `prepare`, the same read).
     let no_core = blaze_scope::names_record::NamesRecord::open(records.names_proof).crate_root().head().no_core;
     let scope = blaze_world::check_scope::check_scope_in(&list, owner, no_core).map_err(|refused| RunNamesError::Scope { rule: refused.rule() })?;
-    let alloc = std::alloc::Global;
     let mut crates = { Vec::with_capacity(scope.readers().len()) };
     let mut scripts = { Vec::new() };
     for at in scope.crates() {
@@ -1625,9 +1621,8 @@ pub(crate) fn names_of_by_need<'n, 'm: 'n>(
     seen: &'n TreesSeen,
     run_storage: &'n RunStorage<'m>,
     storage: &'n NamesStorage<'n>,
-    heap: std::alloc::Global,
 ) -> Result<NamesRecords<'n>, RunNamesError> {
-    let crates = crates_of_by_need(found, owner, store, kept, read, by_need, env, dirs, run_storage, heap)?;
+    let crates = crates_of_by_need(found, owner, store, kept, read, by_need, env, dirs, run_storage)?;
     Ok(names_in(root, crates, procs, seen, None, storage)?)
 }
 
@@ -1643,13 +1638,12 @@ pub(crate) fn crates_of<'n, 'm: 'n>(
     env: &'n crate::fetch::FetchEnv<'_>,
     dirs: &'n SyncPackDirs,
     storage: &'n RunStorage<'m>,
-    heap: std::alloc::Global,
 ) -> Result<RunCrates<'n>, RunNamesError> {
     match found {
-        Found::Walked(program, snapshot) => read_crates(program, snapshot, store, kept, read, env, dirs, storage, heap),
+        Found::Walked(program, snapshot) => read_crates(program, snapshot, store, kept, read, env, dirs, storage),
         Found::Stood(rows, snapshot) => {
             let program = program_of(rows, owner, store, kept, read)?;
-            read_crates(&program, snapshot, store, kept, read, env, dirs, storage, heap)
+            read_crates(&program, snapshot, store, kept, read, env, dirs, storage)
         }
     }
 }
@@ -1669,13 +1663,12 @@ pub(crate) fn crates_of_by_need<'n, 'm: 'n>(
     env: &'n crate::fetch::FetchEnv<'_>,
     dirs: &'n SyncPackDirs,
     storage: &'n RunStorage<'m>,
-    heap: std::alloc::Global,
 ) -> Result<RunCrates<'n>, RunNamesError> {
     match found {
-        Found::Walked(program, snapshot) => read_crates_by_need(program, snapshot, store, kept, read, by_need, env, dirs, storage, heap),
+        Found::Walked(program, snapshot) => read_crates_by_need(program, snapshot, store, kept, read, by_need, env, dirs, storage),
         Found::Stood(rows, snapshot) => {
             let program = program_of(rows, owner, store, kept, read)?;
-            read_crates_by_need(&program, snapshot, store, kept, read, by_need, env, dirs, storage, heap)
+            read_crates_by_need(&program, snapshot, store, kept, read, by_need, env, dirs, storage)
         }
     }
 }
@@ -1893,14 +1886,15 @@ pub(crate) fn read_crates<'n, 'm: 'n>(
     env: &'n crate::fetch::FetchEnv<'_>,
     dirs: &'n SyncPackDirs,
     storage: &'n RunStorage<'m>,
-    heap: std::alloc::Global,
 ) -> Result<RunCrates<'n>, RunNamesError> {
+    let heap = std::alloc::Global;
+
     let inputs = storage.keep_inputs(program);
     let list = &inputs.list;
     let mut crates = Vec::with_capacity(program.crates.len());
     for (at, input) in program.crates.iter() {
         let crate_name = CrateGraph::name(list, *at);
-        let records: CrateRecords<'m> = read.records(store, input, list.key(*at), std::alloc::Global).map_err(|error| RunNamesError::Records { crate_name, error: std::boxed::Box::new(error) })?;
+        let records: CrateRecords<'m> = read.records(store, input, list.key(*at)).map_err(|error| RunNamesError::Records { crate_name, error: std::boxed::Box::new(error) })?;
         crates.push(Crate { records, name: crate_name, package: list.shown_from(*at), world_at: *at });
     }
     let (packs, corrected) = env.locks.keep_run_trees(
@@ -1926,15 +1920,16 @@ pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
     env: &'n crate::fetch::FetchEnv<'_>,
     dirs: &'n SyncPackDirs,
     storage: &'n RunStorage<'m>,
-    heap: std::alloc::Global,
 ) -> Result<RunCrates<'n>, RunNamesError> {
+    let heap = std::alloc::Global;
+
     let inputs = storage.keep_inputs(program);
     let list = &inputs.list;
     let scope = match program.crates.split_first() {
         Some((&(own_at, own_input), rest_rows)) => {
             let own_name = CrateGraph::name(list, own_at);
             let own_records: CrateRecords<'m> = read
-                .records(store, &own_input, list.key(own_at), std::alloc::Global)
+                .records(store, &own_input, list.key(own_at))
                 .map_err(|error| unread(own_name, error))?;
             let own = Crate { records: own_records, name: own_name, package: list.shown_from(own_at), world_at: own_at };
             let rest = storage.unopened.push_get(rest_rows.iter().map(|&(at, input)| crate::front_load::Unopened {
@@ -2010,7 +2005,7 @@ mod delta_tests {
 
     /// Builds a valid 67-byte `BZTS` record (64-byte header + 3-byte strings tail, intentionally
     /// non-16-byte-multiple so inter-entry 16-byte padding in `BZTI` is exercised).
-    fn make_bzts<'a>(ck: CrateItemKey, alloc: std::alloc::Global) -> Vec<u8> {
+    fn make_bzts<'a>(ck: CrateItemKey) -> Vec<u8> {
         let mut out = Vec::with_capacity(67);
         out.extend_from_slice(b"BZTS");
         out.extend_from_slice(&1u32.to_le_bytes());
@@ -2025,8 +2020,6 @@ mod delta_tests {
 
     #[test]
     fn tests_delta_cache_round_trips_aligned_and_opens_zero_copy() {
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
         let storage = blaze_scope::resolve::ScopeStorage::default();
         let bump = &storage;
 
@@ -2036,12 +2029,12 @@ mod delta_tests {
         let s1 = Key(ContentId::of("delta scope", b"s1"));
         let s1_new = Key(ContentId::of("delta scope", b"s1_new"));
 
-        let tr0 = { make_bzts(ck0, alloc) };
-        let tr1 = { make_bzts(ck1, alloc) };
+        let tr0 = { make_bzts(ck0) };
+        let tr1 = { make_bzts(ck1) };
 
         // Unsorted input must encode deterministically in sorted order.
-        let enc_a = TestsDeltaCache::encode(&[(s1, ck1, tr1.as_slice()), (s0, ck0, tr0.as_slice())], alloc).expect("encode a");
-        let enc_b = TestsDeltaCache::encode(&[(s0, ck0, tr0.as_slice()), (s1, ck1, tr1.as_slice())], alloc).expect("encode b");
+        let enc_a = TestsDeltaCache::encode(&[(s1, ck1, tr1.as_slice()), (s0, ck0, tr0.as_slice())]).expect("encode a");
+        let enc_b = TestsDeltaCache::encode(&[(s0, ck0, tr0.as_slice()), (s1, ck1, tr1.as_slice())]).expect("encode b");
         assert_eq!(enc_a.as_slice(), enc_b.as_slice(), "BZTI encoding must be deterministic (rule 25)");
 
         let aligned = blaze_scope::resolve::aligned(enc_a.as_slice(), bump);
@@ -2055,12 +2048,10 @@ mod delta_tests {
 
     #[test]
     fn previous_inventory_magic_is_refused() {
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
         let storage = blaze_scope::resolve::ScopeStorage::default();
         let bump = &storage;
 
-        let empty = TestsDeltaCache::encode(&[], alloc).expect("encode empty");
+        let empty = TestsDeltaCache::encode(&[]).expect("encode empty");
         assert_eq!(&empty[0..4], &TEST_INVENTORY_MAGIC);
         assert_eq!(u32::from_le_bytes([empty[4], empty[5], empty[6], empty[7]]), TEST_INVENTORY_VERSION);
 

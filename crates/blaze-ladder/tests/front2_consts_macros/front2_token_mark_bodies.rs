@@ -169,7 +169,6 @@ fn made_origins(call: ItemKey, origins: &Result<&[u8], OriginsError>) -> &'stati
 
 /// Every record and text of the solve, kept.
 fn kept_of(names: &Names<'_>) -> Kept {
-    let g = std::alloc::Global;
     let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new() };
     for c in names.crates().iter() {
         kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
@@ -185,9 +184,9 @@ fn kept_of(names: &Names<'_>) -> Kept {
 fn reader(keys: &'static [CrateItemKey], crate_names: &'static [&'static str], kept: Kept) -> (&'static Records<'static>, &'static blaze_ladder::front2::locals::LocalSources) {
     let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, std::alloc::Global)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    (Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), std::alloc::Global))), frame)
+    (Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default()))))), frame)
 }
 
 /// A body to check: a free fn, or a member fn of an impl.
@@ -236,7 +235,7 @@ fn checked<'n, S: NamesSource<'n> + Copy>(names: S, prepared: &Prepares, keys: &
 /// Each row's body over `names`: `name: said`, and the rows that did not check clean.
 fn rows<'n, S: NamesSource<'n> + Copy>(names: S, index: &Index<'n>, keys: &mut Keys, frame: &'n blaze_ladder::front2::locals::LocalSources, sized: Option<ItemKey>, fns: &[(&str, Asked)], failed: &mut Vec<String>) -> String {
     let prepared = &Prepares::new();
-    let mut store = Store::new(sized, frame, std::alloc::Global);
+    let mut store = Store::new(sized, frame);
     let mut said = Vec::new();
     for &(name, f) in fns {
         let got = checked(names, prepared, keys, index, &mut store, f);
@@ -287,7 +286,7 @@ fn marks_crates<'a>(cfg: &'a [(&'a str, Option<&'a str>)]) -> [CrateInput<'a>; 2
 #[test]
 fn macro_written_bodies_resolve_by_their_marks() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let crates = marks_crates(&cfg);
     let crate_names: &'static [&'static str] = &["marks", "dep"];
@@ -301,13 +300,13 @@ fn macro_written_bodies_resolve_by_their_marks() {
     let sources = [SourceFile { path: "src/main.rs", text: ROOT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let solved = {
-        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         rows(&names, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &fns, &mut failed)
     };
     println!("front2_token_mark_bodies names: {solved}");
 
     let (records, frame) = reader(keys, crate_names, kept_of(&names));
-    let mut front = Front2::from_records(records, frame, &[0, 1], std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut front = Front2::from_records(records, frame, &[0, 1]).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let over_records = rows(records, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &fns, &mut failed);
     println!("front2_token_mark_bodies records: {over_records}");
     let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
@@ -343,7 +342,7 @@ impl Load<'static> for Counted {
 /// (ii)'s two macro-written bodies checked over one records opening on a counting loader: the
 /// reads of each expansion, the origin columns opened, and what each body said.
 fn counted_reads(planted: bool) -> (Vec<((usize, ItemKey), u32)>, u64, String) {
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let crates = marks_crates(&cfg);
     let crate_names: &'static [&'static str] = &["marks", "dep"];
@@ -354,13 +353,13 @@ fn counted_reads(planted: bool) -> (Vec<((usize, ItemKey), u32)>, u64, String) {
     let fn_of = |name: &str| Paths { names: &names }.path(names.root(0), false, &[name], Ns::Value).unwrap_or_else(|e| panic!("`{name}` from the program's root: {e:?}")).key;
     let fns = [("by_item", Asked::Free(fn_of("by_item"))), ("by_item_stmt", Asked::Free(fn_of("by_item_stmt")))];
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names, std::alloc::Global)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Counted = Box::leak(Box::new(Counted { kept: kept_of(&names), reads: std::cell::RefCell::new(HashMap::new()) }));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), std::alloc::Global)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     if planted {
         records.plant_reread_origins();
     }
-    let mut front = Front2::from_records(records, frame, &[0, 1], std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut front = Front2::from_records(records, frame, &[0, 1]).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let mut failed = Vec::new();
     let said = rows(records, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &fns, &mut failed);
     assert!(failed.is_empty(), "bodies that did not check clean: {failed:?}");
@@ -437,9 +436,9 @@ fn widths() -> (dep::Width<3>, dep::Width<5>) {
 fn width_diagnostics<'n, S: NamesSource<'n>>(front: &mut Front2<'n, S>, item: ItemKey) -> Vec<&'static str> {
     let names = front.names;
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
-    let mut consts = Consts::new_in(std::alloc::Global);
+    let mut consts = Consts::new_in();
     let mut records = Check { names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
     // At most one fresh request per width plus the final lowering.
     for _ in 0..3 {
@@ -466,7 +465,7 @@ fn width_diagnostics<'n, S: NamesSource<'n>>(front: &mut Front2<'n, S>, item: It
 
 fn check_widths(dep: &str, planted: bool) {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let crates = marks_crates(&cfg);
     let files = Files { root: WIDTH_ROOT, dep };
@@ -474,11 +473,11 @@ fn check_widths(dep: &str, planted: bool) {
     let item = Paths { names: &names }.path(names.root(0), false, &["widths"], Ns::Value).must("the widths function").key;
     let sources = [SourceFile { path: "src/main.rs", text: WIDTH_ROOT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let from_names = width_diagnostics(&mut front, item);
     let keys = Vec::leak(crates.iter().map(|c| c.key).collect());
     let (records, frame) = reader(keys, &["marks", "dep"], kept_of(&names));
-    let mut front = Front2::from_records(records, frame, &[0, 1], std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut front = Front2::from_records(records, frame, &[0, 1]).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let from_records = width_diagnostics(&mut front, item);
     assert_eq!(from_names, from_records, "both sources must agree on the widths");
     assert!(records.errors().is_empty(), "the scope and mark records must be readable");
@@ -574,7 +573,7 @@ impl<'t> SourceTexts<'t> for LocalFiles {
 #[test]
 fn macro_written_local_items_resolve_by_their_marks() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
@@ -615,13 +614,13 @@ fn macro_written_local_items_resolve_by_their_marks() {
     let sources = [SourceFile { path: "src/main.rs", text: LOCAL_ROOT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let solved = {
-        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         rows(&names, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &fns, &mut failed)
     };
     println!("front2_token_mark_bodies names: {solved}");
 
     let (records, frame) = reader(keys, crate_names, kept_of(&names));
-    let mut front = Front2::from_records(records, frame, &[0, 1], std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut front = Front2::from_records(records, frame, &[0, 1]).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let over_records = rows(records, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &fns, &mut failed);
     println!("front2_token_mark_bodies records: {over_records}");
     let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
@@ -667,13 +666,13 @@ fn main() {}
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let solved = {
-        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         rows(&names, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &fns, &mut failed)
     };
     println!("front2_token_mark_bodies names: {solved}");
 
     let (records, frame) = reader(keys, crate_names, kept_of(&names));
-    let mut front = Front2::from_records(records, frame, &lang_crates, std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut front = Front2::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let over_records = rows(records, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &fns, &mut failed);
     println!("front2_token_mark_bodies records: {over_records}");
     assert!(failed.is_empty(), "bodies that did not check clean: {failed:?}");
@@ -861,10 +860,10 @@ pub fn local_semi_err() -> u8 {
     let sources = [SourceFile { path: "src/main.rs", text: BUILD_MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let (solved, local_names_err) = {
-        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let solved = rows(&names, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &fns, &mut failed);
         let prepared = &Prepares::new();
-        let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         let local_err = checked(&names, prepared, &mut front.keys, &front.index, &mut store, Asked::Free(local_semi_err));
         (solved, local_err)
     };
@@ -872,10 +871,10 @@ pub fn local_semi_err() -> u8 {
     assert!(local_names_err.starts_with("does not lower:"), "local macro with trailing `;` must be refused over names: {local_names_err}");
 
     let (records, frame) = reader(keys, crate_names, kept_of(&names));
-    let mut front = Front2::from_records(records, frame, &[0, 1, 2], std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut front = Front2::from_records(records, frame, &[0, 1, 2]).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let over_records = rows(records, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &fns, &mut failed);
     let prepared = std::boxed::Box::leak(std::boxed::Box::new(Prepares::new()));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let local_records_err = checked(records, prepared, &mut front.keys, &front.index, &mut store, Asked::Free(local_semi_err));
     println!("front2_token_mark_bodies cfg_aliases records: {over_records}; local_semi_err: {local_records_err}");
     assert!(local_records_err.starts_with("does not lower:"), "local macro with trailing `;` must be refused over records: {local_records_err}");
@@ -1164,7 +1163,6 @@ dep::make_body_macro_fn!();
         },
     ];
     let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let test_alloc = std::alloc::Global;
     let crate_names: &'static [&'static str] = &["app", "dep", "procs"];
     let keys: &'static [CrateItemKey] = &*std::vec::Vec::leak((&crates.map(|c| c.key)).to_vec());
     static WORLD: ProcWorld = ProcWorld;
@@ -1197,9 +1195,9 @@ dep::make_body_macro_fn!();
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     {
-        let mut front = Front2::new(&names, &frame, &sources, test_alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let prepared = &Prepares::new();
-        let mut store = Store::new(front.index.lang("sized"), front.frame, test_alloc);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.sources = Some(body_sources);
         for &(name, f) in &positive_fns {
             let got = checked(&names, prepared, &mut front.keys, &front.index, &mut store, f);
@@ -1214,9 +1212,9 @@ dep::make_body_macro_fn!();
     }
 
     let (records, frame) = reader(keys, crate_names, kept_of(&names));
-    let mut front = Front2::from_records(records, frame, &[0, 1, 2], std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut front = Front2::from_records(records, frame, &[0, 1, 2]).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let prepared = std::boxed::Box::leak(std::boxed::Box::new(Prepares::new()));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, test_alloc);
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     store.sources = Some(body_sources);
     for &(name, f) in &positive_fns {
         let got = checked(records, prepared, &mut front.keys, &front.index, &mut store, f);
@@ -1353,23 +1351,22 @@ varint_same_arm!(i32, bad_int32);
 
     let mut failed = Vec::new();
     let sources = [SourceFile { path: "src/main.rs", text: VARINT_ROOT }];
-    let test_alloc = std::alloc::Global;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     {
-        let mut front = Front2::new(&names, &frame, &sources, test_alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let solved = rows(&names, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &positive_fns, &mut failed);
         let prepared = &Prepares::new();
-        let mut store = Store::new(front.index.lang("sized"), front.frame, test_alloc);
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         let bad = checked(&names, prepared, &mut front.keys, &front.index, &mut store, bad_merge);
         println!("front2_token_mark_bodies varint names: {solved}; bad_int32::merge: {bad}");
         assert!(bad.contains("CantDeref"), "same-arm shadowing must fail with CantDeref (E0614) over names, got: {bad}");
     }
 
     let (records, frame) = reader(keys, crate_names, kept_of(&names));
-    let mut front = Front2::from_records(records, frame, &[0], std::alloc::Global).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut front = Front2::from_records(records, frame, &[0]).unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let over_records = rows(records, &front.index, &mut front.keys, front.frame, front.index.lang("sized"), &positive_fns, &mut failed);
     let prepared = std::boxed::Box::leak(std::boxed::Box::new(Prepares::new()));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, test_alloc);
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let bad_rec = checked(records, prepared, &mut front.keys, &front.index, &mut store, bad_merge);
     println!("front2_token_mark_bodies varint records: {over_records}; bad_int32::merge: {bad_rec}");
     assert!(bad_rec.contains("CantDeref"), "same-arm shadowing must fail with CantDeref (E0614) over records, got: {bad_rec}");

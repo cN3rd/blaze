@@ -47,7 +47,7 @@ impl core::fmt::Display for LangTwice {
 }
 
 /// The lang items by name, and the deterministic reverse map by key (for O(1) `lang_name_of`).
-fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, scope: Vec<usize>, solved: Option<&'n Names<'n>>, alloc: std::alloc::Global) -> IndexOwned<'n>
+fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, scope: Vec<usize>, solved: Option<&'n Names<'n>>) -> IndexOwned<'n>
 {
     let mut langs = Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
     let mut lang_by_key = Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
@@ -63,7 +63,7 @@ fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>
     IndexOwned { langs, lang_by_key, scope, obligations: Obligations::default(), graph_order: solved.map(|s| s.graph().order()) }
 }
 
-fn copy_scope<'a>(scope: &[usize], _alloc: std::alloc::Global) -> Vec<usize> {
+fn copy_scope<'a>(scope: &[usize]) -> Vec<usize> {
     let mut copy = <[_]>::to_vec(scope);
     copy.sort_unstable();
     dedup_sorted(&mut copy);
@@ -74,7 +74,6 @@ fn copy_scope<'a>(scope: &[usize], _alloc: std::alloc::Global) -> Vec<usize> {
 fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
     names: S,
     lang_crates: &[usize],
-    alloc: std::alloc::Global,
 ) -> Result<Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, LangTwice>
 {
     let mut langs = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -157,13 +156,13 @@ impl IndexIn {
     pub fn from_source_in<'n, S: super::source::NamesSource<'n>>(
         names: S,
         lang_crates: &[usize],
-        alloc: std::alloc::Global,
     ) -> Result<IndexIn, LangTwice> {
+    let alloc = std::alloc::Global;
+
         let shared = alloc;
-        let alloc = shared;
         {
-            let found = collect_source_langs(names, lang_crates, alloc)?;
-            let scope = copy_scope(lang_crates, alloc);
+            let found = collect_source_langs(names, lang_crates)?;
+            let scope = copy_scope(lang_crates);
             let mut langs = Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
             let mut lang_by_key = Map::<LibKey, IndexName, foldhash::fast::FixedState>::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
             for (&name, &(key, _)) in found.iter() {
@@ -242,7 +241,7 @@ impl<'n> Index<'n> {
                 (&index.obligations, std::alloc::Global, Some(solved))
             }
         };
-        let proofs = session.0.get_or_init(|| self.proofs(solved, alloc)).as_ref()?;
+        let proofs = session.0.get_or_init(|| self.proofs(solved)).as_ref()?;
         let mut scope = blaze_ids::Hasher::new("front2 checked crate");
         scope.id(&proofs.index).id(&names.crate_key(krate)?.0);
         if solved.is_none() {
@@ -258,7 +257,7 @@ impl<'n> Index<'n> {
 
     // Only the index's immutable inputs belong in its OnceLock. Each
     // stretch supplies its own verified record and shelf generation above.
-    fn proofs(&self, solved: Option<&Names<'_>>, alloc: std::alloc::Global) -> Option<Proofs> {
+    fn proofs(&self, solved: Option<&Names<'_>>) -> Option<Proofs> {
         let mut h = blaze_ids::Hasher::new("front2 obligation snapshot");
         h.update(&u64::try_from(self.scope().len()).ok()?.to_le_bytes());
         for &i in self.scope() {
@@ -393,7 +392,7 @@ impl<'n> Index<'n> {
         impls.sort_by_key(|i| i.key);
         let data = {
             let scope = <[_]>::to_vec(linked.roots());
-            keys_of(&langs, scope, Some(names), std::alloc::Global)
+            keys_of(&langs, scope, Some(names))
         };
         Ok(Index { impls, data: IndexData::Owned(data) })
     }
@@ -417,15 +416,15 @@ impl<'n> Index<'n> {
     /// (blaze-cli engine_head_consts.rs `lang_index`); it moves to [`Index::from_source_in`]
     /// with the allocator it holds, then this goes.
     pub fn from_source<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize]) -> Result<Index<'n>, LangTwice> {
-        Self::from_source_in(names, lang_crates, std::alloc::Global)
+        Self::from_source_in(names, lang_crates)
     }
 
     /// As [`Index::from_source`], the lang maps and the scope in `alloc` (alive as long as the
     /// index: the command's frame, or a world's allocator).
-    pub fn from_source_in<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize], alloc: std::alloc::Global) -> Result<Index<'n>, LangTwice> {
+    pub fn from_source_in<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize]) -> Result<Index<'n>, LangTwice> {
         {
-            let langs = collect_source_langs(names, lang_crates, alloc)?;
-            let data = IndexData::Owned(keys_of(&langs, copy_scope(lang_crates, alloc), names.solved(), alloc));
+            let langs = collect_source_langs(names, lang_crates)?;
+            let data = IndexData::Owned(keys_of(&langs, copy_scope(lang_crates), names.solved()));
             Ok(Index { impls: Default::default(), data })
         }
     }
@@ -536,9 +535,9 @@ mod tests {
     fn canonical_blaze_own_reached_through_bstd_and_app_has_one_drop_with() {
         let storage = blaze_scope::resolve::ScopeStorage::default();
         let names = resolved(&storage);
-        let linked = must_ok(Linked::of(&names, &[APP], std::alloc::Global), "app closure");
+        let linked = must_ok(Linked::of(&names, &[APP]), "app closure");
         assert!(linked.links(BSTD) && linked.links(OWN) && !linked.links(OTHER));
-        let pinned = must_ok(Linked::of(&names, &[BSTD], std::alloc::Global), "sysroot closure");
+        let pinned = must_ok(Linked::of(&names, &[BSTD]), "sysroot closure");
         assert!(pinned.links(OWN));
         let sysroot = must_ok(Index::new(&names, &pinned), "pinned lang items");
         let index = must_ok(Index::new(&names, &linked), "one pinned DropWith");
@@ -552,12 +551,12 @@ mod tests {
     fn distinct_linked_drop_with_declarations_still_conflict() {
         let storage = blaze_scope::resolve::ScopeStorage::default();
         let names = resolved(&storage);
-        let linked = must_ok(Linked::of(&names, &[APP, OTHER], std::alloc::Global), "both roots");
+        let linked = must_ok(Linked::of(&names, &[APP, OTHER]), "both roots");
         assert!(linked.links(OWN) && linked.links(OTHER));
         let clash = must_err(Index::new(&names, &linked).map(|_| ()), "distinct DropWith items");
         assert_eq!(clash.name, DROP_WITH);
         assert_ne!(clash.first, clash.second);
-        let shared = IndexIn::from_source_in(&names, &[OWN, OTHER], std::alloc::Global);
+        let shared = IndexIn::from_source_in(&names, &[OWN, OTHER]);
         let duplicate = must_err(shared.map(|_| ()), "shared index must reject both declarations");
         assert_eq!((duplicate.name, duplicate.first, duplicate.second), (clash.name, clash.first, clash.second));
     }

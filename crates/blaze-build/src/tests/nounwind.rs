@@ -39,7 +39,7 @@ fn one_call(panic: crate::Panic, c_abi: bool, local: bool) -> String {
     stmts.push(Stmt::Expr { expr: call, semi: true });
     let root = b.block(&stmts, None);
     let view = b.view(MAIN, root);
-    let checked = crate::tests::checked_fixture(&view, &w, alloc::alloc::Global);
+    let checked = crate::tests::checked_fixture(&view, &w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
     let Some(sig) = w.sig(MAIN) else { panic!("a signature") };
     let mut ground = PortableTys::new_in();

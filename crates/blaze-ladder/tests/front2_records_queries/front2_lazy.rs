@@ -160,7 +160,7 @@ fn with_text(text: &str, each: impl FnOnce(&blaze_scope::resolve::Names<'_>, &[S
 
 fn with_edition_text(edition: &str, text: &str, each: impl FnOnce(&blaze_scope::resolve::Names<'_>, &[SourceFile<'_>])) {
     let files = [SourceFile { path: "src/main.rs", text }];
-    let tc = Toolchain::none(std::alloc::Global);
+    let tc = Toolchain::none();
     let new = blaze_ladder::run::NewFront { package: "ladder", edition, shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -196,12 +196,11 @@ fn gather() {
         use blaze_scope::names::{Written, path};
         use blaze_surface::{Namespace, PathKind};
 
-        let alloc = std::alloc::Global;
         let written = Written { kind: PathKind::Plain, segments: &["gather"] };
         let found = path(names, names.root(0), Namespace::Values, written).must("resolve gather");
         let gather = checker_of(found.whole(1).must("cfg-enabled gather").key);
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut lazy = LazyProgram::new(names, &frame, files, None, alloc).must("lazy program");
+        let mut lazy = LazyProgram::new(names, &frame, files, None).must("lazy program");
         assert!(lazy.check_one(gather).must("gather checks with both block scopes").is_some());
     });
 }
@@ -210,9 +209,9 @@ fn gather() {
 fn lazy_answers_as_the_whole_program() {
     with_program(|names, files| {
         let (whole_frame, lazy_frame) = (blaze_ladder::front2::locals::LocalSources::default(), blaze_ladder::front2::locals::LocalSources::default());
-        let whole = Front2Program::new(names, &whole_frame, files, std::alloc::Global).unwrap_or_else(|e| panic!("the whole program: {e}"));
+        let whole = Front2Program::new(names, &whole_frame, files).unwrap_or_else(|e| panic!("the whole program: {e}"));
         let entry = whole.function(whole.entry().must("the whole program's entry")).must("indexed function row").key;
-        let mut lazy = LazyProgram::new(names, &lazy_frame, files, Some(entry), std::alloc::Global).unwrap_or_else(|e| panic!("the lazy program: {e}"));
+        let mut lazy = LazyProgram::new(names, &lazy_frame, files, Some(entry)).unwrap_or_else(|e| panic!("the lazy program: {e}"));
         fn absent(front: &impl FrontEnd) {
             for i in [front.fn_count(), usize::MAX] {
                 assert!(front.function(i).is_none());
@@ -314,7 +313,7 @@ fn a_check_stopped_on_a_head_says_it_by_path() {
         let written = blaze_scope::names::Written { kind: blaze_surface::PathKind::Plain, segments: &["parse"] };
         let found = blaze_scope::names::path(names, names.root(0), blaze_surface::Namespace::Values, written).unwrap_or_else(|e| panic!("`parse` by path: {e:?}"));
         let parse = blaze_ladder::front2::keys::checker_of(found.whole(1).must("`parse` resolves whole").key);
-        let mut lazy = LazyProgram::new(names, &lazy_frame, files, None, std::alloc::Global).unwrap_or_else(|e| panic!("the lazy program: {e}"));
+        let mut lazy = LazyProgram::new(names, &lazy_frame, files, None).unwrap_or_else(|e| panic!("the lazy program: {e}"));
         use blaze_ladder::front2::check::CheckFail;
         use blaze_ladder::front2::program::Front2Refusal;
         use blaze_ladder::front2::program::lazy::LazyRefusal;
@@ -341,10 +340,10 @@ fn a_check_stopped_on_a_head_says_it_by_path() {
 fn one_body_checks_that_body_alone() {
     with_program(|names, files| {
         let (whole_frame, lazy_frame) = (blaze_ladder::front2::locals::LocalSources::default(), blaze_ladder::front2::locals::LocalSources::default());
-        let whole = Front2Program::new(names, &whole_frame, files, std::alloc::Global).unwrap_or_else(|e| panic!("the whole program: {e}"));
+        let whole = Front2Program::new(names, &whole_frame, files).unwrap_or_else(|e| panic!("the whole program: {e}"));
         let checked_whole = (0..whole.fn_count()).filter(|&i| whole.function(i).must("indexed function row").body.is_some()).count();
         let pick = (0..whole.fn_count()).map(|i| whole.function(i).must("indexed function row")).find(|f| f.path.ends_with("pick")).must("`pick` tabled").key;
-        let mut lazy = LazyProgram::new(names, &lazy_frame, files, None, std::alloc::Global).unwrap_or_else(|e| panic!("the lazy program: {e}"));
+        let mut lazy = LazyProgram::new(names, &lazy_frame, files, None).unwrap_or_else(|e| panic!("the lazy program: {e}"));
         let (i, _) = lazy.check_one(pick).unwrap_or_else(|e| panic!("check_one(pick): {e}")).must("pick is a fn");
         let c = lazy.counts();
         println!("one body: checked {}, rows {}, live {}; the whole program checked {checked_whole}", c.checked, c.rows, c.live);

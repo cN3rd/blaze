@@ -219,7 +219,7 @@ fn draw_crate(tape: &Tape, at: usize, unpack: &unpack::Limits) -> Crate {
     let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive));
     let truth = (hostile == Hostile::No).then(|| {
         let (record, _) =
-            unpack::crate_record(&name, &version, sha256, &archive, unpack, Global).unwrap();
+            unpack::crate_record(&name, &version, sha256, &archive, unpack).unwrap();
         record.as_slice().to_vec()
     });
     Crate { name, version, hostile, archive, tampered, sha256, truth }
@@ -274,14 +274,13 @@ fn run(
     limits: Limits,
     calm: bool,
     crash_at: Option<u32>,
-    alloc: Global,
 ) -> Result<Ran, Broke> {
     // Every unit wanted at once (a whole lock), or wanted a few at a time as `Fetch` tasks
     // come, some after the machine was done with the rest.
     let staggered = !calm && tape.one_in(2, "staggered");
     let mut machine = match staggered {
-        false => Machine::new(units.into(), limits, alloc),
-        true => Machine::wanting(units.into(), limits, alloc),
+        false => Machine::new(units.into(), limits),
+        true => Machine::wanting(units.into(), limits),
     };
     let mut unwanted: std::vec::Vec<u32> = match staggered {
         false => std::vec::Vec::new(),
@@ -543,7 +542,6 @@ fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 }
 
 fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke> {
-    let alloc = Global;
     let units: std::vec::Vec<Unit<'_>> = crates
         .iter()
         .enumerate()
@@ -564,7 +562,7 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
     let crash_at = tape
         .one_in(3, "crash")
         .then(|| 1 + u32::try_from(tape.below(12, "crash at")).expect("draw below 12"));
-    let first = run(tape, &units, crates, &mut store, limits, false, crash_at, alloc)?;
+    let first = run(tape, &units, crates, &mut store, limits, false, crash_at)?;
     judge_store(&units, crates, &store)?;
     // One try (D172): whatever the origin's fates, no unit is asked more than its resized asks
     // (a crate three times: the first, its stated length, the limit; a git commit four: its
@@ -590,7 +588,7 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
             }
         }
     }
-    let calm = run(tape, &units, crates, &mut store, limits, true, None, alloc)?;
+    let calm = run(tape, &units, crates, &mut store, limits, true, None)?;
     judge_store(&units, crates, &store)?;
     for (outcome, krate) in calm.outcomes.iter().zip(crates) {
         let fine = matches!(outcome, Outcome::Present | Outcome::Fetched { .. });
@@ -615,7 +613,7 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
             )));
         }
     }
-    let again = run(tape, &units, crates, &mut store, limits, true, None, alloc)?;
+    let again = run(tape, &units, crates, &mut store, limits, true, None)?;
     let stored = |o: &Outcome| matches!(o, Outcome::Present | Outcome::Fetched { .. });
     let honest_left = calm
         .outcomes
@@ -665,7 +663,6 @@ fn a_gzip_trailer_that_lies_about_its_size_is_refused_either_way() {
             krate.sha256,
             &krate.archive,
             &unpack,
-            Global,
         );
         match made {
             Err(unpack::UnpackError::Gzip(_)) => {}
@@ -705,7 +702,6 @@ fn a_record_opens_finds_and_refuses_a_flipped_byte() {
         };
         let by_id =
             PackView::open_source(&id, record).map_err(|e| Broke::Oracle(format!("{e:?}")))?;
-        let alloc = Global;
         for at in 0..by_id.len() {
             let file = by_id.read_at(at).map_err(|e| Broke::Oracle(format!("{e:?}")))?;
             if file.blake3 != crate::Blake3::of(file.bytes.as_slice()) {
@@ -741,7 +737,6 @@ fn a_record_is_the_same_bytes_in_the_heap_or_in_place() {
         let unpack = limits(tape).unpack;
         let krate = draw_crate(tape, 0, &unpack);
         let Some(truth) = &krate.truth else { return Ok(()) };
-        let alloc = Global;
         let room = unpack::crate_room(&krate.archive, &unpack);
         if room.most < u64::try_from(truth.len()).expect("record length") {
             return Err(Broke::Oracle(format!(
@@ -759,7 +754,6 @@ fn a_record_is_the_same_bytes_in_the_heap_or_in_place() {
             &krate.archive,
             &unpack,
             fixed,
-            alloc,
         )
         .map_err(|e| Broke::Oracle(format!("in place: {e:?}")))?;
         let len = usize::try_from(fixed.written()).expect("bytes written");
@@ -778,7 +772,6 @@ fn a_record_is_the_same_bytes_in_the_heap_or_in_place() {
             &krate.archive,
             &unpack,
             crate::pack::Fixed::new(&mut small),
-            alloc,
         ) {
             Err(unpack::UnpackError::Pack(crate::pack::PackRefused::RoomOver { room }))
                 if room == u64::try_from(short).expect("short reservation") =>

@@ -63,9 +63,9 @@ fn a_refused_header_is_a_candidate_only_where_coherence_allows() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: C }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let root = names.root(0);
-    let mut keys = Keys::new_in(std::alloc::Global);
+    let mut keys = Keys::new_in();
     let checker = |path: &[&str]| {
         let lib = Paths { names: &names }.path(root, false, path, Ns::Type).unwrap_or_else(|e| panic!("`{path:?}` from the crate root: {e}")).key;
         keys.item(lib).unwrap_or_else(|e| panic!("filing `{path:?}`: {e}"))
@@ -93,8 +93,8 @@ fn a_refused_header_is_a_candidate_only_where_coherence_allows() {
         found[0]
     };
 
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
-    let b = Buckets::new_in(&names, &front.index, std::alloc::Global);
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let b = Buckets::new_in(&names, &front.index);
     let mut candidates = |ask| {
         prepare_home(&names, &mut keys, &mut store, ask).unwrap_or_else(|e| panic!("{ask:?}: prepare coherence: {e}"));
         match ask {

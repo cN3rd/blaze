@@ -1838,14 +1838,15 @@ fn exec_mode(mode: blaze_typeck::FnMode) -> Result<(), BuildError> {
 fn exec_body<'a>(
     body: &BodyView<'a>,
     checked: &'a Checked<'a>,
-    scratch: alloc::alloc::Global,
 ) -> Result<blaze_typeck::CheckedExecBody<'a>, BuildError> {
+    let scratch = alloc::alloc::Global;
+
     if !checked.diags.is_empty() {
         return Err(BuildError::Diagnostics {
             count: u32::try_from(checked.diags.len()).unwrap_or(u32::MAX),
         });
     }
-    { let alloc = scratch;
+    {
         blaze_typeck::project_exec(body, checked)
             .map_err(BuildError::Erasure)?
             .ok_or(BuildError::Malformed { what: "a verification owner reached runtime lowering" })
@@ -1873,7 +1874,7 @@ pub fn build_coroutine<A: Allocator + Copy + core::alloc::AllocatorClone>(
     alloc: A,
 ) -> Result<BuiltCoroutine<A>, BuildError> {
     exec_mode(adts.fn_sig_meta(body.owner).fn_mode)?;
-    let exec = crate::exec_body(body, checked, subst.scratch)?;
+    let exec = crate::exec_body(body, checked)?;
     let expr = coroutine::coroutine_expr(&exec, ordinal).ok_or(BuildError::Malformed {
         what: "a coroutine ordinal missing from its owner body",
     })?;
@@ -1925,7 +1926,7 @@ pub fn build_witness_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
     adts: &dyn Adts,
     alloc: A,
 ) -> Result<Built<A>, BuildError> {
-    let exec = crate::exec_body(body, checked, subst.scratch)?;
+    let exec = crate::exec_body(body, checked)?;
     let generics = sig
         .parent_count
         .checked_add(sig.own_count)
@@ -1993,7 +1994,7 @@ pub fn build_mono_outline<A: Allocator + Copy + core::alloc::AllocatorClone>(
     alloc: A,
 ) -> Result<Built<A>, BuildError> {
     exec_mode(sig.fn_mode)?;
-    let exec = crate::exec_body(body, checked, subst.scratch)?;
+    let exec = crate::exec_body(body, checked)?;
     let body = &exec.body();
     if !subst.args.is_empty() {
         return Err(BuildError::Malformed {
@@ -2021,7 +2022,7 @@ pub fn build_closure<A: Allocator + Copy + core::alloc::AllocatorClone>(
     alloc: A,
 ) -> Result<Built<A>, BuildError> {
     exec_mode(sig.fn_mode)?;
-    let exec = crate::exec_body(body, checked, subst.scratch)?;
+    let exec = crate::exec_body(body, checked)?;
     let body = &exec.body();
     let closure = closure::closures_in(body).find(|c| c.0 == ordinal).map(|c| c.1).ok_or(
         BuildError::Malformed { what: "a closure ordinal past its owner body's closures" },
@@ -2209,10 +2210,9 @@ pub fn object_reads(
     checked: &Checked<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-    alloc: alloc::alloc::Global,
 ) -> Result<alloc::vec::Vec<vtable::ObjectRead>, BuildError> {
-    let exec = crate::exec_body(body, checked, subst.scratch)?;
-    object_reads::read(&exec.body(), exec.checked(), subst, adts, alloc)
+    let exec = crate::exec_body(body, checked)?;
+    object_reads::read(&exec.body(), exec.checked(), subst, adts)
 }
 
 /// Builds the instance `subst` names of the `drop_in_place` lang fn as the drop glue of its
@@ -2233,6 +2233,6 @@ pub fn build_drop_glue<A: Allocator + Copy>(
             what: "a `drop_in_place` not of one type parameter and one parameter",
         });
     }
-    let _exec = exec_body(body, checked, subst.scratch)?;
+    let _exec = exec_body(body, checked)?;
     shims::build_drop_glue(subst, adts, alloc)
 }

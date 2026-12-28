@@ -13,9 +13,10 @@ use crate::CliError;
 pub(super) fn build<'a>(
     old: &[&[u8]],
     updated: &[(ItemKey, u128, &[u8])],
-    alloc: std::alloc::Global,
     mut enqueue: impl FnMut(ShardId, &[u8]) -> Result<(), CliError>,
 ) -> Result<ShardSet<std::alloc::Global>, CliError> {
+    let alloc = std::alloc::Global;
+
     if old.is_empty() {
         let mut builder = ShardSetBuilder::new_in(alloc);
         for &(key, hash, payload) in updated {

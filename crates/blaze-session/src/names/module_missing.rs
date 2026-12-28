@@ -152,7 +152,6 @@ mod tests {
         };
         let storage = blaze_scope::resolve::ScopeStorage::default();
         let names = resolve_crates(&[input], Sysroot::default(), &texts, &Serial, &storage).expect("resolves");
-        let kept = std::alloc::Global;
         let mut out = std::vec::Vec::new();
         for f in findings(names.krate(0)) {
             out.push((f.rule, f.at, f.message));

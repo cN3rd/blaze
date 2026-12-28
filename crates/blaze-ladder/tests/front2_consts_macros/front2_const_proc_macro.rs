@@ -131,7 +131,6 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_id::ItemKey {
 #[test]
 fn a_dependency_constant_s_proc_macro_call_is_run_by_its_crate_s_runner() {
     let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let g = std::alloc::Global;
     let crates = [
         input("user", "/user/lib.rs", &[("dep", 1)], false),
         input("dep", "/dep/lib.rs", &[("macros", 2)], false),
@@ -147,7 +146,7 @@ fn a_dependency_constant_s_proc_macro_call_is_run_by_its_crate_s_runner() {
         let before = FILES.runs.load(Ordering::Relaxed);
         let roots = [fn_named(&names, root)];
         let mut left_out = Vec::new();
-        let program = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources), g)
+        let program = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources))
             .unwrap_or_else(|e| panic!("{root}: the survey with body sources: {e}"));
         let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}: {}", row.class, row.whole)).collect();
         assert!(rows.is_empty(), "{root}: nothing is left out with body sources: {rows:?}");
@@ -162,7 +161,7 @@ fn a_dependency_constant_s_proc_macro_call_is_run_by_its_crate_s_runner() {
     let before = FILES.runs.load(Ordering::Relaxed);
     let roots = [fn_named(&names, "via_fn")];
     let mut left_out = Vec::new();
-    let control = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, None, g);
+    let control = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, None);
     let mut text: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}: {}", row.class, row.whole)).collect();
     if let Err(e) = &control {
         text.push(format!("the survey: {e}"));

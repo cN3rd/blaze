@@ -64,9 +64,9 @@ fn call_line(text: &str) -> u8 {
 /// `main`'s status and its code record (slot 0, the entry's) when the file is `text`.
 fn run_and_record(text: &str) -> (u8, blaze_launch::wire::RecordId, Vec<u8>) {
     let files = [SourceFile { path: "src/main.rs", text }];
-    let status = run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+    let status = run(&files, "src/main.rs", None, NEW)
         .unwrap_or_else(|e| panic!("TRACK CALLER: refused: {e}"));
-    let built = build_new(&files, "src/main.rs", NEW, std::alloc::Global)
+    let built = build_new(&files, "src/main.rs", NEW)
         .unwrap_or_else(|e| panic!("TRACK CALLER: not built: {e}"));
     let (id, bytes) = built.code_record(0).must("the entry's slot");
     (status, id, bytes.to_vec())
@@ -104,7 +104,7 @@ fn line_col_of(text: &str, needle: &str) -> (u32, u32) {
 /// Runs `text` through the whole-program builder/JIT and returns its exit code.
 fn run_status(text: &str) -> u8 {
     let files = [SourceFile { path: "src/main.rs", text }];
-    run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+    run(&files, "src/main.rs", None, NEW)
         .unwrap_or_else(|e| panic!("TRACK CALLER REIFY: refused: {e}"))
 }
 
@@ -169,11 +169,10 @@ fn walk_lazy_twice(text: &str) {
         }
     }
 
-    let alloc = std::alloc::Global;
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 edition");
     let files = [("/ladder/src/main.rs".into(), text.into())];
     let user = UserCrate { name: "ladder", dir: "/ladder/", root: "/ladder/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
@@ -192,34 +191,34 @@ fn walk_lazy_twice(text: &str) {
         producer,
         edition,
     };
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
 
     // First walk: compiles everything including ReifyShims on demand.
     let frame1 = blaze_ladder::front2::locals::LocalSources::default();
-    let log1 = &(Log::new(&crate_names, alloc));
+    let log1 = &(Log::new(&crate_names));
     let load1 = &(SingleCrate { names: names_bytes, items: items_bytes, text });
     let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
-    let rec1 = &(Records::new(&keys_slice, load1, log1, &reader_storage, alloc));
+    let rec1 = &(Records::new(&keys_slice, load1, log1, &reader_storage));
     let mut main_key = None;
     assert!(rec1.each_item(0, &mut |key, _| if main_key.is_none() && rec1.kind_of_item(key) == Some(ItemKind::Function) && rec1.name_of(key) == Some("main") {
         main_key = Some(checker_of(key));
     }));
     let main = main_key.must("main fn");
     let nr1 = NamesRecords { records: rec1, frame: &frame1, lang_crates: &lang_crates, body_sources: None, impl_shelf: None };
-    let mut maker1 = Maker::new(nr1, Some(main), &builder, alloc);
-    let (_, counts1) = walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker1, alloc)
+    let mut maker1 = Maker::new(nr1, Some(main), &builder);
+    let (_, counts1) = walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker1)
         .unwrap_or_else(|e| panic!("first lazy walk refused: {e}"));
     assert!(counts1.made > 0, "first walk must build entries");
 
     // Second walk over the same store: every entry (including ReifyShims) is found and verified.
     let frame2 = blaze_ladder::front2::locals::LocalSources::default();
-    let log2 = &(Log::new(&crate_names, alloc));
+    let log2 = &(Log::new(&crate_names));
     let load2 = &(SingleCrate { names: names_bytes, items: items_bytes, text });
     let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
-    let rec2 = &(Records::new(&keys_slice, load2, log2, &reader_storage, alloc));
+    let rec2 = &(Records::new(&keys_slice, load2, log2, &reader_storage));
     let nr2 = NamesRecords { records: rec2, frame: &frame2, lang_crates: &lang_crates, body_sources: None, impl_shelf: None };
-    let mut maker2 = Maker::new(nr2, Some(main), &builder, alloc);
-    let (_, counts2) = walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker2, alloc)
+    let mut maker2 = Maker::new(nr2, Some(main), &builder);
+    let (_, counts2) = walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker2)
         .unwrap_or_else(|e| panic!("second lazy walk refused: {e}"));
     assert_eq!(counts2.made, 0, "second walk should reuse all cached entries including ReifyShims: {counts2}");
 }

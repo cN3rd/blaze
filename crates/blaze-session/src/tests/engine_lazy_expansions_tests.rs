@@ -23,7 +23,7 @@ fn body_reads(io: &TestWorld) -> std::vec::Vec<std::vec::Vec<(blaze_engine::Cell
             .expect("the stored answer reads")
             .expect("the lazy expansion check stores an answer")
             .expect("the stored pointer is readable");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global)
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root)
             .expect("the answer pages read")
             .expect("the answer rows open");
         kept.answer

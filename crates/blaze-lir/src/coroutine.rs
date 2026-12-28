@@ -728,24 +728,23 @@ fn split_inner<A: Allocator + Clone>(
     verify::verify_in(view, &alloc).map_err(CoroutineError::Verify)?;
     let (poll, drop, layout) = {
         let arena = &alloc;
-        let scratch = alloc::alloc::Global;
-        let body = read(view, shape, panics, scratch)?;
-        let live = overlap::addressed(&body, scratch)?;
-        let lir_kept = kept_slots(&body, &live, plant, scratch)?;
+        let body = read(view, shape, panics)?;
+        let live = overlap::addressed(&body)?;
+        let lir_kept = kept_slots(&body, &live, plant)?;
         // In a laid state the names decide what is kept, and an unnamed slot the pass would keep
         // that code after a suspension reaches is refused (coroutine_region.rs `kept_by_name`).
         let (kept, at, conflicts) = match region {
             Some((r, names)) => {
                 let (kept, at, conflicts) =
-                    region::kept_by_name(&body, &live, &lir_kept, r, names, plant, scratch)?;
+                    region::kept_by_name(&body, &live, &lir_kept, r, names, plant)?;
                 (kept, Some((r, at)), conflicts)
             }
             None => {
-                let conflicts = overlap::conflicts(&body, &live, &lir_kept, plant, scratch)?;
+                let conflicts = overlap::conflicts(&body, &live, &lir_kept, plant)?;
                 (lir_kept, None, conflicts)
             }
         };
-        let crossing = crossing_values(&body, scratch)?;
+        let crossing = crossing_values(&body)?;
         let plan = plan(
             &body,
             &kept,
@@ -753,12 +752,11 @@ fn split_inner<A: Allocator + Clone>(
             &crossing,
             at.as_ref().map(|(r, at)| (*r, at.as_slice())),
             plant,
-            scratch,
         )?;
         let mut plan = plan;
         plan.layout.stamp_suspend_point_ids(canonical_view_digest(&body.view))?;
-        let poll = emit(&body, &plan, Which::Poll, plant, scratch, alloc.clone())?;
-        let drop = emit(&body, &plan, Which::Drop, plant, scratch, alloc.clone())?;
+        let poll = emit(&body, &plan, Which::Poll, plant, alloc.clone())?;
+        let drop = emit(&body, &plan, Which::Drop, plant, alloc.clone())?;
         (poll, drop, plan.layout)
     };
     Ok(Split { poll, drop, layout: OwnedLayout { layout, alloc } })
@@ -808,8 +806,9 @@ pub(crate) fn matrix_words(len: usize, width: usize) -> Result<usize, CoroutineE
 
 pub(super) fn try_scratch_vec<'s, T>(
     len: usize,
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<T>, CoroutineError> {
+    let alloc = alloc::alloc::Global;
+
     let buffer = ({
         {
             let mut out = alloc::vec::Vec::new();
@@ -824,16 +823,16 @@ pub(super) fn try_scratch_vec<'s, T>(
 fn zero_words<'s>(
     len: usize,
     width: usize,
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<u64>, CoroutineError> {
-    try_filled(matrix_words(len, width)?, 0, alloc)
+    try_filled(matrix_words(len, width)?, 0)
 }
 
 pub(super) fn try_filled<'s, T: Clone>(
     len: usize,
     item: T,
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<T>, CoroutineError> {
+    let alloc = alloc::alloc::Global;
+
     let buffer = ({
         {
             let item = item;
@@ -884,10 +883,9 @@ pub(crate) fn reach<'s>(
     view: &View<'_>,
     roots: &[u32],
     cancel_edges: bool,
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<bool>, CoroutineError> {
-    let mut seen = try_filled(view.blocks(), false, alloc)?;
-    let mut work = try_scratch_vec(view.blocks(), alloc)?;
+    let mut seen = try_filled(view.blocks(), false)?;
+    let mut work = try_scratch_vec(view.blocks())?;
     for &root in roots {
         let idx = Block(root).index();
         if let Some(slot) = seen.get_mut(idx).filter(|slot| !**slot) {
@@ -914,8 +912,9 @@ fn read<'a, 's>(
     view: View<'a>,
     shape: Shape,
     panics: Panics,
-    alloc: alloc::alloc::Global,
 ) -> Result<Body<'a>, CoroutineError> {
+    let alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let entry_params = view.params(Block(0)).len();
     if crate::index(shape.state_param) >= entry_params
@@ -927,7 +926,7 @@ fn read<'a, 's>(
         return Err(CoroutineError::Shape { unresumed: shape.unresumed.0 });
     }
     unwind::check_panics(&view, panics)?;
-    let mut block_of = try_filled(view.len(), 0u32, alloc)?;
+    let mut block_of = try_filled(view.len(), 0u32)?;
     for b in 0..blocks {
         for at in view.block(Block(index_word(b)?)) {
             *block_of.get_mut(at).ok_or(CoroutineError::TooLarge)? = index_word(b)?;
@@ -948,12 +947,12 @@ fn read<'a, 's>(
     // After every instruction's block is set: an invoke's value is defined in its normal
     // block. Every block reached from a landing block is a cleanup block, which may not
     // suspend.
-    let unwind::Unwinds { landings, invoked } = unwind::unwinds(&view, &mut block_of, alloc)?;
-    let cleanup = reach(&view, &landings, true, alloc)?;
+    let unwind::Unwinds { landings, invoked } = unwind::unwinds(&view, &mut block_of)?;
+    let cleanup = reach(&view, &landings, true)?;
     unwind::no_suspend_in_cleanup(&view, &cleanup)?;
     // `poll` holds what the entry and the finished-state blocks reach.
     let (roots, n) = unwind::poll_roots(panics);
-    let in_poll = reach(&view, roots.get(..n).ok_or(CoroutineError::TooLarge)?, false, alloc)?;
+    let in_poll = reach(&view, roots.get(..n).ok_or(CoroutineError::TooLarge)?, false)?;
     let mut suspends = guard_vec(alloc::vec::Vec::new(), alloc);
     for b in 0..blocks {
         if !*in_poll.get(b).ok_or(CoroutineError::TooLarge)? {
@@ -985,10 +984,10 @@ fn read<'a, 's>(
         }
     }
     let count = suspends.len().checked_add(1).ok_or(CoroutineError::TooLarge)?;
-    let mut roots = try_scratch_vec(count, alloc)?;
+    let mut roots = try_scratch_vec(count)?;
     roots.push(shape.unresumed.0);
     roots.extend_from_iter(suspends.iter().map(|it| it.cancel));
-    let in_drop = reach(&view, &roots, true, alloc)?;
+    let in_drop = reach(&view, &roots, true)?;
     for b in 0..blocks {
         if !*in_drop.get(b).ok_or(CoroutineError::TooLarge)? {
             continue;
@@ -1011,10 +1010,9 @@ fn kept_slots<'s>(
     body: &Body<'_>,
     live: &overlap::Addressed,
     plant: Plant,
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<bool>, CoroutineError> {
     let (slots, words) = (body.view.slots.len(), live.words);
-    let mut kept = try_filled(slots, false, alloc)?;
+    let mut kept = try_filled(slots, false)?;
     for suspend in body.suspends.iter() {
         for (slot, keep) in kept.iter_mut().enumerate() {
             *keep |= *live
@@ -1039,12 +1037,13 @@ fn kept_slots<'s>(
 /// passed are those it is live into.
 fn crossing_values<'s>(
     body: &Body<'_>,
-    alloc: alloc::alloc::Global,
 ) -> Result<GuardedVec<bool>, CoroutineError> {
+    let alloc = alloc::alloc::Global;
+
     let view = &body.view;
     let blocks = view.blocks();
     let held = |b: usize| body.in_poll.get(b) == Some(&true) || body.in_drop.get(b) == Some(&true);
-    let mut after = try_filled(blocks, false, alloc)?;
+    let mut after = try_filled(blocks, false)?;
     for suspend in body.suspends.iter() {
         *after.get_mut(crate::index(suspend.resume)).ok_or(CoroutineError::TooLarge)? = true;
         *after.get_mut(crate::index(suspend.cancel)).ok_or(CoroutineError::TooLarge)? = true;
@@ -1058,7 +1057,7 @@ fn crossing_values<'s>(
     // block in `poll`, so the value does not cross a suspension.
     // Predecessors, in CSR.
     let mut starts =
-        try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32, alloc)?;
+        try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
     for b in (0..blocks).filter(|&b| held(b)) {
         let mut overflow = false;
         successors(view, view.terminator(Block(index_word(b)?)), |to, _| {
@@ -1077,8 +1076,8 @@ fn crossing_values<'s>(
         total = total.checked_add(*start).ok_or(CoroutineError::TooLarge)?;
         *start = total;
     }
-    let mut preds = try_filled(crate::index(total), 0u32, alloc)?;
-    let mut next = try_filled(blocks, 0u32, alloc)?;
+    let mut preds = try_filled(crate::index(total), 0u32)?;
+    let mut next = try_filled(blocks, 0u32)?;
     next.copy_from_slice(starts.get(..blocks).ok_or(CoroutineError::TooLarge)?);
     for b in (0..blocks).filter(|&b| held(b)) {
         let block = index_word(b)?;
@@ -1124,10 +1123,10 @@ fn crossing_values<'s>(
     }
     uses.sort_unstable();
     uses.dedup();
-    let mut crossing = try_filled(view.len(), false, alloc)?;
+    let mut crossing = try_filled(view.len(), false)?;
     // Per block, the last value whose walk passed it.
-    let mut passed = try_filled(blocks, NONE, alloc)?;
-    let mut work = try_scratch_vec(blocks, alloc)?;
+    let mut passed = try_filled(blocks, NONE)?;
+    let mut work = try_scratch_vec(blocks)?;
     let mut i = 0;
     while let Some(&(value, _)) = uses.get(i) {
         let made_in = *body.block_of.get(crate::index(value)).ok_or(CoroutineError::TooLarge)?;
@@ -1157,7 +1156,7 @@ fn crossing_values<'s>(
             }
         }
     }
-    check_poll_stack(body, &crossing, predecessors, alloc)?;
+    check_poll_stack(body, &crossing, predecessors)?;
     Ok(crossing)
 }
 
@@ -1167,8 +1166,9 @@ fn check_poll_stack<'p, 's>(
     body: &Body<'_>,
     crossing: &[bool],
     predecessors: impl Fn(usize) -> Result<&'p [u32], CoroutineError>,
-    alloc: alloc::alloc::Global,
 ) -> Result<(), CoroutineError> {
+    let alloc = alloc::alloc::Global;
+
     let view = &body.view;
     if body.suspends.is_empty()
         || !view
@@ -1180,8 +1180,8 @@ fn check_poll_stack<'p, 's>(
     }
     // Suspend is a terminator. Every instruction in its block or a transitive
     // predecessor can therefore be followed by suspension, including via a loop.
-    let mut may_suspend = try_filled(view.blocks(), false, alloc)?;
-    let mut blocks = try_scratch_vec(body.suspends.len(), alloc)?;
+    let mut may_suspend = try_filled(view.blocks(), false)?;
+    let mut blocks = try_scratch_vec(body.suspends.len())?;
     blocks.extend_from_iter(body.suspends.iter().map(|s| s.block));
     while let Some(b) = blocks.pop() {
         if !core::mem::replace(
@@ -1195,7 +1195,7 @@ fn check_poll_stack<'p, 's>(
     }
 
     // Index forwarding edges by source, including loop-carried arguments.
-    let mut heads = try_filled(view.len(), usize::MAX, alloc)?;
+    let mut heads = try_filled(view.len(), usize::MAX)?;
     let mut links = guard_vec(alloc::vec::Vec::new(), alloc);
     let mut linked = Ok(());
     let mut link = |src: usize, dst: usize| {
@@ -1211,7 +1211,7 @@ fn check_poll_stack<'p, 's>(
             linked = Err(CoroutineError::TooLarge);
         }
     };
-    let mut escapes = try_filled(view.len(), false, alloc)?;
+    let mut escapes = try_filled(view.len(), false)?;
     let mut work = guard_vec(alloc::vec::Vec::new(), alloc);
     for b in 0..view.blocks() {
         if !*may_suspend.get(b).ok_or(CoroutineError::TooLarge)? {
@@ -1295,7 +1295,7 @@ fn check_poll_stack<'p, 's>(
         }
     }
     linked?;
-    let mut seen = try_filled(view.len(), false, alloc)?;
+    let mut seen = try_filled(view.len(), false)?;
     while let Some((at, root)) = work.pop() {
         if core::mem::replace(seen.get_mut(at).ok_or(CoroutineError::TooLarge)?, true) {
             continue;
@@ -1478,13 +1478,14 @@ fn plan<'s>(
     crossing: &[bool],
     region: Option<(Region, &[u32])>,
     plant: Plant,
-    alloc: alloc::alloc::Global,
 ) -> Result<Plan, CoroutineError> {
+    let alloc = alloc::alloc::Global;
+
     let view = &body.view;
     let ptr_bits = view.head.ptr_bits;
-    let mut slot_offset = try_filled(kept.len(), NONE, alloc)?;
-    let mut slot_row = try_filled(kept.len(), NONE, alloc)?;
-    let mut home = try_filled(view.len(), DIRECT, alloc)?;
+    let mut slot_offset = try_filled(kept.len(), NONE)?;
+    let mut slot_row = try_filled(kept.len(), NONE)?;
+    let mut home = try_filled(view.len(), DIRECT)?;
     let mut fields = guard_vec(alloc::vec::Vec::new(), alloc);
     let mut sizes = guard_vec(alloc::vec::Vec::new(), alloc);
     let mut rows = 0u32;
@@ -1513,8 +1514,8 @@ fn plan<'s>(
     // point has both storage-live (coroutine_overlap.rs; the design's D8).
     // In a laid state each kept slot is at its name's offset (coroutine_region.rs).
     let placed = match region {
-        Some((_, at)) => region::placed(kept, at, alloc)?,
-        None => overlap::offsets(&sizes, conflicts, body.shape.prefix_size, alloc)?,
+        Some((_, at)) => region::placed(kept, at)?,
+        None => overlap::offsets(&sizes, conflicts, body.shape.prefix_size)?,
     };
     let mut at = u64::from(body.shape.prefix_size);
     let mut align = body.shape.prefix_align;
@@ -1574,7 +1575,7 @@ fn plan<'s>(
         // Graph-color non-interfering cross-suspend SSA values so values with disjoint
         // spill-to-reload live ranges reuse the same physical state bytes while preserving
         // exact alignment and `StateLayout` invariants.
-        let mut saved_insts = try_scratch_vec(value_fields, alloc)?;
+        let mut saved_insts = try_scratch_vec(value_fields)?;
         for field in fields.iter().skip(slots) {
             if let Saved::Value(value) = field.what {
                 saved_insts.push(value.0);
@@ -1589,7 +1590,6 @@ fn plan<'s>(
             &saved_insts,
             start_at,
             start_align,
-            alloc,
         )?;
         for slot in colored.slots() {
             if u64::from(slot.offset) + u64::from(slot.size) > u64::from(i32::MAX.unsigned_abs()) {
@@ -2138,9 +2138,10 @@ fn emit<'s, A: Allocator + Clone>(
     plan: &Plan,
     which: Which,
     plant: Plant,
-    alloc: alloc::alloc::Global,
     out_alloc: A,
 ) -> Result<Func<A>, CoroutineError> {
+    let alloc = alloc::alloc::Global;
+
     let view = body.view;
     let blocks = view.blocks();
     // The body's tables; the instructions and blocks are made below.
@@ -2210,7 +2211,7 @@ fn emit<'s, A: Allocator + Clone>(
         Which::Poll => &body.in_poll,
         Which::Drop => &body.in_drop,
     };
-    let mut block_map = try_filled(blocks, NONE, alloc)?;
+    let mut block_map = try_filled(blocks, NONE)?;
     let mut tail = 1u32;
     for b in (0..blocks).filter(|&b| held.get(b) == Some(&true)) {
         *block_map.get_mut(b).ok_or(CoroutineError::TooLarge)? = tail;
@@ -2223,12 +2224,12 @@ fn emit<'s, A: Allocator + Clone>(
         which,
         plant,
         func,
-        map: try_filled(view.len(), NONE, alloc)?,
+        map: try_filled(view.len(), NONE)?,
         block_map,
         state: NONE,
         current: NONE,
-        fetched: try_filled(view.len(), NONE, alloc)?,
-        fetched_in: try_filled(view.len(), NONE, alloc)?,
+        fetched: try_filled(view.len(), NONE)?,
+        fetched_in: try_filled(view.len(), NONE)?,
         fixups: guard_vec(alloc::vec::Vec::new(), alloc),
         ptr_int,
     };
@@ -2256,7 +2257,7 @@ fn emit<'s, A: Allocator + Clone>(
         .checked_mul(3)
         .and_then(|n| n.checked_add(13))
         .ok_or(CoroutineError::TooLarge)?;
-    let mut words = try_scratch_vec(word_count, alloc)?;
+    let mut words = try_scratch_vec(word_count)?;
     let case =
         |words: &mut GuardedVec<u32>, tag: u32, to: u32| words.extend_from_slice(&[tag, to, 0]);
     match which {

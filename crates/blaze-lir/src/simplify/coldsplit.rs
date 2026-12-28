@@ -385,7 +385,7 @@ pub fn partition_cold_blocks<A: Allocator + Copy>(
         }
     }
     if !is_order_dominator_valid(&cfg, &order, alloc) {
-        order = compute_hot_first_rpo(&cfg, &cold, wave_alloc);
+        order = compute_hot_first_rpo(&cfg, &cold);
     }
     let mut new_block = super::scratch_filled(blocks, NONE, wave_alloc);
     let mut new_inst = super::scratch_filled(len, NONE, wave_alloc);
@@ -497,8 +497,9 @@ fn is_order_dominator_valid<A: Allocator + Copy>(
 fn compute_hot_first_rpo<'a, A: Allocator + Copy>(
     cfg: &CfgAnalysis<A>,
     is_cold: &[bool],
-    wave_alloc: alloc::alloc::Global,
 ) -> crate::GuardedVec<usize> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = cfg.blocks;
     let mut visited = super::scratch_filled(blocks, false, wave_alloc);
     let mut post = { alloc::vec::Vec::with_capacity(blocks) };
@@ -581,7 +582,7 @@ pub fn reorder_blocks_rpo<A: Allocator + Copy>(
         return Ok(None);
     }
 
-    let order = compute_hot_first_rpo(&cfg, &is_cold, wave_alloc);
+    let order = compute_hot_first_rpo(&cfg, &is_cold);
     let mut new_block = super::scratch_filled(blocks, NONE, wave_alloc);
     let mut new_inst = super::scratch_filled(len, NONE, wave_alloc);
     let mut next_inst = 0u32;
@@ -950,8 +951,7 @@ mod tests {
             alloc::alloc::Global,
         );
         assert!(!is_order_dominator_valid(&cfg, &[0, 1, 2, 3], alloc::alloc::Global));
-        let scratch = alloc::alloc::Global;
-        let order = compute_hot_first_rpo(&cfg, &[false; 4], alloc::alloc::Global);
+        let order = compute_hot_first_rpo(&cfg, &[false; 4]);
         assert_eq!(order.as_slice(), &[0, 3, 2, 1]);
         assert!(is_order_dominator_valid(&cfg, &order, alloc::alloc::Global));
     }

@@ -17,15 +17,14 @@ use crate::front2::links::{CrateLinks, LinkKind, text_links};
 
 fn table_of<'a>(text: &'a str, bump: &'a elsa::FrozenVec<String>) -> Vec<u8> {
     let links = text_links("app", text, &[], bump).unwrap_or_else(|e| panic!("the text's links: {e:?}"));
-    let _alloc = std::alloc::Global;
     let mut out = Vec::new();
     ({ write_table(&links, &mut out) })
         .unwrap_or_else(|e| panic!("the table writes: {e:?}"));
     out
 }
 
-fn links_of<'a>(table: &'a [u8], alloc: std::alloc::Global) -> CrateLinks<'a> {
-    match open_table(table, alloc).unwrap_or_else(|e| panic!("the table reads back: {e:?}")) {
+fn links_of<'a>(table: &'a [u8]) -> CrateLinks<'a> {
+    match open_table(table).unwrap_or_else(|e| panic!("the table reads back: {e:?}")) {
         Table::Links(links) => links,
         Table::Refused(words) => panic!("a refused table: {words}"),
     }
@@ -42,9 +41,8 @@ const ONE_LINK: &str = "#[link(name = \"z\")]\nextern \"C\" { fn deflate(); }\n\
 #[test]
 fn a_links_table_holds_link_z_and_a_no_mangle_export() {
     let bump = &elsa::FrozenVec::new();
-    let alloc = std::alloc::Global;
     let table = table_of(ONE_LINK, bump);
-    let links = links_of(&table, alloc);
+    let links = links_of(&table);
     assert_eq!(links.decls.len(), 1, "one #[link]");
     assert_eq!((links.decls[0].name, links.decls[0].kind), ("z", LinkKind::Dylib));
     assert_eq!(links.foreign.as_slice(), &["deflate"][..]);
@@ -68,7 +66,6 @@ fn a_links_table_holds_link_z_and_a_no_mangle_export() {
 #[test]
 fn a_private_no_mangle_fn_moves_the_table_a_body_edit_does_not() {
     let bump = &elsa::FrozenVec::new();
-    let alloc = std::alloc::Global;
     let body = "#[link(name = \"z\")]\nextern \"C\" { fn deflate(); }\n\
                 #[unsafe(no_mangle)] pub extern \"C\" fn rust_cb() -> i32 { let two = 2; two - 1 }\n";
     let private_fn = "#[link(name = \"z\")]\nextern \"C\" { fn deflate(); }\n\
@@ -80,7 +77,7 @@ fn a_private_no_mangle_fn_moves_the_table_a_body_edit_does_not() {
     assert_eq!(base, table_digest(&table_of(body, bump)), "a body edit moved the table");
     assert_eq!(base, table_digest(&table_of(private_fn, bump)), "a private fn without an export moved the table");
     let moved = table_of(private_export, bump);
-    let links = links_of(&moved, alloc);
+    let links = links_of(&moved);
     let mut exports = links.exports.iter().map(|e| e.name);
     let hidden = crate::must_some(exports.next(), "the private export is in the table");
     let callback = crate::must_some(exports.next(), "the public export is in the table");
@@ -96,21 +93,20 @@ fn a_private_no_mangle_fn_moves_the_table_a_body_edit_does_not() {
 #[test]
 fn a_program_with_no_c_input_gets_a_system_only_image() {
     let bump = &elsa::FrozenVec::new();
-    let alloc = std::alloc::Global;
     let producers = Producers::for_tests(b"native_links");
     let producer = producers.get::<Native>();
     let plain = "pub fn main() { let _ = 1 + 1; }\n";
     let table = table_of(plain, bump);
-    let links = links_of(&table, alloc);
+    let links = links_of(&table);
     assert!(links.decls.is_empty() && links.foreign.is_empty() && links.exports.is_empty());
     let crates = [ProgramCrate { package: "app", outputs: None, links: &links }];
     // The one library asked, `c`, resolved as the SDK's `usr/lib/libc.tbd` (libSystem's) states it.
-    let asked = program_libraries(&crates, Platform::MacosArm64, &producer, alloc).unwrap_or_else(|e| panic!("the libraries: {e:?}"));
+    let asked = program_libraries(&crates, Platform::MacosArm64, &producer).unwrap_or_else(|e| panic!("the libraries: {e:?}"));
     let [one] = asked.as_slice() else { panic!("a program with no C input asks for `c` alone: {:?}", asked.as_slice()) };
     let Source::Stub(at) = one.source else { panic!("macOS names `c` by its stub") };
     let stub: &[u8] = b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n...\n";
     let installs = [at.linked(stub).unwrap_or_else(|e| panic!("the stub: {e}"))];
-    let key = program_key(&crates, &installs, Platform::MacosArm64, &producer, alloc).unwrap_or_else(|e| panic!("the key: {e:?}"));
+    let key = program_key(&crates, &installs, Platform::MacosArm64, &producer).unwrap_or_else(|e| panic!("the key: {e:?}"));
     let mut bytes = Vec::new();
     let symbols = elsa::FrozenVec::new();
     let summary = program_image(&crates, &installs, Platform::MacosArm64, &producer, FixedState::default(), &mut bytes, &symbols)
@@ -127,13 +123,12 @@ fn a_program_with_no_c_input_gets_a_system_only_image() {
 #[test]
 fn linux_arm64_no_c_input_writes_elf_so() {
     let bump = &elsa::FrozenVec::new();
-    let alloc = std::alloc::Global;
     let producers = Producers::for_tests(b"native_links_linux");
     let producer = producers.get::<Native>();
     let table = table_of("pub fn main() { let _ = 1 + 1; }\n", bump);
-    let links = links_of(&table, alloc);
+    let links = links_of(&table);
     let crates = [ProgramCrate { package: "app", outputs: None, links: &links }];
-    let asked = program_libraries(&crates, Platform::LinuxArm64, &producer, alloc).unwrap_or_else(|e| panic!("linux libraries: {e:?}"));
+    let asked = program_libraries(&crates, Platform::LinuxArm64, &producer).unwrap_or_else(|e| panic!("linux libraries: {e:?}"));
     let [one] = asked.as_slice() else { panic!("a program with no C input asks for c alone: {:?}", asked.as_slice()) };
     assert!(matches!(one.source, Source::Linked(_)), "Linux resolves c directly without SDK stubs");
     let mut bytes = Vec::new();

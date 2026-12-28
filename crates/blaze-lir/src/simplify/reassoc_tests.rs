@@ -457,7 +457,6 @@ fn associative_tree_stops_at_an_impure_child_or_different_callee() {
 
 #[test]
 fn binary_folds_require_the_verified_side_and_constant() {
-    let heap = alloc::alloc::Global;
     let alloc = alloc::alloc::Global;
     let left = AlgebraicLaws::LEFT_IDENTITY;
     let right = AlgebraicLaws::RIGHT_IDENTITY;
@@ -503,7 +502,6 @@ fn binary_folds_require_the_verified_side_and_constant() {
             input.view(),
             AegraphOpts::new(true),
             bound(input.view(), &specs),
-            alloc,
         ));
         let view = out.func.view();
         must_ok(verify(view));
@@ -620,7 +618,6 @@ fn reverse_layout_preserves_predecessor_aliases_and_tree_operands() {
 
 #[test]
 fn aegraph_orders_a_binary_call_only_with_commutativity_and_purity() {
-    let heap = alloc::alloc::Global;
     let assoc = AlgebraicLaws::ASSOCIATIVE;
     let ac = assoc | AlgebraicLaws::COMMUTATIVE;
     for (flags, laws, expected) in [
@@ -638,7 +635,6 @@ fn aegraph_orders_a_binary_call_only_with_commutativity_and_purity() {
             input.view(),
             AegraphOpts::new(true),
             bound(input.view(), &specs),
-            alloc::alloc::Global,
         ));
         let view = out.func.view();
         must_ok(verify(view));
@@ -648,7 +644,6 @@ fn aegraph_orders_a_binary_call_only_with_commutativity_and_purity() {
 
 #[test]
 fn aegraph_merges_reversed_calls_only_for_the_verified_callee() {
-    let heap = alloc::alloc::Global;
     let (mut b, [x, y, _, _]) = entry_with(defined_param(Ty::I64));
     let xy = binary_call(&mut b, Flags::PURE, [x, y]);
     let yx = binary_call(&mut b, Flags::PURE, [y, x]);
@@ -663,7 +658,6 @@ fn aegraph_merges_reversed_calls_only_for_the_verified_callee() {
             input.view(),
             AegraphOpts::new(true),
             bound(input.view(), &specs),
-            alloc::alloc::Global,
         ));
         let view = out.func.view();
         must_ok(verify(view));
@@ -752,7 +746,6 @@ fn simplify_folds_verified_call_and_preserves_unverified_duplicates() {
 
 #[test]
 fn commutative_calls_fold_one_sided_identities_in_one_pass() {
-    let heap = alloc::alloc::Global;
     for side in [AlgebraicLaws::RIGHT_IDENTITY, AlgebraicLaws::LEFT_IDENTITY] {
         let (mut b, [x, _, _, _]) = entry_with(defined_param(Ty::I64));
         let e = b.iconst(Ty::I64, 17);
@@ -775,7 +768,6 @@ fn commutative_calls_fold_one_sided_identities_in_one_pass() {
             input.view(),
             AegraphOpts::new(true),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         assert!(first.stats.rewrites > 0);
         let view = first.func.view();
@@ -786,7 +778,6 @@ fn commutative_calls_fold_one_sided_identities_in_one_pass() {
             view,
             AegraphOpts::new(true),
             bound(view, &rows),
-            alloc::alloc::Global,
         ));
         assert_eq!(second.stats.rewrites, 0);
         assert_eq!(print(view), print(second.func.view()));
@@ -795,7 +786,6 @@ fn commutative_calls_fold_one_sided_identities_in_one_pass() {
 
 #[test]
 fn associative_idempotent_calls_reach_a_fixed_point_in_one_pass() {
-    let heap = alloc::alloc::Global;
     let assoc_idem = AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::IDEMPOTENT;
     for laws in [assoc_idem, assoc_idem | AlgebraicLaws::COMMUTATIVE] {
         let (mut b, [x, y, _, _]) = entry_with(defined_param(Ty::I64));
@@ -809,7 +799,6 @@ fn associative_idempotent_calls_reach_a_fixed_point_in_one_pass() {
             input.view(),
             AegraphOpts::new(true),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         assert!(first.stats.rewrites > 0);
         let view = first.func.view();
@@ -820,7 +809,6 @@ fn associative_idempotent_calls_reach_a_fixed_point_in_one_pass() {
             view,
             AegraphOpts::new(true),
             bound(view, &rows),
-            alloc::alloc::Global,
         ));
         assert_eq!(second.stats.rewrites, 0);
         assert_eq!(print(view), print(second.func.view()));
@@ -829,7 +817,6 @@ fn associative_idempotent_calls_reach_a_fixed_point_in_one_pass() {
 
 #[test]
 fn associative_idempotent_calls_collapse_repeated_words_in_one_pass() {
-    let heap = alloc::alloc::Global;
     let rows = [call_spec(AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::IDEMPOTENT)];
     for balanced in [true, false] {
         // Reverse SSA order to catch accidental commutation.
@@ -848,7 +835,6 @@ fn associative_idempotent_calls_collapse_repeated_words_in_one_pass() {
             input.view(),
             AegraphOpts::new(true),
             bound(input.view(), &rows),
-            alloc::alloc::Global,
         ));
         assert!(first.stats.rewrites > 0);
         assert_eq!(Ok(first.stats.insts_after), u32::try_from(first.func.ops.len()));
@@ -860,7 +846,6 @@ fn associative_idempotent_calls_collapse_repeated_words_in_one_pass() {
             view,
             AegraphOpts::new(true),
             bound(view, &rows),
-            alloc::alloc::Global,
         ));
         assert_eq!(second.stats.rewrites, 0);
         assert_eq!(print(view), print(second.func.view()));
@@ -922,7 +907,6 @@ fn internal_identity_exposes_duplicate_leaves_and_eliminates_the_root() {
 
 #[test]
 fn balanced_call_trees_are_fixed_points() {
-    let heap = alloc::alloc::Global;
     let (mut b, [x, y, z, _]) = entry_with(defined_param(Ty::I64));
     let inner = binary_call(&mut b, Flags::PURE, [z, y]);
     let root = binary_call(&mut b, Flags::PURE, [inner, x]);
@@ -947,7 +931,6 @@ fn balanced_call_trees_are_fixed_points() {
                 view,
                 AegraphOpts::new(true),
                 bound(view, &rows),
-                alloc::alloc::Global,
             ));
             assert!(out.stats.rewrites > 0);
             let balanced = out.func.view();
@@ -955,7 +938,6 @@ fn balanced_call_trees_are_fixed_points() {
                 balanced,
                 AegraphOpts::new(true),
                 bound(balanced, &rows),
-                alloc::alloc::Global,
             ));
             assert_eq!(second.stats.rewrites, 0);
             assert_eq!(print(balanced), print(second.func.view()));

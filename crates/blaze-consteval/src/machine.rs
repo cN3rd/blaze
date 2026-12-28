@@ -207,10 +207,12 @@ const fn unsupported(what: &'static str) -> Stop {
 /// Ground argument keys alone do not cover a caller-defined type's layout
 /// or method implementations. Walk the portable type DAG once for their owners.
 fn reflected_arguments(
-    args: List, ground: PTys<'_>, alloc: alloc::alloc::Global,
+    args: List, ground: PTys<'_>
 ) -> R<alloc::vec::Vec<ItemKey>> {
+    let alloc = alloc::alloc::Global;
+
     let mut owners = alloc::vec::Vec::new();
-    code_hash::visit_arguments(args, ground, alloc, |item| owners.push(item)).map_err(|error| unsupported(error.what()))?;
+    code_hash::visit_arguments(args, ground, |item| owners.push(item)).map_err(|error| unsupported(error.what()))?;
     Ok(owners)
 }
 
@@ -221,12 +223,11 @@ fn reflected_instance(
     ordinal: Option<u32>,
     args: List,
     ground: PTys<'_>,
-    alloc: alloc::alloc::Global,
 ) -> R<[u8; 32]> {
     if code.0 == [0; 32] {
         return Err(unsupported(FnCodeHashError::MissingBody.what()));
     }
-    let digest = blaze_build::intrinsics::fn_code_id(code, ordinal, args, ground, alloc)
+    let digest = blaze_build::intrinsics::fn_code_id(code, ordinal, args, ground)
         .map_err(key_failure)?;
     if digest == [0; 32] {
         return Err(malformed("code reflection produced a zero instance identity"));
@@ -237,22 +238,21 @@ fn reflected_instance(
 #[cfg(test)]
 #[test]
 fn reflection_visits_nested_nominal_arguments_once() {
-    let alloc = alloc::alloc::Global;
     let nodes = [PNode::Adt(ItemKey(7), List::EMPTY), PNode::Ref(Mutbl::Not, PTy(0))];
     let args = [PTy(1), PTy(1), PTy(0)];
     let ground = PTys::flat(&nodes, &args);
-    let Ok(owners) = reflected_arguments(List { start: 0, len: 3 }, ground, alloc) else {
+    let Ok(owners) = reflected_arguments(List { start: 0, len: 3 }, ground) else {
         panic!("expected the nominal argument walk to succeed");
     };
     assert_eq!(owners.as_slice(), &[ItemKey(7)]);
-    assert!(reflected_arguments(List { start: 0, len: 4 }, ground, alloc).is_err());
+    assert!(reflected_arguments(List { start: 0, len: 4 }, ground).is_err());
     let cycle = [PNode::Slice(PTy(0))];
-    assert!(reflected_arguments(List { start: 2, len: 1 }, PTys::flat(&cycle, &args), alloc).is_err());
+    assert!(reflected_arguments(List { start: 2, len: 1 }, PTys::flat(&cycle, &args)).is_err());
     let projected = [
         PNode::Bool,
         PNode::ExProj { trait_: ItemKey(u128::MAX), name: Name(1), args: List::EMPTY, term: PTy(0) },
     ];
-    assert!(reflected_arguments(List { start: 0, len: 1 }, PTys::flat(&projected, &args), alloc).is_err());
+    assert!(reflected_arguments(List { start: 0, len: 1 }, PTys::flat(&projected, &args)).is_err());
 }
 
 #[cfg(test)]
@@ -267,13 +267,12 @@ fn a_symbol_alone_cannot_authorize_reflection() {
 #[cfg(test)]
 #[test]
 fn reflection_refuses_zero_before_specializing_functions_and_closures() {
-    let alloc = alloc::alloc::Global;
     for ordinal in [None, Some(0)] {
         assert!(matches!(
-            reflected_instance(ContentId([0; 32]), ordinal, List::EMPTY, PTys::EMPTY, alloc),
+            reflected_instance(ContentId([0; 32]), ordinal, List::EMPTY, PTys::EMPTY),
             Err(Stop::Refused(Refusal::Unsupported { .. }))
         ));
-        assert!(reflected_instance(ContentId([1; 32]), ordinal, List::EMPTY, PTys::EMPTY, alloc).is_ok());
+        assert!(reflected_instance(ContentId([1; 32]), ordinal, List::EMPTY, PTys::EMPTY).is_ok());
     }
 }
 
@@ -297,11 +296,10 @@ pub fn value_of<W: ConstWorld, L: Layout, A: Allocator + Copy>(
     args: List,
     ground: &mut PortableTys<'_>,
     limits: Limits,
-    alloc: alloc::alloc::Global,
 ) -> Result<Outcome, ConstError> {
     let Codes { table, work } = codes;
     let target = evaluation_target(layout, item)?;
-    let mut m = Machine::new(world, layout, target, ground, limits, alloc, work);
+    let mut m = Machine::new(world, layout, target, ground, limits, work);
     let out = m.evaluate(table, item, args);
     let at = m.at;
     match out {
@@ -329,7 +327,7 @@ pub(crate) fn eval_predicate(
     let mut layout = crate::Layouts::with_target_in(rule.ptr_bytes, rule.arch, alloc);
     let mut ground = PortableTys::new_in();
     let Codes { mut table, mut work } = Codes::new_in(alloc);
-    let mut m = Machine::new(world, &mut layout, target, &mut ground, Limits::DEFAULT, alloc, &mut work);
+    let mut m = Machine::new(world, &mut layout, target, &mut ground, Limits::DEFAULT, &mut work);
     let result = (|| -> R<Val> {
         table.begin_evaluation(target)?;
         let ci = m.code(&mut table, rule.item, List::EMPTY, &[])?;
@@ -388,9 +386,8 @@ pub fn eval_len<W: ConstWorld, L: Layout, A: Allocator + Copy>(
     item: ItemKey,
     ground: &mut PortableTys<'_>,
     limits: Limits,
-    alloc: alloc::alloc::Global,
 ) -> Result<Answer<(u64, ConstRecord<alloc::alloc::Global>)>, ConstError> {
-    Ok(match value_of(world, layout, codes, item, List::EMPTY, ground, limits, alloc)? {
+    Ok(match value_of(world, layout, codes, item, List::EMPTY, ground, limits)? {
         Answer::Done(record) => {
             let target = evaluation_target(layout, item)?;
             let n = len_of(&record, target.ptr_bytes).map_err(|refusal| ConstError { constant: item, at: None, refusal })?;
@@ -430,13 +427,15 @@ fn len_of<A: core::alloc::Allocator>(record: &ConstRecord<A>, ptr_bytes: PtrByte
 /// The discriminant of variant `variant` of enum `adt` (the Reference, "Enumerations":
 /// "Discriminants"): its explicit value, or the previous variant's plus one, the first's 0,
 /// in the declared integer type, C int for bare `repr(C)`, or target `isize` otherwise.
-pub fn eval_discriminant<W: ConstWorld>(world: &W, layout: &impl Layout, adt: ItemKey, variant: u32, alloc: alloc::alloc::Global) -> Result<Answer<i128>, ConstError> {
-    discriminant_with_plant(world, layout, adt, variant, Plant::None, alloc)
+pub fn eval_discriminant<W: ConstWorld>(world: &W, layout: &impl Layout, adt: ItemKey, variant: u32) -> Result<Answer<i128>, ConstError> {
+    discriminant_with_plant(world, layout, adt, variant, Plant::None)
 }
 
-pub(crate) fn discriminant_with_plant<W: ConstWorld>(world: &W, layout: &impl Layout, adt: ItemKey, variant: u32, plant: Plant, alloc: alloc::alloc::Global) -> Result<Answer<i128>, ConstError> {
+pub(crate) fn discriminant_with_plant<W: ConstWorld>(world: &W, layout: &impl Layout, adt: ItemKey, variant: u32, plant: Plant) -> Result<Answer<i128>, ConstError> {
+    let alloc = alloc::alloc::Global;
+
     let mut reads = alloc::vec::Vec::new();
-    match discriminant_planted(world, layout, adt, variant, &mut reads, alloc, plant) {
+    match discriminant_planted(world, layout, adt, variant, &mut reads, plant) {
         Ok(v) => Ok(Answer::Done(v)),
         Err(Stop::Need(n)) => Ok(Answer::Need(n)),
         Err(Stop::Refused(refusal)) => Err(ConstError { constant: adt, at: None, refusal }),
@@ -451,7 +450,6 @@ fn discriminant_planted<W: ConstWorld>(
     adt: ItemKey,
     variant: u32,
     reads: &mut alloc::vec::Vec<ContentId>,
-    alloc: alloc::alloc::Global,
     plant: Plant,
 ) -> R<i128> {
     let def = world.adt(adt).ok_or(Stop::Refused(Refusal::Missing { what: "ADT definition", item: adt }))?;
@@ -471,7 +469,7 @@ fn discriminant_planted<W: ConstWorld>(
     let mut from = 0u32;
     let mut j = variant;
     loop {
-        if let Some(d) = explicit_discriminant(world, target, adt, j, repr, reads, alloc)? {
+        if let Some(d) = explicit_discriminant(world, target, adt, j, repr, reads)? {
             base = d;
             from = j;
             break;
@@ -496,7 +494,7 @@ fn discriminant_requires_an_enum_variant() {
     let e = world.enum_("E", None, &[("A", &[], None)]);
     world.assert_build();
     for (adt, variant) in [(s, 0), (e, 1)] {
-        assert!(matches!(eval_discriminant(&world, &layouts, adt, variant, alloc),
+        assert!(matches!(eval_discriminant(&world, &layouts, adt, variant),
             Err(ConstError { refusal: Refusal::Malformed { .. }, .. })));
     }
 }
@@ -520,14 +518,13 @@ fn discriminants_planted<W: ConstWorld>(
     n: u32,
     mut out: impl FnMut(i128) -> R<()>,
     reads: &mut alloc::vec::Vec<ContentId>,
-    alloc: alloc::alloc::Global,
     plant: Plant,
 ) -> R<()> {
     let repr = discriminant_repr(world, layout, adt)?;
     let mut previous = None;
     let mut next: Option<i128> = Some(0);
     for v in 0..n {
-        let d = match explicit_discriminant(world, layout, adt, v, repr, reads, alloc)? {
+        let d = match explicit_discriminant(world, layout, adt, v, repr, reads)? {
             Some(d) => d,
             None => next.ok_or(Stop::Refused(Refusal::DiscriminantOverflow { variant: v }))?,
         };
@@ -580,13 +577,12 @@ fn explicit_discriminant<W: ConstWorld>(
     v: u32,
     (bits, signed): (u32, bool),
     reads: &mut alloc::vec::Vec<ContentId>,
-    alloc: alloc::alloc::Global,
 ) -> R<Option<i128>> {
     let written = world.discriminant_for_target(adt, v, layout.ptr_bytes.bytes_u64())
         .map_err(|m| Stop::Need(Need { kind: NeedKind::Value, item: m.item, args: List::EMPTY }))?;
     let Some(d) = written else { return Ok(None) };
     if let Some(item) = world.explicit_discriminant(adt, v) {
-        let instance = instance_key(world.code_id(item), List::EMPTY, PTys::EMPTY, alloc).map_err(key_failure)?;
+        let instance = instance_key(world.code_id(item), List::EMPTY, PTys::EMPTY).map_err(key_failure)?;
         let key = RecordKey::for_target_layout(instance, layout);
         // A head can supply the number before its target record exists.
         let rec = world.record(key).map_err(|_| Stop::Need(Need { kind: NeedKind::Value, item, args: List::EMPTY }))?;
@@ -633,7 +629,9 @@ struct Parked {
 
 impl Settle {
     /// Settles `root`; needs nest at most `depth` deep (rule 18).
-    pub fn new(root: Need, depth: u32, alloc: alloc::alloc::Global) -> Settle {
+    pub fn new(root: Need, depth: u32) -> Settle {
+    let alloc = alloc::alloc::Global;
+
         Settle { root: root.item, current: Some(root), ancestors: alloc::vec::Vec::new(), alloc, depth, parked: None }
     }
 
@@ -657,7 +655,7 @@ impl Settle {
         })?;
         let alloc = self.alloc;
         if !self.ancestors.is_empty() {
-            return value_of(world, layout, codes, item, args, ground, limits, alloc);
+            return value_of(world, layout, codes, item, args, ground, limits);
         }
         let Codes { table, work } = codes;
         // Discard an incompatible prefix, and release the resumed one on
@@ -667,10 +665,10 @@ impl Settle {
             .filter(|p| p.limits == limits);
         let target = evaluation_target(layout, item)?;
         let mut m = match parked.as_mut() {
-            None => Machine::new(world, layout, target, ground, limits, alloc, work),
+            None => Machine::new(world, layout, target, ground, limits, work),
             Some(p) => {
                 let Parked { work, steps, result_align, .. } = &mut **p;
-                let mut m = Machine::with_work(world, layout, target, ground, limits, alloc, work);
+                let mut m = Machine::with_work(world, layout, target, ground, limits, work);
                 m.steps = *steps;
                 m.result_align = *result_align;
                 m
@@ -1228,18 +1226,20 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     /// A machine borrowing `work` in place, emptied (every evaluation starts from nothing).
     fn new(
         world: &'w W, layout: &'l mut L, target: TargetLayout, ground: &'g mut PortableTys<'t>,
-        limits: Limits, alloc: alloc::alloc::Global, work: &'wk mut Work<K>,
+        limits: Limits, work: &'wk mut Work<K>,
     ) -> Self {
         work.reset(limits.memory);
-        let m = Self::with_work(world, layout, target, ground, limits, alloc, work);
+        let m = Self::with_work(world, layout, target, ground, limits, work);
         m.work.mem.set_target_layout(m.target);
         m
     }
 
     fn with_work(
         world: &'w W, layout: &'l mut L, target: TargetLayout, ground: &'g mut PortableTys<'t>,
-        limits: Limits, alloc: alloc::alloc::Global, work: &'wk mut Work<K>,
+        limits: Limits, work: &'wk mut Work<K>,
     ) -> Self {
+    let alloc = alloc::alloc::Global;
+
         Machine {
             world,
             target,
@@ -1307,7 +1307,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             let c = codes.list.get(host_index(ci)).ok_or(malformed("a root past the code table"))?;
             (c.code_id, c.ret)
         };
-        let instance = instance_key(code_id, args, self.ground.view(), self.alloc).map_err(key_failure)?;
+        let instance = instance_key(code_id, args, self.ground.view()).map_err(key_failure)?;
         let key = RecordKey::for_target_layout(instance, self.target);
         if self.work.frames.is_empty() {
             self.enter(codes, ci, 0, 0)?;
@@ -1385,7 +1385,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         let mut args_buf = alloc::vec::Vec::<PTy>::new();
         {  { let source = type_list(self.ground.view(), args).ok_or(malformed("a trait object's arguments past the ground table"))?; args_buf.try_reserve_exact(source.len()).map(|()| args_buf.extend_from_slice(source)) }?; }
         let shape = self.world.code_id(principal);
-        let table = vtable_key(concrete, principal, &args_buf, shape, self.ground, self.alloc)
+        let table = vtable_key(concrete, principal, &args_buf, shape, self.ground)
             .map_err(key_failure)?;
         // A record can name several views of the same emitted table. Keep the
         // ordinary key for a bare principal and hash extra facts as type trees.
@@ -1420,7 +1420,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                 }
             }
             let types = self.ground.intern_list(&types).map_err(ground_failure)?;
-            let identity = instance_key(shape.finish(), types, self.ground.view(), self.alloc)
+            let identity = instance_key(shape.finish(), types, self.ground.view())
                 .map_err(key_failure)?;
             VtableKey(identity.0)
         };
@@ -1428,7 +1428,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
     }
 
     fn instance(&self, item: ItemKey, args: List) -> R<InstanceKey> {
-        instance_key(self.world.code_id(item), args, self.ground.view(), self.alloc).map_err(key_failure)
+        instance_key(self.world.code_id(item), args, self.ground.view()).map_err(key_failure)
     }
 
     /// Pushes a frame running code `ci` with registers from `base`; its value goes to the
@@ -2268,7 +2268,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             PNode::Float(FloatTy::F16) => Repr::Scalar(2),
             PNode::Float(FloatTy::F128) => Repr::Scalar(16),
             PNode::Ref(_, p) | PNode::Ptr(_, p) => {
-                if let Some(tail) = layout::wide_tail(self.world, self.ground, p, self.alloc)? {
+                if let Some(tail) = layout::wide_tail(self.world, self.ground, p)? {
                     Repr::Pair(tail)
                 } else {
                     Repr::Scalar(self.target.ptr_bytes.bytes_u64())
@@ -2341,7 +2341,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                     return Err(malformed("a field past its variant"));
                 }
                 let row = v.fields.start.checked_add(field).ok_or(malformed("an overflowing ADT field row"))?;
-                Ok(layout::field_ty(key, &adt, row, args, self.ground, self.alloc, self.world)?)
+                Ok(layout::field_ty(key, &adt, row, args, self.ground, self.world)?)
             }
             PNode::Array(e, _) | PNode::Slice(e) => Ok(e),
             PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str
@@ -2367,7 +2367,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
 
     fn resolve(&mut self, item: ItemKey, args: List) -> R<(ItemKey, List)> {
         let world = self.world;
-        world.resolve(item, args, self.ground, self.alloc).ok_or(Stop::Refused(Refusal::Missing { what: "impl for an associated item", item }))
+        world.resolve(item, args, self.ground).ok_or(Stop::Refused(Refusal::Missing { what: "impl for an associated item", item }))
     }
 
     // ---- Memory ----
@@ -2496,7 +2496,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             None => body.expr_ty.get(root.ix()),
         }.ok_or(malformed("a static initializer without a root type"))?;
         self.read_add(body.hash)?;
-        let ty = blaze_build::ground(body.types, *ty, &[], self.ground, self.alloc, world)
+        let ty = blaze_build::ground(body.types, *ty, &[], self.ground, world)
             .map_err(|error| {
                 if let blaze_build::BuildError::Erasure(cause) = error {
                     Stop::Refused(ground_failure(cause))
@@ -2531,7 +2531,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             StaticLayout::Relocation => self.static_type(item)?,
         };
         if let Some(ty) = declared {
-            if !matches!(self.node(ty)?, PNode::Foreign(..)) && !layout::is_unsized(world, self.ground, ty, self.alloc)? {
+            if !matches!(self.node(ty)?, PNode::Foreign(..)) && !layout::is_unsized(world, self.ground, ty)? {
                 let (size, align) = self.size_align(ty)?;
                 self.work.statics.try_reserve(1)?;
                 self.work.mem.mark_escaped(id);
@@ -3185,7 +3185,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
         let tnode = self.node(to)?;
         if matches!(fnode, PNode::Ref(..) | PNode::Ptr(..) | PNode::FnPtr(..)) {
             if let PNode::Ptr(_, p) = tnode {
-                if !layout::is_unsized(self.world, self.ground, p, self.alloc)? {
+                if !layout::is_unsized(self.world, self.ground, p)? {
                     if let Val::Pair(pair) = v {
                         return Ok(Val::scalar(pair.first()));
                     }
@@ -3215,7 +3215,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             AdtKind::Union => return Ok(None),
             AdtKind::Enum => {
                 let count = u32::try_from(adt.variants.len()).ok().ok_or(malformed("too many enum variants"))?;
-                Self::variant_reader(self.alloc)(self, pl, ty, Some(key), count)?
+                Self::variant_reader()(self, pl, ty, Some(key), count)?
             }
         };
         let active = adt.variants.get(host_index(tag)).ok_or(malformed("missing residual variant"))?;
@@ -3701,7 +3701,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             // type given as `T` requires drop glue": the one rule (blaze-build drop_facts.rs).
             Intrinsic::NeedsDrop => {
                 let t = t0.ok_or(malformed("`needs_drop` with no type"))?;
-                s(u128::from(crate::drop_ask::needs_drop(self.world, t, self.ground, self.alloc)?))
+                s(u128::from(crate::drop_ask::needs_drop(self.world, t, self.ground)?))
             }
             // Compiled as a call of its const fn.
             Intrinsic::ConstEvalSelect => Err(malformed("`const_eval_select` run as an intrinsic")),
@@ -3908,7 +3908,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             Intrinsic::TypeIdSizeOf => {
                 let tid = self.read_type_id(vals.first().ok_or(malformed("`type_id_size_of` argument"))?.0)?;
                 let ty = self.lookup_type_id_ty(tid)?;
-                if layout::is_unsized(self.world, self.ground, ty, self.alloc)? {
+                if layout::is_unsized(self.world, self.ground, ty)? {
                     self.build_option_val(rt, None)
                 } else {
                     let (sz, _) = self.size_align(ty)?;
@@ -3971,11 +3971,11 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                         }
                         {  nodes.push(PNode::Alias { trait_, name, args: List { start: 0, len } }); }
                         let alias = PTys::flat(&nodes, &params);
-                        let ty = blaze_build::ground(alias, PTy(len), &full, self.ground, self.alloc, self.world).map_err(failed)?;
+                        let ty = blaze_build::ground(alias, PTy(len), &full, self.ground, self.world).map_err(failed)?;
                         if ty != term {
                             // An irreducible alias anywhere in the answer makes
                             // inequality unknown. Only ground trees have type IDs.
-                            blaze_build::instance::type_id_hash(ty, self.ground.view(), self.alloc)
+                            blaze_build::instance::type_id_hash(ty, self.ground.view())
                                 .map_err(|error| {
                                     if let blaze_build::BuildError::Malformed { .. } = error {
                                         Stop::Refused(Refusal::Projection { trait_, name })
@@ -4140,10 +4140,10 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                 if self.work.active.contains_key(&owner) {
                     return Err(unsupported("code reflection requested the identity of an active constant"));
                 }
-                let dependencies = reflected_arguments(args, self.ground.view(), self.alloc)?;
+                let dependencies = reflected_arguments(args, self.ground.view())?;
                 let code = self.world.transitive_code_id(owner, &dependencies)
                     .map_err(|error| unsupported(error.what()))?;
-                let digest = reflected_instance(code, ordinal, args, self.ground.view(), self.alloc)?;
+                let digest = reflected_instance(code, ordinal, args, self.ground.view())?;
                 self.read_add(code)?;
                 let hash = if i == Intrinsic::BlazeFnCodeHash {
                     self.fn_code_hash(f, owner, ordinal, args, digest)?
@@ -4308,7 +4308,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
 
     fn record_type_id(&mut self, t: PTy) -> R<u128> {
         use blaze_build::BuildError;
-        let bits = blaze_build::instance::type_id_hash(t, self.ground.view(), self.alloc)
+        let bits = blaze_build::instance::type_id_hash(t, self.ground.view())
             .map_err(|error| {
                 // The instance hasher identifies non-ground nodes only by this diagnostic.
                 if let BuildError::Malformed { what: "a type with no ground form in an instance's arguments" } = error {
@@ -4429,7 +4429,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             let substitutions = substitutions;
             let mut signature = alloc::vec::Vec::new();
             for &ty in params.iter().chain(captures).chain(core::iter::once(&output)) {
-                let ground = blaze_build::ground(types, ty, substitutions.as_slice(), self.ground, self.alloc, world)
+                let ground = blaze_build::ground(types, ty, substitutions.as_slice(), self.ground, world)
                     .map_err(|error| {
                         if let blaze_build::BuildError::Projection { trait_, name } = error {
                             return Stop::Refused(Refusal::Projection { trait_, name });
@@ -4523,7 +4523,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                         discriminants_planted(self.world, self.target, adt_key, variant_count, |d| {
                             {  discrs.push(d); }
                             Ok(())
-                        }, &mut discr_reads, self.alloc, self.plant)?;
+                        }, &mut discr_reads, self.plant)?;
                         for id in discr_reads.iter().copied() {
                             self.read_add(id)?;
                         }
@@ -4586,10 +4586,10 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
             code,
         };
         if facts.code.is_some() {
-            return code_hash::hash_fn_code(&facts, tys, root, self.alloc)
+            return code_hash::hash_fn_code(&facts, tys, root)
                 .map_err(|error| unsupported(error.what()));
         }
-        hash_type_schema(&facts, tys, root, self.alloc)
+        hash_type_schema(&facts, tys, root)
             .map_err(|err| Stop::Refused(Refusal::Unsupported { what: err.what() }))
     }
 
@@ -5261,7 +5261,7 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout, K: Allocator + Copy> Machine
                         | PNode::ConstParam(..) | PNode::ExTrait(..)
                         | PNode::ExProj { .. } | PNode::ExAuto(..)
                         | PNode::Foreign(..) => {
-                            if layout::is_unsized(self.world, self.ground, p, self.alloc)? {
+                            if layout::is_unsized(self.world, self.ground, p)? {
                                 *writable = true;
                                 continue;
                             }
@@ -5686,7 +5686,7 @@ use super::{
         /// fields. Their bytes cannot prove an inactive field's enum tag.
         fn inside_cell(&mut self, root: PTy, pl: Place, size: u64, loaded: bool) -> R<bool> {
             let alloc = pl.ptr()?.alloc;
-            let mut active_variant = Self::variant_reader(self.alloc);
+            let mut active_variant = Self::variant_reader();
             let mut pending = alloc::vec::Vec::<(PTy, u64, bool)>::new();
             let mut next = Some((root, pl.offset, loaded));
             let mut remaining = MOST_PARTS;
@@ -5768,7 +5768,9 @@ use super::{
             Ok(false)
         }
 
-        pub(super) fn variant_reader(alloc: alloc::alloc::Global) -> impl FnMut(&mut Self, Place, PTy, Option<ItemKey>, u32) -> R<(u32, bool)> {
+        pub(super) fn variant_reader() -> impl FnMut(&mut Self, Place, PTy, Option<ItemKey>, u32) -> R<(u32, bool)> {
+    let alloc = alloc::alloc::Global;
+
             // Reuse one discriminant table across adjacent elements of the same enum.
             let mut discrs = alloc::vec::Vec::new();
             let mut reads = alloc::vec::Vec::new();
@@ -5792,7 +5794,7 @@ use super::{
                         discriminants_planted(m.world, m.target, key, count, |d| {
                             discrs.push(d);
                             Ok(())
-                        }, &mut reads, m.alloc, m.plant)?;
+                        }, &mut reads, m.plant)?;
                         for &id in reads.iter() {
                             m.read_add(id)?;
                         }
@@ -6001,7 +6003,7 @@ use super::{
                     next += 1;
                 }
             }
-            let mut active_variant = Self::variant_reader(self.alloc);
+            let mut active_variant = Self::variant_reader();
             // Scalar roots need no stack allocation.
             while let Some((pl, ty, shared)) = first.take().or_else(|| todo.pop()) {
                 // Check on pop so a validated vtable can first expose its
@@ -6256,11 +6258,10 @@ pub(crate) fn value_of_planted<W: ConstWorld, L: Layout, A: Allocator + Copy>(
     item: ItemKey,
     ground: &mut PortableTys<'_>,
     plant: Plant,
-    alloc: alloc::alloc::Global,
 ) -> Result<Outcome, ConstError> {
     let Codes { table, work } = codes;
     let target = evaluation_target(layout, item)?;
-    let mut m = Machine::new(world, layout, target, ground, Limits::DEFAULT, alloc, work);
+    let mut m = Machine::new(world, layout, target, ground, Limits::DEFAULT, work);
     m.plant = plant;
     let out = m.evaluate(table, item, List::EMPTY);
     let at = m.at;
@@ -6289,7 +6290,7 @@ fn vtable_projection_names_do_not_overlap_trait_keys() -> Result<(), blaze_typec
     let a = object(ItemKey((1u128 << 64) + 9), Name(2))?;
     let b = object(ItemKey((2u128 << 64) + 9), Name(1))?;
     let target = TargetLayout::new(PtrBytes::B8);
-    let mut machine = Machine::new(&world, &mut layout, target, &mut ground, Limits::DEFAULT, alloc, &mut codes.work);
+    let mut machine = Machine::new(&world, &mut layout, target, &mut ground, Limits::DEFAULT, &mut codes.work);
     let Ok(first) = machine.const_vtable(concrete, a) else { panic!("expected a projection vtable") };
     let Ok(second) = machine.const_vtable(concrete, b) else { panic!("expected a projection vtable") };
     assert_ne!(first.key, second.key);
@@ -6320,7 +6321,7 @@ fn a_principal_vtable_cannot_prove_other_existential_predicates() -> Result<(), 
     let with_auto = object(&[tr, auto])?;
     let with_proj = object(&[tr, proj])?;
     let target = TargetLayout::new(PtrBytes::B8);
-    let mut machine = Machine::new(&world, &mut layout, target, &mut ground, Limits::DEFAULT, alloc, &mut codes.work);
+    let mut machine = Machine::new(&world, &mut layout, target, &mut ground, Limits::DEFAULT, &mut codes.work);
     let Ok(named) = machine.const_vtable(concrete, plain) else { panic!("expected a principal vtable") };
     let Ok(ptr) = machine.vtable_ptr(named) else { panic!("expected a registered vtable") };
     let meta = Scalar::Ptr(ptr);
@@ -6386,11 +6387,11 @@ fn record_readers_reject_invalid_masks_layout_and_metadata_order() -> Result<(),
     let mut ground = PortableTys::new_in();
     let mut layout = crate::Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
-    let result = eval_len(&world, &mut layout, &mut codes, item, &mut ground, Limits::DEFAULT, alloc);
+    let result = eval_len(&world, &mut layout, &mut codes, item, &mut ground, Limits::DEFAULT);
     let Ok(Answer::Done((42, mut record))) = result else { panic!("expected a length of 42") };
 
     let target = TargetLayout::new(PtrBytes::B8);
-    let mut machine = Machine::new(&world, &mut layout, target, &mut ground, Limits::DEFAULT, alloc, &mut codes.work);
+    let mut machine = Machine::new(&world, &mut layout, target, &mut ground, Limits::DEFAULT, &mut codes.work);
     for second in [ItemKey(1), ItemKey(2)] {
         record.mut_statics.clear();
         record.mut_statics.push(ItemKey(2));

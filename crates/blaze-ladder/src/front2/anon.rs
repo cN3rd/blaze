@@ -93,7 +93,6 @@ pub(super) fn orig_offset(edits: &[TextEdit], pos: u32) -> Option<u32> {
 pub(super) fn compose_edits(
     first: &[TextEdit],
     second: &[TextEdit],
-    _alloc: std::alloc::Global,
 ) -> Option<CapVec<TextEdit>> {
     let mut merged = {
         CapVec::with_capacity(first.len().checked_add(second.len())?)
@@ -515,7 +514,6 @@ impl Ask {
         exp_text: Option<&str>,
         site: Option<HeadSite<'_>>,
         edits: CapVec<TextEdit>,
-        alloc: std::alloc::Global,
     ) -> Self {
         let mut hash = blaze_ids::Hasher::new("blaze-ladder head item anonymous constant 1");
         hash.part(self.member_name().as_bytes());
@@ -578,7 +576,7 @@ impl Ask {
         self.head_owner.as_ref().map(|h| (h.owner, h.exp_text.as_ref().map(|text| text.as_str()), h.edits.as_slice()))
     }
 
-    pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32, _alloc: std::alloc::Global) -> Self {
+    pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32) -> Self {
         {
             let mut kept = <[_]>::to_vec(rows);
             for (start, _) in kept.iter_mut() {
@@ -590,7 +588,6 @@ impl Ask {
 
     pub(super) fn carry_marks(mut self, rows: CapVec<(u32, TextMark)>) -> Self {
         if !rows.is_empty() {
-            let alloc = std::alloc::Global;
             let mut hash = blaze_ids::Hasher::new("blaze-ladder marked anonymous constant 1");
             hash.part(self.member_name().as_bytes());
             for &(offset, mark) in &rows {
@@ -611,7 +608,6 @@ impl Ask {
         mut self,
         params: &[(Name, u32)],
         consts: &[(u32, tc::PTy)],
-        alloc: std::alloc::Global,
     ) -> Self {
         if params.is_empty() {
             return self;
@@ -666,7 +662,7 @@ pub(super) fn head_site_of<'n, S: super::source::NamesSource<'n>>(
         .and_then(|it| it.impl_header.and_then(|hdr| blaze_scope::expansion_origins::offset_in(it.text, hdr)))
         .unwrap_or(0);
     (|| {
-        let (krate, file_text, start, by_call) = crate::front2::program::lazy::body_place(names, item, std::alloc::Global).ok()?;
+        let (krate, file_text, start, by_call) = crate::front2::program::lazy::body_place(names, item).ok()?;
         let at = if by_call { start } else { start.checked_add(header_off)?.checked_add(offset)? };
         let at = usize::try_from(at).ok()?;
         let line = blaze_expand::PlaceOf::Line.counted(file_text, at)?;
@@ -760,7 +756,7 @@ pub(crate) fn self_value_typed<H: super::types::Heads + ?Sized>(
     if let Some(alloc) = heads.mark_alloc() {
         let carried_marks = if let Some(marks) = marks {
             let mark_edits = edits.as_ref().map(|edits| edits.as_slice()).unwrap_or(&[]);
-            match head_marks_with_edits(marks, orig_source.trim(), source, mark_edits, alloc, r)? {
+            match head_marks_with_edits(marks, orig_source.trim(), source, mark_edits, r)? {
                 Some(rows) => Some(rows),
                 None if names_crate(source) => {
                     return Err(Why::Unsupported(
@@ -775,7 +771,7 @@ pub(crate) fn self_value_typed<H: super::types::Heads + ?Sized>(
         };
         if let Some((owner, exp_text, site)) = head_owner {
             let edits = edits.unwrap_or_else(|| CapVec::new());
-            ask = ask.in_head_item(owner, exp_text, site, edits, alloc);
+            ask = ask.in_head_item(owner, exp_text, site, edits);
         }
         if let Some(rows) = carried_marks {
             ask = ask.carry_marks(rows);
@@ -803,7 +799,6 @@ pub(super) fn head_marks_with_edits(
     orig: &str,
     asked: &str,
     edits: &[TextEdit],
-    _alloc: std::alloc::Global,
     r: blaze_surface::Range,
 ) -> Result<Option<CapVec<(u32, TextMark)>>, Why> {
     let Ok(item) = blaze_zir::body::mark_site::ItemMarks::of(orig, marks) else { return Ok(None) };
@@ -928,7 +923,7 @@ pub(crate) fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<V
                 .map_err(|error| FileFail::Marks { item: key, error })?;
         }
         let output = intern(&mut store.tys, a.ty).map_err(FileFail::Type)?;
-        let mut head = FnHead::inline_const(a.module, text, a.module, output, alloc);
+        let mut head = FnHead::inline_const(a.module, text, a.module, output);
         if let Some(sp) = &a.shadowed_params {
             head.params.extend_from_slice(sp.params.as_slice());
             head.consts.extend_from_slice(sp.consts.as_slice());
@@ -973,7 +968,7 @@ mod tests {
                     hygiene: 0,
                 },
             )];
-            ask.clone().attach_marks(&marks, 0, std::alloc::Global).need
+            ask.clone().attach_marks(&marks, 0).need
         };
         let left = key(0, 4);
         assert_eq!(left, key(0, 4), "identical semantic inputs share the value");
@@ -985,7 +980,6 @@ mod tests {
 
     #[test]
     fn anonymous_const_key_distinguishes_head_owner_and_offset() {
-        let alloc = std::alloc::Global;
         let module = LibKey(ContentId([1; 32]));
         let expr = "pub enum Tag { A } core::mem::size_of::<Tag>()";
         let base = crate::must_some(Ask::of(module, PNode::Uint(tc::UintTy::Usize), parser::Edition::Edition2021, expr), "usize anon const");
@@ -994,13 +988,13 @@ mod tests {
         let len = crate::must_ok(u32::try_from(expr.len()), "expression length");
         let owner = |item, offset| HeadOwner { item, offset, len, expansion: None };
         let empty = || CapVec::new();
-        let a_at_10 = base.clone().in_head_item(owner(item_a, 10), None, None, empty(), alloc);
-        let a_at_10_again = base.clone().in_head_item(owner(item_a, 10), None, None, empty(), alloc);
-        let a_at_20 = base.clone().in_head_item(owner(item_a, 20), None, None, empty(), alloc);
-        let b_at_10 = base.clone().in_head_item(owner(item_b, 10), None, None, empty(), alloc);
-        let a_line_3 = base.clone().in_head_item(owner(item_a, 10), None, Some(HeadSite { line: 3, col: 5, file: Some("src/a.rs") }), empty(), alloc);
-        let a_line_4 = base.clone().in_head_item(owner(item_a, 10), None, Some(HeadSite { line: 4, col: 5, file: Some("src/a.rs") }), empty(), alloc);
-        let a_file_b = base.clone().in_head_item(owner(item_a, 10), None, Some(HeadSite { line: 3, col: 5, file: Some("src/b.rs") }), empty(), alloc);
+        let a_at_10 = base.clone().in_head_item(owner(item_a, 10), None, None, empty());
+        let a_at_10_again = base.clone().in_head_item(owner(item_a, 10), None, None, empty());
+        let a_at_20 = base.clone().in_head_item(owner(item_a, 20), None, None, empty());
+        let b_at_10 = base.clone().in_head_item(owner(item_b, 10), None, None, empty());
+        let a_line_3 = base.clone().in_head_item(owner(item_a, 10), None, Some(HeadSite { line: 3, col: 5, file: Some("src/a.rs") }), empty());
+        let a_line_4 = base.clone().in_head_item(owner(item_a, 10), None, Some(HeadSite { line: 4, col: 5, file: Some("src/a.rs") }), empty());
+        let a_file_b = base.clone().in_head_item(owner(item_a, 10), None, Some(HeadSite { line: 3, col: 5, file: Some("src/b.rs") }), empty());
         assert_eq!(a_at_10.need, a_at_10_again.need, "identical head owner and offset share one key");
         assert_ne!(a_at_10.need, base.need, "head-owned anon const differs from unowned");
         assert_ne!(a_at_10.need, a_at_20.need, "different offsets in the same item get distinct keys");
@@ -1017,11 +1011,11 @@ mod tests {
             hygiene: 0,
         };
         let marks = [(0, mark)];
-        assert_ne!(a_at_10.attach_marks(&marks, 0, alloc).need, b_at_10.attach_marks(&marks, 0, alloc).need, "marks preserve head owner distinction");
+        assert_ne!(a_at_10.attach_marks(&marks, 0).need, b_at_10.attach_marks(&marks, 0).need, "marks preserve head owner distinction");
         // Composed substitution edits map final offsets back to original offsets in either order.
         let first = [TextEdit { sub_start: 15, sub_end: 21, orig_start: 15, orig_end: 19 }];
         let second = [TextEdit { sub_start: 0, sub_end: 6, orig_start: 0, orig_end: 12 }];
-        let merged = crate::must_some(compose_edits(&first, &second, alloc), "disjoint passes compose");
+        let merged = crate::must_some(compose_edits(&first, &second), "disjoint passes compose");
         assert_eq!(orig_offset(merged.as_slice(), 18), Some(22));
         // Contained nested edits (e.g. `A::N` -> `2usize` inside `<[u8; 2usize] as Tr>::C` -> `7usize`)
         // supersede the inner `first` edits while preserving non-overlapping sibling edits.
@@ -1030,7 +1024,7 @@ mod tests {
             TextEdit { sub_start: 26, sub_end: 32, orig_start: 24, orig_end: 28 },
         ];
         let nested_second = [TextEdit { sub_start: 0, sub_end: 6, orig_start: 0, orig_end: 23 }];
-        let nested_merged = crate::must_some(compose_edits(&nested_first, &nested_second, alloc), "contained nested edits compose");
+        let nested_merged = crate::must_some(compose_edits(&nested_first, &nested_second), "contained nested edits compose");
         assert_eq!(
             nested_merged.as_slice(),
             &[
@@ -1041,19 +1035,19 @@ mod tests {
         assert_eq!(orig_offset(nested_merged.as_slice(), 16), Some(29));
         // Advance both cursors across a gap before and after the second substitution.
         let middle = [TextEdit { sub_start: 15, sub_end: 19, orig_start: 15, orig_end: 22 }];
-        let interleaved = crate::must_some(compose_edits(&nested_first, &middle, alloc), "interleaved edits compose");
+        let interleaved = crate::must_some(compose_edits(&nested_first, &middle), "interleaved edits compose");
         assert_eq!(interleaved.as_slice(), &[
             nested_first[0],
             TextEdit { sub_start: 15, sub_end: 19, orig_start: 13, orig_end: 20 },
             TextEdit { sub_start: 23, sub_end: 29, orig_start: 24, orig_end: 28 },
         ]);
         let crossing = [TextEdit { orig_end: 29, ..middle[0] }];
-        assert!(compose_edits(&nested_first, &crossing, alloc).is_none());
+        assert!(compose_edits(&nested_first, &crossing).is_none());
         // Distinct substitution edit lists at identical (text, owner, offset, site) get distinct keys.
         let site = Some(HeadSite { line: 3, col: 5, file: Some("src/a.rs") });
         let sub_edits = [TextEdit { sub_start: 0, sub_end: 7, orig_start: 0, orig_end: 15 }];
         let edits = { <[_]>::to_vec(&sub_edits) };
-        let with_edits = base.clone().in_head_item(owner(item_a, 10), None, site, edits, alloc);
+        let with_edits = base.clone().in_head_item(owner(item_a, 10), None, site, edits);
         assert_ne!(with_edits.need, a_line_3.need, "changing substitution edits must change the head anon const key");
     }
 }

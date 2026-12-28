@@ -37,7 +37,6 @@ impl Fixture {
             CleanOpts { checkout: self.checkout.to_str(), store, all },
             Some(HomeRoot::BlazeHome(self.home.to_str().expect("home path"))),
             &mut out,
-            std::alloc::Global,
         );
         (result, String::from_utf8(out).expect("output"))
     }
@@ -220,7 +219,6 @@ pub(super) fn clean_store_from_subdirectory_checkout_removes_home_store() {
         CleanOpts { checkout: Some(nested.to_str().expect("nested path")), store: true, all: false },
         Some(HomeRoot::BlazeHome(fixture.home.to_str().expect("home path"))),
         &mut out,
-        std::alloc::Global,
     );
     assert_eq!(result.expect("clean store from nested checkout"), 0);
     assert!(!store.exists());
@@ -272,7 +270,6 @@ fn the_home_as_a_checkout_is_refused() {
         CleanOpts { checkout: user.to_str(), store: false, all: false },
         Some(HomeRoot::UserHome(user.to_str().expect("user path"))),
         &mut out,
-        std::alloc::Global,
     );
     assert!(matches!(result, Err(CliError::Clean(CleanError::Unknown { .. }))));
     assert!(out.is_empty());

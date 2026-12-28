@@ -32,7 +32,6 @@ fn sharing_for(crate_public: bool, ran_as: RanAs, crate_subject: ContentId, scri
 #[test]
 fn a_native_script_record_and_its_reader_stay_local() -> Result<(), EncodeError> {
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-    let alloc = std::alloc::Global;
     let script_subject = ContentId([1; 32]);
     let crate_subject = ContentId([2; 32]);
     let dep_subject = ContentId([3; 32]);
@@ -78,7 +77,6 @@ fn native_placement_with_different_sdk_ids_are_two_keys() {
 
 #[test]
 fn public_impl_bucket_record_is_publishable_and_private_stays_local() -> Result<(), EncodeError> {
-    let alloc = std::alloc::Global;
     let scope_subject = ContentId([10; 32]);
     let tables_subject = ContentId([11; 32]);
     let private_subject = ContentId([12; 32]);

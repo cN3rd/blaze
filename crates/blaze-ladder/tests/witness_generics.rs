@@ -130,7 +130,7 @@ fn fixture(text: &str) -> Fixture {
     let files = [(String::from(ROOT), String::from(text))];
     let edition = must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
     let user = UserCrate { name: "witness", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
-    let tc = Toolchain::none(a);
+    let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
@@ -150,9 +150,9 @@ fn fixture(text: &str) -> Fixture {
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     let a = alloc();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names, a)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), a)));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -597,10 +597,10 @@ pub fn main() -> u64 {
     let ids = ids_of(&f);
     let score_key = fn_named(&f, "score");
     let b = builder_fast();
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
     let (walk, _counts): (Walk, Counts) =
-        must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
+        must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),
             "walk_records must compile Phase 2 witness generics");
 
     let stats = maker.poly_stats();
@@ -889,13 +889,12 @@ impl Measure for A { fn measure(&self) -> u64 { self.0 + 1 } }
 
     let walk_calls = |selected: &[CallContextKey], profile: bool| {
         let b = builder_fast();
-        let mut store = MemoryStore::new_in(alloc());
-        let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
-        let shared_alloc = std::alloc::Global;
-        let shared = SharedLazyFront::new_in(shared_alloc).with_witness_specializations(selected);
+        let mut store = MemoryStore::new_in();
+        let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
+        let shared = SharedLazyFront::new_in().with_witness_specializations(selected);
         let shared = if profile { shared.with_witness_profiling() } else { shared };
         maker.share_front(std::sync::Arc::new(shared));
-        let (walk, _) = must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
+        let (walk, _) = must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),
             "walk lowered PGO fixture");
         let callees = |row: usize| {
             let key = must_some(walk.key(row), "walk row key");
@@ -1039,9 +1038,9 @@ pub fn main() -> u64 {
     let compound_key = fn_named(&f_neg, "compound_embed_measure");
     let by_val_key = fn_named(&f_neg, "by_val_measure");
     let b = builder_fast();
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f_neg), Some(ids_neg.entry), &b, alloc());
-    let (walk_neg, _) = must_ok(walk_records(ids_neg.entry, &ids_neg, &mut store, &b, &producer(), &mut maker, alloc()),
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f_neg), Some(ids_neg.entry), &b);
+    let (walk_neg, _) = must_ok(walk_records(ids_neg.entry, &ids_neg, &mut store, &b, &producer(), &mut maker),
         "negative controls must compile cleanly");
 
     assert_eq!(
@@ -1121,9 +1120,9 @@ pub fn main() -> u64 {
     let ids_pos = ids_of(&f_pos);
     let combo_key = fn_named(&f_pos, "combo");
     let bump_key = fn_named(&f_pos, "bump_and_read");
-    let mut store_pos = MemoryStore::new_in(alloc());
-    let mut maker_pos = Maker::new(reader(&f_pos), Some(ids_pos.entry), &b, alloc());
-    let (walk_pos, _) = must_ok(walk_records(ids_pos.entry, &ids_pos, &mut store_pos, &b, &producer(), &mut maker_pos, alloc()),
+    let mut store_pos = MemoryStore::new_in();
+    let mut maker_pos = Maker::new(reader(&f_pos), Some(ids_pos.entry), &b);
+    let (walk_pos, _) = must_ok(walk_records(ids_pos.entry, &ids_pos, &mut store_pos, &b, &producer(), &mut maker_pos),
         "multi-trait & &mut T witness walk");
 
     assert_eq!(walk_has_witness_body_for(&walk_pos, combo_key), 1, "multi-trait combo must share 1 witness body");
@@ -1150,8 +1149,8 @@ pub fn main() -> u64 {
         principal: ItemKey(0xAA),
         args: blaze_typeck::List::EMPTY,
     };
-    let wsym = must_ok(witness_fn_symbol(combo_key, erased, &[bound], g.view(), alloc()), "witness_fn_symbol");
-    let msym = must_ok(blaze_ladder::symbols::fn_symbol(combo_key, erased, g.view(), alloc()), "monomorphic symbol");
+    let wsym = must_ok(witness_fn_symbol(combo_key, erased, &[bound], g.view()), "witness_fn_symbol");
+    let msym = must_ok(blaze_ladder::symbols::fn_symbol(combo_key, erased, g.view()), "monomorphic symbol");
     assert_ne!(wsym, msym, "WITNESS_FN_DOMAIN ({WITNESS_FN_DOMAIN}) must never collide with monomorphic FN_DOMAIN");
 
     // Rule 21 incremental cache hit & ReadKind::PolyBodyText invalidation:
@@ -1223,20 +1222,20 @@ pub fn main() -> u64 {
 }
 "#;
 
-    let mut inc_store = MemoryStore::new_in(alloc());
+    let mut inc_store = MemoryStore::new_in();
     let f_v1 = fixture(INC_V1);
     let ids_v1 = ids_of(&f_v1);
     let score_v1 = fn_named(&f_v1, "score");
-    let mut maker_v1 = Maker::new(reader(&f_v1), Some(ids_v1.entry), &b, alloc());
-    let (walk_v1, counts_v1) = must_ok(walk_records(ids_v1.entry, &ids_v1, &mut inc_store, &b, &producer(), &mut maker_v1, alloc()),
+    let mut maker_v1 = Maker::new(reader(&f_v1), Some(ids_v1.entry), &b);
+    let (walk_v1, counts_v1) = must_ok(walk_records(ids_v1.entry, &ids_v1, &mut inc_store, &b, &producer(), &mut maker_v1),
         "INC_V1 witness walk");
     assert_eq!(maker_v1.poly_stats().unique_witness_bodies, 1);
     assert_eq!(walk_has_witness_body_for(&walk_v1, score_v1), 1);
     assert!(counts_v1.made > 0);
 
     // Warm run: identical fixture + same store -> 0 made, 0 checked!
-    let mut maker_warm = Maker::new(reader(&f_v1), Some(ids_v1.entry), &b, alloc());
-    let (walk_warm, counts_warm) = must_ok(walk_records(ids_v1.entry, &ids_v1, &mut inc_store, &b, &producer(), &mut maker_warm, alloc()),
+    let mut maker_warm = Maker::new(reader(&f_v1), Some(ids_v1.entry), &b);
+    let (walk_warm, counts_warm) = must_ok(walk_records(ids_v1.entry, &ids_v1, &mut inc_store, &b, &producer(), &mut maker_warm),
         "INC_V1 warm cache hit");
     assert_eq!(counts_warm.made, 0, "warm cache run must make 0 records, got {counts_warm:?}");
     assert_eq!(walk_has_witness_body_for(&walk_warm, score_v1), 1);
@@ -1245,8 +1244,8 @@ pub fn main() -> u64 {
     let f_v2 = fixture(INC_V2);
     let ids_v2 = ids_of(&f_v2);
     let score_v2 = fn_named(&f_v2, "score");
-    let mut maker_v2 = Maker::new(reader(&f_v2), Some(ids_v2.entry), &b, alloc());
-    let (walk_v2, _counts_v2) = must_ok(walk_records(ids_v2.entry, &ids_v2, &mut inc_store, &b, &producer(), &mut maker_v2, alloc()),
+    let mut maker_v2 = Maker::new(reader(&f_v2), Some(ids_v2.entry), &b);
+    let (walk_v2, _counts_v2) = must_ok(walk_records(ids_v2.entry, &ids_v2, &mut inc_store, &b, &producer(), &mut maker_v2),
         "INC_V2 post-edit walk");
     assert_eq!(
         walk_has_witness_body_for(&walk_v2, score_v2),
@@ -1356,10 +1355,10 @@ pub fn main() -> u64 {
     let ids = ids_of(&f);
     let swap_key = fn_named(&f, "swap_and_score");
     let b = builder_fast();
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
     let (walk, _counts): (Walk, Counts) =
-        must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
+        must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),
             "walk_records must compile Phase 3 by-value witness generics");
 
     let stats = maker.poly_stats();
@@ -1734,10 +1733,10 @@ fn assert_collection_witness_program(
     let f = fixture(&src);
     let ids = ids_of(&f);
     let b = builder_fast();
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
     let (walk, _counts): (Walk, Counts) =
-        must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
+        must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),
             "walk_records must compile collection witness regression");
     let stats = maker.poly_stats();
     let expected_bodies: usize = owners.iter().map(|(_, bodies, _)| *bodies).sum();
@@ -2269,10 +2268,10 @@ pub fn main() -> u64 {
     let f = fixture(&src);
     let ids = ids_of(&f);
     let b = builder_fast();
-    let mut store = MemoryStore::new_in(alloc());
-    let mut maker = Maker::new(reader(&f), Some(ids.entry), &b, alloc());
+    let mut store = MemoryStore::new_in();
+    let mut maker = Maker::new(reader(&f), Some(ids.entry), &b);
     let (walk, _counts): (Walk, Counts) =
-        must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
+        must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker),
             "walk_records must compile WitnessByVal regression fixture");
     let stats = maker.poly_stats();
     assert_eq!(walk_has_witness_body_for(&walk, fn_named(&f, "map_opt")), 0, "map_opt MUST stay concrete");
@@ -2432,7 +2431,7 @@ fn main() {
         shelf: Some(&shelf),
         overflow: blaze_build::OverflowChecks::On,
     };
-    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, std::alloc::Global)
+    let status = blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("real-std WitnessByVal E2E failed: {e}"));
     assert_eq!(status, 0, "real-std WitnessByVal E2E exited non-zero");
 }

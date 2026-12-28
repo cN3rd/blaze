@@ -348,7 +348,7 @@ pub(super) fn ctor_world<'n, S: NamesSource<'n>, T>(
     };
     let Some(module) = keys.library_in(names, at) else { return Err(refused) };
     let spell = Spelling::fixed();
-    let blocks = super::block_traits::BlockTraits::module(store.work_alloc());
+    let blocks = super::block_traits::BlockTraits::module();
     let self_ = SelfTy::None;
     let world = BodyWorld {
         names,
@@ -391,15 +391,15 @@ fn variant_attributes_and_indexed_field_visibility_across_crates() {
         pub struct Packet { pub first: u32, hidden: u32, pub last: u32 }
     "#);
     let foreign = crate::must_some(names.crate_of(crate::must_some(sized, "fixture Sized")), "core crate");
-    let shared: &'static IndexIn = &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(IndexIn::from_source_in(names, &[0, foreign], std::alloc::Global), "fixture index")));
+    let shared: &'static IndexIn = &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(IndexIn::from_source_in(names, &[0, foreign]), "fixture index")));
     let index = shared.borrow();
     names.name_lang_crates(index.scope());
-    let mut keys = Keys::new_in(a());
-    let mut store = Store::new(sized, frame, a());
+    let mut keys = Keys::new_in();
+    let mut store = Store::new(sized, frame);
     for want in cells(names).iter().copied() {
         crate::must_ok(store.ensure(names, &mut keys, want), "fixture head");
     }
-    let blocks = super::block_traits::BlockTraits::module(a());
+    let blocks = super::block_traits::BlockTraits::module();
     let spell = Spelling::fixed();
     for krate in [0, foreign] {
         let module = crate::must_some(names.root_module(krate), "fixture module");
@@ -460,7 +460,7 @@ fn variant_construction_checks_the_marker_and_the_defining_crate() {
         let app: &'static str = alloc::format!("#![no_std]\n{declarations}\n{BODIES}").leak();
         let core: &'static str = if foreign { alloc::format!("{CORE}\n{ENUMS}").leak() } else { CORE };
         let (solved, records, frame) = paired_world_with_core(app, core);
-        let mut world = crate::must_ok(ProjectWorld::from_records(records, frame, &[CORE_AT], a()), "project world");
+        let mut world = crate::must_ok(ProjectWorld::from_records(records, frame, &[CORE_AT]), "project world");
         for (name, marked) in [
             ("unit", true), ("tuple", true), ("record", true),
             ("open_unit", false), ("open_tuple", false), ("open_record", false),
@@ -468,7 +468,7 @@ fn variant_construction_checks_the_marker_and_the_defining_crate() {
             let key = solved.items(0)
                 .find_map(|(key, _, _)| (solved.item_text(key)?.name == Some(name)).then_some(key))
                 .unwrap_or_else(|| panic!("missing fixture fn {name}"));
-            let verdict = world.check(BodyRef::Free(key), a());
+            let verdict = world.check(BodyRef::Free(key));
             assert!(records.errors().is_empty(), "{:?}", records.errors().as_slice());
             assert!(verdict.gaps.is_empty() && verdict.refused.is_none() && verdict.undecided.is_empty(),
                 "{name} foreign={foreign}: {verdict:?}");
@@ -492,16 +492,16 @@ fn checked_scopes_partition_one_cache_and_track_impl_edits() {
     let initial = world_of(WITH_IMPL);
     let (base, sized_key, owner) = initial;
     let core_at = crate::must_some(base.crate_of(crate::must_some(sized_key, "fixture Sized")), "core crate");
-    let shared: &'static IndexIn = &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(IndexIn::from_source_in(base, &[0, core_at], std::alloc::Global), "fixture index")));
+    let shared: &'static IndexIn = &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(IndexIn::from_source_in(base, &[0, core_at]), "fixture index")));
     let scopes = |(names, sized, frame): (Src, Option<LibKey>, &'static crate::front2::locals::LocalSources)| {
         assert_eq!(names.crate_key(0), base.crate_key(0));
         assert_eq!(names.crate_key(core_at), base.crate_key(core_at));
         assert_eq!(sized, sized_key);
         let index = shared.borrow();
         names.name_lang_crates(index.scope());
-        let keys = Keys::new_in(a());
-        let store = Store::new(sized, frame, a());
-        let blocks = super::block_traits::BlockTraits::module(a());
+        let keys = Keys::new_in();
+        let store = Store::new(sized, frame);
+        let blocks = super::block_traits::BlockTraits::module();
         let spell = Spelling::fixed();
         let body = |krate| {
             let module = crate::must_some(names.root_module(krate), "fixture crate");
@@ -608,7 +608,7 @@ impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
         }
         if let Some(seeds) = self.store.seeds.as_deref() {
             let _cost = super::tables::cost::Cost::enter_want(self.store.cost, w);
-            let filed = seeds.seed(self.store, self.keys, w, self.store.work_alloc());
+            let filed = seeds.seed(self.store, self.keys, w);
             if matches!(filed, Ok(Seeded::Filed)) && self.store.made(w) {
                 self.store.imported.set(self.store.imported.get() + 1);
                 return Err(Missing);
@@ -1888,7 +1888,7 @@ impl<'n, S: NamesSource<'n>> BodyWorld<'_, 'n, S> {
         }
         let alloc = self.store.work_alloc();
         let mut req_tys = blaze_typeck::PortableTys::new_in();
-        let Ok(list) = super::const_at::copy_ground(types, args, &mut req_tys, alloc) else {
+        let Ok(list) = super::const_at::copy_ground(types, args, &mut req_tys) else {
             return self.gap(Gap::BodyRecord(tc::Question::ConstHolds(cond, digest)));
         };
         let Ok(slice) = req_tys.view().list(list) else {

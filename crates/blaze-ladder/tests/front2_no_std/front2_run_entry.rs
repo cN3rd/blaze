@@ -53,9 +53,8 @@ fn main() {}
 
 /// `text`'s names, solved, given to `each` with the key of the root's `main` by path.
 fn with_names(text: &'static str, each: impl FnOnce(&blaze_scope::resolve::Names<'_>, blaze_id::ItemKey)) {
-    let alloc = std::alloc::Global;
     let files = [SourceFile { path: "src/main.rs", text }];
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
     let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -71,10 +70,10 @@ fn with_names(text: &'static str, each: impl FnOnce(&blaze_scope::resolve::Names
 #[test]
 fn entry_key_is_the_roots_main() {
     // The root's own attributes, read from its text: `#![no_core]` starts at `main` directly.
-    let start = RootStart::of_root(blaze_unit_graph::StdIs::Rust, DIRECT, Edition::E2024, &[], std::alloc::Global);
+    let start = RootStart::of_root(blaze_unit_graph::StdIs::Rust, DIRECT, Edition::E2024, &[]);
     assert_eq!(start, RootStart::Direct, "a `#![no_core]` root starts at its `main`");
     with_names(DIRECT, |names, main| {
-        let entry = run_entry(names, start, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let entry = run_entry(names, start).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(entry.how, EntryHow::Direct);
         assert_eq!(entry.lib, main, "the entry is the root's `main` by path");
         assert_eq!(entry.key, checker_of(main));
@@ -84,7 +83,7 @@ fn entry_key_is_the_roots_main() {
 #[test]
 fn exported_wins() {
     with_names(EXPORTED, |names, main| {
-        let entry = run_entry(names, RootStart::Direct, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let entry = run_entry(names, RootStart::Direct).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(entry.how, EntryHow::Hosted, "an exported `bstd_hosted_start` is the entry");
         assert_ne!(entry.lib, main, "not the root's `main`");
         assert_eq!(names.item_text(entry.lib).and_then(|t| t.name), Some("start"));
@@ -101,7 +100,7 @@ fn rust_program_with_std_uses_lang_start() {
 #[test]
 fn a_rust_start_names_its_main() {
     with_names(DIRECT, |names, main| {
-        let entry = run_entry(names, RootStart::LangStart, std::alloc::Global).unwrap_or_else(|e| panic!("{e}"));
+        let entry = run_entry(names, RootStart::LangStart).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(entry.how, EntryHow::LangStart);
         assert_eq!(entry.lib, main, "the Rust start's `main` is the root's `main` by path");
     });

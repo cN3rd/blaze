@@ -320,7 +320,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
             let glue = |ground: &mut PortableTys<'static>, ty: PTy| -> (List, Built<Global>) {
                 let mut gb = BodyBuf::new();
                 let gp = gb.bind("to_drop");
-                { let alloc = alloc::alloc::Global;
+                {
                     gb.params.0.push(gp);
                 }
                 let groot = gb.block(&[], None);

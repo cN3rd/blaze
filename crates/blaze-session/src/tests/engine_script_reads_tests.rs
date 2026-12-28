@@ -194,7 +194,6 @@ pub(super) fn status_files(link: bool) -> std::vec::Vec<(std::string::String, st
     index.extend_from_slice(&Oid::parse_hex(tree.as_bytes()).unwrap().0);
     index.extend_from_slice(&Oid::parse_hex(checksum.as_bytes()).unwrap().0);
     let body = format!("tree {tree}\nauthor A <a@b> 1 +0000\ncommitter A <a@b> 1 +0000\n\nfixture\n");
-    let alloc = std::alloc::Global;
     let mut object = std::vec::Vec::new();
     (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::ZlibEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(format!("commit {}\0{body}", body.len()).as_bytes())?; object.extend_from_slice(&encoder.finish()?); Ok(()) })().unwrap();
     vec![
@@ -323,7 +322,6 @@ fn control_an_always_owed_status_is_caught() {
 fn a_new_nested_worktree_rebinds_only_the_scripts_beneath_it() {
     use blaze_proc_macro::script_sandbox::{answer_now, mem_tree, scope_answer};
     let _io = world();
-    let alloc = std::alloc::Global;
     let mut files = status_files(false);
     files.iter_mut().find(|(name, _)| name == "f").unwrap().1 = b"b\n".to_vec();
     for nested in [false, true] {
@@ -348,12 +346,11 @@ fn a_new_nested_worktree_rebinds_only_the_scripts_beneath_it() {
 
 #[test]
 fn a_pinned_tree_covers_only_observations_named_by_its_grant() {
-    let alloc = std::alloc::Global;
     let file = Some(blaze_proc_macro::script_sandbox::file_answer(b"private"));
     let valid = [("file:header.h", file), ("stat:missing", None)];
-    assert_eq!(reads::pinned_reads(valid.into_iter(), alloc), Ok(()));
+    assert_eq!(reads::pinned_reads(valid.into_iter()), Ok(()));
     for (subject, variant) in [("changed-during-run:file:header.h", "Conflicting"), ("unknown:header.h", "Kind"), ("git:pkg\nrev-parse HEAD", "Unobserved")] {
-        let rejected = reads::pinned_reads(valid.into_iter().chain([(subject, None)]), alloc).unwrap_err();
+        let rejected = reads::pinned_reads(valid.into_iter().chain([(subject, None)])).unwrap_err();
         let expected = subject.strip_prefix("changed-during-run:").unwrap_or(subject);
         assert_eq!(rejected.first_rejected(), (variant, expected));
     }

@@ -74,15 +74,15 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Every body of the program's own crate, each checked once by `check` (the world's
     /// [`ProjectWorld::check`], or `check_borrows`: the strategy is the caller's, rule 78), in
     /// the module doc's order. The list and what it holds live in `alloc`.
-    pub fn each_body<'a, T>(&mut self, alloc: std::alloc::Global, check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
-        let listed = list_bodies(self.front.names, alloc);
-        self.each_from(&listed, alloc, check)
+    pub fn each_body<'a, T>(&mut self, check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
+        let listed = list_bodies(self.front.names);
+        self.each_from(&listed, check)
     }
 
     /// [`ProjectWorld::each_body`]'s work list from `roots` instead of every listed body: each
     /// root checked, then each fn a checked body declares, at any depth. The command's check of
     /// one outline entry asks this with the entry's one root (blaze-cli body_types/covered.rs).
-    pub fn each_from<'a, T>(&mut self, roots: &[Listed<'n>], _alloc: std::alloc::Global, mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
+    pub fn each_from<'a, T>(&mut self, roots: &[Listed<'n>], mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
         let mut work = {
             let mut work = Vec::with_capacity(roots.len());
             work.extend(roots.iter().map(|&listed| (listed, None)));

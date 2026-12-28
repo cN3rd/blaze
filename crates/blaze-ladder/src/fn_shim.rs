@@ -206,7 +206,6 @@ pub(crate) fn fn_shim_key_args(instance: Instance, ground: &mut PortableTys<'_>)
     let malformed = |_| BuildError::Malformed { what: "a fn shim instance's arguments past the ground table" };
     let full = |_| BuildError::Malformed { what: "the ground table is full" };
     // Scratch in the ground table's own allocator (D102): the list is interned and dropped.
-    let _alloc = std::alloc::Global;
     let mut all = Vec::new();
     all.push(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(full)?);
     all.extend_from_slice(ground.view().list(instance.args).map_err(malformed)?);
@@ -227,7 +226,6 @@ mod tests {
     #[test]
     fn an_instance_past_its_ground_table_is_malformed_not_another_shape() {
         let frame = crate::front2::locals::LocalSources::default();
-        let alloc = std::alloc::Global;
         let mut held = PortableTys::new_in();
         let unit = crate::must_ok(held.intern(PNode::Tuple(List::EMPTY)), "unit");
         let args = crate::must_ok(held.intern_list(&[unit, unit]), "args");

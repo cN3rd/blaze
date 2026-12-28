@@ -273,7 +273,8 @@ impl core::fmt::Display for ConfigRefused {
 const CONFIG_MAX_BYTES: usize = 1 << 20;
 
 /// `bytes`, a registry's `config.json`, read; its strings in `alloc`.
-pub fn config_in(bytes: &[u8], alloc: Global) -> Result<RegistryConfig, ConfigRefused> {
+pub fn config_in(bytes: &[u8]) -> Result<RegistryConfig, ConfigRefused> {
+
     if bytes.len() > CONFIG_MAX_BYTES {
         return Err(ConfigRefused::TooLarge { len: bytes.len(), most: CONFIG_MAX_BYTES });
     }

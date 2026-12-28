@@ -55,7 +55,7 @@ fn main() { let _ = E::Two(2); }
 #[test]
 fn a_variant_ctor_has_a_row_path() {
     let files = [SourceFile { path: "src/main.rs", text: A_VARIANT_CTOR }];
-    let said = match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
+    let said = match run(&files, "src/main.rs", None, NEW) {
         Err(e) => format!("{e}"),
         Ok(status) => format!("ran to status {status}"),
     };
@@ -66,7 +66,6 @@ fn a_variant_ctor_has_a_row_path() {
 
 #[test]
 fn a_variant_is_shown_by_its_path() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -78,7 +77,7 @@ fn a_variant_is_shown_by_its_path() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: AN_ENUM }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let _front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let _front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let segments = ["E", "Two"];
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments })
         .unwrap_or_else(|e| panic!("`E::Two`: {e}"));

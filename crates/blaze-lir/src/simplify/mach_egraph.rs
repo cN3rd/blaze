@@ -763,7 +763,9 @@ impl<A: Allocator + Copy> SuperoptCache<A> {
     /// Deterministically encodes all cache entries into `BSO1` format with a trailing 32-byte
     /// BLAKE3 integrity seal (Rule 25: sorted by digest so output bytes never depend on map order).
     /// Release the returned bytes with the same allocator.
-    pub fn encode_bytes(&self, scratch: alloc::alloc::Global) -> Result<Vec<u8>, CacheEncodeError> {
+    pub fn encode_bytes(&self) -> Result<Vec<u8>, CacheEncodeError> {
+    let scratch = alloc::alloc::Global;
+
         let len = self.entries.len();
         if len > MAX_CACHE_ENTRIES {
             return Err(CacheEncodeError::TooManyEntries(len));
@@ -1085,7 +1087,9 @@ pub(super) struct UnionFind {
 }
 
 impl<'a> UnionFind {
-    pub(super) fn new(cap: usize, alloc: alloc::alloc::Global) -> Self {
+    pub(super) fn new(cap: usize) -> Self {
+    let alloc = alloc::alloc::Global;
+
         let cap = cap.min(usize::MAX / 2 / core::mem::size_of::<EId>());
         Self { parent: scratch_vec(cap, alloc), size: scratch_vec(cap, alloc) }
     }
@@ -1187,9 +1191,11 @@ struct MachEGraph<A: Allocator> {
 }
 
 impl<'a, A: Allocator + Copy> MachEGraph<A> {
-    fn new(max_nodes: u32, alloc: A, scratch: alloc::alloc::Global) -> Self {
+    fn new(max_nodes: u32, alloc: A) -> Self {
+    let scratch = alloc::alloc::Global;
+
         Self {
-            uf: UnionFind::new(64, scratch),
+            uf: UnionFind::new(64),
             classes: scratch_vec(64, scratch),
             owners: Map::with_capacity_and_hasher_in(64, FixedState::default(), alloc),
             total_nodes: 0,
@@ -1854,8 +1860,9 @@ fn extract_best<'a, A: Allocator + Copy>(
     eg: &MachEGraph<A>,
     limit_classes: usize,
     model: &AppleM5PortModel,
-    wave_alloc: alloc::alloc::Global,
 ) -> GuardedVec<Option<BestChoice>> {
+    let wave_alloc = alloc::alloc::Global;
+
     let n = limit_classes.min(eg.classes.len());
     let mut best = scratch_filled(n, None, wave_alloc);
 
@@ -5105,7 +5112,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
         stats.blocks_optimized = stats.blocks_optimized.saturating_add(1);
 
         // 1. Build bounded machine-aware E-Graph for all pure scalar integer/cmp/select ops.
-        let mut eg = MachEGraph::new(opts.max_enodes.max(64), alloc, wave_alloc);
+        let mut eg = MachEGraph::new(opts.max_enodes.max(64), alloc);
         let mut inst_eid = scratch_filled(range.len(), NONE, wave_alloc);
 
         let resolve_operand = |eg: &mut MachEGraph<A>,
@@ -5274,7 +5281,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
 
         // Compute pre-saturation baseline M5 port cost for every initial e-class.
         let pre_classes = eg.classes.len();
-        let orig_best = extract_best(&eg, pre_classes, &model, wave_alloc);
+        let orig_best = extract_best(&eg, pre_classes, &model);
 
         // 2. Bounded multi-round AArch64-aware equality saturation.
         for _ in 0..opts.max_iters {
@@ -5286,7 +5293,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
         }
 
         // 3. Initial M5-port-cost extraction.
-        let mut best = extract_best(&eg, eg.classes.len(), &model, wave_alloc);
+        let mut best = extract_best(&eg, eg.classes.len(), &model);
 
         // 4. Bounded enumerative / MITM bitvector superoptimizer + persistent BLAKE3 cache lookup
         //    on multi-op pure integer sub-DAGs (`<= 6` ops, `<= 3` inputs, `i32`/`i64`).
@@ -5361,7 +5368,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
                 }
                 if merged {
                     eg.rebuild();
-                    best = extract_best(&eg, eg.classes.len(), &model, wave_alloc);
+                    best = extract_best(&eg, eg.classes.len(), &model);
                 }
             }
         }
@@ -5444,7 +5451,9 @@ mod tests {
         tests::{must_err, must_ok},
     };
 
-    fn collect_ops<'a>(view: View<'_>, alloc: alloc::alloc::Global) -> GuardedVec<Op> {
+    fn collect_ops<'a>(view: View<'_>) -> GuardedVec<Op> {
+    let alloc = alloc::alloc::Global;
+
         let mut ops = scratch_vec(view.len(), alloc);
         for i in 0..view.len() {
             ops.push(view.op(i));
@@ -5492,8 +5501,7 @@ mod tests {
                 "expected strict M5 cost drop for {cond:?}: {:?}",
                 out.stats
             );
-            let heap = alloc;
-            let ops = collect_ops(out.func.view(), alloc::alloc::Global);
+            let ops = collect_ops(out.func.view());
             assert!(
                 ops.as_slice().contains(&expect_op),
                 "expected {expect_op:?} in {:?}",
@@ -5552,8 +5560,7 @@ mod tests {
             let out =
                 must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None, alloc));
             assert!(out.stats.cost_after < out.stats.cost_before, "{:?}", out.stats);
-            let heap = alloc;
-            let ops = collect_ops(out.func.view(), alloc::alloc::Global);
+            let ops = collect_ops(out.func.view());
             assert!(
                 ops.as_slice().contains(&Op::Rotr),
                 "expected Op::Rotr in {:?}",
@@ -5597,8 +5604,7 @@ mod tests {
             let out =
                 must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None, alloc));
             assert!(out.stats.cost_after < out.stats.cost_before, "{:?}", out.stats);
-            let heap = alloc;
-            let ops = collect_ops(out.func.view(), alloc::alloc::Global);
+            let ops = collect_ops(out.func.view());
             assert!(
                 ops.as_slice().contains(&Op::Not),
                 "expected Op::Not (bic) in {:?}",
@@ -5639,8 +5645,7 @@ mod tests {
             let out =
                 must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None, alloc));
             assert!(out.stats.cost_after < out.stats.cost_before, "{:?}", out.stats);
-            let heap = alloc;
-            let ops = collect_ops(out.func.view(), alloc::alloc::Global);
+            let ops = collect_ops(out.func.view());
             assert!(
                 !ops.as_slice().contains(&Op::Mul),
                 "expected Mul eliminated: {:?}",
@@ -5695,7 +5700,7 @@ mod tests {
         assert_eq!(out1.stats.cache_hits, 0);
         assert!(out1.stats.cost_after < out1.stats.cost_before, "{:?}", out1.stats);
         let heap = alloc;
-        let ops1 = collect_ops(out1.func.view(), alloc::alloc::Global);
+        let ops1 = collect_ops(out1.func.view());
         assert!(
             ops1.as_slice().contains(&Op::Xor),
             "expected synthesized Xor in {:?}",
@@ -5759,8 +5764,7 @@ mod tests {
             alloc,
         ));
         assert!(out_add.stats.synth_wins >= 1, "expected Add synthesis win: {:?}", out_add.stats);
-        let heap = alloc;
-        let ops_add = collect_ops(out_add.func.view(), alloc::alloc::Global);
+        let ops_add = collect_ops(out_add.func.view());
         assert!(ops_add.as_slice().contains(&Op::Add), "expected Add in {:?}", ops_add.as_slice());
         assert!(
             !ops_add.as_slice().contains(&Op::And),
@@ -5817,12 +5821,11 @@ mod tests {
         assert!(cache.len() >= 2);
 
         // Encode -> Decode -> Re-encode must be byte-for-byte identical (Rule 26).
-        let heap = alloc;
         let scratch = alloc::alloc::Global;
-        let bytes1 = crate::guard_vec(must_ok(cache.encode_bytes(scratch)), scratch);
+        let bytes1 = crate::guard_vec(must_ok(cache.encode_bytes()), scratch);
         let mut decoded = must_ok(SuperoptCache::decode_bytes(bytes1.as_slice(), alloc));
         assert_eq!(decoded.len(), cache.len());
-        let bytes2 = crate::guard_vec(must_ok(decoded.encode_bytes(scratch)), scratch);
+        let bytes2 = crate::guard_vec(must_ok(decoded.encode_bytes()), scratch);
         assert_eq!(
             bytes1.as_slice(),
             bytes2.as_slice(),
@@ -5879,7 +5882,7 @@ mod tests {
                 insts: [SynthInst::NOP; MAX_SYNTH_LEN],
             }),
         );
-        let encoded = cache.encode_bytes(scratch).map(|bytes| crate::guard_vec(bytes, scratch));
+        let encoded = cache.encode_bytes().map(|bytes| crate::guard_vec(bytes, scratch));
         assert!(matches!(encoded, Err(CacheEncodeError::InvalidEntry)));
     }
 }

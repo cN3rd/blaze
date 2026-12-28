@@ -293,9 +293,10 @@ pub(crate) fn build_csr<T, V: AsMut<[T]>>(
 
 fn block_csr<'a>(
     blocks: usize,
-    grant: alloc::alloc::Global,
     visit: impl FnMut(&mut dyn FnMut(usize, u32)),
 ) -> (GuardedVec<u32>, GuardedVec<u32>) {
+    let grant = alloc::alloc::Global;
+
     let mut offsets = crate::guard_filled(blocks.saturating_add(1), 0u32, grant);
     let mut data = crate::scratch_vec(0, grant);
     if !build_csr(&mut offsets, &mut *data, |v, n| v.resize(n, NONE), visit) {
@@ -318,12 +319,13 @@ fn distinct_edges<'a>(
     blocks: usize,
     order: EdgeOrder,
     mut successors: impl FnMut(u32, &mut dyn FnMut(u32)),
-    grant: alloc::alloc::Global,
 ) -> (GuardedVec<u32>, GuardedVec<u32>) {
+    let grant = alloc::alloc::Global;
+
     let nodes =
         if matches!(order, EdgeOrder::ReverseWithExit) { blocks.saturating_add(1) } else { blocks };
     let mut last_seen = crate::guard_filled(blocks, NONE, grant);
-    block_csr(nodes, grant, |emit| {
+    block_csr(nodes, |emit| {
         last_seen.fill(NONE);
         for b in 0..blocks {
             let source = usize_u32(b);
@@ -369,7 +371,7 @@ impl<A: Allocator + Copy> AllPreds<A> {
     /// Reuse the deduplicated successor rows if dominance is already available.
     pub(crate) fn from_cfg(cfg: &CfgAnalysis<A>, alloc: A) -> Self {
         let storage = alloc;
-        let (offsets, data) = block_csr(cfg.blocks, alloc::alloc::Global, |emit| {
+        let (offsets, data) = block_csr(cfg.blocks, |emit| {
             for b in 0..cfg.blocks {
                 let source = usize_u32(b);
                 for &target in cfg.succs(source) {
@@ -386,7 +388,6 @@ impl<A: Allocator + Copy> AllPreds<A> {
             view.blocks(),
             EdgeOrder::Reverse,
             |b, emit| for_each_succ(view, b, emit),
-            alloc::alloc::Global,
         );
         Self { offsets: offsets.into_inner(), data: data.into_inner(), storage }
     }
@@ -505,7 +506,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         }
         let owner = alloc;
         let (succ_off, succ_data) =
-            distinct_edges(blocks, EdgeOrder::Forward, for_each_succ, alloc::alloc::Global);
+            distinct_edges(blocks, EdgeOrder::Forward, for_each_succ);
         // A stateful caller can move edges between rows without changing the total.
         // Overlapping writes then leave at least one untouched sentinel in the slab.
         if CHECK_REPLAY && (!succ_off.is_sorted() || succ_data.contains(&NONE)) {
@@ -542,7 +543,6 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
             orig_blocks,
             EdgeOrder::ReverseWithExit,
             |b, emit| for_each_succ(view, b, emit),
-            alloc::alloc::Global,
         );
         Self::finish_from_succ_csr(total_nodes, virtual_exit, succ_off, succ_data, alloc)
     }
@@ -616,7 +616,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         // Build flat deduplicated CSR of reachable predecessors in deterministic RPO order.
         // Because `succs(b)` is already deduplicated per `b` and `rpo` visits each reachable `b`
         // once, each edge `(b, s)` appears at most once with zero sorting.
-        let (pred_off, pred_data) = block_csr(blocks, wave_alloc, |emit| {
+        let (pred_off, pred_data) = block_csr(blocks, |emit| {
             for &b in &rpo {
                 for &s in csr_slice(&succ_off, &succ_data, u32_ix(b)) {
                     emit(u32_ix(s), b);
@@ -676,7 +676,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         }
 
         // Build flat CSR dominator-tree children in RPO order.
-        let (dom_child_off, dom_child_data) = block_csr(blocks, wave_alloc, |emit| {
+        let (dom_child_off, dom_child_data) = block_csr(blocks, |emit| {
             for &b in rpo.iter().skip(1) {
                 let d = get_u32(&idom, u32_ix(b));
                 if d != NONE && d != b {
@@ -1135,7 +1135,6 @@ mod tests {
 
         b.begin(entry);
         let x = b.param(Ty::I64);
-        let scratch = alloc;
         let grant = alloc::alloc::Global;
         let mut cases: crate::GuardedVec<(u128, (Block, &[crate::Value]))> =
             crate::scratch_vec(256, grant);

@@ -86,7 +86,6 @@ fn main() {}
 
 /// Checks each of `bodies` of the one-crate program `source`, handing each verdict to `see`.
 fn check_each(source: &str, bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
     let root = "/unstable/src/main.rs";
@@ -100,10 +99,10 @@ fn check_each(source: &str, bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerd
     let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: source }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
+    let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
     for &name in bodies {
         let key = names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
-        let v = world.check(BodyRef::Free(key), alloc);
+        let v = world.check(BodyRef::Free(key));
         see(name, &v);
     }
 }

@@ -58,7 +58,6 @@ fn main() {}
 
 #[test]
 fn a_callers_borrows_follow_the_opaques_captures() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/cap/src/main.rs";
@@ -72,16 +71,16 @@ fn a_callers_borrows_follow_the_opaques_captures() {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
     for name in ["uses_sleep", "uses_keep"] {
-        let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)), alloc);
+        let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)));
         assert!(types.is_clean(), "`{name}`'s types: {types:?}");
         assert!(v.refused.is_none(), "ORACLE: `{name}`'s borrows are checked (the callee's head regions are laid): {v:?}");
         assert!(v.findings.is_empty(), "ORACLE: `{name}` has no borrow finding (rustc accepts it): {v:?}");
         println!("{name}: borrows clean");
     }
-    let (types, v) = world.check_borrows(BodyRef::Free(key_of("uses_hold")), alloc);
+    let (types, v) = world.check_borrows(BodyRef::Free(key_of("uses_hold")));
     assert!(types.is_clean(), "`uses_hold`'s types: {types:?}");
     assert!(v.refused.is_none(), "TWIN: `uses_hold`'s borrows are checked: {v:?}");
     assert!(v.findings.iter().any(|d| d.code == "E0502"), "TWIN: `uses_hold` must be E0502 (`f` keeps `c` borrowed across `c.bump()`): {v:?}");
@@ -95,7 +94,6 @@ fn a_callers_borrows_follow_the_opaques_captures() {
 /// the bound's region) is E0502. Every verdict is printed before any assert.
 #[test]
 fn an_opaques_region_bound_keeps_only_that_region_live() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/cap/src/main.rs";
@@ -109,11 +107,11 @@ fn an_opaques_region_bound_keeps_only_that_region_live() {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
-    let (tag_types, tag) = world.check_borrows(BodyRef::Free(key_of("uses_tag")), alloc);
+    let (tag_types, tag) = world.check_borrows(BodyRef::Free(key_of("uses_tag")));
     println!("uses_tag: types clean {}, {tag:?}", tag_types.is_clean());
-    let (twin_types, twin) = world.check_borrows(BodyRef::Free(key_of("uses_tag_self")), alloc);
+    let (twin_types, twin) = world.check_borrows(BodyRef::Free(key_of("uses_tag_self")));
     println!("uses_tag_self: types clean {}, {twin:?}", twin_types.is_clean());
     assert!(tag_types.is_clean() && twin_types.is_clean(), "the fixture's types");
     assert!(tag.refused.is_none() && tag.findings.is_empty(), "ORACLE: `uses_tag` is clean (only `&self`'s region is live): {tag:?}");

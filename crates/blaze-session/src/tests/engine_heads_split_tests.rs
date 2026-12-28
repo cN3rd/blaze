@@ -71,12 +71,12 @@ fn request(io: &TestWorld, split: HeadSplit) -> Said {
     let g = o.heap;
     o.head_jobs = HeadJobs { split, ..HeadJobs::RULE };
     let (ids, checked) = engine_opts(io, o);
-    Said { ids, checked, rows: head_rows(io, g) }
+    Said { ids, checked, rows: head_rows(io) }
 }
 
 /// Every head row of the stored answer (engine_why.rs `with_kept`): each `Signature` row's out,
 /// defines, read list (each read's cell and digest), findings and failure, hashed by name order.
-fn head_rows(io: &TestWorld, g: std::alloc::Global) -> (blaze_ids::ContentId, u32) {
+fn head_rows(io: &TestWorld) -> (blaze_ids::ContentId, u32) {
     let mut err = std::vec::Vec::new();
     let judged = crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, |kept| {
         let mut each = blaze_run::guarded::GuardedVec::new();
@@ -174,8 +174,7 @@ fn heap() -> std::alloc::Global {
 
 /// Some split jobs, each result its split's mark, finishing in the order the tape draws; the
 /// oracle: the merge gives each in split order.
-fn merge(tape: &Tape, plant: MergePlant, heap: std::alloc::Global) -> Result<(), Broke> {
-    let alloc = std::alloc::Global;
+fn merge(tape: &Tape, plant: MergePlant) -> Result<(), Broke> {
     let splits = 2 + usize::try_from(tape.below(14, "split jobs, past two")).unwrap_or(0);
     let mut arrived: blaze_engine::SVec<(u32, u64)> = blaze_engine::SVec::with_capacity(splits);
     for at in 0..u32::try_from(splits).unwrap_or(u32::MAX) {
@@ -201,7 +200,7 @@ fn merge(tape: &Tape, plant: MergePlant, heap: std::alloc::Global) -> Result<(),
 #[test]
 fn split_results_merge_in_split_order_whatever_finished_first() {
     let heap = heap();
-    sim_check(Config::cases(500), |tape| merge(tape, MergePlant::Rule, heap));
+    sim_check(Config::cases(500), |tape| merge(tape, MergePlant::Rule));
 }
 
 /// CONTROL (rule 23): the results kept in arrival order are caught by the same oracle.
@@ -210,7 +209,7 @@ fn the_merge_oracle_catches_arrival_order() {
     let heap = heap();
     {
         let config = Config::cases(500);
-        let run = |tape: &blaze_sim::Tape, plant| merge(tape, plant, heap);
+        let run = |tape: &blaze_sim::Tape, plant| merge(tape, plant);
         let expected = "a split's result out of split order";
         blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, MergePlant::Rule))
             .expect("the clean run must pass");

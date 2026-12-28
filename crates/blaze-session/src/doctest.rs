@@ -1299,13 +1299,12 @@ pub(crate) fn run_doctests_for_checkout(
     out: &mut (dyn io::Write + Send),
     err: &mut (dyn io::Write + Send),
     phases: &mut Phases,
-    heap: std::alloc::Global,
     flags: &Flags<'_>,
     selected_packages: &[&str],
     doc_only: bool,
 ) -> Result<DoctestSummary, CliError> {
     run_doctests_for_checkout_with_toolchain(
-        out, err, phases, heap, flags, selected_packages, doc_only, blaze_toolchain::PINNED,
+        out, err, phases, flags, selected_packages, doc_only, blaze_toolchain::PINNED,
     )
 }
 
@@ -1314,7 +1313,6 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
     out: &mut (dyn io::Write + Send),
     err: &mut (dyn io::Write + Send),
     phases: &mut Phases,
-    heap: std::alloc::Global,
     flags: &Flags<'_>,
     selected_packages: &[&str],
     doc_only: bool,
@@ -1438,7 +1436,6 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
         let verdict = execute_single_doctest(
             root,
             phases,
-            heap,
             flags,
             case_rel.as_str(),
             id,
@@ -1482,7 +1479,6 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
 fn execute_single_doctest(
     root: &Path,
     phases: &mut Phases,
-    heap: std::alloc::Global,
     flags: &Flags<'_>,
     case_rel: &str,
     id: ContentId,
@@ -1591,7 +1587,7 @@ fn execute_single_doctest(
         let mut emitted = std::vec::Vec::new();
         let compile_fail = matches!(&dt.kind, DoctestKind::CompileFail { .. });
         let outcome = crate::engine_check::check_options_with_toolchain_and_codes(
-            &check_opts, &mut cap_out, &mut cap_err, phases, heap, toolchain,
+            &check_opts, &mut cap_out, &mut cap_err, phases, toolchain,
             compile_fail.then_some(&mut emitted),
         );
         let captured = join_captured(&cap_out.0, &cap_err.0);
@@ -1636,7 +1632,7 @@ fn execute_single_doctest(
         guest.push(&deadline);
         opts.run.args = guest;
         let outcome = crate::engine_start::test_options(
-            &opts, &mut cap_out, &mut cap_err, phases, heap,
+            &opts, &mut cap_out, &mut cap_err, phases
         ).map(|result| result.status);
         let captured = join_captured(&cap_out.0, &cap_err.0);
         match outcome {

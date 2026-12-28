@@ -228,9 +228,9 @@ fn records() -> &'static Records<'static> {
         keys.push(c.key);
     }
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names), g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 /// One case: the body's name, the impl's crate, its self path as written, the goal's shape
@@ -253,7 +253,7 @@ fn a_primitive_self_impl_outside_core_answers_its_goal() {
     let records = records();
     let g = a();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut world = ProjectWorld::from_records(records, frame, &[APP_AT, CORE_AT], g).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let mut world = ProjectWorld::from_records(records, frame, &[APP_AT, CORE_AT]).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mul = world.front.index.lang("mul").must("the lang table has `mul`");
     let mut wrong: Vec<String> = Vec::new();
     for case in CASES.iter() {
@@ -307,9 +307,9 @@ fn a_primitive_self_impl_outside_core_answers_its_goal() {
             Some(u) => Shape::Uint(u),
             None => Shape::Adt(checker_of(self_key)),
         };
-        let mut b = Buckets::lazy_in(records, std::alloc::Global);
+        let mut b = Buckets::lazy_in(records);
         b.admit(records, Homes::ANY);
-        let keys = Keys::new_in(std::alloc::Global);
+        let keys = Keys::new_in();
         b.admit_asked(records, &keys, Homes::ANY, Ask::Trait(checker_of(mul), shape)).unwrap_or_else(|e| panic!("admit `Mul` at {shape:?}: {e}"));
         let candidates = b.trait_candidates(checker_of(mul), shape, Homes::ANY);
         let held = candidates.contains(&row.key);
@@ -320,14 +320,14 @@ fn a_primitive_self_impl_outside_core_answers_its_goal() {
     }
 
     // STAGE check: each case's body verdict over the world.
-    let bodies: Vec<_> = world.bodies(g).iter().map(|(b, _)| *b).collect();
+    let bodies: Vec<_> = world.bodies().iter().map(|(b, _)| *b).collect();
     for case in CASES.iter() {
         let body = bodies
             .iter()
             .copied()
             .find(|b| matches!(b, BodyRef::Free(k) if NamesSource::name_of(records, *k) == Some(case.body)))
             .unwrap_or_else(|| panic!("no body `{}`", case.body));
-        let v = world.check(body, g);
+        let v = world.check(body);
         if v.is_clean() {
             println!("STAGE check {}: clean", case.body);
         } else {

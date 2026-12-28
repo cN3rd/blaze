@@ -236,8 +236,9 @@ struct ScalarAbi {
 fn check_compatible_abi<'a>(
     before: View<'_>,
     after: View<'_>,
-    alloc: alloc::alloc::Global,
 ) -> Result<Option<ScalarAbi>, alloc::collections::TryReserveError> {
+    let alloc = alloc::alloc::Global;
+
     if before.blocks() == 0 || after.blocks() == 0 {
         return Ok(None);
     }
@@ -411,8 +412,9 @@ fn eval_pair<A: Allocator + Copy>(
 /// Builds the deduplicated deterministic SMT boundary set for a scalar integer of width `bits`.
 fn boundary_values_for_width(
     bits: u32,
-    alloc: alloc::alloc::Global,
 ) -> Result<crate::GuardedVec<u64>, alloc::collections::TryReserveError> {
+    let alloc = alloc::alloc::Global;
+
     let m = mask_u64(bits);
     let mut out = crate::guard_vec(
         {
@@ -454,7 +456,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
 ) -> Result<ValidationReport, alloc::collections::TryReserveError> {
     let wave_allocator = alloc;
     let wave_alloc = alloc::alloc::Global;
-    let Some(abi) = check_compatible_abi(before, after, wave_alloc)? else {
+    let Some(abi) = check_compatible_abi(before, after)? else {
         return Ok(ValidationReport {
             cases_checked: 0,
             inconclusive_cases: 0,
@@ -556,7 +558,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
         );
         let mut cart_total = 1u64;
         for &bits in abi.param_bits.as_slice() {
-            let dom = boundary_values_for_width(bits, wave_alloc)?;
+            let dom = boundary_values_for_width(bits)?;
             let Ok(size) = u64::try_from(dom.len()) else {
                 return Ok(report);
             };
@@ -997,8 +999,6 @@ mod tests {
     #[test]
     fn exhaustive_i8_validator_proves_egraph_and_superopt_sound() {
         let alloc = alloc::alloc::Global;
-        let erased = alloc;
-        let ae_alloc = alloc::alloc::Global;
 
         // 1. `(x * 3) - (x * 2)` across all 256 i8 inputs (including wrapping overflow!).
         let mul_sub = build_i8_unary(|b, x| {
@@ -1008,7 +1008,7 @@ mod tests {
             let c = b.binary(Op::Mul, Flags::NONE, x, k2);
             b.binary(Op::Sub, Flags::NONE, a, c)
         });
-        let e_mul_sub = must_ok(aegraph_optimize(mul_sub.view(), AegraphOpts::new(true), ae_alloc));
+        let e_mul_sub = must_ok(aegraph_optimize(mul_sub.view(), AegraphOpts::new(true)));
         let s_mul_sub = must_ok(superopt_a64(
             e_mul_sub.func.view(),
             SuperoptOpts::apple_silicon(),
@@ -1030,7 +1030,7 @@ mod tests {
             let k10 = b.iconst(Ty::I8, 10);
             b.binary(Op::Udiv, Flags::NONE, x, k10)
         });
-        let e_udiv10 = must_ok(aegraph_optimize(udiv10.view(), AegraphOpts::new(true), ae_alloc));
+        let e_udiv10 = must_ok(aegraph_optimize(udiv10.view(), AegraphOpts::new(true)));
         let s_udiv10 = must_ok(superopt_a64(
             e_udiv10.func.view(),
             SuperoptOpts::apple_silicon(),
@@ -1048,7 +1048,7 @@ mod tests {
             let t = b.binary(Op::Xor, Flags::NONE, x, y);
             b.binary(Op::Xor, Flags::NONE, t, y)
         });
-        let e_xor = must_ok(aegraph_optimize(xor_cancel.view(), AegraphOpts::new(true), ae_alloc));
+        let e_xor = must_ok(aegraph_optimize(xor_cancel.view(), AegraphOpts::new(true)));
         let s_xor = must_ok(superopt_a64(
             e_xor.func.view(),
             SuperoptOpts::apple_silicon(),
@@ -1072,7 +1072,7 @@ mod tests {
             let rhs = b.binary(Op::And, Flags::NONE, x, ny);
             b.binary(Op::Or, Flags::NONE, lhs, rhs)
         });
-        let e_bs = must_ok(aegraph_optimize(bit_select.view(), AegraphOpts::new(true), ae_alloc));
+        let e_bs = must_ok(aegraph_optimize(bit_select.view(), AegraphOpts::new(true)));
         let s_bs =
             must_ok(superopt_a64(e_bs.func.view(), SuperoptOpts::apple_silicon(), |_| true, alloc));
         let rep =

@@ -173,7 +173,7 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    pub(crate) fn new_in(alloc: Global) -> Table {
+    pub(crate) fn new_in() -> Table {
         Table {
             strings: String::new(),
             versions: CapVec::new(),
@@ -222,7 +222,6 @@ impl Table {
         order: &[u32],
         name: &str,
         validator: Validator<'_>,
-        alloc: Global,
     ) -> Result<CapVec<u8>, Bad> {
         let (kind, validator) = match validator {
             Validator::None => (VALIDATOR_NONE, None),

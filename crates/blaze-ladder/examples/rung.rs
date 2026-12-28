@@ -11,7 +11,6 @@ pub mod rungs;
 use blaze_ladder::refusal::SourceFile;
 
 fn main() {
-    let heap = std::alloc::Global;
     let Some(rung) = std::env::args().nth(1) else {
         eprintln!("usage: rung <directory under crates/blaze-cli/tests/ladder>");
         std::process::exit(2);
@@ -23,7 +22,7 @@ fn main() {
     // Every rung but a `no_core` twin builds against the real libraries: the toolchain's shelf.
     let shelf = rungs::x::on_shelf(&dir).then(rungs::x::shelf);
     let new = blaze_ladder::run::NewFront { package: "ladder", edition: &edition, shelf: shelf.as_deref(), overflow: rungs::x::overflow_of(&dir) };
-    match blaze_ladder::run::run(&views, "src/main.rs", None, new, heap) {
+    match blaze_ladder::run::run(&views, "src/main.rs", None, new) {
         Ok(status) => println!("{rung}: status {status}"),
         Err(error) => {
             println!("{rung}: {error}");

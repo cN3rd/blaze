@@ -234,9 +234,9 @@ impl<'n> Front2<'n> {
     /// the caller's, alive for the command; `alloc` holds the link closure (a bitmap for this
     /// call) and the key map's tables, which live as long as the front end (so `'static`, as
     /// the head store's tables are).
-    pub fn new(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], alloc: std::alloc::Global) -> Result<Front2<'n>, FrontError> {
-        let linked = linked::Linked::of(names, &[0], alloc).map_err(FrontError::Roots)?;
-        Self::for_program_in(names, frame, user, &linked, alloc)
+    pub fn new(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>]) -> Result<Front2<'n>, FrontError> {
+        let linked = linked::Linked::of(names, &[0]).map_err(FrontError::Roots)?;
+        Self::for_program_in(names, frame, user, &linked)
     }
 
     /// The front end over `names` for ONE program, the crates `linked` links (linked.rs), and
@@ -251,11 +251,10 @@ impl<'n> Front2<'n> {
         frame: &'n crate::front2::locals::LocalSources,
         user: &[SourceFile<'_>],
         linked: &linked::Linked,
-        keys_alloc: std::alloc::Global,
     ) -> Result<Front2<'n>, FrontError> {
         let texts = texts::Texts::new(names, user).map_err(FrontError::Texts)?;
         let index = index::Index::new(names, linked).map_err(FrontError::Lang)?;
-        let keys = keys::Keys::new_in(keys_alloc);
+        let keys = keys::Keys::new_in();
         for (krate, c) in names.crates().iter().enumerate() {
             for (key, _, _) in names.items(krate) {
                 keys.item(key).map_err(FrontError::Key)?;
@@ -295,13 +294,12 @@ impl<'n> Front2<'n, &'n source::Records<'n>> {
         records: &'n source::Records<'n>,
         frame: &'n crate::front2::locals::LocalSources,
         lang_crates: &[usize],
-        keys_alloc: std::alloc::Global,
     ) -> Result<Front2<'n, &'n source::Records<'n>>, FrontError> {
-        let index = index::Index::from_source_in(records, lang_crates, std::alloc::Global).map_err(FrontError::Lang)?;
+        let index = index::Index::from_source_in(records, lang_crates).map_err(FrontError::Lang)?;
         // The same crates' records (opened just above) say which may write incoherent impls:
         // one fact for the whole graph, so no inherent question opens every crate's record.
         records.name_lang_crates(lang_crates);
-        Ok(Front2 { names: records, resolver: crate::resolve::Paths { names: records }, texts: texts::Texts::empty(), keys: keys::Keys::new_in(keys_alloc), index, frame })
+        Ok(Front2 { names: records, resolver: crate::resolve::Paths { names: records }, texts: texts::Texts::empty(), keys: keys::Keys::new_in(), index, frame })
     }
 }
 
@@ -550,7 +548,7 @@ pub extern "C" fn main() -> i32 {
             }
         "#;
         let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let root = "/split/src/main.rs";
         let files = [(root.to_owned(), source.to_owned())];
         let user = UserCrate {
@@ -563,7 +561,7 @@ pub extern "C" fn main() -> i32 {
         let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
         let sources = [SourceFile { path: "src/main.rs", text: source }];
         let frame = crate::front2::locals::LocalSources::default();
-        let program = crate::must_ok(Front2Program::new(&names, &frame, &sources, alloc), "front2 program");
+        let program = crate::must_ok(Front2Program::new(&names, &frame, &sources), "front2 program");
         let facts = ProgramAdts::new(&program, &names);
         for (name, cold) in [("forward", Some(1)), ("plain", None), ("reverse", Some(0))] {
             let idx = (0..program.fn_count()).find(|&i| path_matches(crate::must_some(program.function(i), "function in program").path, name))
@@ -603,7 +601,7 @@ pub extern "C" fn main() -> i32 {
     #[test]
     fn real_rust_postfix_do_parses_lowers_typechecks_and_splits_zero_pin_machine() {
         let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let root = "/do-demo/src/main.rs";
         let files = [(root.to_owned(), DO_WORKFLOW_PROGRAM.to_owned())];
         let user = UserCrate {
@@ -621,21 +619,21 @@ pub extern "C" fn main() -> i32 {
 
         // 1. Check via `ProjectWorld`: zero diagnostics and zero `local-borrow-across-do` findings.
         let check_frame = crate::front2::locals::LocalSources::default();
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources), "project world");
         let wf_lib_key = crate::must_some(
             names
                 .items(0)
                 .find_map(|(k, _, _)| (names.item_text(k)?.name == Some("workflow")).then_some(k)),
             "workflow item",
         );
-        let verdict = world.check(BodyRef::Free(wf_lib_key), alloc);
+        let verdict = world.check(BodyRef::Free(wf_lib_key));
         assert!(verdict.is_clean(), "workflow must typecheck clean: {verdict:?}");
         assert!(verdict.undecided.is_empty(), "workflow must have no undecided items: {verdict:?}");
         assert!(verdict.findings.is_empty(), "workflow must have zero typed lint findings: {verdict:?}");
 
         // 2. Build via `Front2Program` and verify `checked.suspends == true` and zero findings.
         let prog_frame = crate::front2::locals::LocalSources::default();
-        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
+        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
         let wf_idx = crate::must_some(
             (0..program.fn_count())
@@ -730,8 +728,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_local_borrow_across_do_is_rejected_by_typeck() {
-        let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let root = "/do-bad/src/main.rs";
         let files = [(root.to_owned(), BAD_BORROW_DO_PROGRAM.to_owned())];
         let user = UserCrate {
@@ -749,14 +746,14 @@ pub extern "C" fn main() -> i32 {
 
         // 1. Check via `ProjectWorld`: `local-borrow-across-do` finding is reported.
         let check_frame = crate::front2::locals::LocalSources::default();
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources), "project world");
         let bad_lib_key = crate::must_some(
             names
                 .items(0)
                 .find_map(|(k, _, _)| (names.item_text(k)?.name == Some("bad")).then_some(k)),
             "bad item",
         );
-        let verdict = world.check(BodyRef::Free(bad_lib_key), alloc);
+        let verdict = world.check(BodyRef::Free(bad_lib_key));
         assert!(verdict.is_clean(), "bad should finish typecheck with a typed lint finding: {verdict:?}");
         assert_eq!(verdict.findings.len(), 1, "expected 1 local-borrow-across-do finding: {:?}", verdict.findings);
         assert_eq!(verdict.findings[0].lint, "local-borrow-across-do");
@@ -768,7 +765,7 @@ pub extern "C" fn main() -> i32 {
 
         // 2. Also verify the underlying `TypedFinding::LocalBorrowAcrossDo` record on `Checked`.
         let prog_frame = crate::front2::locals::LocalSources::default();
-        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
+        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
         let bad_idx = crate::must_some(
             (0..program.fn_count())
@@ -904,7 +901,7 @@ pub extern "C" fn main() -> i32 {
         assert_eq!(KNOWN[usize::from(idx)].state, State::Checked(Stage::Effects));
 
         let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let root = "/do-budget/src/main.rs";
         let files = [(root.to_owned(), MAX_STATE_BYTES_PROGRAM.to_owned())];
         let user = UserCrate {
@@ -921,20 +918,20 @@ pub extern "C" fn main() -> i32 {
         let sources = [SourceFile { path: "src/main.rs", text: MAX_STATE_BYTES_PROGRAM }];
 
         let check_frame = crate::front2::locals::LocalSources::default();
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources), "project world");
         for fn_name in ["pure_mix", "bounded_workflow"] {
             let key = names
                 .items(0)
                 .find_map(|(k, _, _)| (names.item_text(k)?.name == Some(fn_name)).then_some(k))
                 .unwrap_or_else(|| panic!("missing item `{fn_name}`"));
-            let verdict = world.check(BodyRef::Free(key), alloc);
+            let verdict = world.check(BodyRef::Free(key));
             assert!(verdict.is_clean(), "`{fn_name}` must typecheck clean: {verdict:?}");
             assert!(verdict.undecided.is_empty(), "`{fn_name}` must have no undecided items: {verdict:?}");
             assert!(verdict.findings.is_empty(), "`{fn_name}` must have zero findings: {verdict:?}");
         }
 
         let prog_frame = crate::front2::locals::LocalSources::default();
-        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
+        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
 
         let find_fn = |name: &str| {
@@ -1022,7 +1019,7 @@ pub extern "C" fn main() -> i32 {
     #[test]
     fn real_rust_defer_lifo_on_cancel_and_normal_exit_graph_proof() {
         let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let root = "/defer-do/src/main.rs";
         let files = [(root.to_owned(), DEFER_DO_PROGRAM.to_owned())];
         let user = UserCrate {
@@ -1039,20 +1036,20 @@ pub extern "C" fn main() -> i32 {
         let sources = [SourceFile { path: "src/main.rs", text: DEFER_DO_PROGRAM }];
 
         let check_frame = crate::front2::locals::LocalSources::default();
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources), "project world");
         let wf_key = crate::must_some(
             names
                 .items(0)
                 .find_map(|(k, _, _)| (names.item_text(k)?.name == Some("deferred_workflow")).then_some(k)),
             "deferred_workflow item",
         );
-        let verdict = world.check(BodyRef::Free(wf_key), alloc);
+        let verdict = world.check(BodyRef::Free(wf_key));
         assert!(verdict.is_clean(), "deferred_workflow must typecheck clean: {verdict:?}");
         assert!(verdict.undecided.is_empty(), "deferred_workflow must have no undecided items: {verdict:?}");
         assert!(verdict.findings.is_empty(), "deferred_workflow must have zero findings: {verdict:?}");
 
         let prog_frame = crate::front2::locals::LocalSources::default();
-        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
+        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
         let wf_idx = crate::must_some(
             (0..program.fn_count())
@@ -1277,7 +1274,7 @@ pub extern "C" fn main() -> i32 {
     #[test]
     fn real_rust_effect_polymorphic_higher_order_lowers_pure_to_plain_fn_and_do_to_machine() {
         let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let root = "/effect-poly/src/main.rs";
         let files = [(root.to_owned(), EFFECT_POLY_PROGRAM.to_owned())];
         let user = UserCrate {
@@ -1294,7 +1291,7 @@ pub extern "C" fn main() -> i32 {
         let sources = [SourceFile { path: "src/main.rs", text: EFFECT_POLY_PROGRAM }];
 
         let prog_frame = crate::front2::locals::LocalSources::default();
-        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
+        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
 
         let find_fn = |name: &str| {
@@ -1402,8 +1399,7 @@ pub extern "C" fn main() -> i32 {
 
         // 2. Compile real `#![no_core]` Rust source carrying `#![blaze::sans_io]` and
         //    `#[blaze::syscalls(fs, clock)]` cleanly through `front2` with zero diagnostics.
-        let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let root = "/sans-io-policy/src/main.rs";
         let files = [(root.to_owned(), SANS_IO_SYSCALLS_PROGRAM.to_owned())];
         let user = UserCrate {
@@ -1420,20 +1416,20 @@ pub extern "C" fn main() -> i32 {
         let sources = [SourceFile { path: "src/main.rs", text: SANS_IO_SYSCALLS_PROGRAM }];
 
         let check_frame = crate::front2::locals::LocalSources::default();
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources), "project world");
         for fn_name in ["pure_core", "fs_clock_driver"] {
             let key = names
                 .items(0)
                 .find_map(|(k, _, _)| (names.item_text(k)?.name == Some(fn_name)).then_some(k))
                 .unwrap_or_else(|| panic!("missing item `{fn_name}`"));
-            let verdict = world.check(BodyRef::Free(key), alloc);
+            let verdict = world.check(BodyRef::Free(key));
             assert!(verdict.is_clean(), "`{fn_name}` must typecheck clean: {verdict:?}");
             assert!(verdict.undecided.is_empty(), "`{fn_name}` must have no undecided items: {verdict:?}");
             assert!(verdict.findings.is_empty(), "`{fn_name}` must have zero findings: {verdict:?}");
         }
 
         let prog_frame = crate::front2::locals::LocalSources::default();
-        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
+        let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources), "front2 program");
         let checked = crate::must_ok(program.check_all(), "check_all");
 
         let find_fn = |name: &str| {
@@ -1573,8 +1569,7 @@ pub extern "C" fn main() -> i32 {
 
     #[test]
     fn real_rust_do_inside_sans_io_body_is_rejected_by_typeck() {
-        let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
 
         // 1. With `#![blaze::sans_io]`: `.do` inside `bad_core` emits `suspend-in-sans-io` through
         //    both `ProjectWorld::check` and `Front2Program::check_all`.
@@ -1595,14 +1590,14 @@ pub extern "C" fn main() -> i32 {
             let sources = [SourceFile { path: "src/main.rs", text: BAD_SANS_IO_DO_PROGRAM }];
 
             let check_frame = crate::front2::locals::LocalSources::default();
-            let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
+            let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources), "project world");
             let bad_lib_key = crate::must_some(
                 names
                     .items(0)
                     .find_map(|(k, _, _)| (names.item_text(k)?.name == Some("bad_core")).then_some(k)),
                 "bad_core item",
             );
-            let verdict = world.check(BodyRef::Free(bad_lib_key), alloc);
+            let verdict = world.check(BodyRef::Free(bad_lib_key));
             assert!(verdict.is_clean(), "bad_core should finish typecheck with a typed lint finding: {verdict:?}");
             assert_eq!(verdict.findings.len(), 1, "expected 1 suspend-in-sans-io finding: {:?}", verdict.findings);
             assert_eq!(verdict.findings[0].lint, "suspend-in-sans-io");
@@ -1613,7 +1608,7 @@ pub extern "C" fn main() -> i32 {
             );
 
             let prog_frame = crate::front2::locals::LocalSources::default();
-            let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
+            let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources), "front2 program");
             let checked = crate::must_ok(program.check_all(), "check_all");
             let bad_idx = crate::must_some(
                 (0..program.fn_count())
@@ -1650,19 +1645,19 @@ pub extern "C" fn main() -> i32 {
             let sources = [SourceFile { path: "src/main.rs", text: OK_DRIVER_DO_PROGRAM }];
 
             let check_frame = crate::front2::locals::LocalSources::default();
-            let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources, alloc), "project world");
+            let mut world = crate::must_ok(ProjectWorld::new(&names, &check_frame, &sources), "project world");
             let ok_lib_key = crate::must_some(
                 names
                     .items(0)
                     .find_map(|(k, _, _)| (names.item_text(k)?.name == Some("bad_core")).then_some(k)),
                 "bad_core item",
             );
-            let verdict = world.check(BodyRef::Free(ok_lib_key), alloc);
+            let verdict = world.check(BodyRef::Free(ok_lib_key));
             assert!(verdict.is_clean(), "driver `.do` must typecheck clean: {verdict:?}");
             assert!(verdict.findings.is_empty(), "driver `.do` must emit 0 findings: {:?}", verdict.findings);
 
             let prog_frame = crate::front2::locals::LocalSources::default();
-            let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources, alloc), "front2 program");
+            let mut program = crate::must_ok(Front2Program::new(&names, &prog_frame, &sources), "front2 program");
             let checked = crate::must_ok(program.check_all(), "check_all");
             let ok_idx = crate::must_some(
                 (0..program.fn_count())

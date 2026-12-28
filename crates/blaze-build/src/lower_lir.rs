@@ -207,7 +207,6 @@ impl UnionStageBLayout {
         ty: AirTy,
         tys: &PortableTys,
         mut member_layout: impl FnMut(AirTy) -> Result<(u64, u64), StageBError>,
-        alloc: alloc::alloc::Global,
     ) -> Result<Self, StageBError> {
         let Some(PortableTy::Union(range)) = tys.get(ty) else {
             return Err(StageBError::Layout { ty });
@@ -330,7 +329,7 @@ impl UnionStageBLayout {
     /// - `2..=256` variants -> exact 1-byte `u8` (`Ty::I8`) tag (`size = 1, align = 1`),
     ///   leaving niche tags `N..=255` so `Option<"GET" | "POST">` stays 1 byte
     /// - `257..=65536` variants -> exact 2-byte `u16` (`Ty::I16`) tag (`size = 2, align = 2`)
-    pub fn for_literal_union(ty: AirTy, variant_count: usize, alloc: alloc::alloc::Global) -> Result<Self, StageBError> {
+    pub fn for_literal_union(ty: AirTy, variant_count: usize) -> Result<Self, StageBError> {
         if variant_count > 65_536 {
             return Err(StageBError::Layout { ty });
         }
@@ -1230,7 +1229,6 @@ enum DropBlock {
 // SSA values directly, even when AIR block numbers are out of order.
 fn blocks_after_elision(
     view: LoweringView<'_>, skipped: &[bool], affected: &[Range], plan: Option<CoroutinePlan>,
-    alloc: alloc::alloc::Global,
 ) -> Result<Vec<DropBlock>, StageBError> {
     let allocation = StageBError::allocation(0, "drop cleanup reachability");
     let mut seen = crate::reserve::filled(DropBlock::Unreachable, view.blocks.len()).map_err(allocation)?;
@@ -1323,7 +1321,6 @@ fn compute_block_liveness(
     ssa_locals: &[u32],
     return_local: Option<u32>,
     _stats: &mut StageBStats,
-    alloc: alloc::alloc::Global,
 ) -> Result<Vec<u64>, StageBError> {
     const NO_SSA: u32 = u32::MAX;
     let num_blocks = view.blocks.len();
@@ -1726,7 +1723,6 @@ struct Blocks {
 
 fn scratch<T>(
     value: Vec<T>,
-    _alloc: alloc::alloc::Global,
 ) -> Vec<T> {
     value
 }
@@ -1736,10 +1732,11 @@ pub(crate) fn lower_stage_a_to_b<'a>(
     body: &blaze_typeck::typed_body::VerifiedAirBody<'_>,
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
-    alloc: alloc::alloc::Global,
 ) -> Result<VerifiedStageB<alloc::alloc::Global>, StageBError>
 {
-    lower_lowering_to_b_with_allocator(body.as_lowering(), LoweringHints::default(), cx, opts, alloc, alloc)
+    let alloc = alloc::alloc::Global;
+
+    lower_lowering_to_b_with_allocator(body.as_lowering(), LoweringHints::default(), cx, opts, alloc)
 }
 
 /// Materialize verified LIR from borrowed AIR in logical statement order.
@@ -1749,10 +1746,11 @@ pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
     output: A,
-    scratch_alloc: alloc::alloc::Global,
 ) -> Result<VerifiedStageB<A>, StageBError> {
+    let scratch_alloc = alloc::alloc::Global;
+
     let mut slot_names = Vec::new();
-    let PreparedStageB { builder, coroutine, mut stats } = { let alloc = scratch_alloc;
+    let PreparedStageB { builder, coroutine, mut stats } = {
         emit_stage_a(
             body,
             hints,
@@ -1760,7 +1758,6 @@ pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
             opts,
             Builder::with_sink(opts.ptr_bits, output, FuncSink::new_in(output)),
             Some(&mut slot_names),
-            alloc,
         )
     }?;
     let func = finish_verified(builder)?;
@@ -1829,10 +1826,9 @@ fn emit_stage_a<A: Allocator + Clone, S: Sink<A>>(
     opts: StageBOpts,
     builder: Builder<A, S>,
     slot_names: Option<&mut Vec<SlotName>>,
-    alloc: alloc::alloc::Global,
 ) -> Result<PreparedStageB<A, S>, StageBError>
 {
-    body.with_tys(|tys| emit_lowering(body.view(), tys, hints, cx, opts, builder, slot_names, alloc))
+    body.with_tys(|tys| emit_lowering(body.view(), tys, hints, cx, opts, builder, slot_names))
 }
 
 fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
@@ -1843,9 +1839,10 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
     opts: StageBOpts,
     mut builder: Builder<A, S>,
     mut slot_names: Option<&mut Vec<SlotName>>,
-    alloc: alloc::alloc::Global,
 ) -> Result<PreparedStageB<A, S>, StageBError>
 {
+    let alloc = alloc::alloc::Global;
+
     let target = TargetLayout::new(if opts.ptr_bits == u32::BITS {
         PtrBytes::B4
     } else if opts.ptr_bits == u64::BITS {
@@ -2001,7 +1998,7 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
     let placement = if skipped.is_empty() {
         Vec::new()
     } else {
-        blocks_after_elision(view, &skipped, &affected, plan, alloc)?
+        blocks_after_elision(view, &skipped, &affected, plan)?
     };
     let mut has_landing = skipped.is_empty() && (drop_cleanup || hints.has_landing == Some(true));
     let mut blocks = crate::reserve::exact(view.blocks.len())
@@ -2069,7 +2066,7 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
         statement: 0,
         address_depth: 0,
     };
-    lower.emit(has_landing, alloc)?;
+    lower.emit(has_landing)?;
     let mut stats = lower.stats;
     stats.func_sink_op_block_allocs = lower.builder.sink().allocated_op_block_columns();
     let coroutine_shape = match plan {
@@ -2105,8 +2102,9 @@ pub fn lower_lowering_to_sink_in<'a, O, S: LirSink<alloc::alloc::Global, Out = O
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
     sink: S,
-    alloc: alloc::alloc::Global,
 ) -> Result<(O, StageBStats), StageBError> {
+    let alloc = alloc::alloc::Global;
+
     let view = body.view();
     if opts.coroutine_ty.is_some() || hints.has_suspend.unwrap_or_else(|| {
         (0..view.stmt_len()).any(|index| matches!(
@@ -2116,7 +2114,7 @@ pub fn lower_lowering_to_sink_in<'a, O, S: LirSink<alloc::alloc::Global, Out = O
         return Err(StageBError::CoroutineLayout);
     }
     let PreparedStageB { builder, stats, .. } = {
-        emit_stage_a(body, hints, cx, opts, Builder::with_sink(opts.ptr_bits, alloc, sink), None, alloc)
+        emit_stage_a(body, hints, cx, opts, Builder::with_sink(opts.ptr_bits, alloc, sink), None)
     }?;
     Ok((builder.finish_sink().map_err(StageBError::Build)?, stats))
 }
@@ -2128,9 +2126,10 @@ pub fn lower_do_machine_to_lir_with_allocator<A: Allocator + Copy>(
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
     output: A,
-    scratch: alloc::alloc::Global,
 ) -> Result<(VerifiedFunc<A>, MachineShape), StageBError> {
-    { let alloc = scratch;
+    let scratch = alloc::alloc::Global;
+
+    {
         let PreparedStageB { builder, coroutine, .. } = emit_stage_a(
             body,
             hints,
@@ -2138,7 +2137,6 @@ pub fn lower_do_machine_to_lir_with_allocator<A: Allocator + Copy>(
             opts,
             Builder::with_sink(opts.ptr_bits, output, FuncSink::new_in(output)),
             None,
-            alloc,
         )?;
         let func = finish_verified(builder)?;
         let (shape, plan, _) = coroutine.ok_or(StageBError::CoroutineLayout)?;
@@ -2323,7 +2321,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
         Ok(LocalLayout { size: layout.size, align_log, ty: lir })
     }
 
-    fn emit(&mut self, throw_storage: bool, alloc: alloc::alloc::Global) -> Result<(), StageBError> {
+    fn emit(&mut self, throw_storage: bool) -> Result<(), StageBError> {
         let abi = self.cx.entry_abi(self.conv)?;
         self.entry_nounwind = abi.nounwind;
         let mut attrs = self.cx.entry_attrs();
@@ -2496,7 +2494,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                 for &(index, _, _, _) in ssa_candidates.iter() {
                     ssa_locals.push(index);
                 }
-                let computed = compute_block_liveness(self.view, self.skipped, ssa_locals.as_slice(), liveness_return_local, &mut self.stats, alloc)?;
+                let computed = compute_block_liveness(self.view, self.skipped, ssa_locals.as_slice(), liveness_return_local, &mut self.stats)?;
                 // The entry block receives the function arguments, not live-in parameters.
                 let total_params = computed.iter().skip(candidate_words).fold(0u32, |sum, word| {
                     sum.saturating_add(word.count_ones())
@@ -2731,7 +2729,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                     self.builder.unreachable();
                     break;
                 }
-                self.emit_statement(row.kind, returns, return_pass, liveness, alloc)?;
+                self.emit_statement(row.kind, returns, return_pass, liveness)?;
             }
         }
         if let Some(block) = self.terminate {
@@ -3981,7 +3979,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
         Ok(())
     }
 
-    fn discriminant(&mut self, place: PlaceId, result: Ty, alloc: alloc::alloc::Global) -> Result<Ssa, StageBError> {
+    fn discriminant(&mut self, place: PlaceId, result: Ty) -> Result<Ssa, StageBError> {
         let air_ty = self.place(place)?.ty;
         let layout = self.cx.layout_of(air_ty, self.tys)?;
         let tag = layout.enum_tag().ok_or(StageBError::Layout { ty: air_ty })?;
@@ -4035,7 +4033,6 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
 
     fn aggregate(
         &mut self, dest: PlaceId, kind: AggregateKind, ty: AirTy, operands: Range,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), StageBError> {
         let layout = self.cx.layout_of(ty, self.tys)?;
         let size = layout.size;
@@ -4113,7 +4110,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
         Ok(address)
     }
 
-    fn unsize(&mut self, operand: Operand, dest: PlaceId, alloc: alloc::alloc::Global) -> Result<(), StageBError> {
+    fn unsize(&mut self, operand: Operand, dest: PlaceId) -> Result<(), StageBError> {
         let from = self.operand_ty(operand)?;
         let to = self.place(dest)?.ty;
         if from == to {
@@ -4268,7 +4265,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
         Ok(())
     }
 
-    fn assign(&mut self, dest: PlaceId, value: Value, alloc: alloc::alloc::Global) -> Result<(), StageBError> {
+    fn assign(&mut self, dest: PlaceId, value: Value) -> Result<(), StageBError> {
         let ty = self.place(dest)?.ty;
         let value = match value {
             Value::Use(operand) => self.operand(operand)?,
@@ -4337,7 +4334,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                 self.builder.func_addr(reference)
             }
             Value::Cast { kind: CastKind::Unsize, operand, .. } => {
-                return self.unsize(operand, dest, alloc);
+                return self.unsize(operand, dest);
             }
             Value::Cast { kind: CastKind::PtrToPtr | CastKind::MutToConstPointer | CastKind::ArrayToPointer, operand, ty } => {
                 let source_ty = self.operand_ty(operand)?;
@@ -4449,10 +4446,10 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                 }
                 converted
             }
-            Value::Aggregate { kind, ty, operands } => return self.aggregate(dest, kind, ty, operands, alloc),
+            Value::Aggregate { kind, ty, operands } => return self.aggregate(dest, kind, ty, operands),
             Value::Discriminant(place) => {
                 let result = self.local_layout(ty)?.ty.ok_or(StageBError::Layout { ty })?;
-                self.discriminant(place, result, alloc)?
+                self.discriminant(place, result)?
             }
             Value::Len(place) => {
                 let source = self.place(place)?.ty;
@@ -4482,7 +4479,6 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
 
     fn make_closure(
         &mut self, dest: PlaceId, callee: CalleeId, captures: Range,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), StageBError> {
         let ty = self.place(dest)?.ty;
         let layout = self.cx.layout_of(ty, self.tys)?;
@@ -4627,7 +4623,6 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
 
     fn dynamic_receiver(
         &mut self, receiver: Operand, method_offset: i32, by_value: bool,
-        alloc: alloc::alloc::Global,
     ) -> Result<(Ssa, Ssa), StageBError> {
         let [argument, table] = if by_value {
             let Operand::Move(place) = receiver else {
@@ -4700,7 +4695,6 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
         &mut self, callee: CalleeId, witness_args: Range, using_args: Range, args: Range,
         dest: Option<PlaceId>, next: Option<AirBlock>, unwind: Unwind, tail: Option<CallPass>,
         liveness: BlockLiveness<'_>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), StageBError> {
         let row = self.view.callees.get(callee.index()).ok_or(StageBError::Witness { callee })?;
         if matches!(row, Callee::Intrinsic { .. }) {
@@ -4775,7 +4769,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                     return Err(self.unsupported("by-value dynamic tail-call receiver"));
                 }
                 let receiver = *regular.first().ok_or(StageBError::Witness { callee })?;
-                let (method, data) = self.dynamic_receiver(receiver, method_offset, by_value, alloc)?;
+                let (method, data) = self.dynamic_receiver(receiver, method_offset, by_value)?;
                 dynamic_receiver = Some(data);
                 (Target::Indirect(method), Conv::C, false)
             }
@@ -4992,7 +4986,6 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
     fn drop_step(
         &mut self, step: DropStep, plan: DropPlan<'_>, context: Option<Local>, unwind: DropUnwind,
         active: &mut [bool],
-        alloc: alloc::alloc::Global,
     ) -> Result<(), StageBError> {
         let field = match step {
             DropStep::Field(field) | DropStep::BoxFree(field) | DropStep::Match { field, .. } => field,
@@ -5033,8 +5026,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                     .map_err(StageBError::allocation(self.statement, "box drop call allocation"))?;
                 self.drop_chain(&calls, unwind, |this, call, unwind| {
                     this.drop_at_offset(base, call, unwind.landing)
-                },
-                alloc)?;
+                })?;
             }
             DropStep::Untouched { .. } => {
                 let base = self.address(place)?;
@@ -5042,7 +5034,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                 self.drop_at_offset(base, call, unwind.landing)?;
             }
             DropStep::Match { variants, .. } => {
-                let tag = self.discriminant(place, Ty::I128, alloc)?;
+                let tag = self.discriminant(place, Ty::I128)?;
                 let indices = variants.range();
                 let variants = plan.variants.get(indices.clone())
                     .ok_or_else(|| self.unsupported("drop variant range"))?;
@@ -5062,7 +5054,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                     }
                     self.builder.begin(block);
                     *flag = true;
-                    let result = self.drop_steps(plan, variant.steps, context, unwind, active, alloc);
+                    let result = self.drop_steps(plan, variant.steps, context, unwind, active);
                     *active.get_mut(index).ok_or_else(|| self.unsupported("drop variant index"))? = false;
                     result?;
                     self.builder.jump((after, &[]));
@@ -5138,19 +5130,16 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
     fn drop_steps(
         &mut self, plan: DropPlan<'_>, range: Range, context: Option<Local>, unwind: DropUnwind,
         active: &mut [bool],
-        alloc: alloc::alloc::Global,
     ) -> Result<(), StageBError> {
         let steps = plan.steps.get(range.range()).ok_or_else(|| self.unsupported("drop step range"))?;
         self.drop_chain(steps, unwind, |this, step, handler| {
-            this.drop_step(step, plan, context, handler, active, alloc)
-        },
-        alloc)
+            this.drop_step(step, plan, context, handler, active)
+        })
     }
 
     fn drop_chain<T: Copy>(
         &mut self, steps: &[T], unwind: DropUnwind,
         mut emit: impl FnMut(&mut Self, T, DropUnwind) -> Result<(), StageBError>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), StageBError> {
         // A panic after one of several field drops must still drop the
         // remaining fields. Shared suffixes keep each field's cleanup code
@@ -5219,7 +5208,6 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
     fn drop_place(
         &mut self, place: PlaceId, context: Option<Local>,
         next: AirBlock, unwind: Unwind, liveness: BlockLiveness<'_>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), StageBError> {
         let ty = self.place(place)?.ty;
         if context.is_none() && self.cx.needs_drop(ty, self.tys) == NeedsDrop::No {
@@ -5242,7 +5230,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
             state @ (DropState::Init | DropState::Maybe) => {
                 let field = DropField { place, flagged: state == DropState::Maybe };
                 let plan = DropPlan { root: Range::EMPTY, steps: &[], variants: &[] };
-                self.drop_step(DropStep::Field(field), plan, context, handler, &mut [], alloc)?;
+                self.drop_step(DropStep::Field(field), plan, context, handler, &mut [])?;
             }
             DropState::Partial(plan) => {
                 let root = plan.root;
@@ -5253,7 +5241,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                 let mut active = crate::reserve::filled(false, variants.len())
                     .map_err(StageBError::allocation(self.statement, "drop activity allocation"))?;
                 let plan = DropPlan { root, steps: &steps, variants: &variants };
-                self.drop_steps(plan, root, context, handler, active.as_mut_slice(), alloc)?;
+                self.drop_steps(plan, root, context, handler, active.as_mut_slice())?;
             }
         }
         self.jump(next, liveness)
@@ -5377,11 +5365,10 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
 
     fn emit_statement(
         &mut self, stmt: StmtKind, returns: &[Param], return_pass: CallPass, liveness: BlockLiveness<'_>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), StageBError> {
         match stmt {
             StmtKind::Assign { dest, value } => {
-                self.assign(dest, value, alloc)?;
+                self.assign(dest, value)?;
                 self.set_drop_flags(dest, true)?;
                 self.end_stmt_temps();
             }
@@ -5423,13 +5410,13 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                 }
             }
             StmtKind::DropPlace { place, next, unwind } => {
-                self.drop_place(place, None, next, unwind, liveness, alloc)?;
+                self.drop_place(place, None, next, unwind, liveness)?;
             }
             StmtKind::DropWith { place, ctx, next, unwind, .. } => {
-                self.drop_place(place, Some(ctx), next, unwind, liveness, alloc)?;
+                self.drop_place(place, Some(ctx), next, unwind, liveness)?;
             }
             StmtKind::CallPoly { callee, witness_args, using_args, args, dest, next, unwind } => {
-                self.call_poly(callee, witness_args, using_args, args, dest, next, unwind, None, liveness, alloc)?;
+                self.call_poly(callee, witness_args, using_args, args, dest, next, unwind, None, liveness)?;
             }
             StmtKind::TailCall { callee, args } => {
                 if self.plan.is_some() {
@@ -5437,14 +5424,13 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, A, C,
                 }
                 self.call_poly(
                     callee, Range::EMPTY, Range::EMPTY, args, None, None, Unwind::Continue, Some(return_pass), liveness,
-                    alloc,
                 )?;
             }
             StmtKind::Intrinsic { callee, args, dest, next, .. } => {
                 self.intrinsic(callee, Range::EMPTY, Range::EMPTY, args, dest, next, liveness)?;
             }
             StmtKind::MakeClosure { dest, callee, captures, .. } => {
-                self.make_closure(dest, callee, captures, alloc)?;
+                self.make_closure(dest, callee, captures)?;
                 self.set_drop_flags(dest, true)?;
                 self.end_stmt_temps();
             }
@@ -5807,7 +5793,6 @@ mod tests {
     }
 
     fn drop_case(tape: &Tape, plant: DropPlant) -> Result<(), Broken<DropOracle>> {
-        let alloc = alloc::alloc::Global;
         {
             let mut tys = PortableTys::new();
             let unit = tys.push(PortableTy::Unit);
@@ -5888,7 +5873,6 @@ mod tests {
             }
             let result = match lower_stage_a_to_b(
                 &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
-                alloc,
             ) {
                 Ok(result) => result,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
@@ -5926,7 +5910,6 @@ mod tests {
 
     #[test]
     fn only_proven_or_consumed_drops_emit_no_instructions_even_with_cleanup() {
-        let alloc = alloc::alloc::Global;
         for (bump, layout, consumed, elided, shared) in [
             (true, NeedsDrop::No, false, true, false),
             (true, NeedsDrop::No, false, true, true),
@@ -5973,7 +5956,6 @@ mod tests {
             };
             let lowered = match lower_stage_a_to_b(
                 &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
-                alloc,
             ) {
                 Ok(lir) => lir,
                 Err(error) => panic!("contextual drop lowering failed: {error:?}"),
@@ -6002,7 +5984,6 @@ mod tests {
                 };
                 let Ok(flagged) = lower_stage_a_to_b(
                     &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
-                    alloc,
                 ) else { panic!("flagged contextual drop lowering failed") };
                 let view = flagged.view();
                 assert!(view.refs.is_empty());
@@ -6125,7 +6106,7 @@ mod tests {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6322,7 +6303,7 @@ mod tests {
                     c_abi, fields: [FieldLayout::byte(Some(word), 0), FieldLayout::byte(Some(word), 8)],
                 };
                 let checked = body.verify().unwrap_or_else(|error| panic!("invalid fixture AIR: {error:?}"));
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -6360,7 +6341,6 @@ mod tests {
 
     #[test]
     fn tail_call_lowers_to_direct_or_indirect_terminator() {
-        let alloc = alloc::alloc::Global;
         for indirect in [false, true] {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
@@ -6388,7 +6368,7 @@ mod tests {
             let body = body.finish();
             let mut facts = DispatchFacts { enum_: None, niche: false, witness, captures: &[], coroutine: None };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6433,7 +6413,7 @@ mod tests {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6513,7 +6493,7 @@ mod tests {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6574,7 +6554,7 @@ mod tests {
                     captures: &[],
                     coroutine: None,
                 };
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -6733,7 +6713,7 @@ mod tests {
             ];
             for (i, witness) in plans.into_iter().enumerate() {
                 let mut facts = DispatchFacts { enum_: None, niche: false, witness, captures: &[], coroutine: None };
-                let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS, alloc) {
+                let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
                 };
@@ -6807,7 +6787,7 @@ mod tests {
                 enum_: None, niche: false, captures: &captures, coroutine: None,
                 witness: WitnessPlan::Monomorphic { reference: 0, pass_witnesses: false, conv: Conv::C },
             };
-            let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6834,7 +6814,6 @@ mod tests {
     }
 
     fn coroutine_case(tape: &Tape, plant: DispatchPlant) -> Result<(), Broken<DispatchOracle>> {
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
@@ -6874,7 +6853,7 @@ mod tests {
                     region: None, panic_returned: None, panic_panicked: None,
                 }),
             };
-            let lowered = match lower_stage_a_to_b(&body, &mut facts, StageBOpts { coroutine_ty: Some(ptr), ..OPTS }, alloc) {
+            let lowered = match lower_stage_a_to_b(&body, &mut facts, StageBOpts { coroutine_ty: Some(ptr), ..OPTS }) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -6988,7 +6967,7 @@ mod tests {
             let body = body.finish();
             let mut facts = WideFacts { wide, word, layout_of_calls: 0, field_at_calls: 0 };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7075,7 +7054,6 @@ mod tests {
     fn bit_packed_header_roundtrip_via_interp() {
         use blaze_lir::interp::{EvalMem, EvalOutcome, NoCallees, eval};
 
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let u4 = types.push(PortableTy::BitInt { signed: false, bits: 4 });
@@ -7197,12 +7175,12 @@ mod tests {
                 FieldLayout::bitfield(Some(u2), 14, 2, false),
             ];
             let mut facts = BitfieldFacts { header_fields: &header_fields, pair_fields: &[] };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             let mut mem = EvalMem::new();
-            let report = eval(lowered.view(), &[], &mut mem, &NoCallees, alloc);
+            let report = eval(lowered.view(), &[], &mut mem, &NoCallees);
             let expected = (4u128 << 12) | (5u128 << 8) | (46u128 << 2) | 3u128;
             assert!(
                 matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val == expected),
@@ -7216,7 +7194,6 @@ mod tests {
     fn float_cast_saturates_to_the_logical_bit_width() {
         use blaze_lir::interp::{EvalMem, EvalOutcome, NoCallees, SimVal, eval};
 
-        let alloc = alloc::alloc::Global;
         for signed in [false, true] {
             let mut types = PortableTys::new();
             let float = types.push(PortableTy::F32);
@@ -7233,14 +7210,14 @@ mod tests {
             let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = BitfieldFacts { header_fields: &[], pair_fields: &[] };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             for (input, i5, u5) in [(-17.0f32, 0xf0u128, 0u128), (10.75, 10, 10), (32.0, 15, 31)] {
                 let mut mem = EvalMem::new();
                 let args = [SimVal::Scalar(u128::from(input.to_bits()))];
-                let report = eval(lowered.view(), &args, &mut mem, &NoCallees, alloc);
+                let report = eval(lowered.view(), &args, &mut mem, &NoCallees);
                 let expected = if signed { i5 } else { u5 };
                 assert!(matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val & 0xff == expected));
             }
@@ -7251,7 +7228,6 @@ mod tests {
     fn signed_i5_sign_extend_and_unsigned_u5_zero_extend_via_interp() {
         use blaze_lir::interp::{EvalMem, EvalOutcome, NoCallees, SimVal, eval};
 
-        let alloc = alloc::alloc::Global;
         {
             // Part A: fn widen_i5(x: u32) -> i32 { ((x as i5) + 1i5) as i32 }
             // Tests narrowing to i5, signed i5 wrap (15 + 1 == -16), and exact sign-extension to i32.
@@ -7283,13 +7259,13 @@ mod tests {
             let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = BitfieldFacts { header_fields: &[], pair_fields: &[] };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             for (input, expected_i32) in [(0u32, 1i32), (14, 15), (15, -16), (16, -15), (31, 0)] {
                 let mut mem = EvalMem::new();
-                let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees, alloc);
+                let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees);
                 let expected_bits = u128::from(u32::from_ne_bytes(expected_i32.to_ne_bytes()));
                 assert!(
                     matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if (val & 0xFFFF_FFFF) == expected_bits),
@@ -7326,13 +7302,13 @@ mod tests {
 
             let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             for (input, expected_u32) in [(0u32, 1u32), (30, 31), (31, 0), (0xFF, 0)] {
                 let mut mem = EvalMem::new();
-                let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees, alloc);
+                let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees);
                 assert!(
                     matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val == u128::from(expected_u32)),
                     "u5 input={input}: expected {expected_u32}, got {:?}",
@@ -7344,7 +7320,6 @@ mod tests {
 
     #[test]
     fn unaligned_bitfield_ref_is_refused_in_stage_b() {
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let u4 = types.push(PortableTy::BitInt { signed: false, bits: 4 });
@@ -7381,7 +7356,7 @@ mod tests {
                 FieldLayout::bitfield(Some(u2), 14, 2, false),
             ];
             let mut facts = BitfieldFacts { header_fields: &header_fields, pair_fields: &[] };
-            let Err(err) = lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) else {
+            let Err(err) = lower_stage_a_to_b(&checked, &mut facts, OPTS) else {
                 panic!("taking &h.dscp must fail in Stage B lowering");
             };
             assert!(
@@ -7455,7 +7430,6 @@ mod tests {
             }
         }
 
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let u8_ty = types.push(PortableTy::U8);
@@ -7475,11 +7449,11 @@ mod tests {
                     Err(StageBError::Layout { ty: member })
                 }
             };
-            let lay_ab = match UnionStageBLayout::compute(u_ab, &types, size_align_of, alloc) {
+            let lay_ab = match UnionStageBLayout::compute(u_ab, &types, size_align_of) {
                 Ok(layout) => layout,
                 Err(err) => panic!("union layout failed: {err:?}"),
             };
-            let lay_ba = match UnionStageBLayout::compute(u_ba, &types, size_align_of, alloc) {
+            let lay_ba = match UnionStageBLayout::compute(u_ba, &types, size_align_of) {
                 Ok(layout) => layout,
                 Err(err) => panic!("union layout failed: {err:?}"),
             };
@@ -7503,8 +7477,7 @@ mod tests {
             let u_wide = types.push(PortableTy::Union(wide_list));
             let lay_wide = match UnionStageBLayout::compute(u_wide, &types, |m| {
                 Ok(if m == u8_ty { (1, 1) } else { (8, 8) })
-            },
-            alloc) {
+            }) {
                 Ok(layout) => layout,
                 Err(err) => panic!("union layout failed: {err:?}"),
             };
@@ -7578,12 +7551,12 @@ mod tests {
             let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = UnionFacts { union_ab: (u_ab, &lay_ab), union_ba: (u_ba, &lay_ba) };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             let mut mem = EvalMem::new();
-            let report = eval(lowered.view(), &[], &mut mem, &NoCallees, alloc);
+            let report = eval(lowered.view(), &[], &mut mem, &NoCallees);
             assert!(
                 matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val == 0x015A),
                 "expected tag=1, payload=0x5A (0x015A), got {:?}",
@@ -7594,10 +7567,9 @@ mod tests {
 
     #[test]
     fn literal_union_stage_b_layout_is_one_byte_with_niche() {
-        let alloc = alloc::alloc::Global;
         {
             // `"GET" | "POST" | "DELETE"` -> exact 1-byte `u8` tag + 253 niche states -> `Option` is 1 byte.
-            let methods = match UnionStageBLayout::for_literal_union(AirTy(0), 3, alloc) {
+            let methods = match UnionStageBLayout::for_literal_union(AirTy(0), 3) {
                 Ok(layout) => layout,
                 Err(err) => panic!("union layout failed: {err:?}"),
             };
@@ -7611,7 +7583,7 @@ mod tests {
             assert_eq!(UnionStageBLayout::literal_union_option_size(256), Some(2));
 
             // 257-variant literal union upgrades cleanly to 2-byte `u16` tag with `Option` still 2 bytes.
-            let wide = match UnionStageBLayout::for_literal_union(AirTy(1), 257, alloc) {
+            let wide = match UnionStageBLayout::for_literal_union(AirTy(1), 257) {
                 Ok(layout) => layout,
                 Err(err) => panic!("union layout failed: {err:?}"),
             };
@@ -7679,7 +7651,6 @@ mod tests {
     fn static_addr_aggregate_enum_stores_address_without_deref() {
         use blaze_typeck::typed_body::ref_kind;
 
-        let alloc = alloc::alloc::Global;
         for expected in [Op::Store, Op::Return, Op::Expose] {
             let mut types = PortableTys::new();
             let ty = if expected == Op::Store {
@@ -7705,7 +7676,7 @@ mod tests {
             end_block(&mut body, 0);
             let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-            let lowered = match lower_stage_a_to_b(&checked, &mut StaticAddrFacts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut StaticAddrFacts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7736,7 +7707,6 @@ mod tests {
 
     #[test]
     fn decode_stage_b_liveness_work() {
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
@@ -7784,7 +7754,7 @@ mod tests {
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7894,7 +7864,7 @@ mod tests {
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -7935,7 +7905,7 @@ mod tests {
                 panic!("invalid reordered AIR");
             };
             let reordered = match lower_lowering_to_b_with_allocator(
-                verified, hints, &mut facts, OPTS, alloc, alloc,
+                verified, hints, &mut facts, OPTS, alloc
             ) {
                 Ok(result) => result,
                 Err(err) => panic!("reordered lowering failed: {err:?}"),
@@ -8080,7 +8050,7 @@ mod tests {
             let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = ArrayPtrFacts;
-            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
@@ -8108,7 +8078,6 @@ mod tests {
 
     #[test]
     fn compute_block_liveness_keeps_call_dest_live_on_unwind_edge() {
-        let alloc = alloc::alloc::Global;
         {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
@@ -8168,7 +8137,6 @@ mod tests {
             let ssa_locals = [1u32]; // local 1 == `x`
             let live_in = match compute_block_liveness(
                 checked.as_lowering().view(), &[], &ssa_locals, Some(0), &mut StageBStats::default(),
-                alloc,
             ) {
                 Ok(bits) => bits,
                 Err(err) => panic!("liveness analysis failed: {err:?}"),

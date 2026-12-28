@@ -101,7 +101,6 @@ enum Want {
 
 #[test]
 fn closure_signature_regions_from_the_expecting_clause() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -113,9 +112,9 @@ fn closure_signature_regions_from_the_expecting_clause() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
 
-    let bodies = world.bodies(alloc);
+    let bodies = world.bodies();
     let find = |name: &str| {
         bodies
             .iter()
@@ -139,7 +138,7 @@ fn closure_signature_regions_from_the_expecting_clause() {
         ("projection_bad", Want::NotClean),
     ] {
         let (body, text) = find(name);
-        let (types, verdict) = world.check_borrows(body, alloc);
+        let (types, verdict) = world.check_borrows(body);
         assert!(types.is_clean(), "{name} types: {types:?}");
         match want {
             Want::Clean => {
@@ -168,7 +167,7 @@ fn closure_signature_regions_from_the_expecting_clause() {
     // requirement; with none filed they are not.
     for name in ["iter_projection", "user_projection"] {
         let (body, _) = find(name);
-        let (types, verdict) = world.check_borrows_planted(body, FactsPlant::NoClosureRequirements, alloc);
+        let (types, verdict) = world.check_borrows_planted(body, FactsPlant::NoClosureRequirements);
         assert!(types.is_clean(), "{name} types: {types:?}");
         if name == "iter_projection" {
             assert!(verdict.refused.is_some() || !verdict.is_clean(), "{name}: clean with no requirement filed: the control does not bite");

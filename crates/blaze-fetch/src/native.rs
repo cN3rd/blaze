@@ -313,8 +313,9 @@ pub fn record_in<'a, S: Sink>(
     archive: &Archive,
     limits: &Limits,
     out: S,
-    alloc: Global,
 ) -> Result<(S, Made), NativeError> {
+    let alloc = Global;
+
     let bytes = verified.bytes;
     // The caller can supply a different pin or tighter limits after verification.
     let format = admit(archive, limits)?;
@@ -339,7 +340,6 @@ pub fn record_in<'a, S: Sink>(
         tar_limits,
         builder,
         archive.top.as_ref().map(|top| top.as_str()),
-        alloc,
     );
     match format {
         Format::Tar if archive.size > most_unpacked => {

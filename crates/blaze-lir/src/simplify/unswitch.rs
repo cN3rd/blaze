@@ -154,8 +154,9 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
     escaped_vals: &[u32],
     in_inner: &mut [bool],
     pos_true: &mut [u32],
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<UnswitchKind> {
+    let wave_alloc = alloc::alloc::Global;
+
     for &ih in loop_blocks {
         if ih == header || view.block_kind(Block(ih)) != BlockKind::Normal {
             continue;
@@ -529,8 +530,9 @@ fn collect_copy_reach<'a>(
     br_blk: u32,
     br_inst: usize,
     take_then: bool,
-    wave_alloc: alloc::alloc::Global,
 ) -> (GuardedVec<u32>, GuardedVec<bool>, GuardedVec<bool>) {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let mut in_copy = scratch_filled(blocks, false, wave_alloc);
     let mut exit_from_copy = scratch_filled(blocks, false, wave_alloc);
@@ -593,8 +595,9 @@ fn collect_outside_reach<'a>(
     view: &View<'_>,
     in_loop: &[bool],
     seeds: &[bool],
-    wave_alloc: alloc::alloc::Global,
 ) -> GuardedVec<bool> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let mut reach = scratch_filled(blocks, false, wave_alloc);
     let mut work: GuardedVec<u32> = scratch_vec(0, wave_alloc);
@@ -730,13 +733,14 @@ fn analyze_invariant_br<'a, A: Allocator + Copy>(
     br_blk: u32,
     br_inst: usize,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<InvariantBrAnalysis> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let (l_true_blocks, in_l_true, exit_from_true) =
-        collect_copy_reach(view, header, in_loop, br_blk, br_inst, true, wave_alloc);
+        collect_copy_reach(view, header, in_loop, br_blk, br_inst, true);
     let (l_false_blocks, in_l_false, exit_from_false) =
-        collect_copy_reach(view, header, in_loop, br_blk, br_inst, false, wave_alloc);
+        collect_copy_reach(view, header, in_loop, br_blk, br_inst, false);
 
     // Require `br_blk` itself to be reachable from `header` in both copies.
     if !at(&in_l_true, to_idx(br_blk)) || !at(&in_l_false, to_idx(br_blk)) {
@@ -765,8 +769,8 @@ fn analyze_invariant_br<'a, A: Allocator + Copy>(
         return None;
     }
 
-    let reach_out_true = collect_outside_reach(view, in_loop, &exit_from_true, wave_alloc);
-    let reach_out_false = collect_outside_reach(view, in_loop, &exit_from_false, wave_alloc);
+    let reach_out_true = collect_outside_reach(view, in_loop, &exit_from_true);
+    let reach_out_false = collect_outside_reach(view, in_loop, &exit_from_false);
 
     let mut shared_escaped_vals: GuardedVec<u32> = scratch_vec(0, wave_alloc);
     let mut seen_shared_escaped_vals = Set::with_hasher_in(FixedState::default(), alloc);
@@ -898,7 +902,7 @@ fn analyze_invariant_br<'a, A: Allocator + Copy>(
                 set_at(&mut other_seeds, to_idx(other_ex), true);
             }
         }
-        let reach_other = collect_outside_reach(view, in_loop, &other_seeds, wave_alloc);
+        let reach_other = collect_outside_reach(view, in_loop, &other_seeds);
         for &u in shared_user_blocks.iter() {
             if at(&reach_other, to_idx(u)) {
                 return None;
@@ -921,19 +925,20 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
     view: &View<'_>,
     remaining_analyses: &mut u32,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<UnswitchPlan> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     if blocks < 3 {
         return None;
     }
 
-    let inst_block = scratch_owners(view, wave_alloc);
+    let inst_block = scratch_owners(view);
     let gpu = Conv::from_byte(view.sig(SigId(view.head.sig)).conv).is_some_and(Conv::is_gpu);
     let cfg = CfgAnalysis::build(view, alloc);
     let preds = AllPreds::from_cfg(&cfg, alloc);
     let defined =
-        known_defined(view, |b| preds.get(b).is_some_and(|ps| !ps.is_empty()), wave_alloc);
+        known_defined(view, |b| preds.get(b).is_some_and(|ps| !ps.is_empty()));
 
     // Index cross-block uses once, including target arguments. A failed nested-guard
     // search need only inspect users of the (bounded) loop's own definitions.
@@ -1130,7 +1135,6 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
                 bb,
                 term,
                 alloc,
-                wave_alloc,
             ) {
                 for &lb in loop_blocks.iter() {
                     set_at(&mut in_loop, to_idx(lb), false);
@@ -1211,7 +1215,6 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
             &escaped_vals,
             &mut in_inner,
             &mut pos_true,
-            wave_alloc,
         ) else {
             for &bb in loop_blocks.iter() {
                 set_at(&mut in_loop, to_idx(bb), false);
@@ -1378,7 +1381,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
 
     for _ in 0..max_loops {
         let Some(plan) =
-            find_unswitch_candidate(&cur.view(), &mut remaining_analyses, alloc, wave_alloc)
+            find_unswitch_candidate(&cur.view(), &mut remaining_analyses, alloc)
         else {
             break;
         };

@@ -96,7 +96,7 @@ struct Bag<T> {
 fn run(rest: &str) -> Result<u8, String> {
     let text = [HEAD, rest].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}").replace('\n', " "))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// The fix and the run: `via_trusted`'s body is alloc's shape (the method call

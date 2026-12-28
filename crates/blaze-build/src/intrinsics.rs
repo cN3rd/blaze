@@ -2428,7 +2428,7 @@ pub(crate) fn build_with_runtime_layout<
         // built from the same function, so it is the same 16 bytes.
         W::TypeId => {
             let t = t0.ok_or_else(need_t)?;
-            let bits = match crate::instance::type_id_hash(t, s.cx.cx.ground.view(), s.cx.cx.scratch) {
+            let bits = match crate::instance::type_id_hash(t, s.cx.cx.ground.view()) {
                 Ok(bits) => bits,
                 Err(_) => return Err(s.shape("a type argument that is not a ground type (an alias, parameter or inference variable left)")),
             };
@@ -2850,7 +2850,6 @@ pub fn fn_code_id(
     closure_ordinal: Option<u32>,
     args: blaze_typeck::List,
     ground: PTys<'_>,
-    scratch: alloc::alloc::Global,
 ) -> Result<[u8; 32], crate::BuildError> {
     let effective_code = match closure_ordinal {
         None => code,
@@ -2861,7 +2860,7 @@ pub fn fn_code_id(
             h.finish()
         }
     };
-    Ok(crate::instance::instance_key(effective_code, args, ground, scratch)?.0.0)
+    Ok(crate::instance::instance_key(effective_code, args, ground)?.0.0)
 }
 
 /// `discriminant_value::<T>(v)`: the tag at `v` decoded by `T`'s encoding, as the call's type.

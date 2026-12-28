@@ -125,7 +125,7 @@ impl Entry2 {
 /// - `NamesSource::sysroot_std(self) -> Option<Option<usize>>`: the index of Rust's `std` among
 ///   the crates, if the program has one. Over the solved names
 ///   `Some(self.graph().sysroot().std.map(|s| s.index()))`.
-pub fn linked_lang_start<'n, S: NamesSource<'n>>(names: S, alloc: std::alloc::Global) -> Result<Option<LibKey>, Front2Refusal> {
+pub fn linked_lang_start<'n, S: NamesSource<'n>>(names: S) -> Result<Option<LibKey>, Front2Refusal> {
     let count = names.crate_count();
     if count == 0 {
         return Ok(None);
@@ -137,7 +137,7 @@ pub fn linked_lang_start<'n, S: NamesSource<'n>>(names: S, alloc: std::alloc::Gl
     // The crates crate 0 links: the one reading of the link rule (linked.rs).
     // OWED: `NamesSource::linked` (above).
     let linked = names
-        .linked(&[0], alloc)
+        .linked(&[0])
         .ok_or(Front2Refusal::StartFact { krate: 0, what: "the crates it links" })?
         .map_err(|e| Front2Refusal::Front(super::FrontError::Roots(e)))?;
     // The `#[lang = "start"]` items of the linked crates (each crate's lang rows, as

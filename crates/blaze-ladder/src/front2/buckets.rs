@@ -179,7 +179,7 @@ fn crate_id(key: blaze_id::CrateItemKey) -> u128 {
 
 impl SightRow {
     /// Crate `krate`'s sight over `names` (the type's docs); the closure in `alloc`.
-    fn of<'n, S: NamesSource<'n>>(names: S, krate: usize, alloc: std::alloc::Global) -> Result<SightRow, Unseen> {
+    fn of<'n, S: NamesSource<'n>>(names: S, krate: usize) -> Result<SightRow, Unseen> {
         if krate >= names.crate_count() {
             return Err(Unseen::NotAnswered { krate });
         }
@@ -187,7 +187,7 @@ impl SightRow {
         if names.solved().is_none() && krate == 0 {
             return Ok(SightRow { closure: None, ids });
         }
-        let linked = match names.linked(&[krate], alloc) {
+        let linked = match names.linked(&[krate]) {
             None => return Err(Unseen::NotAnswered { krate }),
             Some(Err(e)) => return Err(Unseen::Roots(e)),
             Some(Ok(linked)) => linked,
@@ -626,12 +626,12 @@ impl Unread {
 /// filed by the aliased type's constructor.
 /// `Err` where it is a builtin the checker has no type for (blaze's `i80`): no question the
 /// checker asks is at that type.
-fn written_shape<'n, S: NamesSource<'n>>(names: S, module: LibKey, params: &[(Name, u32)], v: &ZirBodyView<'_>, t: lf::TypeId, alloc: std::alloc::Global) -> Result<Option<Shape>, NoCheckerType> {
+fn written_shape<'n, S: NamesSource<'n>>(names: S, module: LibKey, params: &[(Name, u32)], v: &ZirBodyView<'_>, t: lf::TypeId) -> Result<Option<Shape>, NoCheckerType> {
     match shape_step(names, module, params, v, t) {
         None => Ok(None),
         Some(Written::Shape(s)) => Ok(Some(s)),
         Some(Written::NoCheckerType) => Err(NoCheckerType),
-        Some(Written::Alias(k)) => alias_shape(names, k, alloc),
+        Some(Written::Alias(k)) => alias_shape(names, k),
     }
 }
 
@@ -649,9 +649,9 @@ const MOST_ALIAS_HOPS: u32 = 64;
 
 /// The constructor of the type alias `alias` stands for, following aliases of aliases as a
 /// loop; `None` where the aliased type is no constructor read here (a parameter, `dyn`).
-fn alias_shape<'n, S: NamesSource<'n>>(names: S, mut alias: LibKey, alloc: std::alloc::Global) -> Result<Option<Shape>, NoCheckerType> {
+fn alias_shape<'n, S: NamesSource<'n>>(names: S, mut alias: LibKey) -> Result<Option<Shape>, NoCheckerType> {
     for _ in 0..MOST_ALIAS_HOPS {
-        let Some(step) = alias_step(names, alias, alloc) else { return Ok(None) };
+        let Some(step) = alias_step(names, alias) else { return Ok(None) };
         match step {
             Written::Shape(s) => return Ok(Some(s)),
             Written::NoCheckerType => return Err(NoCheckerType),
@@ -662,19 +662,21 @@ fn alias_shape<'n, S: NamesSource<'n>>(names: S, mut alias: LibKey, alloc: std::
 }
 
 /// [`alias_shape`] backed by a reusable cache across rows and crates.
-fn alias_shape_cached<'n, S: NamesSource<'n>>(names: S, alias: LibKey, cache: &mut AliasShapes, alloc: std::alloc::Global) -> Result<Option<Shape>, NoCheckerType> {
+fn alias_shape_cached<'n, S: NamesSource<'n>>(names: S, alias: LibKey, cache: &mut AliasShapes) -> Result<Option<Shape>, NoCheckerType> {
+    let alloc = std::alloc::Global;
+
     if let Some(&hit) = cache.get(&alias) {
         return hit;
     }
-    let got = alias_shape(names, alias, alloc);
-    { let _alloc = std::alloc::Global;
+    let got = alias_shape(names, alias);
+    {
         cache.insert(alias, got);
     }
     got
 }
 
 /// What the type alias `alias` stands for, one step.
-fn alias_step<'n, S: NamesSource<'n>>(names: S, alias: LibKey, _alloc: std::alloc::Global) -> Option<Written> {
+fn alias_step<'n, S: NamesSource<'n>>(names: S, alias: LibKey) -> Option<Written> {
     let text = names.signature_text_of(alias)?.text;
     let module = names.home_of(alias)?;
     with_lowered(names, alias, text, |v| {
@@ -753,7 +755,7 @@ fn shape_step<'n, S: NamesSource<'n>>(names: S, module: LibKey, params: &[(Name,
 
 /// Files an impl by its header's text, with what bounds it when its self type is a path that
 /// was read to no constructor ([`PathSelf`]; `None` for any other impl).
-fn file<'n, S: NamesSource<'n>>(names: S, key: LibKey, module: LibKey, alloc: std::alloc::Global) -> (Filed, Option<PathSelf>) {
+fn file<'n, S: NamesSource<'n>>(names: S, key: LibKey, module: LibKey) -> (Filed, Option<PathSelf>) {
     let Some(it) = names.signature_text_of(key) else { return (Filed::Unread(Unread::NoText, None), None) };
     match with_lowered(names, key, it.text, |v| {
         let mut params = Vec::new();
@@ -764,7 +766,7 @@ fn file<'n, S: NamesSource<'n>>(names: S, key: LibKey, module: LibKey, alloc: st
             return (Filed::Unread(Unread::Unlowered, None), None);
         };
         let self_ty = lf::TypeId(self_ty);
-        let Ok(self_shape) = written_shape(names, module, &params, v, self_ty, alloc) else { return (Filed::NoCheckerType, None) };
+        let Ok(self_shape) = written_shape(names, module, &params, v, self_ty) else { return (Filed::NoCheckerType, None) };
         let path_self = self_shape.is_none() && is_named_path(&params, v, self_ty);
         let Some(t) = v.head_opt(head::TRAIT) else { return (Filed::Inherent(self_shape), path_self.then_some(PathSelf::Inherent)) };
         let Ok(lf::TypeRef::Path(p)) = v.ty(lf::TypeId(t)) else { return (Filed::Unread(Unread::TraitNotAPath, self_shape), None) };
@@ -861,7 +863,7 @@ enum PathSelf {
 /// With it, whether the impl is a BLANKET trait impl: its self type as written is one name that
 /// is one of its own generic parameters (`impl<T> Tr<..> for T`), read from the same tokens
 /// ([`Homes::blanket`] says which questions such an impl can answer).
-fn written_trait<'n, S: NamesSource<'n>>(names: S, at: &super::index::ImplAt<'n>, alloc: std::alloc::Global) -> (Option<&'n str>, bool) {
+fn written_trait<'n, S: NamesSource<'n>>(names: S, at: &super::index::ImplAt<'n>) -> (Option<&'n str>, bool) {
     // A crate with no edition (over records: no items record, filed by the source) reads as a
     // header that does not read.
     let Some(edition) = names.edition_of(at.krate) else { return (None, false) };
@@ -892,7 +894,7 @@ fn bare_text(trait_text: &str) -> bool {
 /// of: under that trait's "any" list when the names library resolves the path to a trait in the
 /// impl's module, else unread with why (a trait impl, so a candidate of trait questions only).
 /// Its self type's shape is not read here (`None`: a candidate at every shape of its trait).
-fn file_by_text<'n, S: NamesSource<'n>>(names: S, module: LibKey, trait_text: &str, _alloc: std::alloc::Global) -> Filed {
+fn file_by_text<'n, S: NamesSource<'n>>(names: S, module: LibKey, trait_text: &str) -> Filed {
     let whole = trait_text.trim();
     // The path before its generic arguments (`Tr<..>`) or its parenthesized ones (`Fn(..)`).
     let head = whole.split(['<', '(']).next().unwrap_or("").trim();
@@ -1072,8 +1074,8 @@ fn row_self<'n, S: NamesSource<'n>>(names: S, row: &ImplRow<'n>, kept: &mut RowN
                                 Kind::Builtin(name) => SelfAt::Shape(prim_shape(name)),
                                 Kind::TypeAlias => {
                                     let resolved = match kept.aliases.as_deref_mut() {
-                                        Some(cache) => alias_shape_cached(names, f.key, cache, kept.alloc),
-                                        None => alias_shape(names, f.key, kept.alloc),
+                                        Some(cache) => alias_shape_cached(names, f.key, cache),
+                                        None => alias_shape(names, f.key),
                                     };
                                     match resolved {
                                         Ok(Some(shape)) => SelfAt::Shape(Some(shape)),
@@ -1185,8 +1187,8 @@ pub struct FileCounts {
 /// `file_row` resolves each run of equal (trait path, module) once, and the impls read from
 /// text are filed by key. Every impl of `rows` is handed over exactly once.
 /// `alloc` holds the filing's scratch (each run's resolved self types and path segments).
-pub(crate) fn file_rows<'n, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>], each: &mut dyn FnMut(Filing), alloc: std::alloc::Global) -> FileCounts {
-    file_rows_in(names, krate, rows, None, alloc, each)
+pub(crate) fn file_rows<'n, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>], each: &mut dyn FnMut(Filing)) -> FileCounts {
+    file_rows_in(names, krate, rows, None, each)
 }
 
 /// As [`file_rows`] with the alias cache; the scratch is in the cache's allocator where there
@@ -1196,11 +1198,12 @@ fn file_rows_with_aliases<'n, S: NamesSource<'n>>(
     krate: usize,
     rows: &[ImplRow<'n>],
     aliases: Option<&mut AliasShapes>,
-    alloc: std::alloc::Global,
     each: &mut dyn FnMut(Filing),
 ) -> FileCounts {
+    let alloc = std::alloc::Global;
+
     let alloc = aliases.as_ref().map_or(alloc, |cache| std::alloc::Global);
-    file_rows_in(names, krate, rows, aliases, alloc, each)
+    file_rows_in(names, krate, rows, aliases, each)
 }
 
 fn file_rows_in<'n, S: NamesSource<'n>>(
@@ -1208,9 +1211,10 @@ fn file_rows_in<'n, S: NamesSource<'n>>(
     krate: usize,
     rows: &[ImplRow<'n>],
     aliases: Option<&mut AliasShapes>,
-    alloc: std::alloc::Global,
     each: &mut dyn FnMut(Filing),
 ) -> FileCounts {
+    let alloc = std::alloc::Global;
+
     let mut counts = FileCounts::default();
     let mut kept = RowNames {
         run: None,
@@ -1251,7 +1255,7 @@ fn file_rows_in<'n, S: NamesSource<'n>>(
     impls.sort_by_key(|at| at.key);
     counts.from_text = u32::try_from(impls.len()).unwrap_or(u32::MAX);
     for at in impls.iter() {
-        each(file_text(names, at, alloc));
+        each(file_text(names, at));
     }
     counts
 }
@@ -1261,12 +1265,12 @@ fn file_rows_in<'n, S: NamesSource<'n>>(
 /// trait (`Filed::Inherent`) or did not lower (`NoText`, `Unlowered`, `Generics`): it is then
 /// never a candidate of an inherent question. Only an impl whose header text does not read
 /// stays blind.
-fn file_text<'n, S: NamesSource<'n>>(names: S, at: &super::index::ImplAt<'n>, alloc: std::alloc::Global) -> Filing {
-    let (written, blanket) = written_trait(names, at, alloc);
-    let (filed, path_self, by_text) = match (file(names, at.key, at.module, alloc), written) {
+fn file_text<'n, S: NamesSource<'n>>(names: S, at: &super::index::ImplAt<'n>) -> Filing {
+    let (written, blanket) = written_trait(names, at);
+    let (filed, path_self, by_text) = match (file(names, at.key, at.module), written) {
         // Filed by its text's trait, its self type not read: not bounded.
-        ((Filed::Inherent(_), _), Some(t)) => (file_by_text(names, at.module, t, alloc), None, true),
-        ((Filed::Unread(why, _), _), Some(t)) if !why.is_trait_impl() => (file_by_text(names, at.module, t, alloc), None, true),
+        ((Filed::Inherent(_), _), Some(t)) => (file_by_text(names, at.module, t), None, true),
+        ((Filed::Unread(why, _), _), Some(t)) if !why.is_trait_impl() => (file_by_text(names, at.module, t), None, true),
         ((f, path_self), _) => (f, path_self, false),
     };
     Filing { key: at.key, filed, blanket, by_text, unread_bare: written.is_some_and(bare_text), path_self }
@@ -1653,7 +1657,7 @@ fn inherent_crates<'s, 'n, S: NamesSource<'n>>(facts: BodyHeadFacts<'_, 's, S>, 
 
 fn push<K: core::hash::Hash + Eq, V>(m: &mut Map<K, CapVec<V>, foldhash::fast::FixedState>, k: K, v: V) {
     let owner = std::alloc::Global;
-    { let _alloc = owner;
+    {
         m.entry(k).or_insert_with(|| CapVec::new()).push(v);
     }
 }
@@ -1745,7 +1749,9 @@ pub(super) struct BodyReplay {
 }
 
 impl BodyReplay {
-    fn new(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
+    let alloc = std::alloc::Global;
+
         Self {
             alloc,
             incoherent_recorded: false,
@@ -1867,7 +1873,7 @@ impl Buckets {
     /// No impl filed, no crate known, no question answered.
     fn of(index: BucketIndex) -> Buckets {
         let alloc = index.alloc;
-        Buckets::from_index_in(index, alloc)
+        Buckets::from_index_in(index)
     }
 
     /// Wraps an already-populated [`BucketIndex`] with fresh empty per-store answer tables
@@ -1879,7 +1885,9 @@ impl Buckets {
     /// Wraps a stretch-reused [`BucketIndex`] (whose persistent filing tables live in
     /// `index.alloc` = `HEADS_STRETCH_FRAME`) with fresh per-body answer tables backed by
     /// `body_alloc` (`BODY_SCRATCH`), leaving `index.alloc` untouched.
-    pub(crate) fn from_index_in(index: BucketIndex, body_alloc: std::alloc::Global) -> Buckets {
+    pub(crate) fn from_index_in(index: BucketIndex) -> Buckets {
+    let body_alloc = std::alloc::Global;
+
         Buckets {
             alloc: body_alloc,
             answers: Rows::new(),
@@ -1903,10 +1911,10 @@ impl Buckets {
     /// impl filed now ([`Buckets::new_in`]), over records none ([`Buckets::lazy_in`]). The one
     /// maker both paths call: check.rs `make_once` on the first impl fill, and `check_rounds_as`
     /// before round 0 of a seeded body. The bucket tables and answers are backed in `alloc`.
-    pub fn for_source_in<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, alloc: std::alloc::Global) -> Buckets {
+    pub fn for_source_in<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>) -> Buckets {
         match names.solved() {
-            Some(solved) => Buckets::new_in(solved, index, alloc),
-            None => Buckets::lazy_in(names, alloc),
+            Some(solved) => Buckets::new_in(solved, index),
+            None => Buckets::lazy_in(names),
         }
     }
 
@@ -1917,8 +1925,8 @@ impl Buckets {
 
     /// Files every impl of `index` by its header as written, backing the bucket tables and
     /// answers in `alloc`.
-    pub fn new_in(names: &Names<'_>, index: &Index<'_>, alloc: std::alloc::Global) -> Buckets {
-        let mut b = BucketIndex::empty_in(alloc);
+    pub fn new_in(names: &Names<'_>, index: &Index<'_>) -> Buckets {
+        let mut b = BucketIndex::empty_in();
         for at in index.impls.iter() {
             b.krates.insert(at.key, at.krate);
         }
@@ -1939,7 +1947,7 @@ impl Buckets {
             }
             // By key: the order impls are filed in is a function of the names.
             gaps.sort_unstable_by_key(|row| row.key);
-            let counts = file_rows_in(names, krate, &gaps, None, alloc, &mut |f| b.take(names, krate, f));
+            let counts = file_rows_in(names, krate, &gaps, None, &mut |f| b.take(names, krate, f));
             b.count(counts);
         }
         Buckets::of(b)
@@ -1949,8 +1957,8 @@ impl Buckets {
     /// [`Buckets::admit`] files the impls of the crates the question's home admits, from the
     /// source's impl rows ([`NamesSource::each_impl`]); a crate is filed once. The bucket tables
     /// and answers are backed in `alloc`.
-    pub fn lazy_in<'n, S: NamesSource<'n>>(names: S, alloc: std::alloc::Global) -> Buckets {
-        Buckets::of(BucketIndex::lazy_in(names, alloc))
+    pub fn lazy_in<'n, S: NamesSource<'n>>(names: S) -> Buckets {
+        Buckets::of(BucketIndex::lazy_in(names))
     }
 
     /// The index, read: a shared borrow of the one cell, held by the caller only while it
@@ -1997,11 +2005,11 @@ impl Buckets {
     }
 
     /// [`BucketIndex::admit_tables`], through `&mut self`.
-    pub(crate) fn admit_tables<'n, S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, home: Homes, ask: Ask, tables: &TableSet<'_>, alloc: std::alloc::Global) -> Result<usize, AdmitError> {
+    pub(crate) fn admit_tables<'n, S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, home: Homes, ask: Ask, tables: &TableSet<'_>) -> Result<usize, AdmitError> {
         if home.all == Home::Scoped {
             return Ok(0);
         }
-        self.index_get_mut().admit_tables(names, keys, home, ask, tables, alloc)
+        self.index_get_mut().admit_tables(names, keys, home, ask, tables)
     }
 
     /// Files what `ask` at `home` is answered from, through `&self` (the on-the-spot path and
@@ -2010,13 +2018,13 @@ impl Buckets {
     /// records' bucket section. One borrow of the index ([`Buckets::index_mut`]) over the
     /// admit: inside it only the names source and the tables are called. The bucket cells read
     /// are recorded inside `admit_tables` (`names.impls_read`), on either path.
-    pub fn admit_shared<'n, S: NamesSource<'n>>(&self, names: S, keys: &Keys, home: Homes, ask: Ask, alloc: std::alloc::Global) -> Result<usize, AdmitError> {
+    pub fn admit_shared<'n, S: NamesSource<'n>>(&self, names: S, keys: &Keys, home: Homes, ask: Ask) -> Result<usize, AdmitError> {
         if home.all == Home::Scoped {
             return Ok(0);
         }
         let mut ix = self.index_mut();
         match names.impl_tables() {
-            Some(tables) => ix.admit_tables(names, keys, home, ask, tables, alloc),
+            Some(tables) => ix.admit_tables(names, keys, home, ask, tables),
             None => {
                 ix.ensure_alias_cache();
                 let whole = ix.admit(names, home);
@@ -2187,7 +2195,9 @@ impl Buckets {
 
 impl BucketIndex {
     /// No impl filed, no crate known, backed by `alloc`.
-    fn empty_in(alloc: std::alloc::Global) -> BucketIndex {
+    fn empty_in() -> BucketIndex {
+    let alloc = std::alloc::Global;
+
         BucketIndex {
             alloc,
             by_shape: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -2218,15 +2228,15 @@ impl BucketIndex {
             table_reads: None,
             body_replay: None,
             tables_cache: None,
-            indexed: asked::Indexed::new(alloc),
+            indexed: asked::Indexed::new(),
             alias_shapes: None,
         }
     }
 
     /// Creates an empty lazy [`BucketIndex`] backed by `alloc` (`HEADS_STRETCH_FRAME` under
     /// stretch reuse).
-    pub(crate) fn lazy_in<'n, S: NamesSource<'n>>(names: S, alloc: std::alloc::Global) -> BucketIndex {
-        let mut b = BucketIndex::empty_in(alloc);
+    pub(crate) fn lazy_in<'n, S: NamesSource<'n>>(names: S) -> BucketIndex {
+        let mut b = BucketIndex::empty_in();
         let crates = names.crate_count();
         // Unknown until asked ([`Buckets::admit`]): the wide side, as `admits` reads a crate
         // with no row.
@@ -2239,19 +2249,19 @@ impl BucketIndex {
     /// (`BODY_SCRATCH`) before checking a body over a stretch-reused [`BucketIndex`], leaving
     /// persistent filing tables and `tables_cache` in `self.alloc` (`HEADS_STRETCH_FRAME`).
     /// Mirrors [`Store::begin_body_reuse`].
-    pub(crate) fn begin_body_reuse(&mut self, work: std::alloc::Global) {
+    pub(crate) fn begin_body_reuse(&mut self) {
         self.lowered = 0;
         self.failed = Vec::new();
         self.unread_why = Vec::new();
         self.table_reads = None;
-        self.body_replay = Some(BodyReplay::new(work));
+        self.body_replay = Some(BodyReplay::new());
     }
 
     /// Detaches every `work`-backed per-body field back to an empty zero-capacity shell in
     /// `heads_alloc` (`None` for options) BEFORE `BODY_SCRATCH` resets, guaranteeing zero
     /// dangling pointers into `work` and zero per-body bytes leaked into `HEADS_STRETCH_FRAME`.
     /// Mirrors [`Store::end_body_reuse`].
-    pub(crate) fn end_body_reuse(&mut self, _heads_alloc: std::alloc::Global) {
+    pub(crate) fn end_body_reuse(&mut self) {
         self.lowered = 0;
         self.failed = Vec::new();
         self.unread_why = Vec::new();
@@ -2341,7 +2351,7 @@ impl BucketIndex {
             if !self.no_rows && names.each_impl_row(krate, &mut |row| {  rows.push(row) }) {
                 let mut aliases = self.alias_shapes.take();
                 let alloc = self.alloc;
-                let counts = file_rows_in(names, krate, &rows, aliases.as_mut(), alloc, &mut |f| self.take(names, krate, f));
+                let counts = file_rows_in(names, krate, &rows, aliases.as_mut(), &mut |f| self.take(names, krate, f));
                 self.alias_shapes = aliases;
                 self.count(counts);
             } else {
@@ -2361,7 +2371,7 @@ impl BucketIndex {
     fn file_all<'n, S: NamesSource<'n>>(&mut self, names: S, impls: &[super::index::ImplAt<'n>]) {
         let alloc = self.alloc;
         for at in impls.iter() {
-            let f = file_text(names, at, alloc);
+            let f = file_text(names, at);
             self.take(names, at.krate, f);
         }
     }
@@ -2757,7 +2767,7 @@ impl Buckets {
     /// records' crate 0 and over the solved names), made once per crate in `alloc` (the
     /// store's: [`Store::tys`]). Not told is a typed refusal, never the whole program in its
     /// place (rule 3).
-    pub fn sight<'n, S: NamesSource<'n>>(&self, names: S, seen: Seen, alloc: std::alloc::Global) -> Result<Sight<'_>, Unseen> {
+    pub fn sight<'n, S: NamesSource<'n>>(&self, names: S, seen: Seen) -> Result<Sight<'_>, Unseen> {
         let Seen::From(krate) = seen else { return Ok(Sight::PROGRAM) };
         if self.whole_program_sight {
             return Ok(Sight { seen, row: None });
@@ -2766,7 +2776,7 @@ impl Buckets {
         if let Some(row) = rows.get(&krate) {
             return Ok(Sight { seen, row: Some(row) });
         }
-        match rows.insert_absent(krate, SightRow::of(names, krate, alloc)?).map_err(Unseen::Rows)? {
+        match rows.insert_absent(krate, SightRow::of(names, krate)?).map_err(Unseen::Rows)? {
             Some(row) => Ok(Sight { seen, row: Some(row) }),
             // `insert_absent` returns the live row it just filed.
             None => Err(Unseen::NotAnswered { krate }),
@@ -2946,7 +2956,6 @@ mod trait_crates_tests {
 
         use super::{ShapeHead, TableOnlyShape, asked, classify_shape_head, records};
 
-        let alloc = std::alloc::Global;
         let k = ItemKey(42);
         let lib_key = LibKey(ContentId([0xAB; 32]));
         let lookup = |q: ItemKey| (q == k).then_some(lib_key);
@@ -2956,7 +2965,7 @@ mod trait_crates_tests {
         for shape in [Shape::Adt(k), Shape::Foreign(k), Shape::Dynamic(Some(k))] {
             assert_eq!(classify_shape_head(&shape), ShapeHead::Def(k), "{shape:?}");
 
-            let asked_heads = crate::must_ok(asked::heads_of_with_lib(shape, &lookup, alloc),
+            let asked_heads = crate::must_ok(asked::heads_of_with_lib(shape, &lookup),
                 "asked heads_of must resolve Def(k)");
             assert_eq!(
                 asked_heads.as_slice(),
@@ -2968,7 +2977,7 @@ mod trait_crates_tests {
                 "records self_shape must resolve Def(k)");
             assert_eq!(rec_shape, crate::must_ok(SelfShape::new(S::Def(lib_key)), "definition shape"), "{shape:?}");
 
-            let rec_asked = crate::must_ok(records::asked_shapes_with_lib(shape, &lookup, alloc),
+            let rec_asked = crate::must_ok(records::asked_shapes_with_lib(shape, &lookup),
                 "records asked_shapes must resolve Def(k)");
             assert_eq!(rec_asked.as_slice(), &[rec_shape], "{shape:?}");
         }
@@ -2976,9 +2985,9 @@ mod trait_crates_tests {
         // Marker-only `Dynamic(None)` classifies as `TableOnly(DynMarker)`: empty in `asked.rs`
         // (covered by `Head::Any` + unfiled), `S::DynMarker` in `records.rs`.
         assert_eq!(classify_shape_head(&Shape::Dynamic(None)), ShapeHead::TableOnly(TableOnlyShape::DynMarker));
-        let dyn_none_asked = crate::must_ok(asked::heads_of_with_lib(Shape::Dynamic(None), &lookup, alloc), "marker heads");
+        let dyn_none_asked = crate::must_ok(asked::heads_of_with_lib(Shape::Dynamic(None), &lookup), "marker heads");
         assert!(dyn_none_asked.is_empty());
-        let dyn_none_rec = crate::must_ok(records::asked_shapes_with_lib(Shape::Dynamic(None), &lookup, alloc), "marker shapes");
+        let dyn_none_rec = crate::must_ok(records::asked_shapes_with_lib(Shape::Dynamic(None), &lookup), "marker shapes");
         assert_eq!(dyn_none_rec.as_slice(), &[crate::must_ok(SelfShape::new(S::DynMarker), "marker shape")]);
 
         // Placeholder shapes (`OutRef`, `Union`, `Record`, `Param`, `FnDef`, `Opaque`) agree too.
@@ -2991,9 +3000,9 @@ mod trait_crates_tests {
             Shape::Opaque(k),
         ] {
             assert_eq!(classify_shape_head(&placeholder), ShapeHead::Placeholder, "{placeholder:?}");
-            let a = crate::must_ok(asked::heads_of_with_lib(placeholder, &lookup, alloc), "placeholder heads");
+            let a = crate::must_ok(asked::heads_of_with_lib(placeholder, &lookup), "placeholder heads");
             assert!(a.is_empty(), "{placeholder:?}");
-            let r = crate::must_ok(records::asked_shapes_with_lib(placeholder, &lookup, alloc), "placeholder shapes");
+            let r = crate::must_ok(records::asked_shapes_with_lib(placeholder, &lookup), "placeholder shapes");
             assert_eq!(r.as_slice(), &[SelfShape::PLACEHOLDER], "{placeholder:?}");
         }
     }
@@ -3026,15 +3035,15 @@ mod discipline_bucket_tests {
         use crate::front2::world_items::Fill;
 
         let (names, sized, frame) = world_of("#![no_std] pub trait Mark {} pub struct Data;");
-        let mut store = Store::new(sized, frame, a());
-        let mut keys = Keys::new_in(a());
-        let index = crate::must_ok(Index::from_source_in(names, &[0, 1], a()), "index fixture");
+        let mut store = Store::new(sized, frame);
+        let mut keys = Keys::new_in();
+        let index = crate::must_ok(Index::from_source_in(names, &[0, 1]), "index fixture");
         let mark = item(names, "Mark");
         let data = item(names, "Data");
         let t = checker_of(mark);
         let s = Shape::Adt(checker_of(data));
         let n = Name::of("read");
-        let b = Buckets::lazy_in(names, a());
+        let b = Buckets::lazy_in(names);
         crate::must_ok(b.answer_candidates(&store, t, s, Homes::ANY, Sight::PROGRAM, &[]), "answer trait");
         crate::must_ok(b.answer_inherent(&store, s, n, &[]), "answer inherent");
         assert!(b.impls_seen(t, s, Seen::From(0)).is_none());
@@ -3058,8 +3067,8 @@ mod discipline_bucket_tests {
             impl Mark<u8> for u8 {}
             impl Mark<u8> for u16 {}
             impl Mark<u8> for f32 {}");
-        let mut keys = Keys::new_in(a());
-        let mut store = Store::new(sized, frame, a());
+        let mut keys = Keys::new_in();
+        let mut store = Store::new(sized, frame);
         let t = checker_of(item(names, "Mark"));
         let mut candidates = Vec::new();
         names.each_impl(0, &mut |at| candidates.push(at.key));
@@ -3068,7 +3077,7 @@ mod discipline_bucket_tests {
         for &key in candidates.iter() {
             crate::must_ok(store.ensure(names, &mut keys, Want::Impl(key)), "load impl");
         }
-        let b = Buckets::lazy_in(names, a());
+        let b = Buckets::lazy_in(names);
         for (shape, count) in [(Shape::Param, 1), (Shape::Uint(UintTy::U8), 2), (Shape::AnyInt, 3), (Shape::AnyFloat, 2)] {
             crate::must_ok(b.answer_candidates(&store, t, shape, Homes::ANY, Sight::PROGRAM, &candidates), "answer candidates");
             let ids = crate::must_some(b.impls_of(t, shape), "candidate ids");
@@ -3098,8 +3107,8 @@ mod discipline_bucket_tests {
             #[blaze::reflect] pub struct Value;
             impl Law for Value {}
         "#);
-        let mut store = Store::new(sized, frame, a());
-        let mut keys = Keys::new_in(a());
+        let mut store = Store::new(sized, frame);
+        let mut keys = Keys::new_in();
         let law = checker_of(item(names, "Law"));
         let codec = checker_of(item(names, "Codec"));
         let conflict = checker_of(item(names, "Conflict"));
@@ -3112,12 +3121,12 @@ mod discipline_bucket_tests {
         let rust = crate::must_ok(trait_home(names, &keys, &store, ord, value), "Ord home");
         assert_eq!(rust, Homes { local: Local::In(0), ..trait_crates(Some(0), value, Local::In(0), (1, false)) });
 
-        let mut buckets = Buckets::lazy_in(names, a());
+        let mut buckets = Buckets::lazy_in(names);
         let scoped = Ask::Trait(codec, external);
         crate::must_ok(prepare_home(names, &mut keys, &mut store, scoped), "prepare scoped trait");
         let lexical = crate::must_ok(trait_home(names, &keys, &store, codec, external), "scoped home");
         assert_eq!(lexical, Homes::one(Home::Scoped));
-        assert_eq!(crate::must_ok(buckets.admit_shared(names, &keys, lexical, scoped, a()), "shared admission"), 0);
+        assert_eq!(crate::must_ok(buckets.admit_shared(names, &keys, lexical, scoped), "shared admission"), 0);
         assert_eq!(buckets.admit(names, lexical), 0);
         assert_eq!(crate::must_ok(buckets.admit_asked(names, &keys, lexical, scoped), "scoped admission"), 0);
         assert_eq!(buckets.crates_asked(), 0);
@@ -3133,7 +3142,7 @@ mod discipline_bucket_tests {
 
         let local = crate::must_ok(trait_home(names, &keys, &store, law, value), "local Law home");
         assert_eq!(local.local, Local::Owned(0));
-        crate::must_ok(buckets.admit_shared(names, &keys, local, Ask::Trait(law, value), a()), "admit local Law");
+        crate::must_ok(buckets.admit_shared(names, &keys, local, Ask::Trait(law, value)), "admit local Law");
         assert_eq!(buckets.trait_candidates(law, value, local).len(), 1);
     }
 
@@ -3143,15 +3152,15 @@ mod discipline_bucket_tests {
             #[blaze::scoped] pub trait Codec {}
             pub struct Data;
             impl Codec for Data {}");
-        let mut keys = Keys::new_in(a());
-        let mut store = Store::new(sized, frame, a());
+        let mut keys = Keys::new_in();
+        let mut store = Store::new(sized, frame);
         let t = checker_of(item(names, "Codec"));
         let s = Shape::Adt(checker_of(item(names, "Data")));
         let mut key = None;
         names.each_impl(0, &mut |at| key = Some(at.key));
         let key = crate::must_some(key, "Codec impl");
         crate::must_ok(store.ensure(names, &mut keys, Want::Impl(key)), "load Codec impl");
-        let mut b = Buckets::lazy_in(names, a());
+        let mut b = Buckets::lazy_in(names);
         let home = crate::must_ok(trait_home(names, &keys, &store, t, s), "Codec home");
         crate::must_ok(b.answer(&store, t, s, home, Sight::PROGRAM), "answer without witness");
         assert!(crate::must_some(b.impls_of(t, s), "empty impl list").is_empty());
@@ -3169,7 +3178,7 @@ mod discipline_bucket_tests {
         let local = LibKey(ContentId([1; 32]));
         let remote = LibKey(ContentId([2; 32]));
         let unknown = LibKey(ContentId([3; 32]));
-        let mut ix = BucketIndex::empty_in(a());
+        let mut ix = BucketIndex::empty_in();
         { let _alloc = a();
             ix.krates.insert(local, 1);
             ix.krates.insert(remote, 0);
@@ -3192,7 +3201,7 @@ mod discipline_bucket_tests {
         b.witnesses_mut().register(t, s, Some(json), remote);
         b.witnesses_mut().register(t, s, None, local);
         let (_, sized, frame) = world_of("#![no_std]");
-        let store = Store::new(sized, frame, a());
+        let store = Store::new(sized, frame);
         crate::must_ok(b.answer(&store, t, s, scoped, Sight::PROGRAM), "answer scoped query");
         assert!(crate::must_some(b.trait_gap(t, s), "ambiguous witness gap").1.contains("ambiguous scoped witnesses"));
         crate::must_ok(b.with_named_witness(t, s, json, |inner| {

@@ -117,13 +117,12 @@ impl WorkerProcsRelay {
     ) -> Self {
         let cap = worker_slots.clamp(1, MAX_RELAY_SLOTS);
         let cap_nz = NonZeroUsize::new(cap).unwrap_or(NonZeroUsize::MIN);
-        let asked = pool_queue("blaze code_pool: worker procs asks", cap_nz, std::alloc::Global);
+        let asked = pool_queue("blaze code_pool: worker procs asks", cap_nz);
         let mut answers = Vec::with_capacity(cap);
         for _ in 0..cap {
             answers.push(pool_queue(
                 "blaze code_pool: worker procs answer",
                 NonZeroUsize::MIN,
-                std::alloc::Global,
             ));
         }
         Self { asked, answers, wake }

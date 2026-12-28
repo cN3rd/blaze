@@ -526,8 +526,7 @@ fn aegraph_passes_are_sound() {
         ("aegraph_optimize(fma=false)", AegraphOpts::new(false)),
     ] {
         pass_is_sound(name, FIRES, move |v, _| {
-            let erased = alloc::alloc::Global;
-            aegraph_optimize(v, opts, alloc::alloc::Global)
+            aegraph_optimize(v, opts)
                 .map(|out| out.func.view().to_func_in(alloc::alloc::Global))
         });
     }
@@ -757,9 +756,8 @@ fn egraph_strength_reduction_preserves_i1_self_add() {
     b.ret(&[sum]);
     let func = must_ok_msg(b.finish_checked(), "valid i1 self-add function");
 
-    let erased = alloc::alloc::Global;
     let ae_func = must_ok_msg(
-        aegraph_optimize(func.view(), AegraphOpts::new(true), alloc::alloc::Global),
+        aegraph_optimize(func.view(), AegraphOpts::new(true)),
         "aegraph_optimize",
     )
     .func;
@@ -940,9 +938,8 @@ fn non_rpo_layout_survives_full_opt_pipeline() {
 
     let outputs: [(&str, Func<alloc::alloc::Global>); 17] = [
         ("aegraph_optimize", {
-            let erased = alloc::alloc::Global;
             must_ok_msg(
-                aegraph_optimize(v, AegraphOpts::new(true), alloc::alloc::Global),
+                aegraph_optimize(v, AegraphOpts::new(true)),
                 "aegraph",
             )
             .func

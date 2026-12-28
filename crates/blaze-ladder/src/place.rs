@@ -182,7 +182,6 @@ struct Vtables<'b> {
 impl Vtables<'_> {
     fn write(images: &[VtableImage]) -> Result<Vtables<'_>, PlaceError> {
         u32::try_from(images.len()).map_err(|_| PlaceError::LayoutOverflow)?;
-        let _alloc = std::alloc::Global;
         let mut at = {
             CapVec::with_capacity(images.len())
         };
@@ -747,7 +746,6 @@ pub(crate) unsafe fn place(
         // No placed code can access it before the edit commits below.
         unsafe { write_statics(image, base, static_fns, static_vtables, &mut vtables, driver.place()) }?;
     }
-    let _alloc = std::alloc::Global;
     let binds = {
         let mut binds = CapVec::with_capacity(bodies.len());
         // The slots conversion and alignment pass above bound both fields.

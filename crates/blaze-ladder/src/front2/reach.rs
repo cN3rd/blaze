@@ -113,7 +113,6 @@ pub(crate) fn key_crate(r: &Records<'_, '_>, k: ItemKey) -> Option<usize> {
 
 /// The fns of `fns` by crate (`usize::MAX`: no crate known), most first, then by crate.
 pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(usize, usize)> {
-    let _alloc = std::alloc::Global;
     let mut crates = {
         let mut crates = CapVec::with_capacity(fns.len());
         crates.extend(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)));
@@ -149,7 +148,6 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
     for &(c, n) in crates.iter().take(MOST_CRATES) {
         let _ = writeln!(out, "  {n} {}", crate_shown(r, c));
     }
-    let _alloc = std::alloc::Global;
     let mut keys = {
         let mut keys = CapVec::with_capacity(census.fns.len());
         keys.extend(census.fns.iter().map(|(k, _)| *k));
@@ -287,7 +285,6 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
     // made between rounds, so no view of `r.store.tys` is held across them). A type read
     // through this view would be refused as past an empty table, never answered wrong.
     let view = body.typeck.view(tc::PTys::EMPTY);
-    let _alloc = std::alloc::Global;
     let mut found = CapVec::new();
     let mut names = CapVec::new();
     let found = &mut found;
@@ -697,22 +694,21 @@ pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, starts
             // The panic runtime's entries bind by the program's strategy, read from its inputs
             // (crate 0's cfg: crate::panic_strategy::of_program). Only a declaration the
             // runtime binds asks it; there an unreadable strategy is refused by name.
-            let alloc = std::alloc::Global;
-            let (outcome, callee) = match super::alloc_shim::reached(r, k, alloc) {
+            let (outcome, callee) = match super::alloc_shim::reached(r, k) {
                 Some(bound) => bound,
                 None => match crate::panic_strategy::of_program(r.names) {
-                    Ok(panic) => match super::internal_symbol::reached(r, k, panic, alloc) {
+                    Ok(panic) => match super::internal_symbol::reached(r, k, panic) {
                         Some(bound) => bound,
-                        None => match super::panic_entry::reached(r, k, alloc) {
-                            (Reached::NoBody, None) => super::export_shim::reached(r, k, alloc).unwrap_or((Reached::NoBody, None)),
+                        None => match super::panic_entry::reached(r, k) {
+                            (Reached::NoBody, None) => super::export_shim::reached(r, k).unwrap_or((Reached::NoBody, None)),
                             other => other,
                         },
                     },
-                    Err(why) if super::internal_symbol::declares(r.names, &*r.store, k, alloc).is_ok_and(|d| d.is_some()) => {
+                    Err(why) if super::internal_symbol::declares(r.names, &*r.store, k).is_ok_and(|d| d.is_some()) => {
                         (Reached::Failed { class: why.class().into(), detail: why.to_string().into_boxed_str(), refusal: None }, None)
                     }
-                    Err(_) => match super::panic_entry::reached(r, k, alloc) {
-                        (Reached::NoBody, None) => super::export_shim::reached(r, k, alloc).unwrap_or((Reached::NoBody, None)),
+                    Err(_) => match super::panic_entry::reached(r, k) {
+                        (Reached::NoBody, None) => super::export_shim::reached(r, k).unwrap_or((Reached::NoBody, None)),
                         other => other,
                     },
                 },
@@ -740,14 +736,13 @@ pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, starts
                 continue;
             }
         };
-        let alloc = std::alloc::Global;
         let expand_res = if body.typeck.inline_fors.is_empty() {
             Ok(())
         } else {
             super::inline_for::expand_concrete_body(r, prepared, &mut body)
         };
         let view = body.lowered.view();
-        let spell = match Spelling::of_in_typed(&view, std::alloc::Global, body.item) {
+        let spell = match Spelling::of_in_typed(&view, body.item) {
             Ok(s) => s,
             Err(e) => {
                 let d = format!("{e:?}");
@@ -762,7 +757,7 @@ pub(crate) fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, starts
             Ok(mut c) => match tc::project_owned(&mut body.typeck, tc::PTys::EMPTY, &mut c) {
                 Err(error) => Err(CheckFail::Check { owner: body.owner, error }),
                 Ok(false) => Ok(None),
-                Ok(true) => super::coroutine_recipes::recipes_of(r, &body, &c, &mut census.recipes, alloc)
+                Ok(true) => super::coroutine_recipes::recipes_of(r, &body, &c, &mut census.recipes)
                     .map(|()| Some(c))
                     .map_err(|error| CheckFail::Check { owner: body.owner, error }),
             },

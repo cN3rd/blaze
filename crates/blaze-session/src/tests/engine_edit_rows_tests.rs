@@ -825,7 +825,7 @@ fn identical_bytes_moved_between_module_forms_equal_fresh() {
     let stored_signature = |io: &TestWorld| super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open pages").expect("read rows");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("open pages").expect("read rows");
         let slot = Name::file(FLAT.as_bytes());
         let key = kept.records[&slot];
         let held = store.get(key).expect("open outline").expect("the slot has a record");
@@ -925,7 +925,7 @@ fn directory_caller_row(io: &TestWorld, caller: blaze_drive::Name) -> blaze_engi
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (mut kept, _) = crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global).expect("open answer").expect("read rows");
+        let (mut kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("open answer").expect("read rows");
         let row = kept.answer.rows.remove(&caller).expect("stored caller");
         for (id, digest) in &row.reads {
             assert_eq!(*digest, kept.answer.cell(id), "caller saw {id:?} at {digest:?}");
@@ -993,7 +993,6 @@ fn directory_module_head_edit_rechecks_dependents() {
         io
     };
 
-    let alloc = std::alloc::Global;
     let outline = blaze_zir::file_items::outline(B_ROOT, blaze_surface::Edition::E2024);
     let caller = crate::work::body_name(blaze_drive::Name::file(b"b/src/lib.rs"), &outline, &outline.items()[0], B_ROOT);
     let outline = blaze_zir::file_items::outline(VALUE_U8, blaze_surface::Edition::E2024);

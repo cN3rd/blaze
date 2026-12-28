@@ -3313,7 +3313,6 @@ mod tests {
 
     #[test]
     fn pins_and_explicit_operands_respect_frame_and_sfi_registers() {
-        let alloc = ::alloc::alloc::Global;
         let specs = [VRegLivenessSpec {
             first_rpo: 0, last_rpo: 1, use_count: 1, loop_depth: 1, is_loop_phi: true,
         }; 9];
@@ -3356,7 +3355,6 @@ mod tests {
 
     #[test]
     fn frameless_stream_cannot_overwrite_caller_stack_or_link_register() {
-        let alloc = ::alloc::alloc::Global;
         let options = |stack_bytes| DirectEncodeOpts {
             machine: arm64_machine(), plan: TpdeLivenessPlan::empty(),
             stack_bytes, emit_frame: false,
@@ -3375,7 +3373,6 @@ mod tests {
 
     #[test]
     fn streamed_fields_reject_overflow_instead_of_changing_the_instruction() {
-        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(), plan: TpdeLivenessPlan::empty(),
             stack_bytes: 0, emit_frame: false,
@@ -3431,7 +3428,6 @@ mod tests {
 
     #[test]
     fn one_generic_stream_drives_both_mfunc_sink_and_direct_encode_sink() {
-        let alloc = ::alloc::alloc::Global;
 
         // 1. Stream into Opt-tier `MFuncSink` -> verifies cleanly with `mverify`.
         let mut mfunc_sink = MFuncSink::new(MFuncOpts {
@@ -3490,7 +3486,6 @@ mod tests {
 
     #[test]
     fn direct_encode_reload_preserves_later_fixed_input() {
-        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
             plan: TpdeLivenessPlan::empty(),
@@ -3522,7 +3517,6 @@ mod tests {
 
     #[test]
     fn direct_encode_reload_protects_oldest_resident_input_under_pressure() {
-        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
             plan: TpdeLivenessPlan::empty(),
@@ -3564,7 +3558,6 @@ mod tests {
 
     #[test]
     fn direct_encode_far_spill_and_reload_preserve_x16() {
-        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
             plan: TpdeLivenessPlan::empty(),
@@ -3596,7 +3589,6 @@ mod tests {
 
     #[test]
     fn direct_encode_memory_register_constraints() {
-        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
             plan: TpdeLivenessPlan::empty(),
@@ -3653,7 +3645,6 @@ mod tests {
 
     #[test]
     fn direct_encode_probe_tail_preserves_frame_and_body_offsets() {
-        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
             plan: TpdeLivenessPlan::empty(),
@@ -3683,7 +3674,6 @@ mod tests {
 
     #[test]
     fn conditional_fixups_refuse_the_first_out_of_range_word() {
-        let alloc = ::alloc::alloc::Global;
         for reach in [1usize << 15, 1usize << 20] {
             for distance in [reach - 4, reach] {
                 let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
@@ -3718,7 +3708,6 @@ mod tests {
 
     #[test]
     fn parallel_copy_drains_fanout_before_rotating_cycle() {
-        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
             machine: arm64_machine(),
             plan: TpdeLivenessPlan::empty(),
@@ -3748,7 +3737,6 @@ mod tests {
 
     #[test]
     fn direct_encode_sink_records_branch26_and_gotslot_relocs() {
-        let alloc = ::alloc::alloc::Global;
         let mut sink = must_ok_msg(
             DirectEncodeSink::new(DirectEncodeOpts {
                 machine: arm64_machine(),
@@ -4094,7 +4082,6 @@ mod tests {
 
         #[test]
         fn direct_encode_sink_sum_loop_executes_bit_exact_on_apple_silicon() {
-            let alloc = ::alloc::alloc::Global;
             let plan = TpdeLivenessPlan::from_vreg_specs(&sum_loop_specs());
             let mut sink = must_ok_msg(
                 DirectEncodeSink::new(DirectEncodeOpts {
@@ -4134,7 +4121,6 @@ mod tests {
         #[test]
         fn direct_encode_sink_parallel_swap_fibonacci_and_branches_execute_bit_exact() {
             // Computes fib(n) via parallel-copy swap `(a, b) <- (b, a + b)` + branch diamond.
-            let alloc = ::alloc::alloc::Global;
             let specs = [
                 // v0 = n (loop invariant)
                 VRegLivenessSpec { first_rpo: 0, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
@@ -4277,7 +4263,6 @@ mod tests {
         fn direct_encode_sink_spills_non_pinned_across_diamond_and_uses_stack_slots() {
             // Non-pinned cross-block values across a branch diamond (depth 0 -> no pinning,
             // exercises canonical spill/reload across branches + explicit stack slot Ldr/Str).
-            let alloc = ::alloc::alloc::Global;
             let specs = [
                 // v0 = x (entry Str + CmpReg + then SubReg + else Mul)
                 VRegLivenessSpec { first_rpo: 0, last_rpo: 3, use_count: 4, loop_depth: 0, is_loop_phi: false },
@@ -4439,7 +4424,6 @@ mod tests {
 
         #[test]
         fn direct_encode_sink_gotslot_call_preserves_pinned_loop_phis_on_apple_silicon() {
-            let alloc = ::alloc::alloc::Global;
             let specs = [
                 VRegLivenessSpec { first_rpo: 0, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
                 VRegLivenessSpec { first_rpo: 1, last_rpo: 2, use_count: 3, loop_depth: 1, is_loop_phi: true },

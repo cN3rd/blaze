@@ -67,7 +67,7 @@ impl<'a> WhyBlock {
                 said.clear();
                 said.push_str("(a line of this block did not format)");
             }
-            self.lines.push(flat_cut(said.as_str(), MOST_CHARS, alloc));
+            self.lines.push(flat_cut(said.as_str(), MOST_CHARS));
         }
     }
 
@@ -110,7 +110,7 @@ impl fmt::Write for TextWriter<'_> {
 
 #[cfg(test)]
 /// `text` on one line (each newline a space), cut at `most` characters with `...` after.
-pub(crate) fn flat_cut<'a>(text: &str, most: usize, _alloc: std::alloc::Global) -> String {
+pub(crate) fn flat_cut<'a>(text: &str, most: usize) -> String {
     {
         let mut out = String::with_capacity(text.len().min(most.saturating_add(3)));
         for (n, c) in text.chars().enumerate() {
@@ -127,7 +127,7 @@ pub(crate) fn flat_cut<'a>(text: &str, most: usize, _alloc: std::alloc::Global) 
 #[cfg(test)]
 /// The links of a refusal's chain (`text` cut at each of [`LINKS`]), INNERMOST FIRST: the
 /// last thing needed leads. A text with no marker is one link.
-pub(crate) fn chain_links<'t, 'a>(text: &'t str, _alloc: std::alloc::Global) -> Vec<&'t str> {
+pub(crate) fn chain_links<'t, 'a>(text: &'t str) -> Vec<&'t str> {
     {
         let mut links = Vec::with_capacity(4);
         links.extend(chain_parts(text));
@@ -154,7 +154,7 @@ fn chain_parts(text: &str) -> impl Iterator<Item = &str> {
 /// The line of `text` that holds `start`, the bytes `start..end` (cut at the line's end)
 /// between `[[` and `]]`, and that line's number (1-based); `None` when the range is not in
 /// `text` on character boundaries.
-pub(crate) fn marked_line<'a>(text: &str, start: usize, end: usize, _alloc: std::alloc::Global) -> Option<(usize, String)> {
+pub(crate) fn marked_line<'a>(text: &str, start: usize, end: usize) -> Option<(usize, String)> {
     let (number, parts) = marked_parts(text, start, end)?;
     {
         let mut out = String::with_capacity(parts.iter().map(|part| part.len()).sum());
@@ -198,8 +198,8 @@ pub(crate) fn failed_segment(why: &str) -> Option<usize> {
 
 #[cfg(test)]
 /// The segments of a written path, each without its generic arguments (`a::B<T>` is `a`, `B`).
-pub(crate) fn plain_segments<'t, 'a>(written: &'t str, alloc: std::alloc::Global) -> Vec<&'t str> {
-    segment_scratch(written, alloc)
+pub(crate) fn plain_segments<'t, 'a>(written: &'t str) -> Vec<&'t str> {
+    segment_scratch(written)
 }
 
 #[cfg(test)]
@@ -239,7 +239,7 @@ fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
 }
 
 #[cfg(test)]
-fn segment_scratch<'t, 'a>(written: &'t str, _alloc: std::alloc::Global) -> Vec<&'t str> {
+fn segment_scratch<'t, 'a>(written: &'t str) -> Vec<&'t str> {
     let mut out = Vec::with_capacity(4);
     each_plain_segment(written, |segment| {
         out.push(segment);
@@ -249,7 +249,7 @@ fn segment_scratch<'t, 'a>(written: &'t str, _alloc: std::alloc::Global) -> Vec<
 
 #[cfg(test)]
 /// Each `ItemKey(..)` token of `text`, in order, each once.
-pub(crate) fn key_tokens<'t, 'a>(text: &'t str, alloc: std::alloc::Global) -> Vec<&'t str> {
+pub(crate) fn key_tokens<'t, 'a>(text: &'t str) -> Vec<&'t str> {
     {
         let mut out = Vec::with_capacity(4);
         let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -323,17 +323,16 @@ mod tests {
     /// A made-up chain in the front end's words: the innermost link leads, one a line.
     #[test]
     fn census_why_chain_is_innermost_first() {
-        let alloc = std::alloc::Global;
         let text = "ConstPath(\"<P>::LIMBS: constant ItemKey(aaaaaaaaaaaa): a body it needs: checking ItemKey(bbbbbbbbbbbb): the constant ItemKey(cccccccccccc) (the anonymous constant `const _: usize = 4`) an array length names: Nested { item: ItemKey(dddddddddddd), shown: \"N\" }\", Range { start: 68, end: 94 })";
-        let links = chain_links(text, alloc);
+        let links = chain_links(text);
         assert_eq!(links.len(), 3);
         assert!(links[0].starts_with("Nested { item: ItemKey(dddddddddddd)"), "{:?}", links[0]);
         assert!(links[1].starts_with("checking ItemKey(bbbbbbbbbbbb)"), "{:?}", links[1]);
         assert!(links[2].starts_with("ConstPath(\"<P>::LIMBS"), "{:?}", links[2]);
-        let keys = key_tokens(text, alloc);
+        let keys = key_tokens(text);
         assert_eq!(keys.as_slice(), &["ItemKey(aaaaaaaaaaaa)", "ItemKey(bbbbbbbbbbbb)", "ItemKey(cccccccccccc)", "ItemKey(dddddddddddd)"]);
         assert_eq!(last_range(text), Some((68, 94)));
-        assert_eq!(chain_links("one refusal", alloc).as_slice(), &["one refusal"]);
+        assert_eq!(chain_links("one refusal").as_slice(), &["one refusal"]);
     }
 
     /// A block keeps [`MOST_LINES`] lines and counts the rest; a line is flat and cut.
@@ -351,23 +350,22 @@ mod tests {
         crate::must_ok(block.write_to(&mut TextWriter(&mut out, alloc), "    "), "a string takes every line");
         assert!(out.as_str().starts_with("    WHY\n      link 0 second half\n"));
         assert!(out.as_str().ends_with("      ... 3 more\n"));
-        let long = flat_cut(&"x".repeat(MOST_CHARS + 10), MOST_CHARS, alloc);
+        let long = flat_cut(&"x".repeat(MOST_CHARS + 10), MOST_CHARS);
         assert_eq!(long.len(), MOST_CHARS + 3);
     }
 
     /// The header's words: the path as written, its plain segments and the failing one.
     #[test]
     fn census_why_header_parts() {
-        let alloc = std::alloc::Global;
         let why = "item ImplKey: Resolve(Path(PathError { module: ItemKey(0123456789ab), at: 1, why: NotFound }), Range { start: 5, end: 13 }); the header's path as written: `objc2::NSString<'a, T>`";
         let written = crate::must_some(written_path(why), "the written path");
         assert_eq!(written, "objc2::NSString<'a, T>");
-        assert_eq!(plain_segments(written, alloc).as_slice(), &["objc2", "NSString"]);
+        assert_eq!(plain_segments(written).as_slice(), &["objc2", "NSString"]);
         assert_eq!(failed_segment(why), Some(1));
-        assert_eq!(plain_segments("AccountHandle<'_, '_>", alloc).as_slice(), &["AccountHandle"]);
+        assert_eq!(plain_segments("AccountHandle<'_, '_>").as_slice(), &["AccountHandle"]);
         assert!(declares_named("#[derive(Debug)] pub struct NSString { x: u8 }", "NSString"));
         assert!(!declares_named("pub struct NSStringRef;", "NSString"));
-        let (n, line) = crate::must_some(marked_line("fn eq(&self) -> bool {\n}", 16, 20, alloc), "in the text");
+        let (n, line) = crate::must_some(marked_line("fn eq(&self) -> bool {\n}", 16, 20), "in the text");
         assert_eq!((n, line.as_str()), (1, "fn eq(&self) -> [[bool]] {"));
     }
 }

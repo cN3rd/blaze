@@ -249,7 +249,6 @@ pub(crate) trait Answers {
         entered: &[FnName],
         reads: &[ReadName],
         digests: &mut CapVec<(ReadName, ReadDigest)>,
-        alloc: std::alloc::Global,
     ) -> Result<(Address, AtAddress<'s>), RunError>;
 }
 
@@ -542,7 +541,9 @@ pub(crate) struct Runner<Z: Zygotes> {
 }
 
 impl<'b, Z: Zygotes> Runner<Z> {
-    pub(crate) fn new(zygotes: Z, plan: &Config<'_>, host: Host, alloc: std::alloc::Global) -> Runner<Z> {
+    pub(crate) fn new(zygotes: Z, plan: &Config<'_>, host: Host) -> Runner<Z> {
+    let alloc = std::alloc::Global;
+
         Runner {
             zygotes,
             width: plan.width,
@@ -821,7 +822,7 @@ impl<'b, Z: Zygotes> Runner<Z> {
                     });
                 }
                 Heard::Ended(end) => {
-                    ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now, self.alloc)?;
+                    ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now)?;
                     self.answered += 1;
                 }
                 Heard::NotRun { row, test, why } => {
@@ -866,7 +867,7 @@ impl<'b, Z: Zygotes> Runner<Z> {
                 row: due.row, test: due.test, micros: due.micros, how: How::TimedOut { after: due.after }, keep: due.keep,
                 not_kept_detail: None, text: "", entered: &[], reads: &[], output: Captured { digest: due.digest, total: due.total, tail: due.tail.as_slice() },
             };
-            ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now, self.alloc)?;
+            ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now)?;
             self.answered += 1;
         }
         Ok(())
@@ -978,8 +979,9 @@ fn ended<'a, 'r>(
     answers: &mut dyn Answers,
     out: &mut Vec<Effect>,
     now: Nanos,
-    alloc: std::alloc::Global,
 ) -> Result<(), RunError> {
+    let alloc = std::alloc::Global;
+
     let flight = take_flight(flights, suite, end.row, end.test)?;
     let mut killed = flight.killed;
     if !killed && matches!(end.how, How::TimedOut { .. }) {
@@ -1009,7 +1011,7 @@ fn ended<'a, 'r>(
         asks.extend(end.entered.iter().copied().map(Ask::Fn));
         asks.extend(end.reads.iter().copied().map(Ask::Read));
         let (address, held) = {
-            answers.answer(suite, end.test, end.entered, end.reads, digests, alloc)?
+            answers.answer(suite, end.test, end.entered, end.reads, digests)?
         };
         let ended = TestEnded {
             test: end.test,
@@ -1095,7 +1097,6 @@ mod host_sandbox_tests {
             skip: &[],
             fail_fast: blaze_run::plan::FailFast::Off,
         };
-        let alloc = std::alloc::Global;
         let effect = Effect::Run {
             suite: SuiteId(0),
             test: TestId([1; 32]),
@@ -1103,13 +1104,13 @@ mod host_sandbox_tests {
             deadline: Nanos(5_000_000_000),
         };
 
-        let mut linux_runner = Runner::new(CountingZygotes { starts: 0 }, &plan, Host::Linux, alloc);
+        let mut linux_runner = Runner::new(CountingZygotes { starts: 0 }, &plan, Host::Linux);
         if let Err(err) = linux_runner.effect(&effect) {
             panic!("Linux runner starts suite: {err}");
         }
         assert_eq!(linux_runner.zygotes().starts, 1, "Linux must start behind the test sandbox");
 
-        let mut other_runner = Runner::new(CountingZygotes { starts: 0 }, &plan, Host::Other, alloc);
+        let mut other_runner = Runner::new(CountingZygotes { starts: 0 }, &plan, Host::Other);
         if let Err(err) = other_runner.effect(&effect) {
             panic!("Other host queues CannotRun::NoRunner: {err}");
         }

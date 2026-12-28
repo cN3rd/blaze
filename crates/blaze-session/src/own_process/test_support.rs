@@ -150,7 +150,7 @@ pub(super) fn sym_of(item: u128) -> [u8; 32] {
     blaze_ladder::symbols::fn_symbol_of_name(&name_of(item)).0
 }
 
-pub(super) fn make_entry(item: u128, alloc: std::alloc::Global) -> Vec<u8> {
+pub(super) fn make_entry(item: u128) -> Vec<u8> {
     let mut entry = Vec::new();
     entry.extend_from_slice(&item.to_le_bytes());
     entry
@@ -181,7 +181,7 @@ impl Start for SimStart {
         (*item, name)
     }
     fn maker_entry(&self) -> Option<ItemKey> { self.roots.first().map(|root| root.0) }
-    fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> {
+    fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore) -> Result<Option<SpecialMade>, ParentError> {
         Ok(None)
     }
 }
@@ -270,7 +270,6 @@ impl Front for SimFront {
     type Ids = SimIds;
     type Maker = NoSerialMaker;
     fn start(&mut self) -> Result<SimStart, ParentError> {
-        let _alloc = std::alloc::Global;
         let mut roots = CapVec::new();
         for &item in self.roots {
             roots.push((ItemKey(item), name_of(item)));
@@ -301,7 +300,7 @@ pub(super) struct SimIo {
 }
 
 impl SimIo {
-    pub(super) fn new(alloc: std::alloc::Global) -> Self {
+    pub(super) fn new() -> Self {
         Self {
             signals: Scripted::new(&[]),
             inbox: Vec::new(),
@@ -373,7 +372,6 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
             return Err(tiered_jit_error(
                 job.symbol,
                 "sim: Tier-0 compile inbox closed while handing symbol",
-                self.shared,
             ));
         }
         let count = self.compile_counts.entry(job.symbol).or_insert(0);
@@ -396,7 +394,7 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
             if self.in_flight_compiles[i].2 == 0 {
                 let (worker, job, _) = self.in_flight_compiles.swap_remove(i);
                 let item = job.order.tabled.0;
-                let entry = make_entry(item, self.shared);
+                let entry = make_entry(item);
                 let (hot, make_ns) = match self.work {
                     SimWork::Demand(hot) => (hot, 100),
                     SimWork::Speculative(hot) => (hot, 50),
@@ -442,13 +440,14 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
 
 impl<'t> SimPool<'t> {
     pub(super) fn new(
-        alloc: std::alloc::Global,
         seed: u64,
         machine: ExportLtoMachine,
         tier_storage: &'t TierStorage,
         leaf_blzlir: &'t [u8],
         work: SimWork,
     ) -> Self {
+    let alloc = std::alloc::Global;
+
         Self {
             seed: seed.wrapping_mul(match work {
                 SimWork::Demand(_) => 31,

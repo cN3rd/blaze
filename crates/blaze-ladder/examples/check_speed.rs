@@ -95,7 +95,7 @@ struct St<'n> {
 }
 
 impl<'n> St<'n> {
-    fn new(sized: Option<blaze_id::ItemKey>, frame: &'n blaze_ladder::front2::locals::LocalSources, tables: std::alloc::Global) -> St<'n> { St { store: Store::new(sized, frame, tables), buckets: None, consts: Consts::new_in(tables), containers: BTreeSet::new(), failed_containers: BTreeSet::new() } }
+    fn new(sized: Option<blaze_id::ItemKey>, frame: &'n blaze_ladder::front2::locals::LocalSources) -> St<'n> { St { store: Store::new(sized, frame), buckets: None, consts: Consts::new_in(), containers: BTreeSet::new(), failed_containers: BTreeSet::new() } }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -471,7 +471,7 @@ fn main() -> Result<(), String> {
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let t0 = Instant::now();
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, tables).map_err(|e| format!("front2: {e}"))?;
+    let mut front = Front2::new(&names, &frame, &sources).map_err(|e| format!("front2: {e}"))?;
     out.push_str(&format!("phase front2: Front2::new (keys filed, index) in {}\n", ms(ns(t0))));
     out.push_str(&format!(
         "sync: Names {} send {}; Front2 {} send {}; Store {} send {}; Buckets {} send {}; Consts {} send {}; Prepares {} send {}; Alloc {} send {}\n",
@@ -578,7 +578,7 @@ fn main() -> Result<(), String> {
     // Phase 1: every head of the crate, one shared store.
     let prepared = &Prepares::new();
     let sized = front.index.lang("sized");
-    let mut st = St::new(sized, front.frame, tables);
+    let mut st = St::new(sized, front.frame);
     let kinds_order = ["struct/enum/union", "trait", "trait alias", "impl", "fn", "const", "static", "type alias"];
     let mut by_kind: Vec<(u64, usize, usize)> = vec![(0, 0, 0); kinds_order.len()];
     let t0 = Instant::now();
@@ -665,7 +665,7 @@ fn main() -> Result<(), String> {
     out.push_str("ten slowest checks of pass A (A check, B warm check, bytes, heads made in A; then alone from empty records: lower, check, heads in the store after):\n");
     for &i in idx.iter().take(10) {
         let e = &entries[i];
-        let mut fresh = St::new(sized, front.frame, tables);
+        let mut fresh = St::new(sized, front.frame);
         let f0 = Instant::now();
         let r = one(&names, &mut front, &mut fresh, prepared, e.target);
         let all = ns(f0);
@@ -702,13 +702,13 @@ fn main() -> Result<(), String> {
     let mut clean: Vec<usize> = (0..pass_a.len()).filter(|&i| pass_a[i].outcome == Outcome::Clean).collect();
     clean.sort_by_key(|&i| (entries[i].bytes, i));
     let t0 = Instant::now();
-    let _b = Buckets::new_in(&names, &front.index, tables);
+    let _b = Buckets::new_in(&names, &front.index);
     let buckets_ns = ns(t0);
     out.push_str(&format!("Buckets::new alone (every impl header of the program read): {}\n", ms(buckets_ns)));
     let picks: Vec<(&str, usize)> = [("smallest clean", clean.first().copied()), ("median clean", clean.get(clean.len() / 2).copied())].into_iter().filter_map(|(l, i)| i.map(|i| (l, i))).collect();
     for (label, i) in picks {
         let e = &entries[i];
-        let mut fresh = St::new(sized, front.frame, tables);
+        let mut fresh = St::new(sized, front.frame);
         let f0 = Instant::now();
         let r = one(&names, &mut front, &mut fresh, prepared, e.target);
         let all = ns(f0);
@@ -724,8 +724,8 @@ fn main() -> Result<(), String> {
             fresh.buckets.is_some(),
             kinds(&fresh.store)
         ));
-        let mut pre = St::new(sized, front.frame, tables);
-        pre.buckets = Some(Buckets::new_in(&names, &front.index, tables));
+        let mut pre = St::new(sized, front.frame);
+        pre.buckets = Some(Buckets::new_in(&names, &front.index));
         let f0 = Instant::now();
         let r2 = one(&names, &mut front, &mut pre, prepared, e.target);
         out.push_str(&format!(
@@ -778,7 +778,6 @@ fn main() -> Result<(), String> {
                             let held = blaze_ladder::front2::locals::LocalSources::default();
                             // The `'static` tables' allocator (as main's `tables`): the handle is
                             // not `Send`, so each thread names its own.
-                            let tables = std::alloc::Global;
                             let tc = Toolchain::open(&mut DirShelf::new(shelf_r.clone())).map_err(|e| format!("the toolchain: {e}"))?;
                             let files = [("/hello-world/src/main.rs".to_string(), MAIN.to_string())];
                             let edition = edition::PackageEdition::of_manifest(EDITION).map_err(|e| format!("edition {EDITION}: {e:?}"))?;
@@ -788,10 +787,10 @@ fn main() -> Result<(), String> {
                             let names: Names<'_> = inputs.resolve(&crates).map_err(|e| format!("resolve_crates: {e}"))?;
                             let srcs = [SourceFile { path: "src/main.rs", text: MAIN }];
                             let frame = blaze_ladder::front2::locals::LocalSources::default();
-                            let mut fr = Front2::new(&names, &frame, &srcs, tables).map_err(|e| format!("front2: {e}"))?;
+                            let mut fr = Front2::new(&names, &frame, &srcs).map_err(|e| format!("front2: {e}"))?;
                             let front_ns = ns(f0);
                             let prep = &Prepares::new();
-                            let mut st = St::new(fr.index.lang("sized"), fr.frame, tables);
+                            let mut st = St::new(fr.index.lang("sized"), fr.frame);
                             let (mut low, mut chk, mut done) = (0u64, 0u64, 0usize);
                             for (i, (k, name)) in entries_r.iter().enumerate() {
                                 if i % n != t {

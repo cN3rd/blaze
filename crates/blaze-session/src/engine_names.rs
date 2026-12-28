@@ -490,8 +490,7 @@ fn probe_scope(
         cfg_hash: krate.input.key.0.fingerprint().0,
         semantic_producer_id: handles.producers.get::<blaze_ids::producer::Names>().id().fingerprint().0,
     }.store_id());
-    let kept = std::alloc::Global;
-    let resolved = crate::engine_check::global_names::probe(store, key, task, kept)?
+    let resolved = crate::engine_check::global_names::probe(store, key, task)?
         .map(|scope| std::boxed::Box::new(scope));
     Ok(Probe { global: Some(GlobalScope { key, hit: resolved.is_some() }), resolved })
 }
@@ -1071,8 +1070,9 @@ impl<'f> NamesStage<'f> {
         tasks: &[EngineTask],
         buffer: &mut Buffer,
         times: &mut crate::engine_times::Times,
-        alloc: std::alloc::Global,
     ) -> Result<(), CliError> {
+    let alloc = std::alloc::Global;
+
         let scope = ScopeStorage::default();
         let storage = NamesWaveStorage::new(&scope);
         let wave = std::alloc::Global;
@@ -1127,7 +1127,7 @@ impl<'f> NamesStage<'f> {
         let failed_out = self.failed_out;
         let mut exports = ReadExports { read, route: crate::engine_memory::route_now(), storage: &storage.scope };
         let phase_snap = store.snapshot()?;
-        let mut stack = { let alloc = wave; std::vec::Vec::new() };
+        let mut stack = {  std::vec::Vec::new() };
         let mut answered = Vec::new();
         answered.reserve(tasks.len());
         // Build a Kahn priority scheduler over this phase's tasks ordered by Graham/Hu
@@ -1189,7 +1189,7 @@ impl<'f> NamesStage<'f> {
                     self.admissions.admit(name)?;
                     let Some(at) = names.crate_at(name.subject) else {
                         let _woken = kahn.complete(i).map_err(completion_error)?;
-                        answered.push((i, Completion { done: crate::engine_tasks::failed(task, alloc), result: Err(refusal(name, "a `CrateScope` task of a crate the world does not hold")) }));
+                        answered.push((i, Completion { done: crate::engine_tasks::failed(task), result: Err(refusal(name, "a `CrateScope` task of a crate the world does not hold")) }));
                         continue;
                     };
                     #[cfg(test)]
@@ -1265,7 +1265,7 @@ impl<'f> NamesStage<'f> {
                     let label = crate::engine_status::Label::of(current.input.name);
                     let env = world.texts.crate_env(at).map(EnvLent::new);
                     let probe = if let Some(target) = self.target.filter(|_| self.closed.get(at) == Some(&true) && !oracle.on() && matches!(&gate, Ok(None))) {
-                        let deps = inputs.dependencies(at, name, wave)?;
+                        let deps = inputs.dependencies(at, name)?;
                         probe_scope(store, handles, task, current, names.list().env_facts(at), target, &deps, script, macro_module)?
                     } else {
                         Probe::default()
@@ -1292,9 +1292,9 @@ impl<'f> NamesStage<'f> {
                         let began = crate::engine_times::ns(clock.elapsed());
                         let shown = board.show(Stage::Names, label, 0, board.now(clock));
                         let result = work::unwinding(|| {
-                            let mut deps = inputs.dependencies(at, name, std::alloc::Global)?;
+                            let mut deps = inputs.dependencies(at, name)?;
                             let fail = |why, words| WorkerAnswer {
-                                done: crate::engine_tasks::failed_with(task, failure_reads(&deps, None, script, macro_module, alloc), alloc),
+                                done: crate::engine_tasks::failed_with(task, failure_reads(&deps, None, script, macro_module)),
                                 result: Err((TaskFailure { name, why }, words)),
                             };
                             let procs = match gate {
@@ -1325,12 +1325,12 @@ impl<'f> NamesStage<'f> {
                                     Mapped::Unreadable(why) => {
                                         let words = std::fmt::format(core::format_args!("crate `{}`: the record of its dependency `{}`: {why}", current.input.name, dependency.input.name));
                                         let failed = TaskFailure { name, why: Why::Refused { what: "a dependency's record", rule: crate::names::RULE } };
-                                        return Ok(WorkerAnswer { done: crate::engine_tasks::failed_with(task, failure_reads(&deps, None, script, macro_module, alloc), alloc), result: Err((failed, Some(words))) });
+                                        return Ok(WorkerAnswer { done: crate::engine_tasks::failed_with(task, failure_reads(&deps, None, script, macro_module)), result: Err((failed, Some(words))) });
                                     }
                                 }
                             }
                             let job = Job { at, crates, all, deps: &deps, uncommitted_snap: None, prev_scope_key, prev_snap, script: script_bytes, macro_module, home_root, env, packs, corrected, procs, kept, shared_prepares: job_prepares, workers, oracle, clock, board, serve, unsafe_policy };
-                            job.run(root, task, outlined, alloc, probe)
+                            job.run(root, task, outlined, probe)
                         });
                         shown.end(board.now(clock));
                         (result, began, crate::engine_times::ns(clock.elapsed()))
@@ -1378,16 +1378,16 @@ impl<'f> NamesStage<'f> {
                             },
                             Ok(Err(why)) => keep_first(&mut error, why.into()),
                             Err(work::Panicked) => {
-                                let deps = match inputs.dependencies(at, name, wave) {
+                                let deps = match inputs.dependencies(at, name) {
                                     Ok(deps) => deps,
                                     Err(why) => {
                                         keep_first(&mut error, why.into());
                                         continue;
                                     }
                                 };
-                                let reads = failure_reads(&deps, None, script, macro_module, alloc);
+                                let reads = failure_reads(&deps, None, script, macro_module);
                                 answered.push((i, Completion {
-                                    done: crate::engine_tasks::failed_with(task, reads, alloc),
+                                    done: crate::engine_tasks::failed_with(task, reads),
                                     result: Err(Failure { failure: TaskFailure { name, why: Why::Panicked { used: 0, limit: 0 } }, words: None }),
                                 }));
                             }
@@ -1956,7 +1956,6 @@ fn cells_of<'a>(
     items_bytes: &[u8],
     d189: Option<&D189Sidecar>,
     api_digest: Option<ContentId>,
-    alloc: std::alloc::Global,
 ) -> Result<(SVec<(Cell, ContentId)>, ContentId), EngineCheckError> {
     const WHAT: &str = "the cells a `CrateScope` task defines (engine_names.rs `cells_of`)";
     // Each list sized once, to the cells it will hold, before its first push: the engine keeps
@@ -2325,11 +2324,11 @@ impl<'j> WaitingName<'j> {
         let start = crate::engine_times::ns(clock.elapsed());
         let shown = board.show(Stage::Names, label, 0, board.now(clock));
         let failure = |why, words| WorkerAnswer {
-            done: crate::engine_tasks::failed_with(&task, failure_reads(job.deps, job.uncommitted_snap.as_deref(), script, job.macro_module, alloc), alloc),
+            done: crate::engine_tasks::failed_with(&task, failure_reads(job.deps, job.uncommitted_snap.as_deref(), script, job.macro_module)),
             result: Err((TaskFailure { name, why }, words)),
         };
         let answer = match work::unwinding(|| match blocked {
-            None => job.run(root, &task, outlined, alloc, probe),
+            None => job.run(root, &task, outlined, probe),
             Some((why, words)) => Ok(failure(why, words)),
         }) {
             Ok(answer) => answer,
@@ -2501,9 +2500,11 @@ impl<'j, 'f: 'j> NamesQueue<'j, 'f> {
     pub(crate) fn submit<'r: 'j>(
         &mut self, stage: &mut NamesStage<'f>,
         store: &mut dyn crate::store::Store<'r>, read: &mut EngineRecords<'r>, view: blaze_engine::View<'_, blaze_engine::Answer<'_>>,
-        handles: &Handles<'j, 'f>, task: EngineTask, alloc: std::alloc::Global,
+        handles: &Handles<'j, 'f>, task: EngineTask,
         runnable_scripts: usize,
     ) -> Result<(), CliError> {
+    let alloc = std::alloc::Global;
+
         let name = task.planned.name;
         stage.admissions.admit(name)?;
         let feeds_names = stage.feeds_names(name);
@@ -2545,7 +2546,7 @@ impl<'j, 'f: 'j> NamesQueue<'j, 'f> {
             (_, Some(reason), _, _) => Err((refused("a crate the toolchain shelf cannot build"), Some(std::fmt::format(core::format_args!("crate `{krate}`: {reason}"))))),
             (_, _, Some((input, true)), _) => Err((Why::Waited { on: input.name }, None)),
             (_, _, _, Some((input, true))) => Err((Why::Waited { on: input.name }, None)),
-            (Ok(procs), None, _, _) => match proc_module_gate(procs, at, krate, alloc) {
+            (Ok(procs), None, _, _) => match proc_module_gate(procs, at, krate) {
                 Some(blocked) => Err(blocked),
                 None => Ok(procs),
             },
@@ -2902,7 +2903,6 @@ fn proc_module_gate<'a>(
     procs: Option<&crate::proc_runner::ProcRunner<'_>>,
     at: usize,
     krate: &str,
-    alloc: std::alloc::Global,
 ) -> Option<(Why, Option<String>)> {
     let error = procs?.exports_of(at).err()?;
     Some((
@@ -2977,7 +2977,6 @@ fn failure_reads<'a>(
     snap: Option<&crate::store::StoreSnapshot>,
     script: Option<(Input, bool)>,
     macro_module: Option<(Input, bool)>,
-    alloc: std::alloc::Global,
 ) -> SVec<(CellId, ContentId)> {
     let mut reads = SVec::with_capacity(deps.len() + usize::from(script.is_some()) + usize::from(macro_module.is_some()));
     reads.extend(deps.iter().map(|dep| dep_input_cell(dep, snap)));
@@ -2992,7 +2991,6 @@ fn failure_reads_verified<'a>(
     snap: Option<&crate::store::StoreSnapshot>,
     script: Option<(Input, bool)>,
     macro_module: Option<(Input, bool)>,
-    alloc: std::alloc::Global,
 ) -> SVec<(CellId, ContentId)> {
     let mut reads = SVec::with_capacity(deps.len() + usize::from(script.is_some()) + usize::from(macro_module.is_some()));
     for (dep, checked) in deps.iter().zip(verified.iter()) {
@@ -3145,7 +3143,7 @@ impl From<WorkerError> for CliError {
 }
 
 impl Job<'_, '_> {
-    fn run(&self, root: &std::path::Path, task: &EngineTask, outlined: &[Outlined], alloc: std::alloc::Global, probe: Probe) -> Result<WorkerAnswer, WorkerError> {
+    fn run(&self, root: &std::path::Path, task: &EngineTask, outlined: &[Outlined], probe: Probe) -> Result<WorkerAnswer, WorkerError> {
         let name = task.planned.name;
         let krate = *self.crates.get(self.at).ok_or(EngineCheckError::MissingEntry { task: name, table: Table::WorldCrates, key: name })?;
         let script_input = self.script.map(|(input, _)| input);
@@ -3249,14 +3247,14 @@ impl Job<'_, '_> {
             }
         }
         if let Some(words) = first_bad {
-            let reads = failure_reads_verified(self.deps, &verified_deps, snap_ref, script_input.map(|s| (s, false)), self.macro_module, alloc);
+            let reads = failure_reads_verified(self.deps, &verified_deps, snap_ref, script_input.map(|s| (s, false)), self.macro_module);
             return Ok(WorkerAnswer {
-                done: crate::engine_tasks::failed_with(task, reads, alloc),
+                done: crate::engine_tasks::failed_with(task, reads),
                 result: Err((TaskFailure { name, why: Why::Refused { what: "a dependency's record", rule: crate::names::RULE } }, Some(words))),
             });
         }
         let refuse = |what, words| WorkerAnswer {
-            done: crate::engine_tasks::failed_with(task, failure_reads(self.deps, snap_ref, script_input.map(|s| (s, false)), self.macro_module, alloc), alloc),
+            done: crate::engine_tasks::failed_with(task, failure_reads(self.deps, snap_ref, script_input.map(|s| (s, false)), self.macro_module)),
             result: Err((TaskFailure { name, why: Why::Refused { what, rule: crate::names::RULE } }, Some(words))),
         };
         let area;
@@ -3379,7 +3377,7 @@ impl Job<'_, '_> {
             // A panic stands on no reads and retains its diagnostic.
             Resolution::Panicked { words } => {
                 return Ok(WorkerAnswer {
-                    done: crate::engine_tasks::failed_with(task, failure_reads(self.deps, snap_ref, script_input.map(|s| (s, false)), self.macro_module, alloc), alloc),
+                    done: crate::engine_tasks::failed_with(task, failure_reads(self.deps, snap_ref, script_input.map(|s| (s, false)), self.macro_module)),
                     result: Err((TaskFailure { name, why: Why::Panicked { used: 0, limit: 0 } }, Some(words))),
                 });
             }
@@ -3396,7 +3394,6 @@ impl Job<'_, '_> {
                 input.name,
                 resolved.payload(),
                 resolved.checkout_reads().0,
-                std::alloc::Global,
             ) {
                 return Ok(refuse(
                     "unsafe construct disallowed without `--allow-unsafe`",
@@ -3409,10 +3406,10 @@ impl Job<'_, '_> {
         // file it reaches (engine_check.rs `outline_found`, one code), `finish` run over them, and
         // the outlines filed after the names by `Engine::plan_file` (engine_check.rs
         // `serve_found`). The control's plant serves none: the first is the stop that names it.
-        let needed = unoutlined(name, input.name, &resolved, outlined, self.serve.plants.found_cap(), self.kept)?;
+        let needed = unoutlined(name, input.name, &resolved, outlined, self.serve.plants.found_cap())?;
         if let Some(first) = needed.first() {
             if !self.serve.plants.serves() {
-                return Err(unseen_file(name, first.read, input.name, first.path, self.kept).into());
+                return Err(unseen_file(name, first.read, input.name, first.path).into());
             }
         }
         let mut found = FoundBy { unit: name, read: SVec::new(), outlined: SVec::new(), probes: SVec::new() };
@@ -3434,7 +3431,7 @@ impl Job<'_, '_> {
                     (false, _) | (true, None) => String::from(need.path),
                 };
                 let want = crate::engine_check::FoundWant { slot: slot.as_str(), module, edition: if module { edition } else { blaze_drive::record::DATA_FILE }, root: unit_root, external: !krate.member };
-                let (one, probed) = crate::engine_check::outline_found(root, &self.serve.stamps, &want, self.serve.plants, self.kept).map_err(WorkerError::Unread)?;
+                let (one, probed) = crate::engine_check::outline_found(root, &self.serve.stamps, &want, self.serve.plants).map_err(WorkerError::Unread)?;
                 found.read.push(one.name);
                 found.probes.push(((slot.as_bytes()).to_vec(), probed, module));
                 found.outlined.push(one);
@@ -3465,7 +3462,7 @@ impl Job<'_, '_> {
         found.probes.sort_unstable_by_key(|(slot, ..)| Name::file(slot));
         let d189_sidecar = if ok { d189 } else { None };
         let prev_names_info = self.prev_scope_key.zip(self.prev_snap.as_deref());
-        let mut answer = finish(NamesPool::new(self.workers), task, input.name, input.shown_from, resolved, ok, unresolved, oracle, d189_sidecar, &order, &exports, snap_ref, prev_names_info, script_input, self.macro_module, outlined, found, alloc, self.kept)?;
+        let mut answer = finish(NamesPool::new(self.workers), task, input.name, input.shown_from, resolved, ok, unresolved, oracle, d189_sidecar, &order, &exports, snap_ref, prev_names_info, script_input, self.macro_module, outlined, found, )?;
         if let Ok(made) = &mut answer.result {
             made.global = probe.global;
         }
@@ -3494,7 +3491,7 @@ struct NeedFile<'p> {
 /// module file a macro wrote (`cfg_if!`'s `mod unix;`, `mod $n;`), a data file of a computed
 /// path. At most `cap` ([`crate::engine_check::FOUND_CAP`], rule 18): past it
 /// [`EngineCheckError::FoundTooMany`] names the crate, the count and the first and last file.
-fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[Outlined], cap: usize, heap: std::alloc::Global) -> Result<blaze_run::guarded::GuardedVec<NeedFile<'p>>, EngineCheckError> {
+fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[Outlined], cap: usize) -> Result<blaze_run::guarded::GuardedVec<NeedFile<'p>>, EngineCheckError> {
     let (files, _, data) = resolved.checkout_reads();
     let mut needed: blaze_run::guarded::GuardedVec<NeedFile<'p>> = blaze_run::guarded::GuardedVec::new();
     let mut count = 0u32;
@@ -3558,12 +3555,14 @@ fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[O
 
 /// The stop for a file read the plan did not hand: named by the crate and the path (rule 19),
 /// the strings made only on that stop.
-fn unseen_file(task: Name, read: Name, krate: &str, path: &str, heap: std::alloc::Global) -> EngineCheckError {
+fn unseen_file(task: Name, read: Name, krate: &str, path: &str) -> EngineCheckError {
     EngineCheckError::UnseenFile { task, read, krate: String::from(krate), path: String::from(path) }
 }
 
 #[expect(clippy::too_many_arguments, reason = "one resolved crate and the inputs it was handed")]
-fn finish(pool: NamesPool, task: &EngineTask, krate: &str, shown_from: &str, resolved: Resolved, ok: bool, unresolved: u32, oracle: Option<OracleCrate>, d189: Option<D189Sidecar>, deps: &[Dependency<'_>], dep_exports: &[Verified<'_>], snap: Option<&crate::store::StoreSnapshot>, prev_names_info: Option<(Key, &crate::store::StoreSnapshot)>, script: Option<Input>, macro_module: Option<(Input, bool)>, outlined: &[Outlined], found: FoundBy, alloc: std::alloc::Global, heap: std::alloc::Global) -> Result<WorkerAnswer, WorkerError> {
+fn finish(pool: NamesPool, task: &EngineTask, krate: &str, shown_from: &str, resolved: Resolved, ok: bool, unresolved: u32, oracle: Option<OracleCrate>, d189: Option<D189Sidecar>, deps: &[Dependency<'_>], dep_exports: &[Verified<'_>], snap: Option<&crate::store::StoreSnapshot>, prev_names_info: Option<(Key, &crate::store::StoreSnapshot)>, script: Option<Input>, macro_module: Option<(Input, bool)>, outlined: &[Outlined], found: FoundBy, ) -> Result<WorkerAnswer, WorkerError> {
+    let alloc = std::alloc::Global;
+
     let name = task.planned.name;
     // A file this crate found and its worker outlined (which may upgrade a walk `DATA_FILE` to a
     // Rust outline), else one the request's outlines hold.
@@ -3578,7 +3577,7 @@ fn finish(pool: NamesPool, task: &EngineTask, krate: &str, shown_from: &str, res
     let mut reads = SVec::with_capacity(count);
     // A file read the plan did not hand ([`unoutlined`] found none before this call; kept so a
     // read that slips past it still stops by name, rule 3).
-    let unseen = |read: Name, path: &str| unseen_file(name, read, krate, path, heap.clone());
+    let unseen = |read: Name, path: &str| unseen_file(name, read, krate, path);
     for path in files {
         let file = Name::file(path.as_bytes());
         let surface = Name::new(Kind::Surface, file.subject);
@@ -3748,7 +3747,7 @@ fn finish(pool: NamesPool, task: &EngineTask, krate: &str, shown_from: &str, res
     };
     let (defines, exports_id) = cells_of(
         name, &record, parts.exports, parts.cells, parts.names, parts.items, d189.as_ref(),
-        split.as_ref().map(|s| s.summary.api_digest), alloc
+        split.as_ref().map(|s| s.summary.api_digest)
     )?;
     let mut d189_extras = std::vec::Vec::new();
     if let Some(sidecar) = d189 {
@@ -4707,7 +4706,6 @@ pub(crate) mod schedule_test {
         let file_items_aligned = blaze_scope::resolve::aligned(&file_items_bytes, &storage);
         let view = blaze_surface::FileItemsView::read(file_items_aligned).expect("FileItemsView::read");
         let file_name = Name::file(b"user/lib.rs");
-        let heap = std::alloc::Global;
         let mut record_reads: Vec<(Name, ContentId)> = Vec::new();
         let mut reads: SVec<(CellId, ContentId)> = SVec::new();
         record_attr_fn_definition_reads(file_name, b"user/lib.rs", view, &mut record_reads, &mut reads);
@@ -4787,7 +4785,6 @@ pub(crate) mod schedule_test {
         let file_items_aligned = blaze_scope::resolve::aligned(&file_items_bytes, &storage);
         let view = blaze_surface::FileItemsView::read(file_items_aligned).expect("FileItemsView::read");
         let file_name = Name::file(b"local/lib.rs");
-        let heap = std::alloc::Global;
         let mut record_reads: Vec<(Name, ContentId)> = Vec::new();
         let mut reads: SVec<(CellId, ContentId)> = SVec::new();
         record_shadowed_definition_reads(NamesPool(None), file_name, b"local/lib.rs", view, false, true, None, &mut record_reads, &mut reads);
@@ -4814,7 +4811,6 @@ pub(crate) mod schedule_test {
         let id = ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes());
         let bytes = outline.to_file_items(&text, id).expect("file items");
         let view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&bytes, &storage)).expect("file outline");
-        let heap = std::alloc::Global;
         let run = |workers| {
             let pool = NamesPool::new(core::num::NonZeroU32::new(workers).expect("worker count"));
             let mut record = Vec::new();
@@ -4999,7 +4995,6 @@ pub(crate) mod schedule_test {
         assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines), Some(false), "sibling.rs must have zero shadowed outlines");
         assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines), Some(true), "doc/help.rs must have shadowed outlines");
 
-        let heap = std::alloc::Global;
         let help_outline = blaze_zir::file_items::outline(help_src, Edition::E2021);
         let help_bytes = help_outline.to_file_items(help_src, ContentId::of(crate::sweep::FILE_DOMAIN, help_src.as_bytes())).expect("help file_items");
         let help_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&help_bytes, &storage)).expect("help view");
@@ -5213,7 +5208,7 @@ struct WaveInputs<'w, 'm> {
 
 impl WaveInputs<'_, '_> {
     /// In world-index order, as the engine handed the old resolver its additional inputs.
-    fn dependencies<'d, 'a>(&self, at: usize, task: Name, alloc: std::alloc::Global) -> Result<Vec<Dependency<'d>>, EngineCheckError> {
+    fn dependencies<'d, 'a>(&self, at: usize, task: Name) -> Result<Vec<Dependency<'d>>, EngineCheckError> {
         let mut deps = Vec::new();
         let invalid = || EngineCheckError::MissingEntry { task, table: Table::WorldCrates, key: task };
         let mut stack = Vec::from_iter(edges_of(self.crates.get(at).ok_or_else(invalid)?, self.all, at));
@@ -5242,7 +5237,7 @@ mod proc_macro_reads_tests {
     };
     use blaze_world::crate_list::{HEADER_LEN, NONE, ROW, VERSION};
 
-    fn encode_test_list<'a>(alloc: std::alloc::Global) -> std::vec::Vec<u8> {
+    fn encode_test_list<'a>() -> std::vec::Vec<u8> {
         let mut str_heap = std::vec::Vec::new();
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap();
@@ -5307,8 +5302,7 @@ mod proc_macro_reads_tests {
     /// non-proc-macro sources so pre-fix cached records invalidate cleanly.
     #[test]
     fn macro_module_input_and_proc_macro_source_key_cover_module_state() {
-        let heap = std::alloc::Global;
-        let bytes = { let alloc = std::alloc::Global; encode_test_list(alloc) };
+        let bytes = {  encode_test_list() };
         let list = blaze_world::crate_list::CrateList::open(bytes.as_slice()).expect("valid test CrateList");
         let mm = Name::new(Kind::MacroModule, crate::macros::subject_of("askama_macros", "0.15.6"));
         let task = Name::new(Kind::CrateScope, ContentId([0x11; 32]));
@@ -5364,7 +5358,7 @@ mod proc_macro_reads_tests {
         );
 
         // Failed `MacroModule` blocks `CrateScope` (`failure_reads` records `ABSENT` so recovery wakes it).
-        let reads_fail = failure_reads(&[], None, None, Some((in_fail, absent_fail)), std::alloc::Global);
+        let reads_fail = failure_reads(&[], None, None, Some((in_fail, absent_fail)));
         assert_eq!(reads_fail.as_slice(), &[(CellId { of: mm, cell: WHOLE }, blaze_drive::key::ABSENT)]);
     }
 
@@ -5376,7 +5370,6 @@ mod proc_macro_reads_tests {
         use blaze_id::CrateItemKey;
         use blaze_proc_macro::module::{Exported, ModuleError, ModuleRecord};
 
-        let heap = std::alloc::Global;
         let env = crate::proc_runner::TestProcEnv::new();
         let loaded = ModuleRecord {
             key: std::string::String::from("ok"),
@@ -5398,11 +5391,11 @@ mod proc_macro_reads_tests {
             ),
         ]);
 
-        assert!(proc_module_gate(Some(&runner), 0, "askama_macros", heap).is_none(), "loaded module passes gate");
-        assert!(proc_module_gate(Some(&runner), 9, "regular_crate", heap).is_none(), "unregistered non-proc-macro crate passes gate");
-        assert!(proc_module_gate(None, 0, "askama_macros", heap).is_none(), "no runner passes gate");
+        assert!(proc_module_gate(Some(&runner), 0, "askama_macros").is_none(), "loaded module passes gate");
+        assert!(proc_module_gate(Some(&runner), 9, "regular_crate").is_none(), "unregistered non-proc-macro crate passes gate");
+        assert!(proc_module_gate(None, 0, "askama_macros").is_none(), "no runner passes gate");
 
-        let (why, words) = proc_module_gate(Some(&runner), 1, "missing_macros", std::alloc::Global)
+        let (why, words) = proc_module_gate(Some(&runner), 1, "missing_macros")
             .expect("missing registered proc-macro module must be refused at gate");
         assert!(matches!(why, Why::Refused { what: "a proc-macro crate's compiled module is unavailable", .. }));
         let msg = words.expect("refusal message");
@@ -5493,7 +5486,6 @@ mod proc_macro_reads_tests {
         let cell_table = blaze_scope::names_cells::crate_table(scope.names, &names_bytes, &items_bytes, &wholes, &storage)
             .expect("cell table");
 
-        let heap = std::alloc::Global;
         let task = Name::new(Kind::CrateScope, krate_key.0);
         let mut rec = work::Record::new(task);
         rec.out = ContentId::of("d189-test-out", b"demo");
@@ -5524,8 +5516,7 @@ mod proc_macro_reads_tests {
             &names_bytes,
             &items_bytes,
             Some(&sidecar),
-            Some(summary.api_digest),
-            std::alloc::Global
+            Some(summary.api_digest)
         )
         .expect("cells_of succeeds");
 
@@ -5633,7 +5624,6 @@ mod proc_macro_reads_tests {
         }
 
         let storage = ScopeStorage::default();
-        let heap = std::alloc::Global;
         let krate_key = CrateItemKey(ContentId::of("diff_names_cell_masks test", b"demo"));
         let make_input = || CrateInput {
             name: "demo",

@@ -219,16 +219,16 @@ pub(crate) struct FileView {
 pub(crate) fn collect_import_hints(
     source: &str,
     edition: PackageEdition,
-    alloc: std::alloc::Global,
 ) -> ImportHints {
+    let alloc = std::alloc::Global;
+
     let mut mods = Vec::new();
     let mut use_paths = Vec::new();
 
     let frame = crate::front2::locals::LocalSources::default();
-    let outline = outline_for_edition(source, edition, std::alloc::Global);
+    let outline = outline_for_edition(source, edition);
 
     // Iterative stack over outline children (`None` = top-level, plus inline `mod` bodies).
-    let scratch = std::alloc::Global;
     let mut parents = Vec::new();
     {  parents.push(None) };
     let mut steps = 0usize;
@@ -258,7 +258,7 @@ pub(crate) fn collect_import_hints(
                 ItemDetail::Use { tree: Some(tree_r) } => {
                     let tree_text = item.text(source, tree_r);
                     let mut expanded = Vec::new();
-                    expand_use_tree(tree_text, &mut expanded, scratch);
+                    expand_use_tree(tree_text, &mut expanded);
                     for entry in expanded.iter() {
                         if !entry.path.is_empty() {
                             let mut segs = Vec::with_capacity(entry.path.len().min(4096));
@@ -291,13 +291,12 @@ pub(crate) fn inspect_file_view(
     target: InspectTarget<'_>,
     context_files: &[ContextFile<'_>],
     opts: ViewOpts,
-    store_alloc: std::alloc::Global,
-    alloc: std::alloc::Global,
 ) -> Result<FileView, InspectError> {
+    let alloc = std::alloc::Global;
+
     let expanded_comptime = super::item_comptime_for::expand_source_item_comptime_fors(
         source,
         edition,
-        store_alloc,
     )
     .map_err(InspectError::ComptimeFor)?;
     let source = expanded_comptime.expanded_text().unwrap_or(source);
@@ -307,14 +306,13 @@ pub(crate) fn inspect_file_view(
 
     let line_index = LineIndex::new(source);
     let total_lines = line_index.line_count(source);
-    let outline = outline_for_edition(source, edition, parse_alloc);
+    let outline = outline_for_edition(source, edition);
 
-    let module_doc = { let alloc = parse_alloc;
-        extract_doc_from_slice(source, None, outline.file_attrs(), MAX_APPENDIX_DOC_CHARS, alloc)
+    let module_doc = {
+        extract_doc_from_slice(source, None, outline.file_attrs(), MAX_APPENDIX_DOC_CHARS)
     }.map(|doc| (doc.as_str()).to_owned());
 
     // 1. Collect all outline items & local symbols from the target file.
-    let scratch = std::alloc::Global;
     let mut all_outline = Vec::new();
     let mut use_ranges = Vec::new();
     let mut local_defs = Vec::new();
@@ -331,8 +329,6 @@ pub(crate) fn inspect_file_view(
         &mut local_defs,
         &mut imports,
         &mut use_ranges,
-        alloc,
-        scratch,
     );
 
     // 2. Resolve target slice (`WholeFile`, `Lines`, or `Item` matching ANY item kind).
@@ -361,7 +357,7 @@ pub(crate) fn inspect_file_view(
     let semantic_status = if !opts.show_types {
         SemanticStatus::Disabled
     } else {
-        match inspect_source_detailed(source, edition, item_filter_for_typeck, opts.inspect, store_alloc, alloc) {
+        match inspect_source_detailed(source, edition, item_filter_for_typeck, opts.inspect, alloc) {
             Ok(detailed) => {
                 let checked = u32::try_from(detailed.output.items.len()).unwrap_or(u32::MAX);
                 for item in detailed.output.items.into_iter() {
@@ -377,13 +373,13 @@ pub(crate) fn inspect_file_view(
                 } else if checked > 0 {
                     let reason = detailed
                         .first_failure
-                        .map(|m| shorten_reason(m.as_str(), alloc))
+                        .map(|m| shorten_reason(m.as_str()))
                         .unwrap_or_else(|| ("unresolved dependency").to_owned());
                     SemanticStatus::Partial { checked, skipped: detailed.skipped, reason }
                 } else {
                     let reason = detailed
                         .first_failure
-                        .map(|m| shorten_reason(m.as_str(), alloc))
+                        .map(|m| shorten_reason(m.as_str()))
                         .unwrap_or_else(|| ("no checkable functions in single-file scope").to_owned());
                     SemanticStatus::Unavailable { reason }
                 }
@@ -394,7 +390,7 @@ pub(crate) fn inspect_file_view(
             }
             Err(err) => {
                 let raw = std::fmt::format(format_args!("{err}"));
-                let reason = shorten_reason(raw.as_str(), alloc);
+                let reason = shorten_reason(raw.as_str());
                 SemanticStatus::Unavailable { reason }
             }
         }
@@ -407,7 +403,7 @@ pub(crate) fn inspect_file_view(
     if opts.show_docs {
         let mut all_defs = local_defs;
         for ctx in context_files {
-            let ctx_outline = outline_for_edition(ctx.text, edition, parse_alloc);
+            let ctx_outline = outline_for_edition(ctx.text, edition);
             let ctx_lines = LineIndex::new(ctx.text);
             let mut unused_outline = Vec::new();
             let mut unused_imports = Vec::new();
@@ -423,8 +419,6 @@ pub(crate) fn inspect_file_view(
                 &mut all_defs,
                 &mut unused_imports,
                 &mut unused_uses,
-                alloc,
-                scratch,
             );
         }
 
@@ -438,7 +432,6 @@ pub(crate) fn inspect_file_view(
             all_defs.as_slice(),
             &mut inline_docs,
             &mut referenced_docs,
-            alloc,
         );
     }
 
@@ -461,7 +454,7 @@ pub(crate) fn inspect_file_view(
 
 /// Renders [`FileView`] into a clean, token-efficient Markdown/text view designed for LLMs and
 /// humans.
-pub(crate) fn render_llm_view(view: &FileView, alloc: std::alloc::Global) -> OwnString {
+pub(crate) fn render_llm_view(view: &FileView) -> OwnString {
     let source = view.source.as_str();
     let lines = LineIndex::new(source);
     let mut out = String::with_capacity(source.len().saturating_mul(2).clamp(1024, 65536));
@@ -644,7 +637,7 @@ pub(crate) fn render_llm_view(view: &FileView, alloc: std::alloc::Global) -> Own
 }
 
 /// Renders [`FileView`] as deterministic, properly escaped JSON.
-pub(crate) fn render_llm_json(view: &FileView, alloc: std::alloc::Global) -> OwnString {
+pub(crate) fn render_llm_json(view: &FileView) -> OwnString {
     let mut out = String::with_capacity(1024);
     out.push_str("{\n  \"file\": ");
     write_json_str(view.path.as_str(), &mut out);
@@ -775,7 +768,7 @@ struct UseBinding<'src> {
     alias: &'src str,
 }
 
-fn outline_for_edition<'a>(source: &str, edition: PackageEdition, alloc: std::alloc::Global) -> Outline {
+fn outline_for_edition<'a>(source: &str, edition: PackageEdition) -> Outline {
     let surf_ed = to_surface_edition(edition.syntax);
     outline_with_extensions(source, surf_ed, Bodies::Skipped, Extensions::NONE)
 }
@@ -799,9 +792,10 @@ fn collect_file_items<'src>(
     out_defs: &mut Vec<DefRecord<'src>>,
     out_imports: &mut Vec<UseBinding<'src>>,
     out_use_ranges: &mut Vec<(usize, usize)>,
-    alloc: std::alloc::Global,
-    scratch: std::alloc::Global,
 ) {
+    let alloc = std::alloc::Global;
+    let scratch = std::alloc::Global;
+
     let mut work = Vec::new();
     { 
         work.push(FrameItem { parent: None, container: None, container_kind: None, depth: 0 });
@@ -841,7 +835,7 @@ fn collect_file_items<'src>(
                 if is_local {
                     {  out_use_ranges.push((byte_start, byte_end)) };
                     if let ItemDetail::Use { tree: Some(tree_r) } = item.detail {
-                        expand_use_tree(item.text(source, tree_r), out_imports, scratch);
+                        expand_use_tree(item.text(source, tree_r), out_imports);
                     }
                 }
                 continue;
@@ -851,10 +845,10 @@ fn collect_file_items<'src>(
                 continue;
             }
 
-            let (sig, doc_opt) = { let alloc = scratch;
+            let (sig, doc_opt) = {
                 (
-                    extract_clean_signature(source, &item, outline.attrs(&item), alloc),
-                    extract_doc_from_slice(source, Some(&item), outline.attrs(&item), MAX_APPENDIX_DOC_CHARS, alloc),
+                    extract_clean_signature(source, &item, outline.attrs(&item)),
+                    extract_doc_from_slice(source, Some(&item), outline.attrs(&item), MAX_APPENDIX_DOC_CHARS),
                 )
             };
             let summary_opt = doc_opt.as_ref().map(|d| first_summary_line(d.as_str(), max_inline_doc_chars));
@@ -875,7 +869,7 @@ fn collect_file_items<'src>(
                 frame.container_kind,
                 Some(ItemKind::Impl | ItemKind::Trait | ItemKind::Enum | ItemKind::Struct | ItemKind::Union)
             );
-            let qualified = { let _alloc = scratch;
+            let qualified = {
                 if let Some(cont) = frame.container.as_ref().filter(|cont| !cont.is_empty() && kind != ItemKind::Impl) {
                     let mut q = String::with_capacity(cont.len().saturating_add(short_name.len()).min(4096) + 2);
                     q.push_str(cont.as_str());
@@ -888,7 +882,6 @@ fn collect_file_items<'src>(
             };
 
             let kind_str = display_kind(kind, is_member);
-            let output_alloc = alloc;
 
             // Outline includes top-level items plus methods/associated items inside impl/trait/mod (not struct fields).
             if is_local && !matches!(kind, ItemKind::Field | ItemKind::Variant) && frame.depth <= 1 {
@@ -913,7 +906,7 @@ fn collect_file_items<'src>(
             if matches!(kind, ItemKind::Impl | ItemKind::Trait | ItemKind::Enum | ItemKind::Module)
                 && frame.depth < 2
             {
-                { let _alloc = scratch;
+                {
                     let container = (kind != ItemKind::Module)
                         .then(|| String::from(short_name));
                     next_frames.push(FrameItem {
@@ -926,7 +919,7 @@ fn collect_file_items<'src>(
             }
 
             if index_item {
-                { let _alloc = scratch;
+                {
                     let summary = String::from(summary_opt.unwrap_or(""));
                     let doc = doc_opt.unwrap_or_else(|| String::new());
                     out_defs.push(DefRecord {
@@ -990,8 +983,9 @@ fn resolve_slice_docs(
     defs: &[DefRecord<'_>],
     out_inline: &mut Vec<InlineDoc>,
     out_symbols: &mut Vec<SymbolDoc>,
-    alloc: std::alloc::Global,
 ) {
+    let alloc = std::alloc::Global;
+
     if defs.is_empty() {
         return;
     }
@@ -1056,7 +1050,7 @@ fn resolve_slice_docs(
             .len()
             .checked_sub(2)
             .and_then(|i| imp.path.as_slice().get(i))
-            .and_then(|prev| { let _alloc = scratch;
+            .and_then(|prev| {
                 qualified_index(&by_qualified, prev, last)
             })
             .or_else(|| by_short.get(last).copied());
@@ -1154,7 +1148,7 @@ fn resolve_slice_docs(
             // Skip tokens inside `use ...;` statements and declared item names right after `fn`/`struct`/etc.
             let in_use = use_ranges.iter().any(|&(us, ue)| tok_start >= us && tok_start < ue);
             if !in_use && !prev_was_decl_kw {
-                let resolved = { let alloc = scratch;
+                let resolved = {
                     resolve_token_path(
                         source,
                         segs.as_slice(),
@@ -1164,7 +1158,6 @@ fn resolve_slice_docs(
                         &by_qualified,
                         &by_short,
                         &method_by_name,
-                        alloc,
                     )
                 };
                 if let Some(def_idx) = resolved {
@@ -1227,7 +1220,6 @@ fn resolve_token_path(
     by_qualified: &Map<&str, usize, foldhash::fast::FixedState>,
     by_short: &Map<&str, usize, foldhash::fast::FixedState>,
     method_by_name: &Map<&str, Option<usize>, foldhash::fast::FixedState>,
-    _alloc: std::alloc::Global,
 ) -> Option<usize> {
     let first_pair = *segs.first()?;
     let first = source.get(first_pair.0..first_pair.1)?;
@@ -1313,7 +1305,6 @@ fn extract_clean_signature<'mem>(
     source: &str,
     item: &Item,
     attrs: &[Attr],
-    _alloc: std::alloc::Global,
 ) -> String {
     let sig_file = item.in_file(item.signature);
     let sig_start = usize::try_from(sig_file.start).unwrap_or(0).min(source.len());
@@ -1376,7 +1367,6 @@ fn extract_doc_from_slice<'mem>(
     item: Option<&Item>,
     attrs: &[Attr],
     max_chars: usize,
-    _alloc: std::alloc::Global,
 ) -> Option<String> {
     let mut out = String::new();
     let mut chars = 0usize;
@@ -1500,10 +1490,11 @@ struct UseTreeEntry<'src> {
 fn expand_use_tree<'src, 'mem>(
     tree: &'src str,
     out: &mut Vec<UseBinding<'src>>,
-    scratch: std::alloc::Global,
 ) {
+    let scratch = std::alloc::Global;
+
     let mut stack = Vec::new();
-    { let _alloc = scratch;
+    {
         stack.push(UseTreeEntry { prefix: Vec::new(), rest_start: 0, rest_end: tree.len() });
     }
     let mut parts = Vec::new();
@@ -1528,7 +1519,7 @@ fn expand_use_tree<'src, 'mem>(
             if let Some(close) = find_matching_brace_rel(s, open) {
                 let Some(head) = s.get(..open) else { return };
                 let head = head.trim().trim_end_matches("::").trim();
-                let mut base = { let _alloc = scratch;
+                let mut base = {
                     let mut base = Vec::with_capacity(entry.prefix.len().min(4096) + 4);
                     base.extend_from_slice(entry.prefix.as_slice());
                     base
@@ -1555,7 +1546,7 @@ fn expand_use_tree<'src, 'mem>(
                 }
                 {  parts.push((part_start, inner.len())) };
                 for &(ps, pe) in parts.iter().rev() {
-                    { let _alloc = scratch;
+                    {
                         stack.push(UseTreeEntry {
                             prefix: <[_]>::to_vec(base.as_slice()),
                             rest_start: inner_base_off + ps,
@@ -1660,7 +1651,7 @@ fn unquote_basic_str(raw: &str) -> &str {
     raw
 }
 
-fn shorten_reason(msg: &str, alloc: std::alloc::Global) -> OwnString {
+fn shorten_reason(msg: &str) -> OwnString {
     let first_line = msg.lines().next().unwrap_or(msg).trim();
     let trimmed = first_line.strip_prefix("inspect: ").unwrap_or(first_line);
     let mut out = String::new();
@@ -1829,7 +1820,7 @@ mod tests {
     fn nested_use_tree_counts_each_group_offset_once() {
         let alloc = test_alloc();
         let mut bindings = Vec::new();
-        expand_use_tree("root::{a,  child::{item as alias, self}}", &mut bindings, alloc);
+        expand_use_tree("root::{a,  child::{item as alias, self}}", &mut bindings);
         let [a, item, child] = bindings.as_slice() else { panic!("expected three use bindings") };
         assert_eq!(a.path.as_slice(), &["root", "a"]);
         assert_eq!(item.path.as_slice(), &["root", "child", "item"]);
@@ -1888,8 +1879,6 @@ pub fn step_once(limit: Deadline, now: u64) -> bool {
                 InspectTarget::Lines(LineRange { start: 4, end: 8 }),
                 &ctx,
                 ViewOpts::default(),
-                alloc,
-                alloc,
             ),
             "inspect_file_view",
         );
@@ -1899,7 +1888,7 @@ pub fn step_once(limit: Deadline, now: u64) -> bool {
         assert_eq!(view.outline.len(), 1);
         assert_eq!(view.outline[0].name.as_str(), "step_once");
 
-        let rendered = render_llm_view(&view, alloc);
+        let rendered = render_llm_view(&view);
         let text = rendered.as_str();
         assert!(text.contains("# crates/app/src/sched.rs (lines 4-8 of 8"), "text:\n{text}");
         assert!(text.contains("> doc: Driver scheduler module."), "text:\n{text}");
@@ -1908,7 +1897,7 @@ pub fn step_once(limit: Deadline, now: u64) -> bool {
         assert!(text.contains("// @doc Deadline::has_passed (crates/my-core/src/wait.rs:8): Checks whether this deadline has already elapsed."), "text:\n{text}");
         assert!(text.contains("## Referenced Docs"), "text:\n{text}");
 
-        let json = render_llm_json(&view, alloc);
+        let json = render_llm_json(&view);
         assert!(json.as_str().contains("\"defined_file\": \"crates/my-core/src/wait.rs\""));
         assert!(json.as_str().contains("\"name\": \"Deadline::has_passed\""));
     }
@@ -1937,8 +1926,6 @@ fn bump(v: u32) -> u32 {
                 InspectTarget::Item("bump"),
                 &[],
                 ViewOpts::default(),
-                alloc,
-                alloc,
             ),
             "inspect bump",
         );
@@ -1946,7 +1933,7 @@ fn bump(v: u32) -> u32 {
         assert!(matches!(view.semantic_status, SemanticStatus::Complete { checked: 1 }));
         assert!(view.hints.iter().any(|h| h.label.as_str() == ": u32"), "hints: {:?}", view.hints);
 
-        let rendered = render_llm_view(&view, alloc);
+        let rendered = render_llm_view(&view);
         let text = rendered.as_str();
         assert!(text.contains("let twice/*: u32*/ = double(v);"), "text:\n{text}");
         assert!(text.contains("// @doc double (src/lib.rs:2): Computes twice the input value."), "text:\n{text}");
@@ -1962,7 +1949,7 @@ mod io;
 use crate::fs::{Dir, File as MyFile};
 use blaze_core::{Driver, sim::Sim};
 ";
-        let hints = collect_import_hints(src, RUST_2024, alloc);
+        let hints = collect_import_hints(src, RUST_2024);
         assert_eq!(hints.mods.len(), 2);
         assert_eq!(hints.mods[0].0.as_str(), "wait");
         assert_eq!(hints.mods[0].1, None);

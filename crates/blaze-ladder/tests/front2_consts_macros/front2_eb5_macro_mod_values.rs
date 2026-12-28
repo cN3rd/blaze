@@ -42,7 +42,6 @@ fn missing_bytes() -> usize {
 
 #[test]
 fn macro_generated_slots_bytes_are_values_in_front2() {
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -55,8 +54,8 @@ fn macro_generated_slots_bytes_are_values_in_front2() {
     let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("front2");
-    let bodies = world.bodies(alloc);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).must("front2");
+    let bodies = world.bodies();
 
     let find = |name: &str| {
         bodies.iter().find_map(|&(body, _)| match body {
@@ -65,12 +64,12 @@ fn macro_generated_slots_bytes_are_values_in_front2() {
         }).unwrap_or_else(|| panic!("missing fixture body `{name}`"))
     };
 
-    let generated = world.check(find("generated_bytes"), alloc);
+    let generated = world.check(find("generated_bytes"));
     assert!(generated.reads.is_some() && generated.gaps.is_empty() && generated.undecided.is_empty() && generated.refused.is_none(), "generated_bytes: {generated:?}");
     assert!(generated.diagnostics.is_empty(), "generated_bytes: {generated:?}");
     println!("generated_bytes: clean");
 
-    let missing = world.check(find("missing_bytes"), alloc);
+    let missing = world.check(find("missing_bytes"));
     assert!(missing.reads.is_some() && missing.gaps.is_empty() && missing.undecided.is_empty() && missing.refused.is_none(), "missing_bytes: {missing:?}");
     assert!(missing.diagnostics.iter().any(|d| d.code == "E0425" && d.text.contains("MISSING_BYTES")), "missing_bytes: {missing:?}");
     println!("missing_bytes: cannot find value `MISSING_BYTES` in module `slots`");

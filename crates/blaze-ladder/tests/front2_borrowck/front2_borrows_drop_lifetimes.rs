@@ -147,8 +147,8 @@ fn a_struct_whose_drop_observes_no_lifetime_keeps_no_borrow_to_its_drop() {
 
     let sources = [SourceFile { path: "src/main.rs", text: &main }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -166,7 +166,7 @@ fn a_struct_whose_drop_observes_no_lifetime_keeps_no_borrow_to_its_drop() {
 
     for clean in ["plain", "wide"] {
         let b = find(clean);
-        let (types, v) = world.check_borrows(b, std::alloc::Global);
+        let (types, v) = world.check_borrows(b);
         let line = shown(text_of(b), &v);
         println!("borrows {clean}: {line}");
         assert!(types.is_clean(), "{clean}'s types: {types:?}");
@@ -175,7 +175,7 @@ fn a_struct_whose_drop_observes_no_lifetime_keeps_no_borrow_to_its_drop() {
     }
     for moved in ["dropping", "boxed", "wide_boxed"] {
         let b = find(moved);
-        let (types, v) = world.check_borrows(b, std::alloc::Global);
+        let (types, v) = world.check_borrows(b);
         let line = shown(text_of(b), &v);
         println!("borrows {moved}: {line}");
         assert!(types.is_clean(), "{moved}'s types: {types:?}");

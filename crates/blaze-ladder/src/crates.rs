@@ -168,8 +168,8 @@ impl Toolchain {
     /// Its cfg is still [`TRIPLE`]'s whole target set ([`target_cfg`]): a `no_core` program's
     /// pattern type (`usize is 0..=HALF`) reads `target_pointer_width` as any crate's does.
     /// `alloc` is the caller's scratch for the target's cfg, copied out before this returns.
-    pub fn none(alloc: std::alloc::Global) -> Toolchain {
-        Toolchain { units: Vec::new(), cfg: target_cfg(alloc), decoded: FrozenVec::new() }
+    pub fn none() -> Toolchain {
+        Toolchain { units: Vec::new(), cfg: target_cfg(), decoded: FrozenVec::new() }
     }
 
     /// Opens the shelf's pinned manifest and reads the packs of every unit reachable from bstd,
@@ -285,7 +285,7 @@ impl Toolchain {
 }
 
 /// The host target's cfg atoms when there is no toolchain record open.
-fn target_cfg(alloc: std::alloc::Global) -> Vec<(String, Option<String>)> {
+fn target_cfg() -> Vec<(String, Option<String>)> {
     let target = blaze_scope::task::Target::host();
     let cfg = blaze_scope::task::Cfg::of(&target, &[]);
     cfg.atoms().iter().map(|&(n, v)| (n.to_owned(), v.map(str::to_owned))).collect()
@@ -704,7 +704,6 @@ use std::vec::Vec;
         let macos_cfg = [("panic", Some("abort")), ("target_arch", Some("aarch64")), ("target_os", Some("macos"))];
         let linux_cfg = [("panic", Some("abort")), ("target_arch", Some("aarch64")), ("target_os", Some("linux"))];
 
-        let alloc = std::alloc::Global;
         let targets = [
             TargetIn { triple: "aarch64-apple-darwin", units: &[], cfg: &macos_cfg },
             TargetIn { triple: "aarch64-unknown-linux-gnu", units: &[], cfg: &linux_cfg },

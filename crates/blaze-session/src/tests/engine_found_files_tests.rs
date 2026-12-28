@@ -42,9 +42,9 @@ pub(super) fn stored_file(io: &TestWorld, path: &str) -> FileSaid {
         let alloc = std::alloc::Global;
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
-        let directory = crate::engine_answer::open_root(store, pointer.root, alloc).expect("the store reads").expect("its root reads");
+        let directory = crate::engine_answer::open_root(store, pointer.root).expect("the store reads").expect("its root reads");
         let snapshot = store.snapshot_in(alloc).expect("a snapshot of the store");
-        let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store, alloc);
+        let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store);
         let rows = stored.answer();
         let row = rows.task(&file).and_then(|task| rows.row(task).expect("a row reads")).map(|row| blaze_engine::last::LastRow { serial: blaze_answer::Serial(0), ..row });
         (directory.files.get(&file).copied(), directory.places.get(&file).copied(), row)
@@ -61,10 +61,9 @@ fn unflagged(said: FileSaid) -> FileSaid {
 /// flags masked (the one difference a found file's may have).
 fn stored_plans(io: &TestWorld) -> std::vec::Vec<(Name, Option<blaze_ids::ContentId>, Option<blaze_engine::pages::FilePlace>)> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
-        let alloc = std::alloc::Global;
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
-        let directory = crate::engine_answer::open_root(store, pointer.root, alloc).expect("the store reads").expect("its root reads");
+        let directory = crate::engine_answer::open_root(store, pointer.root).expect("the store reads").expect("its root reads");
         let mask = |place: blaze_engine::pages::FilePlace| blaze_engine::pages::FilePlace { flags: place.flags & !crate::engine_check::PLACE_FOUND, ..place };
         directory.files.iter().map(|(file, plan)| (*file, *plan, directory.places.get(file).copied().map(mask))).collect()
     })

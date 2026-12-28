@@ -40,7 +40,6 @@ fn read_entry<'a>(
     store: &'a dyn blaze_ladder::code_records::CodeStore,
     key: CodeKey,
     symbol: Symbol,
-    heap: std::alloc::Global,
 ) -> Result<(CodeKey, &'a [u8]), CliError> {
     entry_under(store, key)
         .map_err(|why| {
@@ -48,7 +47,7 @@ fn read_entry<'a>(
                 format_args!("reading {}: {}", const_hex::display(&symbol.0), &why),
             )
         })?
-        .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: symbol.0 }, heap))
+        .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: symbol.0 }))
 }
 
 /// Deterministic, host-path-free embedded archive filename for a `BNL2` native library.
@@ -70,7 +69,6 @@ fn validate_bundle_slots(
 fn validate_native_exports(
     slots: impl Iterator<Item = SlotEntry>,
     words: &[ExportWord],
-    alloc: std::alloc::Global,
 ) -> Result<(), [u8; 32]> {
     if words.is_empty() {
         return Ok(());
@@ -139,7 +137,6 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     roots: &Roots,
     builder: &Builder,
     names: NamesRecords<'_>,
-    heap: std::alloc::Global,
     // bundle_archive::encode writes directly into the publication buffer.
     out: &mut Vec<u8>,
 ) -> Result<(), CliError> {
@@ -152,7 +149,6 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
         "bundle::boot_image",
     );
     let alloc = std::alloc::Global;
-    let shared = std::alloc::Global;
     let par = CxPar::new();
     // Only the command thread touches the walk and the store's RefCell-backed
     // index. Workers receive only borrowed entry bytes and plain row metadata.
@@ -163,7 +159,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
         let symbol = state.walk.symbol(row);
         let kind = state.walk.kind(row);
         let (entry, proof) = match outcome {
-            RowOutcome::Keyed(key) => match read_entry(&state.codes, *key, symbol, heap) {
+            RowOutcome::Keyed(key) => match read_entry(&state.codes, *key, symbol) {
                 Ok((under, bytes)) => (bytes, state.codes.pinned_record(under, bytes)),
                 Err(why) => {
                     walk_error = Some(why);
@@ -269,14 +265,14 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     let mut made = Vec::new();
     for special in specials {
         let name = special.name();
-        made.push(make_special(special, builder, &mut special_store, alloc).map_err(|why| {
+        made.push(make_special(special, builder, &mut special_store).map_err(|why| {
             refused(
                 format_args!("generating {}: {:?}", name, &why),
             )
         })?);
     }
     for special in made {
-        let (under, entry) = read_entry(&special_store, special.key, special.symbol, heap)?;
+        let (under, entry) = read_entry(&special_store, special.key, special.symbol)?;
         let view = special_store.read_entry(under, entry).map_err(|why| {
             refused(
                 format_args!("decoding generated {}: {}", const_hex::display(&special.symbol.0), &why),
@@ -298,10 +294,9 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
                 no_personality,
                 &mut row,
                 || Ok(names),
-                alloc,
             ),
         }
-        .map_err(|why| box_err(ExportCliError::BundleRecord { symbol: symbol.0, why }, heap))?;
+        .map_err(|why| box_err(ExportCliError::BundleRecord { symbol: symbol.0, why }))?;
         if needs_personality {
             return Err(refused(
                 format_args!("{} requires a panic personality", const_hex::display(&symbol.0)),
@@ -323,10 +318,10 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
             slot_flags: 0,
         });
     }
-    let image_error = |why| box_err(ExportCliError::BundleImage(why), heap);
+    let image_error = |why| box_err(ExportCliError::BundleImage(why));
     let geometry = Geometry::for_host().map_err(image_error)?;
     let mut boot_bytes = Vec::new();
-    build_image_par(head, groups.as_slice(), geometry, false, shared, &mut boot_bytes)
+    build_image_par(head, groups.as_slice(), geometry, false, &mut boot_bytes)
         .map_err(image_error)?;
     crate::boot_image::set_bundle_flags(
         boot_bytes.as_mut_slice(),
@@ -341,7 +336,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     })?;
 
     if let Some(send) = native_send {
-        validate_native_exports(slots(), send.words, alloc).map_err(|symbol| {
+        validate_native_exports(slots(), send.words).map_err(|symbol| {
             refused(
                 format_args!("native library export word {} has no placed body in BZEX01", const_hex::display(&symbol)),
             )
@@ -414,7 +409,6 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
 pub(super) fn publish(
     output: &str,
     image: &[u8],
-    heap: std::alloc::Global,
 ) -> Result<u64, CliError> {
     let exe = std::env::current_exe().map_err(|why| {
         refused(
@@ -428,7 +422,6 @@ pub(super) fn publish(
         )
     })?;
     let bundle = {
-        let alloc = std::alloc::Global;
         blaze_export::bundle::assemble(launcher.as_slice(), image)
     }
     .map_err(|why| {
@@ -437,7 +430,7 @@ pub(super) fn publish(
         )
     })?;
     let bundle = bundle;
-    super::link::write_executable(output, bundle.as_slice(), heap)?;
+    super::link::write_executable(output, bundle.as_slice())?;
     u64::try_from(bundle.len()).map_err(|_| CliError::Usage("JIT bundle length too large"))
 }
 
@@ -472,13 +465,12 @@ mod tests {
 
     #[test]
     fn native_exports_require_placed_bodies_in_descriptor_order() {
-        let alloc = std::alloc::Global;
         let slots = [slot([1; 32], 0), slot([2; 32], NONE_U32)];
         let placed = ExportWord([1; 32]);
         let skipped = ExportWord([2; 32]);
         let absent = ExportWord([3; 32]);
         let validate =
-            |words: &[ExportWord]| validate_native_exports(slots.iter().copied(), words, alloc);
+            |words: &[ExportWord]| validate_native_exports(slots.iter().copied(), words);
         assert_eq!(validate(&[]), Ok(()));
         assert_eq!(validate(&[placed, placed]), Ok(()));
         assert_eq!(validate(&[placed, absent, skipped]), Err(absent.0));

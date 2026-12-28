@@ -125,8 +125,9 @@ fn is_word(c: char) -> bool {
 fn lex<'a, 's>(
     line: &'a str,
     number: usize,
-    scratch: alloc::alloc::Global,
 ) -> Result<GuardedVec<Tok<'a>>> {
+    let scratch = alloc::alloc::Global;
+
     // alloc: one line's tokens, parse being a test and tool path
     let mut toks = guard_vec(Vec::new(), scratch);
     let mut chars = line.char_indices().peekable();
@@ -423,8 +424,9 @@ impl<'t, 'a> Line<'t, 'a> {
     fn hex_words<'s>(
         &mut self,
         words: u32,
-        scratch: alloc::alloc::Global,
     ) -> Result<GuardedVec<u32>> {
+    let scratch = alloc::alloc::Global;
+
         let at = self.at;
         let word = self.word("a constant in hex")?;
         let words = crate::index(words);
@@ -507,7 +509,6 @@ pub fn parse(text: &str) -> Result<Func<Global>> {
 /// Reads a function from its text form, its columns in `alloc`.
 pub fn parse_in<A: Allocator + Clone>(text: &str, alloc: A) -> Result<Func<A>> {
     let arena = alloc.clone();
-    let scratch = alloc::alloc::Global;
     let mut func = Func::new_in(Head::default(), alloc);
     let mut header = false;
     let mut in_block = false;
@@ -516,7 +517,7 @@ pub fn parse_in<A: Allocator + Clone>(text: &str, alloc: A) -> Result<Func<A>> {
         if raw.trim().is_empty() {
             continue;
         }
-        let toks = lex(raw, number, scratch)?;
+        let toks = lex(raw, number)?;
         let mut line = Line { toks: toks.as_slice(), at: 0, line: number };
         if !header {
             parse_header(&mut line, &mut func)?;
@@ -527,7 +528,7 @@ pub fn parse_in<A: Allocator + Clone>(text: &str, alloc: A) -> Result<Func<A>> {
             if !in_block {
                 return Err(line.err("a block before its instructions"));
             }
-            instruction(&mut line, &mut func, scratch)?;
+            instruction(&mut line, &mut func)?;
             continue;
         }
         let first = line.word("a table row or a block")?;
@@ -555,7 +556,7 @@ pub fn parse_in<A: Allocator + Clone>(text: &str, alloc: A) -> Result<Func<A>> {
         if in_block {
             return Err(line.err("an indented instruction: tables come before blocks"));
         }
-        table(first, &mut line, &mut func, scratch)?;
+        table(first, &mut line, &mut func)?;
     }
     if !header {
         return Err(error(1, "a `func` header", ""));
@@ -633,7 +634,6 @@ fn table<A: Allocator>(
     keyword: &str,
     line: &mut Line<'_, '_>,
     func: &mut Func<A>,
-    scratch: alloc::alloc::Global,
 ) -> Result<()> {
     match keyword {
         "type" => {
@@ -773,7 +773,7 @@ fn table<A: Allocator>(
                         line.at -= 1;
                         line.err("a source position's field (`line` or `col`)")
                     })?;
-                    let words = line.hex_words(4, scratch)?;
+                    let words = line.hex_words(4)?;
                     let item =
                         words.iter().rev().fold(0u128, |it, &word| (it << 32) | u128::from(word));
                     let site = line.number("a source position's site")?;
@@ -982,8 +982,9 @@ fn target(line: &mut Line<'_, '_>, words: &mut GuardedVec<u32>) -> Result<()> {
 fn instruction<A: Allocator>(
     line: &mut Line<'_, '_>,
     func: &mut Func<A>,
-    scratch: alloc::alloc::Global,
 ) -> Result<()> {
+    let scratch = alloc::alloc::Global;
+
     // All six instruction columns grow together, including for valueless operations.
     let at = line.column_start(func.ops.len(), 1)?;
     let has_value = matches!(line.toks.get(1), Some(Tok::Punct('=')));
@@ -1076,7 +1077,7 @@ fn instruction<A: Allocator>(
                 line.finish_list(words.as_mut_slice(), count)?;
             }
             Field::Const => {
-                let constant = line.hex_words(ty.const_words(), scratch)?;
+                let constant = line.hex_words(ty.const_words())?;
                 words.extend_from_slice(constant.as_slice());
             }
             Field::Cases => {
@@ -1087,7 +1088,7 @@ fn instruction<A: Allocator>(
                 words.push(0);
                 let mut cases = 0u32;
                 line.list('[', ']', |line| {
-                    let constant = line.hex_words(width, scratch)?;
+                    let constant = line.hex_words(width)?;
                     words.extend_from_slice(constant.as_slice());
                     line.punct(':', "`:`")?;
                     target(line, &mut words)?;

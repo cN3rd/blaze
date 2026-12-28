@@ -137,10 +137,11 @@ impl<'a, A: Allocator + Copy> Cfg<A> {
     fn build(
         view: &View<'_>,
         alloc: A,
-        wave_alloc: alloc::alloc::Global,
     ) -> Result<Self, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
         let blocks = view.blocks();
-        let owner = scratch_owners(view, wave_alloc);
+        let owner = scratch_owners(view);
         let inner = CfgAnalysis::build(view, alloc);
         if !inner.dom_settled {
             return Err(SimplifyError::Refused {
@@ -233,8 +234,9 @@ impl<'a> CrossUses {
     fn build<A: Allocator + Copy>(
         view: &View<'_>,
         cfg: &Cfg<A>,
-        wave_alloc: alloc::alloc::Global,
     ) -> Self {
+    let wave_alloc = alloc::alloc::Global;
+
         let len = view.len();
         let mut pairs = super::scratch_vec(0, wave_alloc);
         for &b in cfg.inner.rpo.iter() {
@@ -2519,8 +2521,9 @@ fn eval_global_inst<A: Allocator + Copy>(
 fn compute_global_vals<'a, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &Cfg<A>,
-    wave_alloc: alloc::alloc::Global,
 ) -> crate::GuardedVec<EvalVal> {
+    let wave_alloc = alloc::alloc::Global;
+
     let len = view.len();
     let mut vals = crate::simplify::scratch_filled(len, EvalVal::Unknown, wave_alloc);
 
@@ -2910,11 +2913,12 @@ fn fold_terminators<A: Allocator + Copy>(
     view: View<'_>,
     jump: crate::GuardedVec<u32>,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<Func<A>, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
-    let reached = reachable(&view, &jump, wave_alloc);
+    let reached = reachable(&view, &jump);
     let mut stands = super::scratch_vec(len, wave_alloc);
     for v in 0..len {
         {
@@ -3296,7 +3300,9 @@ struct PostScratch {
 }
 
 impl<'a> PostScratch {
-    fn new(blocks: usize, wave_alloc: alloc::alloc::Global) -> Self {
+    fn new(blocks: usize) -> Self {
+    let wave_alloc = alloc::alloc::Global;
+
         Self {
             block_to_local: crate::simplify::scratch_filled(blocks, NONE, wave_alloc),
             local_to_block: super::scratch_vec(0, wave_alloc),
@@ -3336,8 +3342,9 @@ impl<'a, A: Allocator + Copy> PostCfg<A> {
         threaded: &[ThreadedEdge],
         scratch: &PostScratch,
         alloc: A,
-        wave_alloc: alloc::alloc::Global,
     ) -> Option<Self> {
+    let wave_alloc = alloc::alloc::Global;
+
         let q_nodes = scratch.local_to_block.len();
         let offsets = q_nodes.checked_add(1)?;
         let mut succ_start = { alloc::vec::Vec::with_capacity(offsets) };
@@ -3493,7 +3500,9 @@ struct LiveDefs {
 }
 
 impl<'a> LiveDefs {
-    fn new(nodes: usize, wave_alloc: alloc::alloc::Global) -> Self {
+    fn new(nodes: usize) -> Self {
+    let wave_alloc = alloc::alloc::Global;
+
         Self {
             heads: crate::simplify::scratch_filled(nodes, NONE, wave_alloc),
             next: crate::simplify::scratch_filled(nodes, NONE, wave_alloc),
@@ -3516,7 +3525,6 @@ impl<'a> LiveDefs {
         live: &[bool],
         needed: &[u32],
         m: u32,
-        _wave_alloc: alloc::alloc::Global,
     ) -> Option<()> {
         let cfg = &post.cfg;
         self.phis.clear();
@@ -3630,8 +3638,9 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
     local_buf: &mut alloc::vec::Vec<EvalVal>,
     post_scratch: &mut PostScratch,
     cfg_alloc: A,
-    alloc: alloc::alloc::Global,
 ) -> Option<BlockPlan> {
+    let alloc = alloc::alloc::Global;
+
     let (view, cfg, cross, global_vals) =
         (analysis.view, analysis.cfg, analysis.cross, analysis.global_vals);
     if m_block == 0 || !cfg.reachable(m_block) || view.block_kind(Block(m_block)).is_landing() {
@@ -3822,7 +3831,6 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
         hoisted,
         post_scratch,
         cfg_alloc,
-        alloc,
     );
     post_scratch.clear_locals();
     plan
@@ -3837,13 +3845,14 @@ fn plan_block_with_dom_post<'a, A: Allocator + Copy>(
     mut hoisted: crate::GuardedVec<u32>,
     scratch: &PostScratch,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<BlockPlan> {
+    let wave_alloc = alloc::alloc::Global;
+
     let (view, cfg, cross) = (analysis.view, analysis.cfg, analysis.cross);
     let params = view.params(Block(m_block));
     let term = view.terminator(Block(m_block));
     let post =
-        PostCfg::build_dom_subgraph(view, cfg, m_block, &threaded, scratch, alloc, wave_alloc)?;
+        PostCfg::build_dom_subgraph(view, cfg, m_block, &threaded, scratch, alloc)?;
     let q_nodes = scratch.local_to_block.len();
     let m_local: u32 = 1;
 
@@ -3919,7 +3928,7 @@ fn plan_block_with_dom_post<'a, A: Allocator + Copy>(
     }
 
     // Pass 2: reconstruct SSA via iterated dominance frontiers on `Q` for externally used params.
-    let mut defs = LiveDefs::new(q_nodes, wave_alloc);
+    let mut defs = LiveDefs::new(q_nodes);
     for inst in params.start..params.end {
         let ext_blocks = cross.of(inst);
         if ext_blocks.is_empty() {
@@ -3929,7 +3938,7 @@ fn plan_block_with_dom_post<'a, A: Allocator + Copy>(
             continue;
         }
 
-        defs.place(&post, &in_need, &need_list, m_local, wave_alloc)?;
+        defs.place(&post, &in_need, &need_list, m_local)?;
         let m_param_inst = to_u32(inst);
         let m_param_idx = to_u32(inst - params.start);
         // Record only real uses and new phi inputs. Emission never climbs
@@ -4406,8 +4415,8 @@ pub fn thread_jumps<A: Allocator + Copy>(
     for _round in 0..MAX_ROUNDS {
         let v = cur.view();
         let blocks = v.blocks();
-        let cfg = Cfg::build(&v, alloc, wave_alloc)?;
-        let global_vals = compute_global_vals(&v, &cfg, wave_alloc);
+        let cfg = Cfg::build(&v, alloc)?;
+        let global_vals = compute_global_vals(&v, &cfg);
         let mut local_buf = { alloc::vec::Vec::new() };
 
         // Phase 1: direct terminator folding for any reachable block whose `Br` or `Switch`
@@ -4426,7 +4435,7 @@ pub fn thread_jumps<A: Allocator + Copy>(
             }
         }
         if any_fold {
-            let folded = fold_terminators(v, fold_jumps, alloc, wave_alloc)?;
+            let folded = fold_terminators(v, fold_jumps, alloc)?;
             let cleaned = dead(folded.view(), alloc)?;
             cur = coalesce_cfg(cleaned.view(), alloc)?;
             any_coalesced = true;
@@ -4459,8 +4468,8 @@ pub fn thread_jumps<A: Allocator + Copy>(
         }
 
         // Phase 2: phi-discriminant & forwarding-block edge threading (Patterns A & B).
-        let cross = CrossUses::build(&v, &cfg, wave_alloc);
-        let mut post_scratch = PostScratch::new(blocks, wave_alloc);
+        let cross = CrossUses::build(&v, &cfg);
+        let mut post_scratch = PostScratch::new(blocks);
         let mut round_edges = { alloc::vec::Vec::new() };
         let mut round_promos = { alloc::vec::Vec::new() };
         let mut round_hoisted = { alloc::vec::Vec::new() };
@@ -4479,7 +4488,6 @@ pub fn thread_jumps<A: Allocator + Copy>(
             let allow_promotions = round_edges.is_empty();
             let cfg_alloc = alloc;
             let plan = {
-                let alloc = wave_alloc;
                 plan_block_threading(
                     &analysis,
                     to_u32(m),
@@ -4487,7 +4495,6 @@ pub fn thread_jumps<A: Allocator + Copy>(
                     &mut local_buf,
                     &mut post_scratch,
                     cfg_alloc,
-                    alloc,
                 )
             };
             let Some(plan) = plan else {
@@ -6565,7 +6572,6 @@ mod tests {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
 
-            let wave_allocator = alloc;
             let wave_alloc = alloc::alloc::Global;
             let mut blks = crate::simplify::scratch_vec(CHAIN_BLOCKS, wave_alloc);
             for _ in 0..CHAIN_BLOCKS {
@@ -6610,7 +6616,6 @@ mod tests {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
 
-            let wave_allocator = alloc;
             let wave_alloc = alloc::alloc::Global;
             let mut blks = crate::simplify::scratch_vec(TOTAL_NODES, wave_alloc);
             for _ in 0..TOTAL_NODES {

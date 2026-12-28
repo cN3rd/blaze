@@ -99,7 +99,7 @@ fn asked_in(names: Src, sized: Option<blaze_id::ItemKey>, frame: &'static crate:
     for pass in 0..2 {
         for (at, w) in order.iter().copied().enumerate() {
             rec.enter(w);
-            let made = head_task(view, &mut source, w, tool(), g);
+            let made = head_task(view, &mut source, w, tool());
             rec.leave();
             let mut said = String::new();
             match &made.failed {

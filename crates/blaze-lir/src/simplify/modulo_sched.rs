@@ -325,8 +325,9 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
     view: &'a View<'_>,
     opts: ModuloSchedOpts,
     alloc: A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<PipelinePlan<'a>> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 2 || len < 4 {
@@ -335,7 +336,7 @@ fn find_pipelinable_loop<'a, A: Allocator + Copy>(
 
     // Borrow only complete argument runs.
     let args_at = |start: usize, count: usize| view.extra.get(start..)?.get(..count);
-    let inst_block = scratch_owners(view, wave_alloc);
+    let inst_block = scratch_owners(view);
     let preds = AllPreds::build(view, alloc);
     // A definition can have at most one other user block inside either loop
     // shape. Record the extrema of all nonlocal users, including edge args.
@@ -1020,7 +1021,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
 ) -> Result<Option<(Func<A>, ModuloSchedStats)>, SimplifyError> {
     let wave_allocator = alloc;
     let wave_alloc = alloc::alloc::Global;
-    let Some(plan) = find_pipelinable_loop(&view, opts, alloc, wave_alloc) else {
+    let Some(plan) = find_pipelinable_loop(&view, opts, alloc) else {
         return Ok(None);
     };
 

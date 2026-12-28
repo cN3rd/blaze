@@ -71,13 +71,12 @@ impl Linked {
     /// graph (no recursion), each linked crate's links read once. A root is linked whatever
     /// its kind; a proc-macro unit reached from one is not. No roots: nothing is linked (a
     /// program of no crate), never a guessed root.
-    pub fn of(names: &Names<'_>, roots: &[usize], alloc: std::alloc::Global) -> Result<Linked, RootsError> {
+    pub fn of(names: &Names<'_>, roots: &[usize]) -> Result<Linked, RootsError> {
         let crates = names.crates();
         let graph = names.graph();
         let closure = Linked::closure(
             crates.len(),
             roots,
-            alloc,
             |at, link| {
                 let missing = RootsError::NoSuchCrate { krate: at, crates: crates.len() };
                 let c = crates.get(at).ok_or(missing)?;
@@ -113,7 +112,6 @@ impl Linked {
     pub fn closure<E>(
         crates: usize,
         roots: &[usize],
-        _alloc: std::alloc::Global,
         mut links: impl FnMut(usize, &mut dyn FnMut(usize)) -> Result<(), E>,
         proc_macro: impl Fn(usize) -> Result<bool, E>,
     ) -> Result<Result<Linked, RootsError>, E> {
@@ -155,12 +153,12 @@ impl Linked {
 
     /// The link closure of the crates of the root fns `roots` (each a library key, of any
     /// crate): a root of no crate is [`RootsError::NoCrateOf`].
-    pub(crate) fn of_keys(names: &Names<'_>, roots: &[LibKey], alloc: std::alloc::Global) -> Result<Linked, RootsError> {
+    pub(crate) fn of_keys(names: &Names<'_>, roots: &[LibKey]) -> Result<Linked, RootsError> {
         let mut krates: Vec<usize> = Vec::with_capacity(roots.len());
         for &root in roots {
             krates.push(names.crate_of(root).ok_or(RootsError::NoCrateOf { root })?);
         }
-        Linked::of(names, &krates, alloc)
+        Linked::of(names, &krates)
     }
 
     /// The roots, sorted, each once: the key of what this holds (with the names).

@@ -140,9 +140,9 @@ fn records_from(names: &Names<'static>, readers: &[usize]) -> &'static Records<'
         keys.push(c.key);
     }
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names), g)));
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 /// The world over `readers`' records with lang crates `lang` (places in `readers`), or the
@@ -150,7 +150,7 @@ fn records_from(names: &Names<'static>, readers: &[usize]) -> &'static Records<'
 fn world_of(readers: &[usize], lang: &[usize]) -> Result<(&'static Records<'static>, ProjectWorld<'static, &'static Records<'static>>), String> {
     let records = records_of(readers);
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    match ProjectWorld::from_records(records, frame, lang, a()) {
+    match ProjectWorld::from_records(records, frame, lang) {
         Ok(world) => Ok((records, world)),
         Err(e) => Err(format!("{e}")),
     }
@@ -159,9 +159,9 @@ fn world_of(readers: &[usize], lang: &[usize]) -> Result<(&'static Records<'stat
 /// Every body of the owner checks clean over its records, and the records filed nothing.
 fn every_body_clean(label: &str, records: &'static Records<'static>, world: &mut ProjectWorld<'static, &'static Records<'static>>) -> usize {
     let g = a();
-    let bodies: Vec<_> = world.bodies(g).iter().map(|(b, _)| *b).collect();
+    let bodies: Vec<_> = world.bodies().iter().map(|(b, _)| *b).collect();
     for body in bodies.iter() {
-        let v = world.check(*body, g);
+        let v = world.check(*body);
         assert!(v.is_clean(), "{label}: body {body:?} is not clean: diagnostics {:?}, gaps {}, refused {:?}", v.diagnostics, v.gaps.len(), v.refused.as_ref().map(|r| r.text()));
         let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
         assert!(errors.is_empty(), "{label}: body {body:?}: the records filed {errors:?}");

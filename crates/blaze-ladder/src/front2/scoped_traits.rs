@@ -41,7 +41,6 @@ impl ScopedWitnessTable {
 
     #[cfg(test)]
     pub(crate) fn push_scope(&mut self) {
-        let owner = std::alloc::Global;
         { 
             self.scopes.push(Scope(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))));
         }
@@ -58,7 +57,7 @@ impl ScopedWitnessTable {
     /// not introduce a second candidate for implicit lookup.
     pub(crate) fn register(&mut self, trait_: ItemKey, shape: Shape, name: Option<Name>, key: LibKey) {
         let scope = self.scopes.last_mut().unwrap_or(&mut self.root);
-        { let _alloc = std::alloc::Global;
+        {
             for selector in core::iter::once(None).chain(name.map(Some)) {
                 let entry = scope.0.entry((trait_, shape, selector)).or_insert(WitnessResolution::Resolved(key));
                 if let WitnessResolution::Resolved(first) = *entry {

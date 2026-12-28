@@ -557,7 +557,7 @@ fn resolve_single_pass(
                 let local_prepares = Prepares::new();
                 resolve_crate_verified_with(&job.input, job.deps, job.sysroot, &par_texts, job.at, &par, &local_prepares, resolve_opts, &storage)
             }
-        }, Global);
+        });
         let done = match solved {
             Ok(done) => done,
             Err(message) => {

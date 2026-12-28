@@ -118,7 +118,7 @@ fn log() -> u32 {
 fn run(main: &str) -> Result<u8, String> {
     let text = [HEAD, main].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| {
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| {
         // One short line: a refusal's whole text can run past what a log line shows.
         let said = format!("{e}").replace('\n', " ");
         said.char_indices().nth(400).map_or(said.clone(), |(i, _)| said[..i].to_string())

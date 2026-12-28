@@ -127,8 +127,9 @@ fn analyze<A: Allocator + Copy>(
     cfg: &CfgAnalysis<A>,
     edits: &[Edit],
     refused: &mut [Refusal],
-    scratch: alloc::alloc::Global,
 ) -> Option<()> {
+    let scratch = alloc::alloc::Global;
+
     // Every block on a cycle lies in the RPO interval of a retreating
     // edge. Overestimate those intervals even for irreducible control flow.
     // Confine a loan created there to its defining block, including its free.
@@ -142,7 +143,7 @@ fn analyze<A: Allocator + Copy>(
         *cyclic.get_mut(to_idx(block))? = earliest <= rank;
     }
     if cyclic.contains(&true) {
-        let owner = scratch_owners(view, scratch);
+        let owner = scratch_owners(view);
         for inst in 0..view.len() {
             let current = *owner.get(inst)?;
             let repeated_free =
@@ -520,7 +521,7 @@ pub fn stack_promo<A: Allocator + Copy>(
 
     let cfg = CfgAnalysis::build(&view, alloc);
     let mut refused = super::scratch_filled(view.len(), Refusal::None, scratch);
-    analyze(&view, &cfg, &edits, &mut refused, scratch).ok_or_else(|| invalid(0))?;
+    analyze(&view, &cfg, &edits, &mut refused).ok_or_else(|| invalid(0))?;
     // A parked coroutine needs frame storage. Naked functions have no prologue.
     let no_slot = view.has_suspend() || view.head.attrs & FnAttrs::NAKED != 0;
     for (edit, reason) in edits.iter().zip(refused.iter_mut()) {
@@ -663,11 +664,10 @@ mod tests {
 
         fn run(&self, view: View<'_>, input: u128) -> EvalOutcome {
             must_ok(verify::verify_in(view, alloc::alloc::Global));
-            let alloc = alloc::alloc::Global;
             let mut mem = EvalMem::new();
-            let id = mem.alloc_bytes(&[0xa5; 32], false, 4, alloc);
+            let id = mem.alloc_bytes(&[0xa5; 32], false, 4);
             let args = [SimVal::Ptr { alloc: id.0, offset: 0 }, SimVal::Scalar(input)];
-            interp::eval(view, &args, &mut mem, self, alloc).outcome
+            interp::eval(view, &args, &mut mem, self).outcome
         }
     }
 
@@ -1025,14 +1025,12 @@ mod tests {
         assert_eq!(out.stats.promoted_to_stack, 1);
         assert_eq!(out.stats.deallocs_elided, 1);
         must_ok(verify::verify_in(out.func.view(), alloc::alloc::Global));
-        let alloc = alloc::alloc::Global;
         let mut mem = EvalMem::new();
         let result = interp::eval(
             out.func.view(),
             &[SimVal::Scalar(73)],
             &mut mem,
             &interp::NoCallees,
-            alloc,
         );
         assert_eq!(result.outcome, EvalOutcome::Returned([73, 0], 1));
     }

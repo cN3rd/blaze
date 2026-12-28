@@ -302,7 +302,7 @@ fn table(
 }
 
 impl RelocWorldWriter<'_> {
-    fn write_symbols(&self, out: &mut CapVec<u8>, alloc: alloc::alloc::Global) -> Result<(), RelocError> {
+    fn write_symbols(&self, out: &mut CapVec<u8>) -> Result<(), RelocError> {
         let base = table(out, self.items.len(), 48, 16)?;
         let count = narrow(self.symbols.len())?;
         write_word(out, base + 4, count)?;
@@ -522,26 +522,25 @@ impl RelocWorldWriter<'_> {
     }
 
     /// The caller owns the result and must release it with the same allocator.
-    pub fn encode(&self, alloc: alloc::alloc::Global) -> Result<CapVec<u8>, RelocError> {
+    pub fn encode(&self) -> Result<CapVec<u8>, RelocError> {
         let mut out = CapVec::new();
-        self.write_to(&mut out, alloc)?;
+        self.write_to(&mut out)?;
         Ok(out)
     }
 
     /// Replace the destination using its original allocator. A failed write leaves no verified image.
-    pub fn write_to(&self, out: &mut CapVec<u8>, alloc: alloc::alloc::Global) -> Result<(), RelocError> {
-        self.pack(out, None, alloc)
+    pub fn write_to(&self, out: &mut CapVec<u8>) -> Result<(), RelocError> {
+        self.pack(out, None)
     }
 
     /// Supply an Ed25519 signer holding the publisher's private key.
     /// Release the returned bytes with the same allocator.
     pub fn encode_signed(
         &self,
-        alloc: alloc::alloc::Global,
         mut sign: impl FnMut(&[u8; 160]) -> [u8; 64],
     ) -> Result<CapVec<u8>, RelocError> {
         let mut out = CapVec::new();
-        ({ self.pack(&mut out, Some(&mut sign), alloc) })?;
+        ({ self.pack(&mut out, Some(&mut sign)) })?;
         Ok(out)
     }
 
@@ -549,7 +548,6 @@ impl RelocWorldWriter<'_> {
         &self,
         out: &mut CapVec<u8>,
         sign: Option<&mut dyn FnMut(&[u8; 160]) -> [u8; 64]>,
-        alloc: alloc::alloc::Global,
     ) -> Result<(), RelocError> {
         out.clear();
         let count = narrow(self.impls.len())?;
@@ -573,7 +571,7 @@ impl RelocWorldWriter<'_> {
             let start = out.len();
             match section {
                 Crates => self.write_crates(out)?,
-                Symbols => self.write_symbols(out, alloc)?,
+                Symbols => self.write_symbols(out)?,
                 Impls => self.write_impls(out, &ids)?,
                 Heads | Bodies => self.write_blobs(out, section == Bodies)?,
                 Code => self.write_code(out)?,
@@ -1161,8 +1159,7 @@ pub(super) mod tests {
 
     impl RelocWorldWriter<'_> {
         pub(in crate::compiled_world) fn fixture_bytes(&self) -> Result<Vec<u8>, RelocError> {
-            let alloc = alloc::alloc::Global;
-            let bytes = self.encode(alloc)?;
+            let bytes = self.encode()?;
             Ok(bytes.to_vec())
         }
     }
@@ -1177,10 +1174,9 @@ pub(super) mod tests {
     #[test]
     fn all_sections_borrow_the_same_unaligned_mapping_on_both_mounts() {
         let bytes = fixture();
-        let heap = alloc::alloc::Global;
         let mut reused = CapVec::new();
         {  reused.resize(bytes.len() + 9, 0xff); }
-        assert_eq!(writer().write_to(&mut reused, heap), Ok(()));
+        assert_eq!(writer().write_to(&mut reused), Ok(()));
         assert_eq!(bytes.as_slice(), reused.as_slice());
         let mut moved = Vec::new();
         moved.push(0);
@@ -1359,8 +1355,7 @@ pub(super) mod tests {
     #[test]
     fn signature_hook_binds_identity_directory_and_payload() -> Result<(), RelocError> {
         let mut signed_message = [0; 160];
-        let alloc = alloc::alloc::Global;
-        let bytes = writer().encode_signed(alloc, |m| {
+        let bytes = writer().encode_signed(|m| {
             signed_message = *m;
             [19; 64]
         })?;
@@ -1562,7 +1557,7 @@ pub(super) mod tests {
         code.resize(32_768, RelocCode { code: BLOCK, relocations: BLOCK });
         let input = RelocWorldWriter { code: &code, impls: &[], ..writer() };
         let mut out = CapVec::new();
-        assert_eq!(input.write_to(&mut out, Global), Err(TooLarge));
+        assert_eq!(input.write_to(&mut out), Err(TooLarge));
         assert_eq!(out.capacity(), 0);
         assert!(out.is_empty());
     }

@@ -39,7 +39,6 @@ pub(crate) fn append_entry(
 pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> alloc::vec::Vec<u8> {
     use alloc::vec::Vec as OwnVec;
 
-    let a = Global;
     let mut builder = tar::Builder::new(alloc::vec::Vec::new());
     let folder = alloc::format!("{}{}{}", name, "-", version);
     append_entry(&mut builder, folder.as_str(), tar::EntryType::Directory, &[], None, 0o755);
@@ -87,7 +86,6 @@ fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
     use crate::unpack::{Limits, TarGzError, UnpackError, stream_tar_gz_strip_first};
     use alloc::vec::Vec as OwnVec;
 
-    let a = Global;
     for (path, kind, target) in [
         ("root/..\\escape", tar::EntryType::Regular, None),
         ("root/file/", tar::EntryType::Regular, None),
@@ -124,7 +122,7 @@ fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
             Ok(())
         })()
         .expect("gzip");
-        let result = stream_tar_gz_strip_first(gz.as_slice(), &Limits::REAL, a, &mut |_| Err(()));
+        let result = stream_tar_gz_strip_first(gz.as_slice(), &Limits::REAL, &mut |_| Err(()));
         assert!(
             matches!(result, Err(TarGzError::Unpack(UnpackError::Outside { .. }))),
             "{path:?}: {result:?}"
@@ -144,7 +142,7 @@ fn tar_refuses_absolute_parent_symlink_traversal_and_oversized_metadata() {
         gzip.write_all(tar).expect("gzip archive");
         let archive = gzip.finish().expect("gzip trailer");
         let got =
-            stream_tar_gz_strip_first(&archive, &Limits::REAL, alloc, &mut |_| Ok::<(), ()>(()));
+            stream_tar_gz_strip_first(&archive, &Limits::REAL, &mut |_| Ok::<(), ()>(()));
         assert!(matches!(got, Err(TarGzError::Unpack(UnpackError::Outside { .. }))), "{got:?}");
     };
 
@@ -174,7 +172,6 @@ fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
     use crate::unpack::{Limits, TarGzError, TarGzEvent, UnpackError, stream_tar_gz_strip_first};
     use alloc::vec::Vec as OwnVec;
 
-    let a = Global;
     let mut writer = tar::Builder::new(alloc::vec::Vec::new());
     append_entry(&mut writer, "root/dir", tar::EntryType::Directory, &[], None, 0o755);
     append_entry(&mut writer, "root/dir/first", tar::EntryType::Regular, b"abc", None, 0o644);
@@ -225,7 +222,7 @@ fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
             .expect("gzip round-trip");
         assert_eq!(decoded, tar, "archive bytes changed during gzip");
         let mut dirs = 0;
-        let result = stream_tar_gz_strip_first(gz.as_slice(), &Limits::REAL, a, &mut |event| {
+        let result = stream_tar_gz_strip_first(gz.as_slice(), &Limits::REAL, &mut |event| {
             if let TarGzEvent::Dir { path } = event {
                 assert_eq!(path, "dir");
                 dirs += 1;
@@ -327,7 +324,7 @@ fn a_listing_is_sorted_and_refuses_escapes() {
     let text = String::from_utf8(listing.clone()).unwrap();
     let paths: Vec<_> = text.lines().skip(1).map(|it| it.rsplit(' ').next().unwrap()).collect();
     assert_eq!(paths, ["a", "b/a", "b/c"]);
-    assert_eq!(tree::parse(&listing, Global).unwrap().len(), 3);
+    assert_eq!(tree::parse(&listing).unwrap().len(), 3);
     for bad in ["../x", "/x", "a//b", ".git/config", "a\nb"] {
         assert!(tree::listing(&mut [entry(bad, Kind::File)]).is_err(), "{bad:?}");
     }
@@ -368,15 +365,15 @@ fn a_listing_is_sorted_and_refuses_escapes() {
         format!("blaze tree 3\nfile {hex} 01 a\n"),
         format!("blaze tree 3\nfile {hex} a\n"),
     ] {
-        assert!(tree::parse(bad.as_bytes(), Global).is_err(), "{bad:?}");
+        assert!(tree::parse(bad.as_bytes()).is_err(), "{bad:?}");
     }
     assert_eq!(
-        tree::parse(format!("blaze tree 3\nfile {hex} 1 a b\n").as_bytes(), Global).unwrap()[0]
+        tree::parse(format!("blaze tree 3\nfile {hex} 1 a b\n").as_bytes()).unwrap()[0]
             .path,
         "a b"
     );
     let sub_listing = format!("blaze tree 3\nsubmodule {hex} 20 third_party/v8\n");
-    let sub_parsed = tree::parse(sub_listing.as_bytes(), Global).unwrap();
+    let sub_parsed = tree::parse(sub_listing.as_bytes()).unwrap();
     assert_eq!(sub_parsed.len(), 1);
     assert_eq!(sub_parsed[0].kind, Kind::Submodule);
     assert_eq!(sub_parsed[0].path, "third_party/v8");
@@ -391,7 +388,7 @@ fn listing_and_parse_require_portable_components() {
         assert!(matches!(tree::listing(&mut [entry]), Err(tree::TreeRefused::Path { .. })));
         let bytes = alloc::format!("blaze tree 3\nfile {hex} 0 {path}\n");
         assert!(matches!(
-            tree::parse(bytes.as_bytes(), Global),
+            tree::parse(bytes.as_bytes()),
             Err(tree::TreeRefused::Line { line: 2, .. })
         ));
     }
@@ -407,7 +404,7 @@ fn listing_shares_deep_directories_and_reports_both_sides_of_file_conflicts() {
         file(alloc::format!("{prefix}a/other")),
     ];
     let bytes = tree::listing(&mut entries).unwrap();
-    let parsed = tree::parse(&bytes, Global).unwrap();
+    let parsed = tree::parse(&bytes).unwrap();
     assert_eq!(parsed.len(), entries.len());
     for (row, entry) in parsed.iter().zip(&entries) {
         assert_eq!(
@@ -426,7 +423,6 @@ fn listing_shares_deep_directories_and_reports_both_sides_of_file_conflicts() {
 
 #[test]
 fn previous_magic_is_refused() {
-    let alloc = Global;
     let mut b = crate::pack::Builder::new(
         crate::pack::Kind::Tree,
         [0u8; 32],
@@ -454,7 +450,6 @@ fn previous_magic_is_refused() {
 
 #[test]
 fn blzfpk04_compresses_small_and_large_rust_files_and_round_trips() {
-    let alloc = Global;
     let small_rs = concat!(
         "// Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or\n",
         "// https://www.apache.org/licenses/LICENSE-2.0> or the MIT license\n",
@@ -588,7 +583,7 @@ fn submodule_entries_commit_to_tree_digest_and_fail_closed_on_reads() {
     let bad_listing =
         alloc::format!("blaze tree 3\nsubmodule {} 1 v8\n", crate::Blake3::of(&oid_a).hex());
     assert!(matches!(
-        crate::tree::parse(bad_listing.as_bytes(), Global),
+        crate::tree::parse(bad_listing.as_bytes()),
         Err(crate::tree::TreeRefused::Line { line: 2, .. })
     ));
 }

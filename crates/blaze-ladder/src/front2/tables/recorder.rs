@@ -398,7 +398,9 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<K, N> {
     }
 
     #[inline]
-    pub(super) fn insert(&self, key: K, slot: usize, alloc: std::alloc::Global) {
+    pub(super) fn insert(&self, key: K, slot: usize) {
+    let alloc = std::alloc::Global;
+
         let len = self.inline_len.get();
         if len == u8::MAX {
             let mut overflow = self.overflow.borrow_mut();
@@ -420,7 +422,7 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<K, N> {
         let mut overflow = self.overflow.borrow_mut();
         // clear() retains the allocation. Rehydrate on every transition, including reuse.
         let set = overflow.get_or_insert_with(|| Set::with_hasher(foldhash::fast::FixedState::with_seed(0)));
-        { let _alloc = std::alloc::Global;
+        {
             for cell in self.inline.iter() {
                 set.insert(cell.get());
             }
@@ -487,7 +489,7 @@ fn binding_seen_hash(module: ItemKey, ns: Namespace, name: &str) -> u64 {
 }
 
 impl BindingSeenFilter {
-    fn new(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self {
             l0: [const { Cell::new(0) }; BINDING_FILTER_L0],
             state: RefCell::new(BindingSeenState {
@@ -574,7 +576,7 @@ impl BindingSeenFilter {
             }
         }
         let prev_head = state.buckets.get(&hash).copied().unwrap_or(u32::MAX);
-        { let _alloc = std::alloc::Global;
+        {
             state.names.extend_from_slice(name_bytes);
             state.entries.push(BindingSeenEntry {
                 hash,
@@ -638,7 +640,7 @@ impl RecorderFilters {
             + state.names.capacity() + filter_bytes::<(u64, u32)>(state.buckets.capacity())
     }
 
-    fn new(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         let zero_key = ItemKey(blaze_id::ContentId([0; 32]));
         Self {
             head: SeenFilter::new(0),
@@ -650,7 +652,7 @@ impl RecorderFilters {
             members: SeenFilter::new(zero_key),
             member_of: SeenFilter::new(zero_key),
             variants: SeenFilter::new(zero_key),
-            binding: BindingSeenFilter::new(alloc),
+            binding: BindingSeenFilter::new(),
         }
     }
 
@@ -699,7 +701,7 @@ pub struct SharedBindingKeys {
 const SHARED_BINDING_MODULE: ItemKey = ItemKey(blaze_id::ContentId([0; 32]));
 
 impl SharedBindingKeys {
-    pub fn new(alloc: std::alloc::Global) -> SharedBindingKeys {
+    pub fn new() -> SharedBindingKeys {
         SharedBindingKeys { inner: RefCell::new(BindingKeys::new()) }
     }
 
@@ -861,7 +863,7 @@ impl<'a> Recorder<'a> {
 
     fn new_with_cache(opts: RecorderOpts, binding_keys: BindingCache<'a>) -> Recorder<'a> {
         let scratch = { let alloc = opts.alloc;
-            Box::new(BodyReadScratch::new(alloc))
+            Box::new(BodyReadScratch::new())
         };
         Self::from_scratch(opts, binding_keys, Scratch::Owned(scratch))
     }
@@ -928,7 +930,7 @@ impl<'a> Recorder<'a> {
     pub(super) fn filters(&self) -> &RecorderFilters {
         self.filters
             .get_or_init(|| { let alloc = self.alloc;
-                std::boxed::Box::new(RecorderFilters::new(alloc))
+                std::boxed::Box::new(RecorderFilters::new())
             })
     }
 
@@ -1780,7 +1782,7 @@ mod tests {
     #[test]
     fn shared_binding_keys_hash_once_and_keep_per_recorder_reads_equal() {
         let alloc = std::alloc::Global;
-        let shared = super::SharedBindingKeys::new(alloc);
+        let shared = super::SharedBindingKeys::new();
         let mods = [key(1), key(2), key(3)];
         let names = ["Vec", "Option", "Result", "Copy"];
         let mut placements = 0u32;
@@ -1886,7 +1888,7 @@ mod tests {
         assert_eq!(&*r_fwd.mod_blooms(), &[(m1, name_bloom_bits(Namespace::Types, "Vec"))]);
 
         // Shared binding cache + `binding_mapped` accumulates exact Bloom bits and survives clear.
-        let shared = super::SharedBindingKeys::new(alloc);
+        let shared = super::SharedBindingKeys::new();
         let pooled = Recorder::with_shared_bindings(RecorderOpts { alloc }, &shared);
         crate::must_ok(pooled
             .binding_mapped(m2, Namespace::Types, "Option", |_| Ok::<_, ()>(None)), "ok");

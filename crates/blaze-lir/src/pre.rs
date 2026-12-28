@@ -2270,7 +2270,6 @@ mod tests {
         // its predecessor, turning that predecessor's other input into self.
         const LAST: usize = 2048;
         const PASS: usize = LAST + 1;
-        let scratch = alloc::alloc::Global;
         let grant = alloc::alloc::Global;
         let mut order: GuardedVec<usize> = scratch_vec(0, grant);
         let mut edges: GuardedVec<[u32; 2]> = guard_filled(PASS + 1, [0, 0], grant);
@@ -2313,7 +2312,6 @@ mod tests {
         let mut output: [ExprVal; 4] = [Def(0), Def(1), Phi(2), Phi(3)];
         let mut live: [bool; 4] = [false, false, true, true];
         let mut aliases: [PhiAlias; 4] = [PhiAlias::EMPTY; 4];
-        let scratch = alloc::alloc::Global;
         let grant = alloc::alloc::Global;
         let mut work: GuardedVec<usize> = scratch_vec(0, grant);
         let edges: [[u32; 2]; 4] = [[0, 0], [0, 0], [0, 3], [1, 2]];
@@ -2359,7 +2357,6 @@ mod tests {
         let first: crate::Value = b.binary(Op::Mul, Flags::NONE, x, y);
         b.jump((merge, &[first]));
         b.begin(dispatch);
-        let scratch = alloc::alloc::Global;
         let grant = alloc::alloc::Global;
         let mut args: GuardedVec<[crate::Value; 1]> = scratch_vec(0, grant);
         for i in 0u128..256 {

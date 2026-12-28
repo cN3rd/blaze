@@ -314,15 +314,15 @@ fn findings() -> Vec<(String, Result<Vec<(String, String)>, String>)> {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let mut out = Vec::new();
     for (b, _) in bodies.iter() {
         let name = match *b {
             BodyRef::Free(k) => names.item_text(k).and_then(|t| t.name).unwrap_or("?").to_string(),
             BodyRef::Member { name, .. } => name.to_string(),
         };
-        let v = world.check(*b, std::alloc::Global);
+        let v = world.check(*b);
         let got = if !v.is_clean() {
             Err(format!("{v:?}"))
         } else {
@@ -420,8 +420,8 @@ fn cost_contracts_survive_head_record_round_trip() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
 
     let expected: &[(&str, CostContract)] = &[
         ("fast_o1", CostContract::time_only(CostClass::O1, false)),
@@ -444,7 +444,7 @@ fn cost_contracts_survive_head_record_round_trip() {
         let head = from_store(&store, HeadAt::Fn(ck)).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let HeadRef::Fn { head: fn_head, .. } = head else { panic!("`{n}` is no fn head") };
         assert_eq!(fn_head.cost, want, "`{n}`'s made head cost");
-        let bytes = encode(head, store.tys.view(), std::alloc::Global).unwrap_or_else(|e| panic!("`{n}`: not encoded: {e}"));
+        let bytes = encode(head, store.tys.view()).unwrap_or_else(|e| panic!("`{n}`: not encoded: {e}"));
         let text = head.text();
         let decoded = decode(&bytes, text, &store.tys, std::alloc::Global).unwrap_or_else(|e| panic!("`{n}`: not decoded: {e}"));
         let HeadRef::Fn { head: decoded_fn, .. } = decoded.as_ref() else { panic!("`{n}` decoded as no fn head") };

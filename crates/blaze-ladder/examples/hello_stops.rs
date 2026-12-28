@@ -50,10 +50,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `blaze run`'s setting: the dev profile's overflow checks (D101).
     let new = NewFront { package, edition, shelf, overflow: blaze_build::OverflowChecks::On };
     let mut lines = String::new();
-    let alloc = std::alloc::Global;
     let tc = match shelf {
         Some(shelf) => Toolchain::open(&mut DirShelf::new(shelf.into())).map_err(|e| format!("the toolchain: {e}"))?,
-        None => Toolchain::none(alloc),
+        None => Toolchain::none(),
     };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).map_err(|e| format!("the program's texts: {e}"))?;
     let user = texts.user();
@@ -64,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let names = inputs.resolve(&crates).map_err(|e| format!("resolve_crates: {e}"))?;
     {
         let mut left_out = Vec::new();
-        match Front2Program::survey(&names, &frame, &files, &mut left_out, alloc) {
+        match Front2Program::survey(&names, &frame, &files, &mut left_out) {
             Err(e) => writeln!(lines, "ENTRY: no survey: {e}")?,
             Ok(program) => {
                 match program.entry() {
@@ -84,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             writeln!(lines, "left out: {function}: {class}")?;
         }
     }
-    match build_stubbed(&names, &files, &texts, alloc) {
+    match build_stubbed(&names, &files, &texts) {
         Err(e) => writeln!(lines, "REFUSED BEFORE THE RUN: {e}")?,
         Ok(built) => {
             writeln!(lines, "NOT BUILT: {} of {}", built.refused().len(), built.reached())?;

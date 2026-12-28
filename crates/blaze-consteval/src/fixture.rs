@@ -398,7 +398,7 @@ fn constant_range_bound_requests_its_checked_instance() -> Result<(), alloc::str
     let mut ground = PortableTys::new_in();
     let mut layouts = Layouts::new_in(alloc);
     let mut codes = Codes::new_in(alloc);
-    let result = crate::value_of(&world, &mut layouts, &mut codes, item, List::EMPTY, &mut ground, Limits::DEFAULT, alloc)
+    let result = crate::value_of(&world, &mut layouts, &mut codes, item, List::EMPTY, &mut ground, Limits::DEFAULT)
         .map_err(|e| alloc::format!("{e:?}"))?;
     let Answer::Need(Need { kind: NeedKind::Value, item, args }) = result else {
         return Err("expected a constant request".into());
@@ -1281,7 +1281,7 @@ impl World {
                 values.push(arg);
             }
             let args = ground.intern_list(&values).map_err(ground_error)?;
-            let mut settle = Settle::new(Need { kind: NeedKind::Value, item, args }, 64, alloc);
+            let mut settle = Settle::new(Need { kind: NeedKind::Value, item, args }, 64);
             let mut last = None;
             // A repeatedly missing dependency may never increase the stack depth.
             let mut remaining = self.limits.steps;
@@ -1319,7 +1319,7 @@ impl World {
         let key = self.eval(name).map_err(ReadBackFailure::Eval)?.key;
         let (mut ground, mut layouts, codes) = self.unit.take().ok_or(ReadBackFailure::MissingUnit)?;
         let got = (|| {
-            let g = blaze_build::ground(self.fx.t.view(), ty, &[], &mut ground, alloc, &*self)
+            let g = blaze_build::ground(self.fx.t.view(), ty, &[], &mut ground, &*self)
                 .map_err(ReadBackFailure::Ground)?;
             let rec = self.tables.store.iter().find(|r| r.key == key).ok_or(ReadBackFailure::MissingRecord(key))?;
             let mut cx = blaze_build::layout::LayoutCx { ground: &mut ground, facts: &*self, scratch: alloc };
@@ -1387,7 +1387,7 @@ impl LayoutFacts for World {
         let Some(d) = self.explicit_discriminant(key, variant) else { return Ok(None) };
         // The value read is the discriminant's: its item is the need.
         let missing = blaze_build::layout::Missing { item: d };
-        let ik = instance_key(self.code_id(d), List::EMPTY, PTys::EMPTY, alloc::alloc::Global).map_err(|_| missing)?;
+        let ik = instance_key(self.code_id(d), List::EMPTY, PTys::EMPTY).map_err(|_| missing)?;
         let record_key = RecordKey::for_ptr_bytes(ik, ptr_bytes);
         let r = self.tables.store.iter().find(|r| r.key == record_key).ok_or(missing)?;
         let bytes = &r.data.allocs.first().ok_or(missing)?.bytes;
@@ -1566,7 +1566,7 @@ impl ConstWorld for World {
         }
     }
 
-    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>, _scratch: alloc::alloc::Global) -> Option<(ItemKey, List)> {
+    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Option<(ItemKey, List)> {
         if let Ok(list) = ground.view().list(args) {
             if let Some(&first) = list.first() {
                 if let Ok(PNode::Adt(adt, _)) = ground.view().node(first) {

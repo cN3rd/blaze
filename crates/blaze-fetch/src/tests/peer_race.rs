@@ -62,10 +62,9 @@ fn run_race<'l>(
     peer_mode: PeerMode,
     wan_latency_ns: u64,
 ) -> (Machine<'l>, BTreeMap<ContentId, TestVec<u8>>, TestVec<Ask>, u64) {
-    let alloc = Global;
     let mut limits = Limits::REAL;
     limits.reserve_from = u64::MAX; // keep in-heap Put simple for inspection
-    let mut machine = Machine::new(units.into(), limits, alloc);
+    let mut machine = Machine::new(units.into(), limits);
     let mut store = BTreeMap::new();
     let mut events = test_vec::<SimEvent>();
     let schedule = |events: &mut TestVec<SimEvent>, event| {
@@ -221,7 +220,6 @@ fn run_race<'l>(
 
 #[test]
 fn fast_lan_peer_wins_cancels_wan_and_verifies_sha256() {
-    let alloc = Global;
     let bytes = make_crate("alpha", "1.2.3", b"pub fn alpha() -> u32 { 42 }\n");
     let sha = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes.as_slice()));
     let units = [make_unit(0, "alpha", "1.2.3", sha)];
@@ -242,7 +240,7 @@ fn fast_lan_peer_wins_cancels_wan_and_verifies_sha256() {
 
     // Record stored must match WAN's BLZFPK03 byte-for-byte.
     let (wan_record, _) =
-        unpack::crate_record("alpha", "1.2.3", sha, bytes.as_slice(), &Limits::REAL.unpack, alloc)
+        unpack::crate_record("alpha", "1.2.3", sha, bytes.as_slice(), &Limits::REAL.unpack)
             .expect("unpack");
     let stored = store.get(&units[0].key()).expect("stored record");
     assert_eq!(stored.as_slice(), wan_record.as_slice());
@@ -378,10 +376,9 @@ fn local_http_archive_is_checked_before_storing() {
         });
 
         let units = [make_unit(0, "local", "1.0.0", sha)];
-        let alloc = Global;
         let mut limits = Limits::REAL;
         limits.reserve_from = u64::MAX;
-        let mut machine = Machine::new(units.as_slice().into(), limits, alloc);
+        let mut machine = Machine::new(units.as_slice().into(), limits);
         let mut stored = false;
         for _ in 0..20 {
             let Some(effect) = machine.poll(0) else {

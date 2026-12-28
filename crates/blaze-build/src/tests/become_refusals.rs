@@ -12,7 +12,7 @@ use crate::BecomeRefusal;
 fn built_or_refused(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built<Global>, BuildError> {
     let heap = alloc::alloc::Global;
     let view = b.view(MAIN, root);
-    let mut checked = crate::tests::checked_fixture(&view, w, heap);
+    let mut checked = crate::tests::checked_fixture(&view, w);
     let unexpected: alloc::vec::Vec<_> = checked
         .diags
         .iter()
@@ -137,7 +137,6 @@ fn emit_x86_64(built: &Built<Global>) -> Result<(), blaze_tier::TierError> {
         }
     }
     let machine = blaze_emit::Machine { arch: blaze_tier::Arch::X86_64, os: blaze_tier::Os::Linux, features: 0 };
-    let alloc = alloc::alloc::Global;
     blaze_emit::Optimizer::fast().emit(built.func.verified(), &NoNames, machine).map(|_| ())
 }
 

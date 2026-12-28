@@ -110,7 +110,6 @@ pub(super) struct Coerced {
 
 impl Default for Coerced {
     fn default() -> Self {
-        let alloc = std::alloc::Global;
         Self {
             shapes: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             tables: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -133,7 +132,6 @@ impl Coerced {
         let exprs = c.adjusts.column::<0>();
         let kinds = c.adjusts.column::<1>();
         let tys = c.adjusts.column::<2>();
-        let _alloc = std::alloc::Global;
         let mut pairs = CapVec::new();
         let pairs = &mut pairs;
         let mut previous = None;
@@ -245,7 +243,6 @@ pub(super) struct Instances {
 
 impl Default for Instances {
     fn default() -> Self {
-        let alloc = std::alloc::Global;
         Self {
             asked: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             shapes: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
@@ -276,7 +273,7 @@ impl Instances {
         };
         match self.decided.get_mut(&k) {
             Some(h) => *h |= how,
-            None => { let _alloc = std::alloc::Global;
+            None => {
                 self.decided.insert(k, how);
             },
         }
@@ -318,7 +315,6 @@ impl Instances {
     /// [`AMBIENT`] for a question the builder asks on its own (drop glue, an overloaded index or
     /// dereference, `.await`). `inits` holds the coercions the reached initializers make.
     pub(super) fn round(&mut self, r: &mut Records<'_, '_>, firsts: &[&Checked<'_>], census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced, queue: &mut Vec<(ItemKey, Option<Reached>)>) -> bool {
-        let alloc = std::alloc::Global;
         let add = |tys: tc::PTys<'_>, shapes: &mut Set<Shape, foldhash::fast::FixedState>| {
             for i in (0..=u32::MAX).take(tys.len()) {
                 if let Some(s) = shape_of(tys, PTy(i)) {
@@ -355,7 +351,7 @@ impl Instances {
                 principals.extend_from_slice(inits.open.as_slice());
                 principals.sort_unstable();
                 dedup_sorted(&mut principals);
-                !supertrait_closure(r, principals.as_slice(), &mut open, alloc)
+                !supertrait_closure(r, principals.as_slice(), &mut open)
             }
         });
         open.sort_unstable();
@@ -487,7 +483,6 @@ impl Instances {
 
     /// The trait fns to ask about this round, each once, sorted by key, with how each was met.
     fn met(&mut self, r: &mut Records<'_, '_>, census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced) -> CapVec<Met> {
-        let _alloc = std::alloc::Global;
         let mut fns: Vec<Met> = Vec::new();
         for (k, outcome) in census.fns.iter() {
             let how = match outcome {
@@ -560,7 +555,6 @@ impl Instances {
     /// index is lazy: the two named classes of the module's doc); else its candidate shapes are
     /// ready in `by_trait`, `unread_shapes` and `at_param`.
     fn every_met_shape(&mut self, r: &mut Records<'_, '_>, trait_: ItemKey) -> bool {
-        let _alloc = std::alloc::Global;
         if !self.at_param.contains_key(&trait_) {
             // Asked first (it makes the buckets and lowers the shapeless candidates); the
             // round's own `(f, Param)` question is then a lookup.
@@ -629,7 +623,7 @@ impl Instances {
 
 /// Fills `out` with `principals` and every trait their supertrait clauses name, transitively (a
 /// work list); whether it is whole (each trait's head made, within [`MOST_SUPERTRAITS`]).
-fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut CapVec<ItemKey>, _alloc: std::alloc::Global) -> bool
+fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut CapVec<ItemKey>) -> bool
 {
     let mut stack = CapVec::new();
     let stack = &mut stack;

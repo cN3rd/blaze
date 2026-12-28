@@ -48,7 +48,7 @@ fn list_head() -> StartHead {
 }
 
 /// Encode individual test rows under [`LISTED`].
-fn listed<'a>(lines: &[Line], alloc: std::alloc::Global) -> std::vec::Vec<u8> {
+fn listed<'a>(lines: &[Line]) -> std::vec::Vec<u8> {
     {
         let mut bytes = std::vec::Vec::new();
         start_list::encode_lines(&LISTED, list_head(), lines, &mut bytes).expect("a small list");
@@ -57,15 +57,15 @@ fn listed<'a>(lines: &[Line], alloc: std::alloc::Global) -> std::vec::Vec<u8> {
 }
 
 /// The list in `bytes` read back under its own certificate: today's rows.
-pub(super) fn today_rows<'b>(bytes: &'b [u8], alloc: std::alloc::Global) -> TodayRows<'b> {
-    let start_list::Held::Today(rows) = start_list::read(bytes, alloc).expect("the list reads").under(&LISTED) else { panic!("the list under its own certificate is not today's") };
+pub(super) fn today_rows<'b>(bytes: &'b [u8]) -> TodayRows<'b> {
+    let start_list::Held::Today(rows) = start_list::read(bytes).expect("the list reads").under(&LISTED) else { panic!("the list under its own certificate is not today's") };
     rows
 }
 
 /// The groups of the list in `bytes`, under its own certificate.
-fn today_groups<'b, 'a>(bytes: &'b [u8], alloc: std::alloc::Global) -> CapVec<TodayGroup<'b>> {
+fn today_groups<'b, 'a>(bytes: &'b [u8]) -> CapVec<TodayGroup<'b>> {
     let mut out = CapVec::new();
-    out.extend(today_rows(bytes, alloc).groups());
+    out.extend(today_rows(bytes).groups());
     out
 }
 
@@ -130,8 +130,7 @@ impl Resolve for Fixed {
 /// an unknown symbol with a record fails it.
 #[test]
 fn a_symbol_is_declared_once_and_an_unknown_one_refused() {
-    let alloc = std::alloc::Global;
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut inbox = need(Needed::Symbol(Symbol([1; 32])));
     inbox.extend_from_slice(&need(Needed::Slot(Slot(0))));
     inbox.extend_from_slice(&need(Needed::Symbol(Symbol([9; 32]))));
@@ -180,9 +179,8 @@ impl Resolve for Counting {
 /// Prints "run_parent resolve: 1, 2 and 9 asked once each; Declare before Publish; ahead rows ask nothing".
 #[test]
 fn a_symbol_is_resolved_once_and_declared_before_published() {
-    let alloc = std::alloc::Global;
     let mut counting = Counting { asks: CapVec::new(), one: [Symbol([2; 32]), Symbol([3; 32])], two: [Symbol([1; 32])] };
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut inbox = need(Needed::Symbol(Symbol([1; 32])));
     inbox.extend_from_slice(&need(Needed::Symbol(Symbol([1; 32]))));
     inbox.extend_from_slice(&need(Needed::Slot(Slot(0))));
@@ -208,11 +206,11 @@ fn a_symbol_is_resolved_once_and_declared_before_published() {
         Line::Code(Row { symbol: Symbol([5; 32]), key: CodeKey(blaze_ids::ContentId([5; 32])), record: RecordId([50; 32]) }),
         Line::Code(Row { symbol: Symbol([6; 32]), key: CodeKey(blaze_ids::ContentId([6; 32])), record: RecordId([60; 32]) }),
     ];
-    let mut ahead = Needs::new(alloc);
+    let mut ahead = Needs::new();
     let mut none = Counting { asks: CapVec::new(), one: [Symbol([2; 32]), Symbol([3; 32])], two: [Symbol([1; 32])] };
     let mut out = wire_out();
-    let list = listed(&rows, alloc);
-    ahead.place_ahead(&today_groups(&list, alloc), &mut out).expect("placed");
+    let list = listed(&rows);
+    ahead.place_ahead(&today_groups(&list), &mut out).expect("placed");
     ahead.serve(&mut none, &need(Needed::Symbol(Symbol([6; 32]))), &mut out).expect("served");
     assert_eq!(frames(&out), ["Declare [(5, 0), (6, 1)]", "Publish 0 50", "Publish 1 60", "Publish 1 60"]);
     assert!(none.asks.is_empty(), "a placed row was resolved again: {:?}", none.asks.as_slice());
@@ -391,7 +389,7 @@ impl Start for ToyStart {
         Some(ItemKey(self.root))
     }
 
-    fn special(&self, _symbol: &CodeSymbol, _builder: &Builder, _store: &mut dyn CodeStore, _alloc: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> {
+    fn special(&self, _symbol: &CodeSymbol, _builder: &Builder, _store: &mut dyn CodeStore) -> Result<Option<SpecialMade>, ParentError> {
         Ok(None)
     }
 }
@@ -653,12 +651,11 @@ fn symbols(declares: &[Symbol]) -> std::vec::Vec<Symbol> {
 /// Prints "lazy parent: first run made 1 of 4 reached-or-declared, second run found 1 made 0".
 #[test]
 fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
     assert!(lazy.is_cold(), "the front end was made before any need");
     let (record, declares) = match lazy.resolve(&symbol_of(MAIN)).expect("main resolves") {
         Resolved::Record { record, declares, .. } => (record, symbols(declares)),
@@ -673,7 +670,7 @@ fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
     assert!(folder.held.contains(&record.0), "main's record was published without its file");
     assert_eq!(store.puts, 1, "main's entry was not put, or another was");
 
-    let mut again = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut again = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
     let second = match again.resolve(&symbol_of(MAIN)).expect("main resolves") {
         Resolved::Record { record: same, declares, .. } => {
             assert_eq!(same, record, "the found record is another than the made one");
@@ -694,11 +691,10 @@ fn the_entry_makes_one_instance_and_a_second_run_makes_none() {
 /// Prints "lazy parent: an unchecked body refused by name, an unknown symbol Unknown".
 #[test]
 fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder());
     match lazy.resolve(&symbol_of(MAIN)) {
         Err(ParentError::NotChecked { function, path: None, symbol, why }) => {
             assert_eq!((function, symbol, why), (ItemKey(MAIN), symbol_of(MAIN).0, NotRunnable::Checked(Checked::Absent(Missing::NoRecord))));
@@ -708,7 +704,7 @@ fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
     assert_eq!(calls.get(), 0, "an unchecked body was built");
     drop(lazy);
     // Unknown only once the walk from the roots has stepped every row and no record declares it.
-    let mut clean = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut clean = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
     match clean.resolve(&Symbol([9; 32])) {
         Ok(Resolved::Unknown) => {}
         other => panic!("an unknown symbol was answered with a record: {other:?}"),
@@ -726,11 +722,10 @@ fn an_absent_workspace_body_is_refused_and_an_unknown_symbol_is_unknown() {
 /// Prints "lazy parent: a body with no typed record is refused by the gate before the reader".
 #[test]
 fn a_body_with_no_typed_record_is_refused_by_the_gate_first() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: false, root: MAIN }, &mut folder, &mut store, builder());
     match lazy.resolve(&symbol_of(MAIN)) {
         Err(ParentError::NotChecked { function, why, .. }) => assert_eq!((function, why), (ItemKey(MAIN), NotRunnable::Checked(Checked::Absent(Missing::NoRecord)))),
         other => panic!("a body with no typed record was not refused by the gate: {other:?}"),
@@ -756,12 +751,11 @@ fn a_body_with_no_typed_record_is_refused_by_the_gate_first() {
 /// Prints "lazy parent: the personality named before the first publish; none for abort".
 #[test]
 fn the_personality_is_named_before_the_first_publish() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
-    let mut needs = Needs::new(alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
+    let mut needs = Needs::new();
     let mut kept = { std::vec::Vec::new() };
     let mut out = wire_out();
     let head = ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut out).expect("the roots");
@@ -772,7 +766,7 @@ fn the_personality_is_named_before_the_first_publish() {
     let published = said.iter().position(|frame| frame.starts_with("Publish")).expect("main was published");
     assert!(published > 1, "a record was published before the personality was named: {said:?}");
     assert!(said[published].starts_with("Publish 1 "), "main was not published under the slot after the routine's: {said:?}");
-    let mut abort = Needs::new(alloc);
+    let mut abort = Needs::new();
     let mut nothing = wire_out();
     abort.name_personality(None, &mut nothing).expect("nothing to name");
     assert!(nothing.is_empty(), "a program built to abort was told a personality: {:?}", frames(&nothing));
@@ -788,14 +782,13 @@ fn the_personality_is_named_before_the_first_publish() {
 /// Prints "lazy parent: today's list placed cold; a row without its file resolved; a placed row's callee made alone".
 #[test]
 fn a_list_under_todays_certificate_starts_cold() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     // A first run: main resolved, its row the list's.
-    let mut first = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut first = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
     let line = first.head().expect("the roots");
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut out = wire_out();
     needs.serve(&mut first, &need(Needed::Symbol(symbol_of(MAIN))), &mut out).expect("served");
     drop(first);
@@ -805,12 +798,12 @@ fn a_list_under_todays_certificate_starts_cold() {
     rows.push(Line::Code(gone));
     let mut bytes = { std::vec::Vec::new() };
     ({ start_list::encode_lines(&LISTED, line, &rows, &mut bytes) }).expect("two rows");
-    let start_list::Held::Today(placed) = start_list::read(bytes.as_slice(), alloc).expect("a list").under(&LISTED) else { panic!("today's list read as another's") };
+    let start_list::Held::Today(placed) = start_list::read(bytes.as_slice()).expect("a list").under(&LISTED) else { panic!("today's list read as another's") };
 
     starts.set(0);
     calls.set(0);
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
-    let mut needs = Needs::new(alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
+    let mut needs = Needs::new();
     let mut kept = { std::vec::Vec::new() };
     let mut out = wire_out();
     let entry = ahead_of(Some(placed), &mut lazy, &mut needs, &mut kept, &mut out).expect("placed");
@@ -847,11 +840,10 @@ fn a_list_under_todays_certificate_starts_cold() {
 /// Prints "lazy parent: an unreached callee walked to from the roots; rows stepped ahead served once".
 #[test]
 fn an_unreached_callee_is_walked_to_from_the_roots() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
     match lazy.resolve(&symbol_of(LEAF)).expect("leaf resolves") {
         Resolved::Record { declares, .. } => assert!(declares.is_empty(), "leaf declares nothing"),
         Resolved::Unknown => panic!("an unreached callee was answered Unknown"),
@@ -892,12 +884,11 @@ fn an_unreached_callee_is_walked_to_from_the_roots() {
 /// Prints "lazy parent: statics told once with the first record, Declare Data Publish; second run found 3".
 #[test]
 fn a_records_statics_are_told_once_before_its_publish() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: SHOUT }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: SHOUT }, &mut folder, &mut store, builder());
     let (declares, data) = match lazy.resolve(&symbol_of(SHOUT)).expect("shout resolves") {
         Resolved::Record { declares, data, .. } => (symbols(declares), data.to_vec()),
         Resolved::Unknown => panic!("shout is unknown"),
@@ -923,8 +914,8 @@ fn a_records_statics_are_told_once_before_its_publish() {
         assert!(folder.held.contains(&d.record.0), "a static's datum was told without its file");
     }
 
-    let mut again = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: SHOUT }, &mut folder, &mut store, builder(), alloc);
-    let mut needs = Needs::new(alloc);
+    let mut again = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: SHOUT }, &mut folder, &mut store, builder());
+    let mut needs = Needs::new();
     let mut out = wire_out();
     needs.serve(&mut again, &need(Needed::Symbol(symbol_of(SHOUT))), &mut out).expect("served");
     let said = frames(&out);
@@ -980,9 +971,8 @@ impl Resolve for TwoNamers {
 /// Prints "run_parent: a record naming a static sent before is a group after the datum's; one never sent is refused".
 #[test]
 fn a_record_naming_a_static_told_before_is_a_group_after_its_datum() {
-    let alloc = std::alloc::Global;
     let mut namers = TwoNamers { told: [Datum { symbol: Symbol([0x51; 32]), record: RecordId([0x52; 32]) }], s: [Symbol([0x51; 32])], rogue: [Symbol([0x77; 32])] };
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut inbox = need(Needed::Symbol(Symbol([1; 32])));
     inbox.extend_from_slice(&need(Needed::Symbol(Symbol([2; 32]))));
     inbox.extend_from_slice(&need(Needed::Symbol(Symbol([3; 32]))));
@@ -1076,7 +1066,6 @@ pub(super) fn statics_before_publish(bytes: &[u8], folder: &ToyFolder) -> Result
 /// Prints "wire checker: a Publish before its Data is caught".
 #[test]
 fn the_wire_checker_catches_a_publish_before_its_data() {
-    let alloc = std::alloc::Global;
     let mut folder = ToyFolder::default();
     let mut entry: CapVec<u8> = CapVec::new();
     static_rows(SHOUT, |bytes| entry.extend_from_slice(bytes));
@@ -1116,15 +1105,14 @@ fn the_wire_checker_catches_a_publish_before_its_data() {
 /// Prints "wire: every Publish stands on its statics; 5 + 7 + 1 publishes checked; the descriptor told once, before its first namer".
 #[test]
 fn every_publish_stands_on_its_statics_on_the_wire() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
     let mut out = wire_out();
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let first = {
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder());
         let head = lazy.head().expect("the head");
         needs.name_personality(head.personality, &mut out).expect("the personality named");
         let mut inbox = need(Needed::Symbol(symbol_of(HUB)));
@@ -1142,11 +1130,11 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     assert_eq!(rows.as_slice(), [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "the start list lost a first answer, a namer of a static or not");
 
     let mut again = wire_out();
-    let list = listed(&first, alloc);
+    let list = listed(&first);
     {
-        let groups = today_groups(&list, alloc);
-        let mut needs = Needs::new(alloc);
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder(), alloc);
+        let groups = today_groups(&list);
+        let mut needs = Needs::new();
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder());
         needs.place_ahead(&groups, &mut again).expect("placed");
         lazy.placed(&groups);
         let mut inbox = need(Needed::Symbol(symbol_of(HUB)));
@@ -1160,8 +1148,8 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
 
     let mut thready = wire_out();
     {
-        let mut needs = Needs::new(alloc);
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: THREADY }, &mut folder, &mut store, builder(), alloc);
+        let mut needs = Needs::new();
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: THREADY }, &mut folder, &mut store, builder());
         needs.serve(&mut lazy, &need(Needed::Symbol(symbol_of(THREADY))), &mut thready).expect("a record touching a thread-local served");
     }
     let said = frames(&thready);
@@ -1193,14 +1181,13 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
 /// Prints "wire: a vtable's datum is sent before its first namer, once; a cut `Data` is caught".
 #[test]
 fn a_record_naming_a_vtable_stands_on_its_datum() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut out = wire_out();
     let first = {
-        let mut needs = Needs::new(alloc);
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN }, &mut folder, &mut store, builder(), alloc);
+        let mut needs = Needs::new();
+        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN }, &mut folder, &mut store, builder());
         let mut inbox = need(Needed::Symbol(symbol_of(DYN)));
         inbox.extend_from_slice(&need(Needed::Symbol(symbol_of(DYN))));
         needs.serve(&mut lazy, &inbox, &mut out).expect("a record naming a vtable served");
@@ -1282,8 +1269,8 @@ impl Start for Headed {
         self.toy.maker_entry()
     }
 
-    fn special(&self, symbol: &CodeSymbol, builder: &Builder, store: &mut dyn CodeStore, alloc: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> {
-        self.toy.special(symbol, builder, store, alloc)
+    fn special(&self, symbol: &CodeSymbol, builder: &Builder, store: &mut dyn CodeStore) -> Result<Option<SpecialMade>, ParentError> {
+        self.toy.special(symbol, builder, store)
     }
 }
 
@@ -1346,13 +1333,12 @@ impl<'t> Front for Landing<'t> {
 /// Prints "lazy parent: no routine, `main` runs and `a` is refused: <error>".
 #[test]
 fn a_record_that_lands_with_no_routine_is_refused_naming_its_fn() {
-    let alloc = std::alloc::Global;
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN };
 
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
-    let mut lazy = Lazy::new(Landing { toy: toy(), routine: false }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(Landing { toy: toy(), routine: false }, &mut folder, &mut store, builder());
     match lazy.resolve(&symbol_of(MAIN)) {
         Ok(Resolved::Record { .. }) => {}
         Ok(Resolved::Unknown) => panic!("`main` lands nowhere and was answered Unknown"),
@@ -1371,9 +1357,9 @@ fn a_record_that_lands_with_no_routine_is_refused_naming_its_fn() {
     drop(lazy);
     assert_eq!(folder.held.len(), 1, "a record past `main`'s was filed: `a`'s, which was refused");
 
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
-    let mut named = Lazy::new(Landing { toy: toy(), routine: true }, &mut folder, &mut store, builder(), alloc);
+    let mut named = Lazy::new(Landing { toy: toy(), routine: true }, &mut folder, &mut store, builder());
     named.resolve(&symbol_of(MAIN)).expect("`main` resolves with a routine");
     match named.resolve(&symbol_of(A)) {
         Ok(Resolved::Record { .. }) => {}
@@ -1391,7 +1377,6 @@ struct Recorder {
 impl blaze_cli_core::status::Watch for Recorder {
     fn see(&self, step: blaze_cli_core::status::Step<'_>) {
         let mut seen = self.seen.borrow_mut();
-        let owner = std::alloc::Global;
         { 
             seen.push(std::fmt::format(format_args!("{step:?}")));
         }
@@ -1410,7 +1395,7 @@ struct Watched<'t> {
     named: &'t Cell<usize>,
 }
 
-fn toy_path<'a>(item: u128, alloc: std::alloc::Global) -> CapString {
+fn toy_path<'a>(item: u128) -> CapString {
     std::fmt::format(format_args!("toy::{item:#x}"))
 }
 
@@ -1455,7 +1440,7 @@ impl<'t> Front for Watched<'t> {
 
     fn path_of(&mut self, item: ItemKey) -> Option<Box<str>> {
         self.named.set(self.named.get() + 1);
-        Some(Box::from(toy_path(item.0, std::alloc::Global).as_str()))
+        Some(Box::from(toy_path(item.0).as_str()))
     }
 
     fn watch(&self) -> &dyn blaze_cli_core::status::Watch {
@@ -1472,15 +1457,14 @@ impl<'t> Front for Watched<'t> {
 /// Prints "run events: first run [..]; second run [..]".
 #[test]
 fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts, named) = (Cell::new(0), Cell::new(0), Cell::new(0));
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN };
-    let resolving = |item: u128| std::fmt::format(format_args!("Resolving {{ path: Some({:?}) }}", toy_path(item, alloc).as_str()));
+    let resolving = |item: u128| std::fmt::format(format_args!("Resolving {{ path: Some({:?}) }}", toy_path(item).as_str()));
 
     let first = Recorder { seen: core::cell::RefCell::new(CapVec::new()), paths: true };
-    let mut lazy = Lazy::new(Watched { toy: toy(), watch: &first, named: &named }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(Watched { toy: toy(), watch: &first, named: &named }, &mut folder, &mut store, builder());
     if let Some(event) = first.seen.borrow().first() {
         panic!("an event before any need: {:?}", event.as_str());
     }
@@ -1497,7 +1481,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     assert_eq!(named.get(), 2, "each fn stepped is named once");
 
     let second = Recorder { seen: core::cell::RefCell::new(CapVec::new()), paths: false };
-    let mut again = Lazy::new(Watched { toy: toy(), watch: &second, named: &named }, &mut folder, &mut store, builder(), alloc);
+    let mut again = Lazy::new(Watched { toy: toy(), watch: &second, named: &named }, &mut folder, &mut store, builder());
     again.resolve(&symbol_of(MAIN)).expect("main resolves on the second run");
     drop(again);
     let second_seen = second.seen.borrow();
@@ -1515,9 +1499,8 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
 /// Prints "native: the library told first, its words slots 0 and 1; told late refused".
 #[test]
 fn the_native_library_is_the_first_frame() {
-    let alloc = std::alloc::Global;
     let words = [Symbol([7; 32]), Symbol([8; 32])];
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut out = wire_out();
     needs.tell_native(RecordId([5; 32]), &words, &mut out).expect("told first");
     needs.name_personality(Some(CodeSymbol([9; 32])), &mut out).expect("the personality named");
@@ -1529,7 +1512,7 @@ fn the_native_library_is_the_first_frame() {
     pairs.extend(told.iter().map(|it| (it.symbol, it.slot.0)));
     assert_eq!(pairs.as_slice(), [(words[0], 0), (words[1], 1)], "the words were not numbered in word order");
 
-    let mut late = Needs::new(alloc);
+    let mut late = Needs::new();
     let mut before = wire_out();
     late.name_personality(Some(CodeSymbol([9; 32])), &mut before).expect("the personality named");
     let mut after = wire_out();
@@ -1547,7 +1530,6 @@ fn the_native_library_is_the_first_frame() {
 /// sends `Down::Native` at most once even if multiple foreign publications follow.
 #[test]
 fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
-    let alloc = std::alloc::Global;
     let word_a = Symbol([1; 32]);
     let word_b = Symbol([2; 32]);
     let foreign_1 = Symbol([3; 32]);
@@ -1584,7 +1566,7 @@ fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
         }
     }
 
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     needs.arm_lazy_native(library, &words);
     let mut out = wire_out();
     needs.name_personality(Some(CodeSymbol([9; 32])), &mut out).expect("personality");
@@ -1628,8 +1610,7 @@ fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
 
 #[test]
 fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_without_resolving() {
-    let alloc = std::alloc::Global;
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut out = wire_out();
 
     let fn_sym = Symbol([0x11; 32]);
@@ -1715,15 +1696,14 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
 /// `closed_crates_digest` moved), places ZERO groups.
 #[test]
 fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
     // Run 1 under LISTED: resolve MAIN (workspace) and A (closed callee).
-    let mut first = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut first = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
     let old_head = StartHead { line: EntryLine { form: blaze_ladder::run::special::EntryForm::Unit, symbol: CodeSymbol([0xee; 32]) }, personality: None };
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut out = wire_out();
     needs.serve(&mut first, &need(Needed::Symbol(symbol_of(MAIN))), &mut out).expect("main served");
     needs.serve(&mut first, &need(Needed::Symbol(symbol_of(A))), &mut out).expect("a served");
@@ -1738,17 +1718,17 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
 
     // Read under a DIFFERENT certificate -> Held::Other(symbols).
     let other_cert = start_list::Certificate::for_tests([0x99; 32]);
-    let start_list::Held::Other(symbols) = start_list::read(bytes.as_slice(), alloc).expect("list reads").under(&other_cert) else {
+    let start_list::Held::Other(symbols) = start_list::read(bytes.as_slice()).expect("list reads").under(&other_cert) else {
         panic!("different certificate must yield Held::Other");
     };
 
     // Control 1: with ONLY A's key in VerifiedClosedContents, A is placed, MAIN is NOT placed,
     // and head is freshly built from today's roots (NOT old_head).
-    let closed = crate::test_cache::VerifiedClosedContents::for_tests(&[a_row.key.0.0], alloc);
+    let closed = crate::test_cache::VerifiedClosedContents::for_tests(&[a_row.key.0.0]);
     starts.set(0);
     calls.set(0);
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
-    let mut needs2 = Needs::new(alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
+    let mut needs2 = Needs::new();
     let mut kept = { std::vec::Vec::new() };
     let mut out2 = wire_out();
     let head = ahead_of_closed(symbols, &closed, &mut lazy, &mut needs2, &mut kept, &mut out2).expect("ahead_of_closed");
@@ -1766,9 +1746,9 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
 
     // Control 2 (invalidation): when VerifiedClosedContents is empty (closed_crates_digest moved),
     // ZERO groups are placed from Held::Other.
-    let empty_closed = crate::test_cache::VerifiedClosedContents::empty(alloc);
-    let mut lazy3 = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
-    let mut needs3 = Needs::new(alloc);
+    let empty_closed = crate::test_cache::VerifiedClosedContents::empty();
+    let mut lazy3 = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
+    let mut needs3 = Needs::new();
     let mut kept3 = { std::vec::Vec::new() };
     let mut out3 = wire_out();
     let _ = ahead_of_closed(symbols, &empty_closed, &mut lazy3, &mut needs3, &mut kept3, &mut out3).expect("empty closed");
@@ -1777,19 +1757,16 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
 
 #[test]
 fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_drains() {
-    let heap = std::alloc::Global;
-    let shared = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
+    let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder());
     lazy.make_by(Codes::Pooled);
 
     // 1. Begin and finish MAIN so B and A are both speculatively in_flight.
     let main_sym = symbol_of(MAIN);
-    let PooledLookup::Begun(main_job) = must_ok(lazy.begin_pooled_demand(&main_sym, shared), "begin MAIN") else {
+    let PooledLookup::Begun(main_job) = must_ok(lazy.begin_pooled_demand(&main_sym), "begin MAIN") else {
         panic!("expected Begun(MAIN)");
     };
     let worker_calls = Cell::new(0);
@@ -1800,7 +1777,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     let mut cached_ready = CapVec::new();
     assert!(
         must_ok(
-            lazy.finish_pooled_symbol(main_sym.0, main_entry.as_slice(), None, None, 64, shared, &mut callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(main_sym.0, main_entry.as_slice(), None, None, 64, &mut callees, &mut cached_ready),
             "finish MAIN",
         )
     );
@@ -1809,7 +1786,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     // 2. Probe an unknown symbol while A and B are speculatively in_flight: waits on the oldest
     //    in-flight job WITHOUT upgrading speculative jobs to `Demand`.
     let unknown_sym = Symbol([0xFE; 32]);
-    let first_wait = match must_ok(lazy.begin_pooled_demand(&unknown_sym, shared), "probe unknown 1") {
+    let first_wait = match must_ok(lazy.begin_pooled_demand(&unknown_sym), "probe unknown 1") {
         PooledLookup::AlreadyInFlight { waiting_on } => waiting_on,
         PooledLookup::Ready | PooledLookup::Unknown | PooledLookup::Begun(_) => panic!("expected AlreadyInFlight while in_flight is non-empty"),
     };
@@ -1831,13 +1808,13 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     cached_ready.clear();
     assert!(
         must_ok(
-            lazy.finish_pooled_symbol(first_wait, first_entry.as_slice(), None, None, 64, shared, &mut next_callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(first_wait, first_entry.as_slice(), None, None, 64, &mut next_callees, &mut cached_ready),
             "finish first",
         )
     );
 
     // Next probe waits on `second_sym` (still in the original in-flight window).
-    let second_wait = match must_ok(lazy.begin_pooled_demand(&unknown_sym, shared), "probe unknown 2") {
+    let second_wait = match must_ok(lazy.begin_pooled_demand(&unknown_sym), "probe unknown 2") {
         PooledLookup::AlreadyInFlight { waiting_on } => waiting_on,
         PooledLookup::Ready | PooledLookup::Unknown | PooledLookup::Begun(_) => panic!("expected AlreadyInFlight on remaining original in-flight job"),
     };
@@ -1853,7 +1830,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     cached_ready.clear();
     assert!(
         must_ok(
-            lazy.finish_pooled_symbol(second_sym, second_entry.as_slice(), None, None, 64, shared, &mut second_callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(second_sym, second_entry.as_slice(), None, None, 64, &mut second_callees, &mut cached_ready),
             "finish second",
         )
     );
@@ -1864,7 +1841,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     // speculatively -> must return Ok(None) (held), then re-finish or drain and settle Unknown.
     for (job, _) in next_callees.into_iter().chain(second_callees.into_iter()) {
         let sym = job.symbol;
-        let _ = must_ok(lazy.begin_pooled_demand(&unknown_sym, shared), "probe with leaf in_flight");
+        let _ = must_ok(lazy.begin_pooled_demand(&unknown_sym), "probe with leaf in_flight");
         let mut msg = String::new();
         msg.push_str("speculative dead-code refusal");
         match lazy.fail_pooled_demand(
@@ -1877,12 +1854,12 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
             }
             Err(err) => panic!("fail speculative leaf: {err:?}"),
         }
-        match lazy.begin_pooled_demand(&Symbol(sym), shared) {
+        match lazy.begin_pooled_demand(&Symbol(sym)) {
             Err(ParentError::CodeRefused { symbol, .. }) => assert_eq!(symbol, sym),
             Err(other) => panic!("expected CodeRefused for held leaf, got {other:?}"),
             Ok(_) => panic!("expected held speculative refusal for leaf"),
         }
-        let PooledLookup::Begun(re_job) = must_ok(lazy.begin_pooled_demand(&Symbol(sym), shared), "re-begin leaf") else {
+        let PooledLookup::Begun(re_job) = must_ok(lazy.begin_pooled_demand(&Symbol(sym)), "re-begin leaf") else {
             panic!("expected Begun(leaf)");
         };
         let mut leaf_entry = EntryBuffer::new();
@@ -1894,7 +1871,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
         let mut r3 = CapVec::new();
         assert!(
             must_ok(
-                lazy.finish_pooled_symbol(sym, leaf_entry.as_slice(), None, None, 64, shared, &mut c3, &mut r3),
+                lazy.finish_pooled_symbol(sym, leaf_entry.as_slice(), None, None, 64, &mut c3, &mut r3),
                 "finish leaf",
             )
         );
@@ -1903,10 +1880,10 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
     // Once the in-flight window drains without discovering `unknown_sym`, `begin_pooled_demand`
     // MUST settle `PooledLookup::Unknown` promptly AND `Needs::answer` MUST settle `Ok(true)`.
     assert!(
-        matches!(must_ok(lazy.begin_pooled_demand(&unknown_sym, shared), "settle unknown"), PooledLookup::Unknown),
+        matches!(must_ok(lazy.begin_pooled_demand(&unknown_sym), "settle unknown"), PooledLookup::Unknown),
         "unknown symbol must settle PooledLookup::Unknown once original in-flight window drains"
     );
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut out = wire_out();
     assert!(
         must_ok(needs.answer(Needed::Symbol(unknown_sym), &mut lazy, &mut out), "answer unknown"),
@@ -1916,8 +1893,7 @@ fn begin_pooled_demand_unknown_symbol_settles_promptly_after_in_flight_window_dr
 
 #[test]
 fn needs_o1_symbol_slot_key_try_answer_settled_and_fail_overran() {
-    let alloc = std::alloc::Global;
-    let mut needs = Needs::new(alloc);
+    let mut needs = Needs::new();
     let mut out = wire_out();
 
     let sym1 = Symbol([1; 32]);
@@ -1960,9 +1936,6 @@ fn must_ok<T>(r: Result<T, ParentError>, msg: &str) -> T {
 
 #[test]
 fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees() {
-    let heap = std::alloc::Global;
-    let shared = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     // 1. Cold run: bounded 4-hop wavefront (`COLD_SPEC_MAX_DEPTH = 4`):
     //    - Demand `MAIN` (depth 0) prefetches direct callees `A` and `B` at depth 1;
@@ -2004,7 +1977,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             fn root_count(&self) -> usize { 1 }
             fn root_row(&self, _: usize) -> (ItemKey, &[u8]) { (ItemKey(self.root.0), &self.root.1) }
             fn maker_entry(&self) -> Option<ItemKey> { Some(ItemKey(D0)) }
-            fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> { Ok(None) }
+            fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore) -> Result<Option<SpecialMade>, ParentError> { Ok(None) }
         }
 
         struct ChainIds { reads: [Read; 1] }
@@ -2071,21 +2044,21 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             }
         }
 
-        let mut store = MemoryStore::new_in(alloc);
+        let mut store = MemoryStore::new_in();
         let mut folder = ToyFolder::default();
         {
-            let mut lazy = Lazy::new(ChainFront, &mut folder, &mut store, builder(), alloc);
+            let mut lazy = Lazy::new(ChainFront, &mut folder, &mut store, builder());
             lazy.make_by(Codes::Pooled);
 
             let mut worker = ChainMaker;
-            let PooledLookup::Begun(d0_job) = must_ok(lazy.begin_pooled_demand(&symbol_of(D0), shared), "begin D0") else {
+            let PooledLookup::Begun(d0_job) = must_ok(lazy.begin_pooled_demand(&symbol_of(D0)), "begin D0") else {
                 panic!("expected Begun(D0)");
             };
             let mut d0_entry = EntryBuffer::new();
             d0_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d0_job.proof), d0_job.name.as_slice(), &mut d0_entry).expect("make D0");
             let mut d0_callees = CapVec::new();
             let mut cached_ready = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d0_job.symbol, d0_entry.as_slice(), None, None, 136, shared, &mut d0_callees, &mut cached_ready), "finish D0"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d0_job.symbol, d0_entry.as_slice(), None, None, 136, &mut d0_callees, &mut cached_ready), "finish D0"));
             assert_eq!(d0_callees.len(), 1, "Demand D0 (depth 0) must prefetch depth-1 D1");
             let d1_job = d0_callees.remove(0).0;
             assert_eq!(d1_job.symbol, symbol_of(D1).0);
@@ -2094,7 +2067,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d1_entry = EntryBuffer::new();
             d1_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d1_job.proof), d1_job.name.as_slice(), &mut d1_entry).expect("make D1");
             let mut d1_callees = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d1_job.symbol, d1_entry.as_slice(), None, None, 136, shared, &mut d1_callees, &mut cached_ready), "finish D1"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d1_job.symbol, d1_entry.as_slice(), None, None, 136, &mut d1_callees, &mut cached_ready), "finish D1"));
             assert_eq!(d1_callees.len(), 1, "depth-1 cold speculative D1 must prefetch small depth-2 D2 only");
             let d2_job = d1_callees.remove(0).0;
             assert_eq!(d2_job.symbol, symbol_of(D2).0);
@@ -2105,7 +2078,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d2_entry = EntryBuffer::new();
             d2_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d2_job.proof), d2_job.name.as_slice(), &mut d2_entry).expect("make D2");
             let mut d2_callees = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d2_job.symbol, d2_entry.as_slice(), None, None, 136, shared, &mut d2_callees, &mut cached_ready), "finish D2"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d2_job.symbol, d2_entry.as_slice(), None, None, 136, &mut d2_callees, &mut cached_ready), "finish D2"));
             assert_eq!(d2_callees.len(), 1, "depth-2 cold speculative D2 must prefetch depth-3 D3 under COLD_SPEC_MAX_DEPTH = 4");
             let d3_job = d2_callees.remove(0).0;
             assert_eq!(d3_job.symbol, symbol_of(D3).0);
@@ -2113,7 +2086,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d3_entry = EntryBuffer::new();
             d3_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d3_job.proof), d3_job.name.as_slice(), &mut d3_entry).expect("make D3");
             let mut d3_callees = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d3_job.symbol, d3_entry.as_slice(), None, None, 136, shared, &mut d3_callees, &mut cached_ready), "finish D3"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d3_job.symbol, d3_entry.as_slice(), None, None, 136, &mut d3_callees, &mut cached_ready), "finish D3"));
             assert_eq!(d3_callees.len(), 1, "depth-3 cold speculative D3 must prefetch depth-4 D4 under COLD_SPEC_MAX_DEPTH = 4");
             let d4_job = d3_callees.remove(0).0;
             assert_eq!(d4_job.symbol, symbol_of(D4).0);
@@ -2121,13 +2094,13 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             let mut d4_entry = EntryBuffer::new();
             d4_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(d4_job.proof), d4_job.name.as_slice(), &mut d4_entry).expect("make D4");
             let mut d4_callees = CapVec::new();
-            assert!(must_ok(lazy.finish_pooled_symbol(d4_job.symbol, d4_entry.as_slice(), None, None, 136, shared, &mut d4_callees, &mut cached_ready), "finish D4"));
+            assert!(must_ok(lazy.finish_pooled_symbol(d4_job.symbol, d4_entry.as_slice(), None, None, 136, &mut d4_callees, &mut cached_ready), "finish D4"));
             assert!(d4_callees.is_empty(), "depth-4 cold speculative completion must NOT prefetch depth-5 D5");
             assert!(!lazy.has_in_flight(symbol_of(D5).0), "D5 must not be started speculatively");
 
             // Once D4 is confirmed executed (`prefetch_executed_symbol`), depth resets to 0 and D5 prefetches!
             lazy.note_executed_speculative();
-            lazy.prefetch_executed_symbol(symbol_of(D4).0, 136, shared, &mut d4_callees, &mut cached_ready);
+            lazy.prefetch_executed_symbol(symbol_of(D4).0, 136, &mut d4_callees, &mut cached_ready);
             assert_eq!(d4_callees.len(), 1, "confirmed-executed D4 resets depth to 0 and prefetches D5");
             assert_eq!(d4_callees[0].0.symbol, symbol_of(D5).0);
             must_ok(lazy.withdraw_all_in_flight(), "withdraw");
@@ -2136,15 +2109,15 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
         // A fresh Lazy sees cached D1 through D4 from the first wave. The cold path
         // passes through those wrappers and may start an uncached callee at depth 1.
         {
-            let mut lazy2 = Lazy::new(ChainFront, &mut folder, &mut store, builder(), alloc);
+            let mut lazy2 = Lazy::new(ChainFront, &mut folder, &mut store, builder());
             lazy2.make_by(Codes::Pooled);
             let mut out_jobs = CapVec::new();
             let mut out_cached = CapVec::new();
-            assert!(matches!(must_ok(lazy2.begin_pooled_demand(&symbol_of(D0), shared), "D0 cached"), PooledLookup::Ready));
-            let mut needs2 = Needs::new(alloc);
+            assert!(matches!(must_ok(lazy2.begin_pooled_demand(&symbol_of(D0)), "D0 cached"), PooledLookup::Ready));
+            let mut needs2 = Needs::new();
             let mut wire2 = wire_out();
             assert!(must_ok(needs2.answer(Needed::Symbol(symbol_of(D0)), &mut lazy2, &mut wire2), "answer D0"));
-            lazy2.prefetch_last_served(136, shared, &mut out_jobs, &mut out_cached);
+            lazy2.prefetch_last_served(136, &mut out_jobs, &mut out_cached);
             assert_eq!(out_cached.as_slice(), &[symbol_of(D1).0, symbol_of(D2).0, symbol_of(D3).0, symbol_of(D4).0], "cached wrapper callees must emit to out_cached_ready");
             assert_eq!(out_jobs.len(), 1, "pass-through across cached wrappers must uncover one uncached callee");
             assert_eq!(out_jobs[0].0.symbol, symbol_of(D5).0);
@@ -2204,7 +2177,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items() {
         fn maker_entry(&self) -> Option<ItemKey> {
             Some(ItemKey(ROOT))
         }
-        fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore, _: std::alloc::Global) -> Result<Option<SpecialMade>, ParentError> {
+        fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore) -> Result<Option<SpecialMade>, ParentError> {
             Ok(None)
         }
     }
@@ -2314,21 +2287,18 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items() {
         }
     }
 
-    let heap = std::alloc::Global;
-    let shared = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     // 1. Cold run (`pgo_weights = None`): giant callees 0 & 1 are skipped (> 4096 bytes),
     //    boundary callee 2 (4096 bytes) is included, fanout stops at COLD_PREFETCH_FANOUT = 4,
     //    and a second Demand cannot exceed total `cold_spec_limit`.
     {
-        let mut store = MemoryStore::new_in(alloc);
+        let mut store = MemoryStore::new_in();
         let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder());
         lazy.make_by(Codes::Pooled);
 
         let root_sym = symbol_of(ROOT);
-        let PooledLookup::Begun(root_job) = must_ok(lazy.begin_pooled_demand(&root_sym, shared), "begin ROOT") else {
+        let PooledLookup::Begun(root_job) = must_ok(lazy.begin_pooled_demand(&root_sym), "begin ROOT") else {
             panic!("expected Begun(ROOT)");
         };
         let mut worker = SizedMaker;
@@ -2338,7 +2308,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items() {
         let mut callees = CapVec::new();
         let mut cached_ready = CapVec::new();
         assert!(must_ok(
-            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, 4, shared, &mut callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, 4, &mut callees, &mut cached_ready),
             "finish ROOT",
         ));
         assert_eq!(callees.len(), 4, "cold demand prefetch must cap fanout at cold_spec_limit(4)=4");
@@ -2356,14 +2326,14 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items() {
         // With 4 cold speculative jobs already in flight and `cold_spec_limit(4) == 4`,
         // finishing a second Demand must not add any further cold speculative jobs!
         let second_sym = symbol_of(SECOND_ROOT);
-        let PooledLookup::Begun(second_job) = must_ok(lazy.begin_pooled_demand(&second_sym, shared), "begin SECOND_ROOT") else {
+        let PooledLookup::Begun(second_job) = must_ok(lazy.begin_pooled_demand(&second_sym), "begin SECOND_ROOT") else {
             panic!("expected Begun(SECOND_ROOT)");
         };
         let mut second_entry = EntryBuffer::new();
         second_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(second_job.proof), second_job.name.as_slice(), &mut second_entry).expect("make SECOND_ROOT");
         let mut second_callees = CapVec::new();
         assert!(must_ok(
-            lazy.finish_pooled_symbol(second_sym.0, second_entry.as_slice(), None, None, 4, shared, &mut second_callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(second_sym.0, second_entry.as_slice(), None, None, 4, &mut second_callees, &mut cached_ready),
             "finish SECOND_ROOT",
         ));
         assert!(second_callees.is_empty(), "total cold in-flight speculative jobs must respect cold_spec_limit");
@@ -2373,13 +2343,13 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items() {
     // 1b. On an 18-core Mac (`spec_limit = 136`, `cold_spec_limit = 17`), a cold Demand fans out
     //     past 4 up to `cold_spec_limit` (all 8 non-giant callees in this fixture) to feed idle workers!
     {
-        let mut store = MemoryStore::new_in(alloc);
+        let mut store = MemoryStore::new_in();
         let mut folder = ToyFolder::default();
-        let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder(), alloc);
+        let mut lazy = Lazy::new(SizedFront, &mut folder, &mut store, builder());
         lazy.make_by(Codes::Pooled);
 
         let root_sym = symbol_of(ROOT);
-        let PooledLookup::Begun(root_job) = must_ok(lazy.begin_pooled_demand(&root_sym, shared), "begin ROOT") else {
+        let PooledLookup::Begun(root_job) = must_ok(lazy.begin_pooled_demand(&root_sym), "begin ROOT") else {
             panic!("expected Begun(ROOT)");
         };
         let mut worker = SizedMaker;
@@ -2389,7 +2359,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items() {
         let mut callees = CapVec::new();
         let mut cached_ready = CapVec::new();
         assert!(must_ok(
-            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, 136, shared, &mut callees, &mut cached_ready),
+            lazy.finish_pooled_symbol(root_sym.0, root_entry.as_slice(), None, None, 136, &mut callees, &mut cached_ready),
             "finish ROOT 18-core",
         ));
         assert_eq!(callees.len(), TOTAL_CALLEES - 2, "18-core cold Demand must fan out up to cold_spec_limit(136)=17, skipping only giant callees 0 & 1");
@@ -2473,8 +2443,7 @@ fn a_vtable_pointer_can_supply_identical_bytes_under_a_different_symbol() {
     use crate::run_bytes::RunBytes;
     use blaze_ladder::code_records::CodeClass;
 
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
     let mut entry = CapVec::new();
@@ -2484,7 +2453,7 @@ fn a_vtable_pointer_can_supply_identical_bytes_under_a_different_symbol() {
     store.put(CodeClass::Program, under, &entry).expect("carrier");
     let bytes = W.to_le_bytes();
     let record = RecordId(*blake3::hash(&bytes).as_bytes());
-    let mut folder = RunBytes::new(alloc);
+    let mut folder = RunBytes::new();
     folder.kept(record, Kept::Vtable { under }, &mut store).expect("pointer");
     assert!(folder.ahead(vtable_of(W + 1), &record, None, &front, &store).expect("alias"));
     assert_eq!(folder.take().each().next(), Some((record, bytes.as_slice())));
@@ -2511,8 +2480,8 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     let machine = portable_opt_machine(isa);
     let producer = crate::producers::lto_producer_id(&builder()).expect("LTO producer");
     let (calls, starts) = (Cell::new(0), Cell::new(0));
-    let front = |id| TierUpFront::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: A }, &lent, isa, machine, id, alloc);
-    let mut store = MemoryStore::new_in(alloc);
+    let front = |id| TierUpFront::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: A }, &lent, isa, machine, id);
+    let mut store = MemoryStore::new_in();
     let declare_call = |code: &mut Emitted, target| {
         code.relro.resize(8, 0);
         let symbol = CodeSymbol(symbol_of(target).0);
@@ -2555,7 +2524,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         assert!(save_opt_cas_with_inlined(
             &lent, row.symbol.0, row.key.0.0, isa, machine.features, producer, bytes.as_slice(),
             if row == a { &deps } else { &[] },
-            |sym| (*sym == b.symbol.0).then_some(b.key.0.0), &mut roots, alloc,
+            |sym| (*sym == b.symbol.0).then_some(b.key.0.0), &mut roots
         ).expect("save opt"));
         optimized.insert(row.key.0.0, RecordId(*blake3::hash(bytes.as_slice()).as_bytes()));
     }
@@ -2564,7 +2533,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     // C was speculative too, but nothing needs it. The A/B cycle terminates.
     let mut c_bytes = CapVec::new();
     let mut overrides = {
-        let mut needs = Needs::new(alloc);
+        let mut needs = Needs::new();
         for row in [a, d, b, c] {
             let slot = needs.slot_of(row.symbol).expect("declare");
             needs.enter(row.symbol, Met::Published { slot, record: row.record, key: Some(row.key) }).expect("publish");
@@ -2574,8 +2543,8 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
                 needs.speculated.insert(row.symbol.0, SpecGroup { row, named: CapVec::new() });
             }
         }
-        let folder = crate::run_bytes::Chosen::Inline(crate::run_bytes::RunBytes::new(alloc));
-        let mut lazy = Lazy::new(front(producer), folder, &mut store, builder(), alloc);
+        let folder = crate::run_bytes::Chosen::Inline(crate::run_bytes::RunBytes::new());
+        let mut lazy = Lazy::new(front(producer), folder, &mut store, builder());
         let mut selected = ByHash::with_hasher(foldhash::fast::FixedState::default());
         assert!(crate::own_process::scan_exit_image(
             &mut lazy, &mut needs, &image_opt_storage, &mut roots, &mut selected,
@@ -2598,11 +2567,11 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     // B's new key has its own valid override. Only A's dependency check should fail.
     for (current, id, preloaded) in [(rows, producer, 2), ([a, changed_b, c], producer, 1), (rows, other_producer, 0)] {
         let list = encode(&current.map(Line::Code));
-        let mut lazy = Lazy::new(front(id), crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let mut lazy = Lazy::new(front(id), crate::run_bytes::RunBytes::new(), &mut store, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         let mut out = wire_out();
-        ahead_of(Some(today_rows(&list, alloc)), &mut lazy, &mut needs, &mut kept, &mut out).expect("wire placement");
+        ahead_of(Some(today_rows(&list)), &mut lazy, &mut needs, &mut kept, &mut out).expect("wire placement");
         let loaded = lazy.image_sources().0;
         assert_eq!(loaded.loaded_opt_count(), preloaded);
         for row in current {
@@ -2618,7 +2587,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
 
     let rows = [a, b, c, d];
     let list = encode(&rows.map(Line::Code));
-    let groups = today_groups(&list, alloc);
+    let groups = today_groups(&list);
     let mut reader = front(producer);
     // Keep the actual scan's inline proofs. Supply C separately to exercise
     // the builder's independent rejection of an opt-only declaration.
@@ -2629,23 +2598,23 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     // A can declare a cold call to B, but that cannot prove B's inlined body.
     let mut prefix = { std::vec::Vec::new() };
     let projected = boot_image::build_from_today_groups_with_opt(
-        head, &groups[..1], &reader, &store, Some(&overrides), None, geometry, true, alloc, &mut prefix,
+        head, &groups[..1], &reader, &store, Some(&overrides), None, geometry, true, &mut prefix,
     ).expect("build A without B's proof");
     assert!(projected.built);
     let projected = ImageView::verify(&prefix).expect("verify projected image");
     assert_eq!(projected.header.opt_slot_count, 0);
     assert_eq!(projected.slot(0).record_id, a.record.0);
     let changed = encode(&[Line::Code(a), Line::Code(changed_b)]);
-    let changed_groups = today_groups(&changed, alloc);
+    let changed_groups = today_groups(&changed);
     let mut stale = { std::vec::Vec::new() };
     boot_image::build_from_today_groups_with_opt(
-        head, &changed_groups, &reader, &store, Some(&overrides), None, geometry, false, alloc, &mut stale,
+        head, &changed_groups, &reader, &store, Some(&overrides), None, geometry, false, &mut stale,
     ).expect("project onto changed baselines");
     let stale = ImageView::verify(&stale).expect("verify changed image");
     assert_eq!(stale.header.opt_slot_count, 0, "neither an old caller nor an old inline proof may cross keys");
     let mut image = { std::vec::Vec::new() };
     let built = boot_image::build_from_today_groups_with_opt(
-        head, &groups, &reader, &store, Some(&overrides), None, geometry, false, alloc, &mut image,
+        head, &groups, &reader, &store, Some(&overrides), None, geometry, false, &mut image,
     ).expect("build image");
     assert!(built.built);
     assert_eq!(built.omitted, 0, "unavailable opt target must keep the baseline group");
@@ -2666,7 +2635,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
             .find(|slot| slot.symbol == symbol_of(SHOUT).0).expect("declared cold target");
         assert_eq!(cold.code_off, boot_image::NONE_U32);
         assert!((0..view.slot_count()).all(|i| view.slot(i).symbol != symbol_of(LEAF).0));
-        let mut needs = Needs::new(alloc);
+        let mut needs = Needs::new();
         needs.load_boot_image(&view, &groups).expect("load image");
         for row in rows {
             let (slot, baseline) = needs.symbol_slot_key(&row.symbol.0).expect("placed group");
@@ -2684,8 +2653,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
 
 #[test]
 fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
     let mut folder = ToyFolder::default();
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
@@ -2709,8 +2677,8 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
     };
     let mut out = wire_out();
     let lines = {
-        let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder());
+        let mut needs = Needs::new();
         for item in [HUB, ECHO, LEAF] {
             assert!(needs.answer(Needed::Symbol(symbol_of(item)), &mut lazy, &mut out).expect("answer"));
         }
@@ -2736,13 +2704,13 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
     assert_eq!(published(&out), expected);
     assert_eq!(statics_before_publish(&out, &folder), Ok(3));
 
-    let list = listed(&lines, alloc);
+    let list = listed(&lines);
     let mut replay = wire_out();
     {
-        let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder(), alloc);
-        let mut needs = Needs::new(alloc);
+        let mut lazy = Lazy::new(front(), &mut folder, &mut store, builder());
+        let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
-        ahead_of(Some(today_rows(&list, alloc)), &mut lazy, &mut needs, &mut kept, &mut replay).expect("replay");
+        ahead_of(Some(today_rows(&list)), &mut lazy, &mut needs, &mut kept, &mut replay).expect("replay");
         assert_eq!(lazy.image_sources().0.hits.get(), 3);
         assert_eq!(first_lines(&needs), lines);
     }
@@ -2752,20 +2720,18 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
 
 #[test]
 fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_start_list() {
-    let alloc = std::alloc::Global;
-    let mut store = MemoryStore::new_in(alloc);
+    let mut store = MemoryStore::new_in();
 
     // 1. Seed `-O0` entries for `MAIN`, `A`, and `B` into `store` and capture their canonical `Row`s.
     let (main_row, a_row, b_row) = {
         let (calls, starts) = (Cell::new(0), Cell::new(0));
         let mut lazy = Lazy::new(
             ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN },
-            crate::run_bytes::RunBytes::new(alloc),
+            crate::run_bytes::RunBytes::new(),
             &mut store,
             builder(),
-            alloc,
         );
-        let mut needs = Needs::new(alloc);
+        let mut needs = Needs::new();
         let mut out = wire_out();
         assert!(needs.answer(Needed::Symbol(symbol_of(MAIN)), &mut lazy, &mut out).expect("answer MAIN"));
         assert!(needs.answer(Needed::Symbol(symbol_of(A)), &mut lazy, &mut out).expect("answer A"));
@@ -2780,8 +2746,8 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     let mut lines: std::vec::Vec<Line> = std::vec![Line::Code(main_row), Line::Code(a_row)];
     lines.extend(start_list::Values::rows(&pos_values).map(Line::Values));
     lines.push(Line::Code(b_row));
-    let list_bytes = listed(&lines, alloc);
-    let today = today_rows(&list_bytes, alloc);
+    let list_bytes = listed(&lines);
+    let today = today_rows(&list_bytes);
 
     // 2. Provide real sealed opt `CodeRecord`s for BOTH position-free `MAIN` AND positioned `B`
     //    (with a `Position` row resolved via `for_publication`); leave `A` without opt.
@@ -2828,8 +2794,8 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
         hits: Cell::new(0),
         probed: RefCell::new(std::vec::Vec::new()),
     };
-    let mut lazy = Lazy::new(front, crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
-    let mut needs = Needs::new(alloc);
+    let mut lazy = Lazy::new(front, crate::run_bytes::RunBytes::new(), &mut store, builder());
+    let mut needs = Needs::new();
     let mut kept = { std::vec::Vec::new() };
     let mut out = wire_out();
 
@@ -2896,7 +2862,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
         values: { <[_]>::to_vec(&[0; 8]) },
         named: CapVec::new(),
     };
-    let mut same = Needs::new(alloc);
+    let mut same = Needs::new();
     let mut wire = wire_out();
     same.place_ahead_with_records(kept.as_slice(), &[None, None, Some(same_record)], &mut wire)
         .expect("same-record placement");

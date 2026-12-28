@@ -1021,7 +1021,7 @@ fn union_literal(
             return Ok(tys.pattern(base, base, 1, &[(n, n)])?);
         }
         lf::Lit::Str => {
-            let bytes = crate::front_words::string_bytes(text, std::alloc::Global)
+            let bytes = crate::front_words::string_bytes(text)
                 .ok_or(Refused::Form { what: "invalid string literal in union", range })?;
             let digest = blaze_ty::pat_ty::ConstPatMember::from_bytes(&bytes, text).digest128();
             let string = tys.intern(PNode::Str)?;
@@ -1123,7 +1123,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             .or_else(|| names.member_owner(head.item).and_then(|(c, _)| names.crate_of(c)))?;
         let crate_key = names.crate_key(krate)?;
         (|| {
-            let alloc = std::alloc::Global;
             let total = view.expansion_keys.len();
             let mut chain = CapVec::new();
             let chain = &mut chain;
@@ -1261,7 +1260,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 S::DiscardUnionRegions => temporary = None,
                 S::Visit(t) => {
                     if sink.is_none() && temporary.is_none() && matches!(v.ty(t)?, lf::TypeRef::Union(_)) {
-                        temporary = Some(RegionSink::new_in(std::alloc::Global));
+                        temporary = Some(RegionSink::new_in());
                         todo.push(S::DiscardUnionRegions);
                     }
                     kids.clear();
@@ -1301,9 +1300,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
 
     /// An array length's value from its written text (not `_`): an integer literal, or a
     /// constant's value at `usize` ([`Builder::end_value`]).
-    pub(super) fn array_len(&self, env: &Env<'_>, text: &str, r: Range, alloc: std::alloc::Global) -> Result<u64, Why> {
+    pub(super) fn array_len(&self, env: &Env<'_>, text: &str, r: Range) -> Result<u64, Why> {
         let bits = self.end_value(env, text, r, Some(PNode::Uint(tc::UintTy::Usize)))?;
-        let bits = super::consts::concrete_length(self.resolver.names, env.module, bits, r, alloc)?;
+        let bits = super::consts::concrete_length(self.resolver.names, env.module, bits, r)?;
         Ok(u64::try_from(bits)?)
     }
 
@@ -1409,7 +1408,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let need_edits = owner_site.is_some() || active_marks.is_some();
         (|| {
         let mut qpath_edits = need_edits.then(|| self.heads.mark_alloc()).flatten().map(|_alloc| CapVec::new());
-        let with_values = match super::const_qpath::substitute_mapped(self.heads, &resolve_ty, None, text, std::alloc::Global, qpath_edits.as_mut()) {
+        let with_values = match super::const_qpath::substitute_mapped(self.heads, &resolve_ty, None, text, qpath_edits.as_mut()) {
             Ok(done) => done,
             Err(super::const_qpath::Stop::Need(need)) => return Err(Why::NeedConst(need, r)),
             Err(super::const_qpath::Stop::Failed { start, end, why }) => {
@@ -1451,7 +1450,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     if first_edits.is_empty() {
                         Some(second_edits)
                     } else {
-                        super::anon::compose_edits(&first_edits, &second_edits, alloc)
+                        super::anon::compose_edits(&first_edits, &second_edits)
                     }
                 }
                 (None, Some(second_edits)) if with_values.is_some() => Some(second_edits),
@@ -1464,7 +1463,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             // including after inherent-constant and/or qualified-constant substitution.
             let carried_marks = if let Some(marks) = active_marks {
                 let mark_edits = final_edits.as_ref().map(|edits| edits.as_slice()).unwrap_or_default();
-                match super::anon::head_marks_with_edits(marks, orig_source, text, mark_edits, alloc, r)? {
+                match super::anon::head_marks_with_edits(marks, orig_source, text, mark_edits, r)? {
                     Some(rows) => Some(rows),
                     // Not the item's text: its marks are not read here. Only a `crate` would be
                     // misread without them (a `macro_rules!` expansion's other paths resolve at the
@@ -1478,13 +1477,13 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 None
             };
             if let (Some((owner, exp_text, site)), Some(edits)) = (owner_site, final_edits) {
-                ask = ask.in_head_item(owner, exp_text, site, edits, alloc);
+                ask = ask.in_head_item(owner, exp_text, site, edits);
             }
             if let Some(rows) = carried_marks {
                 ask = ask.carry_marks(rows);
             }
             if carry_shadowed_params {
-                ask = ask.with_shadowed_params(env.params, env.consts, alloc);
+                ask = ask.with_shadowed_params(env.params, env.consts);
             }
         } else if carry_shadowed_params {
             return Err(Why::Unsupported("a constant expression over a generic parameter", r));
@@ -1564,7 +1563,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let need_edits = orig_owner.is_some() || active_marks.is_some();
         let mut inherent_edits = need_edits.then(|| self.heads.mark_alloc()).flatten().map(|_alloc| CapVec::new());
         // The substituted text is kept in the allocator of the type table this call holds.
-        let substituted = match super::const_inherent::substitute_mapped(self.heads, &inherent_resolve, self_adt, env.module, impl_trait, text, std::alloc::Global, inherent_edits.as_mut()) {
+        let substituted = match super::const_inherent::substitute_mapped(self.heads, &inherent_resolve, self_adt, env.module, impl_trait, text, inherent_edits.as_mut()) {
             Ok(done) => done,
             Err(super::const_inherent::Stop::Need(need)) => return Err(Why::NeedConst(need, r)),
             Err(super::const_inherent::Stop::Failed { start, end, need }) => {
@@ -1595,7 +1594,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         // in a struct field is selected and evaluated directly without cycling on the struct).
         let self_qself = super::const_qpath::ground_self(tys.view(), env);
         let mut qpath_edits = need_edits.then(|| self.heads.mark_alloc()).flatten().map(|_alloc| CapVec::new());
-        let qpath_substituted = match super::const_qpath::substitute_mapped(self.heads, &inherent_resolve, self_qself, text, std::alloc::Global, qpath_edits.as_mut()) {
+        let qpath_substituted = match super::const_qpath::substitute_mapped(self.heads, &inherent_resolve, self_qself, text, qpath_edits.as_mut()) {
             Ok(done) => done,
             Err(super::const_qpath::Stop::Need(need)) => return Err(Why::NeedConst(need, r)),
             Err(super::const_qpath::Stop::Failed { start, end, why }) => {
@@ -1611,7 +1610,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         if first_edits.is_empty() {
                             Some(second_edits)
                         } else {
-                            super::anon::compose_edits(&first_edits, &second_edits, alloc)
+                            super::anon::compose_edits(&first_edits, &second_edits)
                         }
                     }
                     (None, Some(second_edits)) => Some(second_edits),
@@ -1667,7 +1666,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     Bounds::Building(b) => (b, false),
                     Bounds::Done(b) => (b, true),
                 };
-                let _alloc = std::alloc::Global;
                 let mut found = CapVec::new();
                 let found = &mut found;
                 for b in bounds.iter().filter(|b| b.param == param) {
@@ -1691,7 +1689,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 SelfTy::Trait(tr) => {
                     let (g, _) = self.heads.trait_head(tr).ok_or(Why::Need(tr))?;
                     let args = param_list(tys, g)?;
-                    let _alloc = std::alloc::Global;
                     let mut found = CapVec::new();
                     let found = &mut found;
                     if let Some(owner) = self.assoc_owner(tys, tr, args, name, r, shown)? {
@@ -1726,7 +1723,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 let Bounded::Trait(tr) = self.bound_target(env, v, trait_path, tabs, &ttexts, tr_r)? else {
                     return Err(Why::Program(std::fmt::format(format_args!("`{shown}`: trait alias stands for bounds, not one trait")).as_str().into(), tr_r));
                 };
-                let Some(owner) = self.assoc_owner_key(tr, name, r, shown, std::alloc::Global)? else {
+                let Some(owner) = self.assoc_owner_key(tr, name, r, shown)? else {
                     return Err(Why::Program(std::fmt::format(format_args!("`{shown}` names no associated type of the trait")).as_str().into(), r));
                 };
                 self.gat_const_want(owner, name, index, r, shown)
@@ -1736,7 +1733,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
 
     /// The trait declaring associated type `name` among `tr` and its supertraits (by key only,
     /// without substituting arguments): used by [`Builder::const_want`] for `<T as Tr>::X<..>`.
-    fn assoc_owner_key(&self, tr: LibKey, name: Name, r: Range, shown: &str, alloc: std::alloc::Global) -> Result<Option<LibKey>, Why> {
+    fn assoc_owner_key(&self, tr: LibKey, name: Name, r: Range, shown: &str) -> Result<Option<LibKey>, Why> {
         let mut todo = CapVec::new();
         let todo = &mut todo;
         todo.push(tr);
@@ -1977,7 +1974,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
             lf::TypeRef::Record(fields) => {
                 let rows = v.rows(fields)?;
-                let alloc = std::alloc::Global;
                 // Merged fields `(field_text, Name, PTy)`. Spreads (`f.name.is_none()`) expand
                 // left-to-right when the target is a structural record type, or bind the open
                 // row-polymorphism tail (`..R`) when the target is a row variable/parameter.
@@ -2098,7 +2094,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         .or_else(|| self.owner.map(|(k, _)| super::keys::checker_of(k)))
                         .or_else(|| env.body.map(|bs| bs.owner));
                     match owner_ck {
-                        Some(ock) => super::heads::Store::scoped_record_defaults_tag(ock, schema, t.0, alloc),
+                        Some(ock) => super::heads::Store::scoped_record_defaults_tag(ock, schema, t.0),
                         None => spread_defaults_tag,
                     }
                 } else {
@@ -2126,7 +2122,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     };
                     Some(list)
                 };
-                let alloc = std::alloc::Global;
                 let view = tys.view();
                 let source = match raw {
                     Some(list) => view.list(list).map_err(|_| table_full())?,
@@ -2191,7 +2186,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     },
                 };
                 if let Some(PNode::ConstValue { bits, .. }) = tys.view().get(n).copied() {
-                    super::consts::concrete_length(self.resolver.names, env.module, bits, lr, std::alloc::Global)?;
+                    super::consts::concrete_length(self.resolver.names, env.module, bits, lr)?;
                 }
                 intern(tys, PNode::Array(child()?, n))
             }
@@ -2211,7 +2206,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     return Err(program(format!("`...` on a fn pointer type of the \"{}\" ABI: that calling convention has no variadics (E0045)", abi.name()), r));
                 }
                 let safety = if unsafety { tc::Safety::Unsafe } else { tc::Safety::Safe };
-                let _alloc = std::alloc::Global;
                 let mut l = { CapVec::with_capacity(kids.len() + 1) };
                 l.extend_from_slice(kids);
                 if ret.is_none() {
@@ -2543,7 +2537,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// is `TryInto<T>`'s). Two distinct traits declaring it are ambiguous (rustc's E0221).
     #[expect(clippy::too_many_arguments, reason = "the trait, the associated item's own arguments, and the path's site")]
     fn trait_self_assoc(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, tr: LibKey, args: List, name: Name, own: &[PTy], r: Range, shown: &str) -> Result<PTy, Why> {
-        let _alloc = std::alloc::Global;
         let mut found = CapVec::<(LibKey, List)>::new();
         if let Some(owner) = self.assoc_owner(tys, tr, args, name, r, shown)? {
             found.push(owner);
@@ -2580,7 +2573,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             Bounds::Building(b) => (b, false),
             Bounds::Done(b) => (b, true),
         };
-        let _alloc = std::alloc::Global;
         let mut found = CapVec::<(LibKey, List)>::new();
         for b in bounds.iter().filter(|b| b.param == param) {
             if let Some(owner) = self.assoc_owner(tys, b.trait_, b.args, name, r, shown)? {
@@ -2608,7 +2600,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// supertraits (searched through the supertraits' supertraits, by a work list), with its
     /// arguments substituted; `None` when none does, an error when two do.
     pub(super) fn assoc_owner(&self, tys: &mut PortableTys<'_>, tr: LibKey, args: List, name: Name, r: Range, shown: &str) -> Result<Option<(LibKey, List)>, Why> {
-        let _alloc = std::alloc::Global;
         let mut todo = CapVec::new();
         todo.push((tr, args));
         let mut found: Option<(LibKey, List)> = None;
@@ -2746,7 +2737,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     ) -> Result<Vec<PTy>, Why> {
         let head = self.heads.trait_alias(alias).ok_or(Why::Need(alias))?;
         let want = usize::try_from(head.generics).unwrap_or(0).saturating_sub(1);
-        let alloc = std::alloc::Global;
         let wrong_arity = || {
             let msg = std::fmt::format(format_args!("a trait alias written with {} type arguments; it takes {want}", given.len()));
             Why::Program(msg.as_str().into(), r)
@@ -2843,7 +2833,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     pub(super) fn alias_clauses<O: Extend<PClause>>(&self, tys: &mut PortableTys<'_>, alias: LibKey, r: Range, self_ty: PTy, given: &[PTy], out: &mut O) -> Result<(), Why> {
         let filled = self.alias_args_with_defaults(tys, alias, given, self_ty, r)?;
         let head = self.heads.trait_alias(alias).ok_or(Why::Need(alias))?;
-        let _alloc = std::alloc::Global;
         let mut args = { CapVec::with_capacity(filled.len() + 1) };
         args.push(self_ty);
         args.extend_from_slice(&filled);
@@ -2861,7 +2850,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         if given.len() > want {
             return Err(program(format!("a trait written with {} type arguments; it takes {want}", given.len()), r));
         }
-        let _alloc = std::alloc::Global;
         let mut args = { CapVec::with_capacity(want.min(given.len().max(defaults.len())) + 1) };
         args.push(self_ty);
         args.extend_from_slice(given);
@@ -2886,7 +2874,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         if want == 0 {
             return Ok(List::EMPTY);
         }
-        let alloc = std::alloc::Global;
         let mut args = { CapVec::<PTy>::with_capacity(want.min(given.len().max(defaults.len())) + 1) };
         let dummy_self = intern(tys, PNode::Error)?;
         args.push(dummy_self);
@@ -2895,7 +2882,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             let Some(d) = defaults.get(i).copied().flatten() else {
                 return Err(Why::Unsupported("missing required type argument on a `for<F in fields(..)>` trait bound", r));
             };
-            if mentions_param0(tys.view(), d, alloc) {
+            if mentions_param0(tys.view(), d) {
                 return Err(Why::Unsupported("a defaulted trait argument referring to `Self` in a `for<F in fields(..)>` bound", r));
             }
             let d = subst(tys, d, &args)?;
@@ -2906,7 +2893,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
 }
 
 fn param_list(tys: &mut PortableTys<'_>, count: u32) -> Result<List, Why> {
-    let _alloc = std::alloc::Global;
     {
         let mut args = CapVec::with_capacity(usize::try_from(count.min(1024)).map_err(|_| table_full())?);
         for i in 0..count {
@@ -2917,7 +2903,7 @@ fn param_list(tys: &mut PortableTys<'_>, count: u32) -> Result<List, Why> {
 }
 
 /// Whether `root` references `PNode::Param(0)` (used to detect `Self`-dependent defaults).
-fn mentions_param0(tys: tc::PTys<'_>, root: PTy, alloc: std::alloc::Global) -> bool {
+fn mentions_param0(tys: tc::PTys<'_>, root: PTy) -> bool {
     let mut stack = CapVec::<PTy>::new();
     let mut kids = CapVec::new();
     stack.push(root);
@@ -2932,14 +2918,16 @@ fn mentions_param0(tys: tc::PTys<'_>, root: PTy, alloc: std::alloc::Global) -> b
             return true;
         }
         kids.clear();
-        if type_children_into(tys, node, &mut kids, alloc).is_ok() {
+        if type_children_into(tys, node, &mut kids).is_ok() {
             stack.extend_from_slice(&kids);
         }
     }
     false
 }
 
-pub(super) fn type_children_into(tys: tc::PTys<'_>, node: PNode, out: &mut CapVec<PTy>, alloc: std::alloc::Global) -> Result<(), tc::CheckError> {
+pub(super) fn type_children_into(tys: tc::PTys<'_>, node: PNode, out: &mut CapVec<PTy>) -> Result<(), tc::CheckError> {
+    let alloc = std::alloc::Global;
+
     struct Children<'v>(&'v mut CapVec<PTy>, std::alloc::Global);
 
     impl Extend<PTy> for Children<'_> {
@@ -2977,7 +2965,6 @@ pub(crate) enum Bounded {
 /// The clause `c` with each `Param(i)` replaced by `args[i]` ([`subst`] over its parts).
 pub(crate) fn subst_clause(tys: &mut PortableTys<'_>, c: PClause, args: &[PTy]) -> Result<PClause, Why> {
     let list = |tys: &mut PortableTys<'_>, l: List| -> Result<List, Why> {
-        let _alloc = std::alloc::Global;
         let old_slice = tys.view().list(l).map_err(|_| program(format!("a clause refers past the type table"), Range::new(0, 0)))?;
         let old = { <[_]>::to_vec(old_slice) };
         let mut new = { CapVec::with_capacity(old.len()) };
@@ -3756,7 +3743,7 @@ pub(super) struct Sub {
     pub(super) nodes: u32,
 }
 
-pub(super) fn subtree<F: tc::regions::Arity + ?Sized>(tys: tc::PTys<'_>, ty: PTy, facts: &F, alloc: std::alloc::Global) -> Result<Sub, RegionError> {
+pub(super) fn subtree<F: tc::regions::Arity + ?Sized>(tys: tc::PTys<'_>, ty: PTy, facts: &F) -> Result<Sub, RegionError> {
     let mut sub = Sub { slots: 0, binders: 0, nodes: 0 };
     let slots = each_slot_node(tys, ty, facts, &mut |_, node, _| {
         sub.nodes += 1;
@@ -3876,7 +3863,9 @@ pub(crate) struct RegionSink {
 }
 
 impl<'s> RegionSink {
-    pub(crate) fn new_in(alloc: std::alloc::Global) -> RegionSink {
+    pub(crate) fn new_in() -> RegionSink {
+    let alloc = std::alloc::Global;
+
         RegionSink {
             alloc,
             slots: CapVec::new(),
@@ -4400,7 +4389,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 let mut rest = slots;
                 let mut prior = 0u32;
                 for &member in tys.list(*list).map_err(|_| mismatch())? {
-                    let sub = subtree(tys, member, &arity, alloc)
+                    let sub = subtree(tys, member, &arity)
                         .map_err(|why| program(format!("cannot lay union member regions: {why}"), r))?;
                     let len = usize::try_from(sub.slots).map_err(|_| mismatch())?;
                     append(rest.get(..len).ok_or_else(mismatch)?, prior, sub.binders)?;
@@ -4479,7 +4468,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     };
                     let mut cursor = frag.start;
                     for (&bnm, &bty) in base_names.iter().zip(base_tys.iter()) {
-                        let sub = match subtree(tv, bty, &arity, alloc) {
+                        let sub = match subtree(tv, bty, &arity) {
                             Ok(value) => value,
                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
                         };
@@ -4600,7 +4589,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             Ok(value) => value,
                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
                         };
-                        let sub = match subtree(tys.view(), a, &HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names }, alloc) {
+                        let sub = match subtree(tys.view(), a, &HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names }) {
                             Ok(value) => value,
                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
                         };
@@ -4723,7 +4712,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         }
         let param = |name: &str| env.params.iter().any(|(nm, _)| *nm == Name::of(name));
         let self_path = !abs && texts.first() == Some(&"Self");
-        let whole = match subtree(tys.view(), made, &HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names }, alloc) {
+        let whole = match subtree(tys.view(), made, &HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names }) {
             Ok(value) => value,
             Err(why) => return Ok(Err(RegionRefusal::from(why))),
         };
@@ -4877,7 +4866,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                 tys.view(),
                                 a,
                                 &HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names },
-                                alloc,
                             ) {
                                 Ok(value) => value,
                                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
@@ -4975,7 +4963,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             tys.view(),
                             a,
                             &HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names },
-                            alloc,
                         ) {
                             Ok(value) => value,
                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
@@ -5284,7 +5271,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 expanded: None,
                 expanded_marks: None,
             };
-            let mut def_sink = RegionSink::new_in(alloc);
+            let mut def_sink = RegionSink::new_in();
             def_sink.default_depth = s.default_depth + 1;
             let raw_ty = match def_builder.ty_regions(tys, &def_env, dv, default_ty, &mut def_sink) {
                 Ok(t) => t,
@@ -5573,7 +5560,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let impl_trait_own = matches!(through, Through::SelfImpl(tr) if self.heads.checker(tr) == trait_);
         let mut col_off = trait_len;
         for (i, &a) in list.iter().take(lead).enumerate() {
-            let sub = match subtree(tys.view(), a, &arity, alloc) {
+            let sub = match subtree(tys.view(), a, &arity) {
                 Ok(value) => value,
                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
             };
@@ -5629,7 +5616,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
             binders += b;
         }
-        let whole = match subtree(tys.view(), made, &arity, alloc) {
+        let whole = match subtree(tys.view(), made, &arity) {
             Ok(value) => value,
             Err(why) => return Ok(Err(RegionRefusal::from(why))),
         };
@@ -5760,7 +5747,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                             tys.view(),
                                             a,
                                             &HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names },
-                                            alloc,
                                         ) {
                                             Ok(value) => value,
                                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
@@ -6183,14 +6169,14 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let own = if let Some(k) = object {
             Slot::written(k)
         } else {
-            match self.resolve_rfc1156_default_lifetime(&resolved_traits, &resolved_args, &alias_direct_bounds, alloc) {
+            match self.resolve_rfc1156_default_lifetime(&resolved_traits, &resolved_args, &alias_direct_bounds) {
                 TraitDefaultBound::Unique(kind) => Slot::quiet(kind),
                 TraitDefaultBound::None => Slot::quiet(SlotKind::ObjectDefault(r)),
                 TraitDefaultBound::Ambiguous => return Ok(Err(RegionRefusal::ObjectDefault { at: r })),
             }
         };
         let arity = HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names };
-        let whole = match subtree(tys.view(), made, &arity, alloc) {
+        let whole = match subtree(tys.view(), made, &arity) {
             Ok(value) => value,
             Err(why) => return Ok(Err(RegionRefusal::from(why))),
         };
@@ -6250,7 +6236,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     if let PNode::ExProj { trait_: sup_tr, name, .. } = rn {
                         if !trait_lts.iter().any(|&(k, _, _)| k == sup_tr) {
                             if let Some((regs, lt_start, lt_len)) = find_super_proj(sup_tr, name) {
-                                let sub_nodes = usize::try_from(match subtree(tys.view(), rt, &arity, alloc) {
+                                let sub_nodes = usize::try_from(match subtree(tys.view(), rt, &arity) {
                                     Ok(value) => value,
                                     Err(why) => return Ok(Err(RegionRefusal::from(why))),
                                 }.nodes).unwrap_or(usize::MAX);
@@ -6328,7 +6314,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     if let PNode::ExProj { trait_: sup_tr, name, .. } = sn {
                         if !trait_lts.iter().any(|&(k, _, _)| k == sup_tr) {
                             if let Some((regs, lt_start, lt_len)) = find_super_proj(sup_tr, name) {
-                                let sub_nodes = usize::try_from(match subtree(tys.view(), st, &arity, alloc) {
+                                let sub_nodes = usize::try_from(match subtree(tys.view(), st, &arity) {
                                     Ok(value) => value,
                                     Err(why) => return Ok(Err(RegionRefusal::from(why))),
                                 }.nodes).unwrap_or(usize::MAX);
@@ -6357,7 +6343,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             }
                         }
                         binders += f.binders;
-                        let nodes = match subtree(tys.view(), kid, &arity, alloc) {
+                        let nodes = match subtree(tys.view(), kid, &arity) {
                             Ok(value) => value,
                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
                         }.nodes;
@@ -6410,7 +6396,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         resolved_traits: &[(LibKey, usize, usize)],
         resolved_args: &[Option<SlotKind>],
         alias_direct_bounds: &[SlotKind],
-        alloc: std::alloc::Global,
     ) -> TraitDefaultBound {
         let slot_key = |kind: SlotKind| -> Option<SlotKey> {
             match kind {
@@ -6577,7 +6562,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
             { resolved_traits.push((root_key, 0, resolved_args.len())); }
         }
-        Ok(Ok(self.resolve_rfc1156_default_lifetime(&resolved_traits, &resolved_args, &alias_direct_bounds, alloc)))
+        Ok(Ok(self.resolve_rfc1156_default_lifetime(&resolved_traits, &resolved_args, &alias_direct_bounds)))
     }
 
     /// Populates `trait_lts` and `lt_pool` with substituted lifetime slots for every supertrait
@@ -6870,7 +6855,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         }
                         None => return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DefaultArg, r))),
                     };
-                    let mut def_sink = RegionSink::new_in(alloc);
+                    let mut def_sink = RegionSink::new_in();
                     def_sink.default_depth = s.default_depth + 1;
                     let raw_def = match alias_builder.ty_regions(tys, &alias_env, av, def_ty_id, &mut def_sink) {
                         Ok(t) => t,
@@ -7234,7 +7219,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             t
                         }
                     };
-                    let mut tmp_sink = RegionSink::new_in(alloc);
+                    let mut tmp_sink = RegionSink::new_in();
                     tmp_sink.default_depth = s.default_depth + 1;
                     let raw_a = match alias_builder.ty_regions(tys, &alias_env, av, at_id, &mut tmp_sink) {
                         Ok(t) => t,
@@ -7378,7 +7363,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     bound_arg_tys.push(t);
                 })?;
             }
-            let mut sub_sink = RegionSink::new_in(alloc);
+            let mut sub_sink = RegionSink::new_in();
             sub_sink.default_depth = s.default_depth + 1;
             let mut sub_kids = { CapVec::<PTy>::with_capacity(bound_arg_tys.len()) };
             for &arg_t in bound_arg_tys.iter() {
@@ -7524,7 +7509,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     let arity_now = HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names };
                     for &rp in raw_preds.iter() {
                         let sp = subst(tys, rp, &subst_all)?;
-                        let psub = match subtree(tys.view(), sp, &arity_now, alloc) {
+                        let psub = match subtree(tys.view(), sp, &arity_now) {
                             Ok(value) => value,
                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
                         };
@@ -7629,7 +7614,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         db += bb;
                     } else {
                         let arity_now = HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names };
-                        let psub = match subtree(tys.view(), mp, &arity_now, alloc) {
+                        let psub = match subtree(tys.view(), mp, &arity_now) {
                             Ok(value) => value,
                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
                         };
@@ -7868,7 +7853,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             tys.view(),
                             a,
                             &HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names },
-                            alloc,
                         ) {
                             Ok(value) => value,
                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
@@ -8043,7 +8027,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                     }
                                 }
                                 binders += kb;
-                                let Ok(sub_nodes) = usize::try_from(match subtree(tys.view(), ak, &arity, alloc) {
+                                let Ok(sub_nodes) = usize::try_from(match subtree(tys.view(), ak, &arity) {
                                     Ok(value) => value,
                                     Err(why) => return Ok(Err(RegionRefusal::from(why))),
                                 }.nodes) else {
@@ -8305,7 +8289,7 @@ mod const_tests {
         fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
         fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
         fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-        fn linked<'a>(self, _roots: &[usize], _alloc: std::alloc::Global) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
+        fn linked<'a>(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
         fn sysroot_std(self) -> Option<Option<usize>> { None }
         fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
         fn walk(self, module: LibKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
@@ -8314,10 +8298,10 @@ mod const_tests {
         fn written_module(self, module: LibKey, _n: u8) -> Result<LibKey, blaze_scope::names::PathError> {
             Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
         }
-        fn traits_in_scope<'b>(self, module: LibKey, _alloc: std::alloc::Global) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError> {
+        fn traits_in_scope<'b>(self, module: LibKey) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError> {
             Err::<&'static [LibKey], _>(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
         }
-        fn traits_exported_for<'b>(self, target: LibKey, caller: LibKey, _alloc: std::alloc::Global) -> Result<Vec<LibKey>, blaze_scope::names::PathError> {
+        fn traits_exported_for<'b>(self, target: LibKey, caller: LibKey) -> Result<Vec<LibKey>, blaze_scope::names::PathError> {
             Err(blaze_scope::names::PathError { module: caller, at: 0, why: blaze_scope::names::Why::NotRead { module: target, layer: blaze_scope::names::Unheld::Step } })
         }
         fn variants(self, _owner: LibKey) -> Option<super::super::source::VariantRows<'n>> { None }
@@ -8364,7 +8348,7 @@ mod const_tests {
             None
         }
         fn each_item(self, _krate: usize, _each: &mut dyn FnMut(LibKey, LibKey)) -> bool { false }
-        fn each_export_candidate(self, _krate: usize, _alloc: std::alloc::Global, _each: &mut dyn FnMut(LibKey, Option<&'n str>, bool, bool)) -> bool { false }
+        fn each_export_candidate(self, _krate: usize, _each: &mut dyn FnMut(LibKey, Option<&'n str>, bool, bool)) -> bool { false }
         fn block_binding(self, _module: LibKey, _ns: blaze_surface::Namespace, _name: &str) -> Option<Option<blaze_surface::Binding>> { None }
         fn binds(self, _module: LibKey, _ns: blaze_surface::Namespace, _name: &'n str) -> bool { false }
         fn key_beginning(self, _first: [u8; 16]) -> Option<LibKey> { None }
@@ -8394,7 +8378,7 @@ mod const_tests {
             self_: SelfTy::None, self_assoc: &[], anon: &[], consts: &[], body: None,
         };
         let r = Range::new(0, 1);
-        let heads = super::super::heads::Maps::new_in(alloc);
+        let heads = super::super::heads::Maps::new_in();
         for (width, max) in [("32", u128::from(u32::MAX)), ("64", u128::from(u64::MAX))] {
             let atoms = [("target_pointer_width", Some(width))];
             let names = CfgOnlySource { krate: Some(0), atoms: Some(&atoms) };
@@ -8404,8 +8388,8 @@ mod const_tests {
             };
             let expr = literal_value(&mut tys, "1usize << 2", usize_ty, names, module, r);
             assert_eq!(crate::must_ok(expr, "an expression is not a literal"), None);
-            assert_eq!(u128::from(crate::must_ok(builder.array_len(&env, &std::format!("{max}usize"), r, alloc), "maximum")), max);
-            assert!(matches!(builder.array_len(&env, &std::format!("{}", max + 1), r, alloc), Err(Why::Program(..))));
+            assert_eq!(u128::from(crate::must_ok(builder.array_len(&env, &std::format!("{max}usize"), r), "maximum")), max);
+            assert!(matches!(builder.array_len(&env, &std::format!("{}", max + 1), r), Err(Why::Program(..))));
             let evaluated = builder.evaluated_term(&mut tys, module, "N", (max + 1, Some(usize_node)), usize_ty, r);
             assert!(matches!(evaluated, Err(Why::Program(..))));
         }
@@ -8435,7 +8419,7 @@ mod const_tests {
             (None, usize_ty),
             (Some(usize_node), usize_ty),
         ] {
-            let mut heads = super::super::heads::Maps::new_in(alloc);
+            let mut heads = super::super::heads::Maps::new_in();
             let name = if actual == Some(usize_node) { "LEN" } else { "N" };
             let resolver = Paths { names };
             let key = crate::must_ok(resolver.path(module, false, &[name], Ns::Value), "constant").key;
@@ -8448,12 +8432,12 @@ mod const_tests {
             if actual == Some(usize_node) {
                 let term = crate::must_ok(value, "const LEN: usize = 3");
                 assert_eq!(tys.view().get(term), Some(&PNode::ConstValue { ty: usize_ty, bits: 3 }));
-                assert_eq!(crate::must_ok(builder.array_len(&env, name, r, alloc), "usize length"), 3);
+                assert_eq!(crate::must_ok(builder.array_len(&env, name, r), "usize length"), 3);
             } else if matches!(actual, None | Some(PNode::Str)) {
                 assert!(matches!(value, Err(Why::ConstPath(..))));
             } else {
                 assert!(matches!(value, Err(Why::Program(msg, _)) if msg.contains("mismatched types")));
-                assert!(matches!(builder.array_len(&env, name, r, alloc), Err(Why::Program(..))));
+                assert!(matches!(builder.array_len(&env, name, r), Err(Why::Program(..))));
             }
         }
     }
@@ -8461,7 +8445,6 @@ mod const_tests {
     #[test]
     fn comptime_lengths_and_layouts_share_the_validated_target() {
         use super::super::{build_layout, consts::concrete_length, target_layout};
-        let alloc = std::alloc::Global;
         let module = LibKey(ContentId([9; 32]));
         let at = Range::new(0, 1);
         let large = u128::from(u32::MAX) + 1;
@@ -8471,7 +8454,7 @@ mod const_tests {
             let layout = crate::must_ok(target_layout(names, module), "target layout");
             assert_eq!(layout.ptr_bytes, expected);
             assert_eq!(build_layout(layout).ptr_bits(), layout.ptr_bits());
-            let length = concrete_length(names, module, large, at, alloc);
+            let length = concrete_length(names, module, large, at);
             match expected {
                 blaze_ty::PtrBytes::B4 => assert!(matches!(length, Err(Why::Program(..)))),
                 blaze_ty::PtrBytes::B8 => assert_eq!(crate::must_ok(length, "wide length"), large),
@@ -8487,7 +8470,6 @@ mod const_tests {
 
     #[test]
     fn literal_value_refuses_missing_target_pointer_width_and_enforces_32_bit_overflow() {
-        let alloc = std::alloc::Global;
         let mut tys = PortableTys::new_in();
         let usize_ty = crate::must_ok(tys.intern(PNode::Uint(tc::UintTy::Usize)), "usize");
         let u8_ty = crate::must_ok(tys.intern(PNode::Uint(tc::UintTy::U8)), "u8");

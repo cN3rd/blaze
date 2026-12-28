@@ -305,8 +305,8 @@ impl Roots {
 ///
 /// The start alone: no personality row ([`Roots::head`] names none). `blaze run`'s parent
 /// takes [`run_roots`].
-pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n crate::front2::locals::LocalSources, tables: std::alloc::Global, alloc: std::alloc::Global) -> Result<Roots, RootsError> {
-    roots_with(names, None, &[], frame, tables, alloc)
+pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n crate::front2::locals::LocalSources, ) -> Result<Roots, RootsError> {
+    roots_with(names, None, &[], frame, )
 }
 
 /// THE RUN'S ROOTS as `blaze run`'s parent takes them: [`roots`], and for a program built
@@ -325,10 +325,8 @@ pub fn run_roots<'n, 'a, S: NamesSource<'n>>(
     panic: crate::code_records::PanicStrategy,
     exports: &[blaze_id::ItemKey],
     frame: &'n crate::front2::locals::LocalSources,
-    tables: std::alloc::Global,
-    alloc: std::alloc::Global,
 ) -> Result<Roots, RootsError> {
-    roots_with(names, Some((lang_crates, panic)), exports, frame, tables, alloc)
+    roots_with(names, Some((lang_crates, panic)), exports, frame, )
 }
 
 /// Each Rust fn the program's C calls as a root row: no Rust record need call it, so the walk
@@ -353,16 +351,14 @@ fn roots_with<'n, 'a, S: NamesSource<'n>>(
     unwinding: Option<(&[usize], crate::code_records::PanicStrategy)>,
     exports: &[blaze_id::ItemKey],
     frame: &'n crate::front2::locals::LocalSources,
-    tables: std::alloc::Global,
-    alloc: std::alloc::Global,
 ) -> Result<Roots, RootsError> {
     // The entry rule reads the names through its lists (`start_of` takes `Alloc<'n>`): the
     // tables' allocator, which outlives them; `alloc` is the roots' own, of no tie to `'n`.
-    let start = start_of(names, tables).map_err(RootsError::Start)?;
+    let start = start_of(names).map_err(RootsError::Start)?;
     // The `sized` trait is the implied bound of a head's own type parameters; `main` declares
     // none (`rust_start` refuses one that does), so its head needs no lookup of it.
-    let mut store = Store::new(None, frame, tables);
-    let mut table = RootTable::new(alloc);
+    let mut store = Store::new(None, frame);
+    let mut table = RootTable::new();
     let (form, entry, shim) = match start {
         StartOf::Exported(Entry2::Hosted(lib)) => (EntryForm::Hosted, table.push("the hosted entry", checker_of(lib), List::EMPTY, store.tys.view())?, false),
         StartOf::Exported(Entry2::CMain(lib)) => (EntryForm::CMain, table.push("the exported `main`", checker_of(lib), List::EMPTY, store.tys.view())?, false),
@@ -400,9 +396,11 @@ struct RootTable {
 }
 
 impl<'a> RootTable {
-    fn new(alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
+    let alloc = std::alloc::Global;
+
         Self {
-            rows: DeclaredList::new_in(alloc),
+            rows: DeclaredList::new_in(),
             symbols: CapVec::new(),
             name: CapVec::new(),
             alloc,
@@ -420,7 +418,7 @@ impl<'a> RootTable {
     fn push_as(&mut self, what: &'static str, tabled: ItemKey, item: ItemKey, args: List, ground: PTys<'_>) -> Result<Symbol, RootsError> {
         self.name.clear();
         { let alloc = self.alloc;
-            encode_instance_into(item, args, ground, &mut self.name, alloc).map_err(|error| RootsError::Symbol { what, error })?;
+            encode_instance_into(item, args, ground, &mut self.name).map_err(|error| RootsError::Symbol { what, error })?;
             let symbol = fn_symbol_of_name(&self.name);
             self.rows.push(tabled, &self.name);
             self.symbols.push(symbol);
@@ -431,7 +429,7 @@ impl<'a> RootTable {
     /// The roots of a Rust start: `lang_start::<T>` (row 0) and `main` (row 1), `T` from
     /// `main`'s head, lowered in `store`; the shim's symbol.
     fn rust<'n, S: NamesSource<'n>>(&mut self, names: S, lang_start: blaze_id::ItemKey, main: blaze_id::ItemKey, store: &mut Store<'n>) -> Result<Symbol, RootsError> {
-        let mut keys = Keys::new_in(std::alloc::Global);
+        let mut keys = Keys::new_in();
         let start = rust_start(names, lang_start, main, store, &mut keys).map_err(RootsError::Start)?;
         let args = store.tys.intern_list(&[start.returns]).map_err(RootsError::Types)?;
         let lang_start = self.push("`lang_start::<T>`", checker_of(start.lang_start), args, store.tys.view())?;
@@ -484,11 +482,11 @@ impl Special<'_> {
 
     /// Its entry, made for `isa` in `alloc`.
     // All three constructors forward the buffer required by blaze_tier::record::encode.
-    fn make<'a>(&self, isa: Isa, alloc: std::alloc::Global) -> Result<EncodedRecord<'a>, CodeRecordError> {
+    fn make<'a>(&self, isa: Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
         match self {
-            Special::Shim(shim) => make_shim_entry(shim, isa, alloc),
-            Special::Getter => make_getter_entry(isa, alloc),
-            Special::Ender => make_ender_entry(isa, alloc),
+            Special::Shim(shim) => make_shim_entry(shim, isa),
+            Special::Getter => make_getter_entry(isa),
+            Special::Ender => make_ender_entry(isa),
         }
     }
 }
@@ -522,12 +520,12 @@ pub struct SpecialMade {
 /// `which`'s entry for `builder`: found in `store` under its key, or made and put there as a
 /// plain entry (made once: a repeat run finds it). `alloc` is the scratch for the entry until it
 /// is put. The parent files and publishes the entry under `key`.
-pub fn make_special(which: Special<'_>, builder: &Builder, store: &mut dyn CodeStore, alloc: std::alloc::Global) -> Result<SpecialMade, CodeRecordError> {
+pub fn make_special(which: Special<'_>, builder: &Builder, store: &mut dyn CodeStore) -> Result<SpecialMade, CodeRecordError> {
     let parts = which.parts();
     let key = code_key(&parts, builder);
     let found = store.get(key).map_err(CodeRecordError::Store)?.is_some();
     if !found {
-        let entry = which.make(builder.isa, alloc)?;
+        let entry = which.make(builder.isa)?;
         // Made from no text, for the builder alone: the toolchain's, whichever program asked.
         store.put(CodeClass::Toolchain, key, &entry).map_err(CodeRecordError::Store)?;
     }
@@ -552,7 +550,9 @@ fn shim_parts(shim: &Shim<'_>) -> KeyParts {
 
 /// The shim's entry: blaze-build's `start::c_main_shim` built at [`PTR_BITS`], its two calls
 /// named by the callees' symbols, declaring both callees (so the walk reaches them from it).
-fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa, alloc: std::alloc::Global) -> Result<EncodedRecord<'a>, CodeRecordError> {
+fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
+    let alloc = std::alloc::Global;
+
     let mut b = blaze_lir::Builder::<std::alloc::Global, blaze_lir::Full>::new_in(PTR_BITS, alloc);
     let lang_start = b.reference(RefKind::Func, LANG_START_PLACE);
     let main = b.reference(RefKind::Func, MAIN_PLACE);
@@ -567,5 +567,5 @@ fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa, alloc: std::alloc::Global) -> 
             Declared { tabled: shim.main.tabled, name: shim.main.name },
         ])
     };
-    make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa, alloc)
+    make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa)
 }

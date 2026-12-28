@@ -52,11 +52,10 @@ fn printed(now: &[(&str, &str)], findings: &[(&str, &str, &str)]) -> Result<(std
     let world = tempfile::Builder::new().prefix("blaze-lines-replay-").tempdir_in(".").expect("test directory");
     let root = world.path();
     let out = std::sync::Mutex::new(std::vec::Vec::new());
-    let alloc = std::alloc::Global;
     for (path, text) in now {
         std::fs::write(root.join(path), text).expect("fixture file");
     }
-    let mut lines = Lines::builder_in(alloc);
+    let mut lines = Lines::builder_in();
     for (n, (path, made_in, needle)) in findings.iter().enumerate() {
         let (at, chain) = place_of(made_in, needle);
         let name = Name::new(Kind::BodyCheck, ContentId([u8::try_from(n).expect("fixture id fits u8") + 1; 32]));
@@ -64,7 +63,7 @@ fn printed(now: &[(&str, &str)], findings: &[(&str, &str, &str)]) -> Result<(std
     }
     let render_storage = crate::print::RenderStorage::default();
     let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", &render_storage);
-    let tally = print_all(root, lines.validated()?.blocks(), &mut shown, alloc, &out)?;
+    let tally = print_all(root, lines.validated()?.blocks(), &mut shown, &out)?;
     Ok((out.into_inner().expect("output lock"), tally))
 }
 
@@ -193,10 +192,9 @@ fn printed_rows(units: &[ViewUnit<'_>], rows: &[(u32, bool)], viewed: bool, fold
     let world = tempfile::Builder::new().prefix("blaze-lines-rows-").tempdir_in(".").expect("test directory");
     let root = world.path();
     let out = std::sync::Mutex::new(std::vec::Vec::new());
-    let alloc = std::alloc::Global;
     std::fs::write(root.join("b.rs"), B_RS).expect("fixture file");
     let base = Name::new(Kind::BodyCheck, ContentId([1; 32]));
-    let mut lines = Lines::builder_in(alloc);
+    let mut lines = Lines::builder_in();
     for (at, holds) in rows.iter().copied() {
         let name = if at == 0 { base } else { Name::new(Kind::BodyCheck, ContentId([u8::try_from(at).expect("fixture id fits u8") + 1; 32])) };
         if !holds {
@@ -212,8 +210,8 @@ fn printed_rows(units: &[ViewUnit<'_>], rows: &[(u32, bool)], viewed: bool, fold
     let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", &render_storage);
     let Ok(lines) = lines.validated() else { panic!("invalid diagnostic fixture") };
     let tally = match fold {
-        true => print_all(root, lines.blocks(), &mut shown, alloc, &out).unwrap(),
-        false => print_all_each_row(root, lines.blocks(), &mut shown, alloc, &out).unwrap(),
+        true => print_all(root, lines.blocks(), &mut shown, &out).unwrap(),
+        false => print_all_each_row(root, lines.blocks(), &mut shown, &out).unwrap(),
     };
     let bytes = out.into_inner().expect("output lock");
     (std::string::String::from_utf8(bytes).expect("UTF-8"), tally)
@@ -272,10 +270,9 @@ fn a_body_one_unit_reaches_prints_as_before() {
 /// before D191 are refused by name (rule 26).
 #[test]
 fn a_view_entry_round_trips_and_older_forms_are_refused() -> Result<(), crate::CliError> {
-    let alloc = std::alloc::Global;
     let base = Name::new(Kind::BodyCheck, ContentId([1; 32]));
     let row = Name::new(Kind::BodyCheck, ContentId([2; 32]));
-    let mut lines = Lines::builder_in(alloc);
+    let mut lines = Lines::builder_in();
     lines.view(row, base, 1, &LIB_AND_TESTS);
     lines.note(row, Class::Head, b"a head");
     let (_, bytes) = lines.validated()?.record();

@@ -220,7 +220,6 @@ fn walks_way<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarg
 fn core_from_prim_the_walks_way() {
     // The test's one allocator, as RF11's: a frame kept for the process, 32 GiB reserved.
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -251,10 +250,10 @@ fn core_from_prim_the_walks_way() {
     // 1. Fresh store; the impl's head made as an inherent lookup makes it; `from_prim` the
     //    walk's way; then its local items and the inner `const _` as its own body.
     {
-        let mut front = Front2::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
-        let mut store = Store::new(front.index.lang("sized"), front.frame, a);
+        let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = Pointers::find(&front.index, front.resolver);
-        let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+        let (mut buckets, mut consts) = (None, Consts::new_in());
         store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
         let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)");
@@ -302,10 +301,10 @@ fn core_from_prim_the_walks_way() {
     // 2. Fresh store; std's `decode_repr` checked first (its check makes the head of `impl
     //    ErrorKind` by its own lookup, as in the walk); then `from_prim` the walk's way.
     if let Some(caller) = caller {
-        let mut front = Front2::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
-        let mut store = Store::new(front.index.lang("sized"), front.frame, a);
+        let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = Pointers::find(&front.index, front.resolver);
-        let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+        let (mut buckets, mut consts) = (None, Consts::new_in());
         let caller_clean = {
             let mut r = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
             walks_way(&mut r, prepared, LowerTarget::Free(caller), "2 decode_repr (the caller, first)", false)
@@ -380,13 +379,12 @@ fn core_from_prim_in_the_walks_program() {
     use blaze_ladder::run::{NewFront, OverflowChecks};
 
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let new = NewFront { package: "entry", edition: "2024", shelf: Some(&shelf), overflow: OverflowChecks::On };
     let panic = blaze_build::Panic::Unwind;
-    let tc = blaze_ladder::library_set::toolchain_for(&sources, "src/main.rs", new, panic, a).unwrap_or_else(|e| panic!("the walk's toolchain: {e}"));
+    let tc = blaze_ladder::library_set::toolchain_for(&sources, "src/main.rs", new, panic).unwrap_or_else(|e| panic!("the walk's toolchain: {e}"));
     let texts = ProgramTexts::new(&sources, "src/main.rs", new, &tc, panic).unwrap_or_else(|e| panic!("the walk's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
@@ -404,7 +402,7 @@ fn core_from_prim_in_the_walks_program() {
     // Every impl header of the program naming both `PartialEq` and `u32`, with its crate (a
     // header a macro wrote shows its expansion's text, `$t` replaced).
     {
-        let front = Front2::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
+        let front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut shown = 0usize;
         for at in front.index.impls.iter().filter(|at| at.header.contains("PartialEq") && at.header.contains("u32")) {
             if shown == MOST_HEADERS {
@@ -421,16 +419,16 @@ fn core_from_prim_in_the_walks_program() {
     // Twice over fresh state: as the tree checks it, then with every crate's impls planted.
     for planted in [false, true] {
         let what = if planted { "3 from_prim, every crate's impls (planted)" } else { "3 from_prim, its crate's impls" };
-        let mut front = Front2::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
-        let mut store = Store::new(front.index.lang("sized"), front.frame, a);
+        let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = Pointers::find(&front.index, front.resolver);
-        let mut buckets = Some(Buckets::for_source_in(&names, &front.index, std::alloc::Global));
+        let mut buckets = Some(Buckets::for_source_in(&names, &front.index));
         if planted {
             if let Some(b) = buckets.as_mut() {
                 b.plant_whole_program_sight();
             }
         }
-        let mut consts = Consts::new_in(std::alloc::Global);
+        let mut consts = Consts::new_in();
         store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
         let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)");

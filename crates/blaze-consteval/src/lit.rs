@@ -116,8 +116,10 @@ impl From<LitError> for Refusal {
 /// In a C string, a hex escape denotes one byte, Unicode scalars use UTF-8, and only
 /// the terminator may be zero. Preserve its source offset even for escaped NULs.
 pub(crate) fn bytes(
-    text: &str, alloc: alloc::alloc::Global, c: bool,
+    text: &str, c: bool,
 ) -> Result<Vec<u8>, Refusal> {
+    let alloc = alloc::alloc::Global;
+
     let (byte, rest) = if c {
         u32::try_from(text.len()).map_err(LitError::from)?;
         (false, text.strip_prefix('c').ok_or(LitError::NotThatKind)?)

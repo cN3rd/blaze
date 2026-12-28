@@ -120,10 +120,11 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<alloc::al
 
     fn estimate_parallel(
         module: &[Self],
-        alloc: alloc::alloc::Global,
         runner: &R,
     ) -> Result<PgoSiteTable<alloc::alloc::Global>, Self::Error> {
-        let per_body = runner.par_map(module.len(), alloc, |idx, scratch| {
+    let alloc = alloc::alloc::Global;
+
+        let per_body = runner.par_map(module.len(), |idx, scratch| {
             let mb = module.get(idx).ok_or(SimplifyError::Refused {
                 inst: 0,
                 what: "PGO runner returned an invalid module index",
@@ -159,7 +160,6 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<alloc::al
                             });
                         };
                         {
-                            let alloc = alloc;
                             sites.push(SiteEntry { caller: mb.id, site_inst, weight: site_w })
                         }
                     }

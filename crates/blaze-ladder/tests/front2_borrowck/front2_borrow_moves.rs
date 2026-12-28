@@ -132,7 +132,6 @@ fn main() {}
 type Verdict = (Vec<&'static str>, Option<BorrowRefused>);
 
 fn verdicts(names_wanted: &[&str]) -> Vec<(String, Verdict)> {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/moves/src/main.rs";
@@ -150,11 +149,11 @@ fn verdicts(names_wanted: &[&str]) -> Vec<(String, Verdict)> {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for &name in names_wanted {
         let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
-        let (types, borrows) = world.check_borrows(BodyRef::Free(key), alloc);
+        let (types, borrows) = world.check_borrows(BodyRef::Free(key));
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         let codes: Vec<&'static str> = borrows.findings.iter().map(|d| d.code).collect();
         std::println!("{name}: codes {codes:?}, refused {:?}", borrows.refused.as_ref().map(|r| std::format!("{r}")));

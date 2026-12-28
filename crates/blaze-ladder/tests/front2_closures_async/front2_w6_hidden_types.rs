@@ -70,7 +70,6 @@ fn main() {}
 
 #[test]
 fn hidden_types_answer_auto_traits_and_only_them() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/w6/src/main.rs";
@@ -84,7 +83,7 @@ fn hidden_types_answer_auto_traits_and_only_them() {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     for (name, clean) in [
         ("declared_bounds_only", true),
         ("needs_send_async_fn", true),
@@ -97,7 +96,7 @@ fn hidden_types_answer_auto_traits_and_only_them() {
         let key = crate::must_some(names.items(0).find_map(|(key, _, _)| {
             (names.item_text(key)?.name == Some(name)).then_some(key)
         }), "fixture body");
-        let v = world.check(BodyRef::Free(key), alloc);
+        let v = world.check(BodyRef::Free(key));
         assert!(v.refused.is_none() && v.gaps.is_empty() && v.undecided.is_empty(), "{name}: {v:?}");
         assert!(v.reads.is_some(), "{name}: a finished check has a read list: {v:?}");
         if clean {

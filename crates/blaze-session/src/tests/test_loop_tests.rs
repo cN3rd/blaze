@@ -63,7 +63,7 @@ fn asks_of(i: usize) -> [usize; 2] {
 }
 
 fn holders(f: usize) -> Vec<usize> {
-    { let alloc = std::alloc::Global;
+    {
         let mut out = Vec::new();
         out.extend((0..TESTS).filter(|&i| asks_of(i).contains(&f)));
         out
@@ -151,7 +151,7 @@ impl World {
             seen: [1; FNS],
             head: None,
             postings: None,
-            store: { let alloc = g; Vec::new() },
+            store: {  Vec::new() },
             fail: None,
             hang: None,
             unbuilt: None,
@@ -200,7 +200,7 @@ fn harness(error: LoopError) -> Broke {
 }
 
 fn sorted(values: &[usize]) -> Vec<usize> {
-    { let alloc = std::alloc::Global;
+    {
         let mut out = Vec::with_capacity(values.len());
         out.extend_from_slice(values);
         out.sort_unstable();
@@ -230,24 +230,24 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
     let postings = world.postings.take();
     let (mut new_head, mut new_postings) = (None, None);
     let mut seen = Seen {
-        runs: { let alloc = g; Vec::new() },
-        ended: { let alloc = g; Vec::new() },
-        killed: { let alloc = g; Vec::new() },
-        not_run: { let alloc = g; Vec::new() },
-        flaky: { let alloc = g; Vec::new() },
-        text: { let alloc = g; Vec::new() },
+        runs: {  Vec::new() },
+        ended: {  Vec::new() },
+        killed: {  Vec::new() },
+        not_run: {  Vec::new() },
+        flaky: {  Vec::new() },
+        text: {  Vec::new() },
         status: Status { execution: Default::default(), passed: 0, failed: 0, ignored: 0, not_run: 0, check_errors: 0, matched_none: false },
     };
     let mut status = None;
     {
-        let mut machine = TestLoop::new(config, g).map_err(harness)?;
+        let mut machine = TestLoop::new(config).map_err(harness)?;
         machine.plant = plant;
-        let mut out: Vec<Effect> = { let alloc = g; Vec::new() };
+        let mut out: Vec<Effect> = {  Vec::new() };
         machine.begin(&mut out).map_err(harness)?;
-        let mut inbox = { let alloc = g; Vec::new() };
+        let mut inbox = {  Vec::new() };
         {  inbox.push(Pending::Checked) };
         // (test, started, ends; `None`: it never ends by itself)
-        let mut running = { let alloc = g; Vec::new() };
+        let mut running = {  Vec::new() };
         let mut now = Nanos(0);
         let mut steps = 0;
         loop {
@@ -255,7 +255,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
             if steps > 10_000 {
                 return Err(Broke::Harness("the request did not end in 10,000 steps".into()));
             }
-            let mut effects = core::mem::replace(&mut out, { let alloc = g; Vec::new() });
+            let mut effects = core::mem::replace(&mut out, {  Vec::new() });
             effects.reverse();
             while let Some(effect) = effects.pop() {
                 match effect {
@@ -316,7 +316,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         machine.step(event, now, &mut out).map_err(harness)?;
                     }
                     Pending::Moved => {
-                        let mut moved = { let alloc = g; Vec::new() };
+                        let mut moved = {  Vec::new() };
                         for f in 0..FNS {
                             if world.versions[f] != world.seen[f] {
                                 {  moved.push(Ask::Fn(function(f))) };
@@ -361,7 +361,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
             let deadline = machine.next_deadline();
             match (next_end, deadline) {
                 (Some(end), deadline) if deadline.map_or(true, |deadline| end <= deadline) => {
-                    let ending = { let alloc = g;
+                    let ending = {
                         let mut at = Vec::new();
                         for (k, run) in running.iter().enumerate() {
                             if run.2 == Some(end) {
@@ -482,7 +482,7 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     if fifth.killed.as_slice() != [hung] {
         return Err(Broke::Oracle(format!("the deadline: want m::t{hung} killed alone, got {:?}", fifth.killed.as_slice())));
     }
-    let mut others = { let alloc = std::alloc::Global; Vec::new() };
+    let mut others = {  Vec::new() };
     for i in moved.iter() {
         if *i != hung {
             {  others.push(*i) };

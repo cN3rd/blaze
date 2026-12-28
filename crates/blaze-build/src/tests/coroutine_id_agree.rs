@@ -46,14 +46,13 @@ fn checked_ordinals<'a>(
     world.finish();
     let mut body = b.view(owner, root);
     body.ghost_blocks = ghost_blocks;
-    let alloc = alloc::alloc::Global;
     let mut infer = InferCtx::new();
     let Outcome::Done(checked) =
         fixture_ok(blaze_typeck::check(&body, &world, &mut infer, &Needs::new_in()), "check coroutine body")
     else {
         panic!("unexpected facts requested for coroutine fixture");
     };
-    let exec = fixture_ok(crate::exec_body(&body, &checked, alloc), "prepare coroutine body");
+    let exec = fixture_ok(crate::exec_body(&body, &checked), "prepare coroutine body");
     assert_agreement(&exec);
     let runtime = exec.body();
     let ordinals: Vec<(u32, ExprId)> = crate::coroutines_in(&exec)
@@ -174,7 +173,6 @@ fn malformed_rows_cannot_renumber_coroutines() {
     let owner = world.func("malformed_rows", 0, &[], unit, Default::default());
     world.finish();
     let body = b.view(owner, root);
-    let alloc = alloc::alloc::Global;
     let mut infer = InferCtx::new();
     let Outcome::Done(mut checked) =
         fixture_ok(blaze_typeck::check(&body, &world, &mut infer, &Needs::new_in()), "check coroutine body")
@@ -182,7 +180,7 @@ fn malformed_rows_cannot_renumber_coroutines() {
         panic!("unexpected facts requested for coroutine fixture");
     };
     let verify = |rows: &blaze_typeck::Checked<'_>| {
-        let exec = fixture_ok(crate::exec_body(&body, rows, alloc), "prepare coroutine body");
+        let exec = fixture_ok(crate::exec_body(&body, rows), "prepare coroutine body");
         assert_agreement(&exec);
     };
     verify(&checked);
@@ -236,16 +234,16 @@ fn facts_and_build_lookup_skip_async_closure_witnesses() {
     else {
         panic!("unexpected facts requested for coroutine fixture");
     };
-    let exec = fixture_ok(crate::exec_body(&body, &checked, alloc), "prepare coroutine body");
+    let exec = fixture_ok(crate::exec_body(&body, &checked), "prepare coroutine body");
     let mut ground = blaze_typeck::PortableTys::new_in();
     for ordinal in [0, CLOSURE_BASE + 2] {
-        if let Err(err) = crate::coroutine_facts(&exec, ordinal, 0, &mut ground, alloc) {
+        if let Err(err) = crate::coroutine_facts(&exec, ordinal, 0, &mut ground) {
             panic!("missing facts for coroutine {ordinal}: {err:?}");
         }
     }
     for ordinal in [1, CLOSURE_BASE, CLOSURE_BASE + 1, CLOSURE_BASE + 3] {
         assert!(matches!(
-            crate::coroutine_facts(&exec, ordinal, 0, &mut ground, alloc),
+            crate::coroutine_facts(&exec, ordinal, 0, &mut ground),
             Err(crate::BuildError::Malformed { .. })
         ));
     }

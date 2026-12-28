@@ -58,7 +58,6 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     patched: &mut Option<PatchedConsts>,
-    alloc: std::alloc::Global,
 ) -> Result<bool, CheckFail> {
     if !has_resolvable_gap(body, patched.as_ref()) {
         return Ok(false);
@@ -118,7 +117,7 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
             let Ok(leading) = u32::try_from(source.len().saturating_sub(source.trim_start().len())) else { continue };
             let Ok(text_len) = u32::try_from(text.len()) else { continue };
             let marks = trim_marks(&marks, leading, text_len);
-            super::anon::Ask::in_body(types_at, ty_node, edition, text, body.owner, scope.0, self_).map(|a| a.attach_marks(marks, leading, alloc))
+            super::anon::Ask::in_body(types_at, ty_node, edition, text, body.owner, scope.0, self_).map(|a| a.attach_marks(marks, leading))
         } else if let Some((self_ty, self_node)) = self_ {
             super::anon::Ask::of_self(types_at, ty_node, edition, inner, self_ty, self_node)
         } else {

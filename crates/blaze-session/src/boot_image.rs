@@ -635,7 +635,7 @@ impl<'b> ImageView<'b> {
     }
 
     /// Stub slots are callable on demand but carry no start-list proof.
-    pub(crate) fn bound_symbols<'a>(&self, alloc: std::alloc::Global) -> ByHash<[u8; 32], (), foldhash::fast::FixedState> {
+    pub(crate) fn bound_symbols<'a>(&self) -> ByHash<[u8; 32], (), foldhash::fast::FixedState> {
         let mut bound = ByHash::with_capacity_and_hasher(self.slot_count(), foldhash::fast::FixedState::default());
         for index in 0..self.slot_count() {
             let slot = self.slot(index);
@@ -710,10 +710,9 @@ pub(crate) fn build_image(
     groups: &[GroupInput<'_>],
     geometry: Geometry,
     closed_prefix: bool,
-    alloc: std::alloc::Global,
     out: &mut CapVec<u8>,
 ) -> Result<(), BootImageError> {
-    build_image_with_cx(head, groups, geometry, closed_prefix, alloc, None, out)
+    build_image_with_cx(head, groups, geometry, closed_prefix, None, out)
 }
 
 pub(crate) fn build_image_par(
@@ -721,12 +720,13 @@ pub(crate) fn build_image_par(
     groups: &[GroupInput<'_>],
     geometry: Geometry,
     closed_prefix: bool,
-    heap: std::alloc::Global,
     out: &mut CapVec<u8>,
 ) -> Result<(), BootImageError> {
+    let heap = std::alloc::Global;
+
     let par = crate::store::CxPar::new();
     let workers = (par.workers() > 1).then_some((par, heap));
-    build_image_with_cx(head, groups, geometry, closed_prefix, std::alloc::Global, workers.as_ref(), out)
+    build_image_with_cx(head, groups, geometry, closed_prefix, workers.as_ref(), out)
 }
 
 type Workers<'a> = (crate::store::CxPar, std::alloc::Global);
@@ -734,16 +734,17 @@ type Workers<'a> = (crate::store::CxPar, std::alloc::Global);
 // Each chunk reuses one EH buffer. Only its completed rows cross the scope boundary.
 fn image_rows<'a, T: Copy + Send>(
     count: usize,
-    alloc: std::alloc::Global,
     workers: Option<&Workers<'_>>,
     row: impl Fn(usize, &mut Vec<u8>) -> Result<T, BootImageError> + Sync,
 ) -> Result<Vec<T>, BootImageError> {
+    let alloc = std::alloc::Global;
+
     let mut rows = { Vec::with_capacity(count) };
     if let Some((par, heap)) = workers {
         let target = par.workers().saturating_mul(4);
         let grain = (count / target + usize::from(count % target != 0)).max(1);
         let chunks = par.map_range(count, grain, alloc, |lo, hi| {
-            let mut scratch = { let alloc = std::alloc::Global; Vec::new() };
+            let mut scratch = {  Vec::new() };
             // Only the shared allocator may cross the worker boundary.
             let shared = *heap;
             let mut chunk = { 
@@ -798,7 +799,6 @@ fn build_image_with_cx(
     groups: &[GroupInput<'_>],
     geometry: Geometry,
     closed_prefix: bool,
-    alloc: std::alloc::Global,
     workers: Option<&Workers<'_>>,
     out: &mut CapVec<u8>,
 ) -> Result<(), BootImageError> {
@@ -812,7 +812,7 @@ fn build_image_with_cx(
     let bad_group = || BootImageError::BadSection { what: "group index" };
     let bad_datum = || BootImageError::BadSection { what: "datum index" };
     // 1. Decode in parallel, retaining first occurrence order for shared datums.
-    let decoded = image_rows(groups.len(), alloc, workers, |gi, _| {
+    let decoded = image_rows(groups.len(), workers, |gi, _| {
         let g = groups.get(gi).ok_or_else(bad_group)?;
         let record = match g.proof {
             Some(proof) if core::ptr::eq(proof.bytes(), g.code_bytes) => blaze_tier::record::read_preverified(proof),
@@ -855,7 +855,7 @@ fn build_image_with_cx(
     drop(decoded);
     let code_views = code_views.as_slice();
     let unique = unique.as_slice();
-    let all_datums = image_rows(unique.len(), alloc, workers, |i, _| {
+    let all_datums = image_rows(unique.len(), workers, |i, _| {
         let d = unique.get(i).ok_or_else(bad_datum)?;
         let view = DatumView::read(d.bytes).map_err(|why| BootImageError::DecodeDatum { symbol: d.symbol, why })?;
         Ok((d.symbol, view))
@@ -1025,7 +1025,7 @@ fn build_image_with_cx(
     };
     let eh_start = area_cursor;
     let group_code_off = group_code_off.as_slice();
-    let sizes = image_rows(groups.len(), alloc, workers, |gi, scratch| {
+    let sizes = image_rows(groups.len(), workers, |gi, scratch| {
         let symbol = groups.get(gi).ok_or_else(bad_group)?.symbol;
         let view = code_views.get(gi).ok_or_else(bad_group)?;
         let relro_fixes = relro_sites(view).count();
@@ -1128,7 +1128,6 @@ fn build_image_with_cx(
     collect_outside(
         all_datums, code_views, &slot_map, &static_map,
         &mut OutsideTable { map: &mut outside_map, list: &mut outside_list, text: &mut outside_text },
-        alloc,
     )?;
     // Borrow the immutable tables directly. Their allocation guards are caller-local.
     let slot_map = &slot_map;
@@ -1181,7 +1180,7 @@ fn build_image_with_cx(
         remaining = rest;
         datum_jobs.push((di, dst, row_fixes));
     }
-    place_rows(datum_jobs.as_mut_slice(), alloc, workers, |_, (di, dst, row_fixes), _| {
+    place_rows(datum_jobs.as_mut_slice(), workers, |_, (di, dst, row_fixes), _| {
         let &(sym, dview) = all_datums.get(*di).ok_or_else(bad_datum)?;
         let st = static_list.get(*di).ok_or_else(bad_datum)?;
         let base_at = match st.room {
@@ -1259,7 +1258,7 @@ fn build_image_with_cx(
     let group_slots = group_slots.as_slice();
     let group_relro_off = group_relro_off.as_slice();
     let group_eh_off = group_eh_off.as_slice();
-    place_rows(destinations.as_mut_slice(), alloc, workers, |gi, dst, eh_scratch| {
+    place_rows(destinations.as_mut_slice(), workers, |gi, dst, eh_scratch| {
         let g = groups.get(gi).ok_or_else(bad_group)?;
         let view = *code_views.get(gi).ok_or_else(bad_group)?;
         let code_off = *group_code_off.get(gi).ok_or_else(bad_group)?;
@@ -1575,12 +1574,13 @@ impl<'a> SlabCursor<'a> {
 // error retained is the first one in image order, independent of completion.
 fn place_rows<T: Send>(
     rows: &mut [T],
-    alloc: std::alloc::Global,
     workers: Option<&Workers<'_>>,
     place: impl Fn(usize, &mut T, &mut Vec<u8>) -> Result<(), BootImageError> + Sync,
 ) -> Result<(), BootImageError> {
+    let alloc = std::alloc::Global;
+
     let run = |start: usize, chunk: &mut [T], local: std::alloc::Global| {
-        let mut scratch = { let alloc = local; Vec::new() };
+        let mut scratch = {  Vec::new() };
         for (i, row) in chunk.iter_mut().enumerate() {
             place(start + i, row, &mut scratch)?;
         }
@@ -1657,15 +1657,14 @@ fn collect_outside(
     slots: &SymbolIndices,
     statics: &SymbolIndices,
     table: &mut OutsideTable<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<(), BootImageError> {
+
     fn visit<'a>(
         target: Target,
         name: impl FnOnce(CodeSymbol) -> Option<&'a str>,
         slots: &SymbolIndices,
         statics: &SymbolIndices,
         table: &mut OutsideTable<'_>,
-        _alloc: std::alloc::Global,
     ) -> Result<(), BootImageError> {
         let sym = target.symbol.0;
         if !target.space.is_outside() || slots.contains_key(&sym) || statics.contains_key(&sym) {
@@ -1711,7 +1710,7 @@ fn collect_outside(
             let index = datum.word(w).target;
             if index != OWN_DATUM {
                 let i = usize::try_from(index).map_err(|_| BootImageError::Overflow { what: "datum target" })?;
-                visit(datum.target(i), |sym| datum.name(sym), slots, statics, table, alloc)?;
+                visit(datum.target(i), |sym| datum.name(sym), slots, statics, table)?;
             }
         }
     }
@@ -1723,7 +1722,7 @@ fn collect_outside(
         for index in relocs.chain(words) {
             if !matches!(index, OWN_CODE | OWN_RELRO) {
                 let i = usize::try_from(index).map_err(|_| BootImageError::Overflow { what: "code target" })?;
-                visit(view.target(i), |sym| view.name(sym), slots, statics, table, alloc)?;
+                visit(view.target(i), |sym| view.name(sym), slots, statics, table)?;
             }
         }
     }
@@ -1902,7 +1901,6 @@ pub(crate) fn standing(
     available: impl Fn(&[u8; 32]) -> bool,
     data: impl ExactSizeIterator<Item = Datum>,
     mut named: impl Iterator<Item = Symbol>,
-    alloc: std::alloc::Global,
 ) -> bool {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
     let mut own = {
@@ -1919,13 +1917,12 @@ pub(crate) fn standing(
 
 pub(crate) fn filter_standing_groups<'b, 'a>(
     groups: impl Iterator<Item = TodayGroup<'b>>,
-    alloc: std::alloc::Global,
 ) -> Vec<TodayGroup<'b>> {
     let mut available = Set::with_hasher(BuildKeyHasher::default());
     let mut kept = { Vec::new() };
     for group in groups {
         let view = group.view();
-        if standing(|sym| available.contains(sym), view.data(), view.named(), alloc) {
+        if standing(|sym| available.contains(sym), view.data(), view.named()) {
             for datum in view.data() {
                 available.insert(datum.symbol.0);
             }
@@ -1959,11 +1956,10 @@ pub(crate) fn build_from_groups_with_opt<'g, 'a, F: Front, I: Iterator<Item = Gr
     no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState>>,
     geometry: Geometry,
     closed_prefix: bool,
-    alloc: std::alloc::Global,
     out: &mut CapVec<u8>,
 ) -> Result<BootImageBuild, BootImageError> {
     let rows = groups.map(|g| (g.code, g.data.iter().copied(), g.named.iter().copied(), core::iter::once(g.values)));
-    build_admitted(head, rows, front, store, opt, no_tierup, geometry, closed_prefix, alloc, out)
+    build_admitted(head, rows, front, store, opt, no_tierup, geometry, closed_prefix, out)
 }
 
 #[expect(clippy::too_many_arguments, reason = "closed-prefix image builder with optional opt record overrides")]
@@ -1976,14 +1972,13 @@ pub(crate) fn build_from_today_groups_with_opt<F: Front>(
     no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState>>,
     geometry: Geometry,
     closed_prefix: bool,
-    alloc: std::alloc::Global,
     out: &mut CapVec<u8>,
 ) -> Result<BootImageBuild, BootImageError> {
     let rows = groups.iter().map(|g| {
         let view = g.view();
         (g.code(), view.data(), view.named(), view.values())
     });
-    build_admitted(head, rows, front, store, opt, no_tierup, geometry, closed_prefix, alloc, out)
+    build_admitted(head, rows, front, store, opt, no_tierup, geometry, closed_prefix, out)
 }
 
 #[expect(clippy::too_many_arguments, reason = "image builder with optional opt record overrides")]
@@ -1996,7 +1991,6 @@ fn build_admitted<'g, 'a, F: Front, D, N, V>(
     no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState>>,
     geometry: Geometry,
     closed_prefix: bool,
-    alloc: std::alloc::Global,
     out: &mut CapVec<u8>,
 ) -> Result<BootImageBuild, BootImageError>
 where
@@ -2013,7 +2007,7 @@ where
     for (code, data, mut named, chunks) in groups {
         let mut baseline = None;
         let mut datums = { Vec::with_capacity(data.len().min(MOST_STATICS)) };
-        let mut missing = if standing(|sym| available.contains_key(sym), data.clone(), named.clone(), alloc) {
+        let mut missing = if standing(|sym| available.contains_key(sym), data.clone(), named.clone()) {
             crate::run_bytes::admit_code(code, front, store, |bytes, _, entry| {
                 baseline = Some((bytes, entry.bytes(), entry.proof()));
                 Ok(())
@@ -2109,7 +2103,7 @@ where
             let cold = if crate::run_parent::opt_functions_known(&view, |target| symbols.contains_key(&target.0)) {
                 None
             } else {
-                Some(crate::run_bytes::staged_functions(front, sg.symbol, sg.entry, sg.proof, alloc)
+                Some(crate::run_bytes::staged_functions(front, sg.symbol, sg.entry, sg.proof)
                     .map_err(BootImageError::admission)?)
             };
             if let Some(names_tls_desc) = admitted_opt(
@@ -2129,7 +2123,7 @@ where
             inputs.push(input);
         }
     }
-    build_image(head, inputs.as_slice(), geometry, closed_prefix, alloc, out)?;
+    build_image(head, inputs.as_slice(), geometry, closed_prefix, out)?;
     result.built = true;
     Ok(result)
 }
@@ -2542,7 +2536,6 @@ mod tests {
     use crate::run_parent::{Gate, Publication, Start};
 
     fn make_test_code_record<'a>(
-        alloc: std::alloc::Global,
         callee_sym: [u8; 32],
         static_sym: [u8; 32],
         outside_name: &str,
@@ -2605,7 +2598,7 @@ mod tests {
         encoded(&seal(rec).expect("sealed code record"))
     }
 
-    fn make_test_datum<'a>(alloc: std::alloc::Global, place: DatumPlace, fn_sym: [u8; 32]) -> Vec<u8> {
+    fn make_test_datum<'a>(place: DatumPlace, fn_sym: [u8; 32]) -> Vec<u8> {
         let mut d = CodeDatum::new(place, 3);
         match place {
             DatumPlace::Zeroed { .. } => {}
@@ -2623,7 +2616,7 @@ mod tests {
         out
     }
 
-    fn inline_rodata_record(alloc: std::alloc::Global) -> RecordBytes {
+    fn inline_rodata_record() -> RecordBytes {
         let mut rec = Emitted::new();
         rec.code.extend_from_slice(&0x5280_0540u32.to_le_bytes()); // mov w0, #42
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
@@ -2649,15 +2642,14 @@ mod tests {
 
     #[test]
     fn start_list_order_places_bound_bodies_without_renumbering_slots() {
-        let alloc = std::alloc::Global;
         let caller_symbol = [1; 32];
         let cold = [2; 32];
         let entry = [3; 32];
         let rw = [4; 32];
         let personality = [5; 32];
-        let caller = make_test_code_record(alloc, entry, rw, "write", true, false);
-        let leaf = inline_rodata_record(alloc);
-        let data = make_test_datum(alloc, DatumPlace::Writable, cold);
+        let caller = make_test_code_record(entry, rw, "write", true, false);
+        let leaf = inline_rodata_record();
+        let data = make_test_datum(DatumPlace::Writable, cold);
         let datums = [DatumInput { symbol: rw, bytes: &data }];
         let groups = [
             test_group(cold, leaf.as_slice(), &[]),
@@ -2671,7 +2663,7 @@ mod tests {
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
         let build = || {
             let mut image = { Vec::new() };
-            build_image(head, &groups, geom, false, alloc, &mut image).expect("build image");
+            build_image(head, &groups, geom, false, &mut image).expect("build image");
             image
         };
         let image = build();
@@ -2709,8 +2701,7 @@ mod tests {
 
     #[test]
     fn inline_rodata_preserves_raw_unwind_ranges_and_aligns_the_next_entry() {
-        let alloc = std::alloc::Global;
-        let code = inline_rodata_record(alloc);
+        let code = inline_rodata_record();
         let groups = [test_group([1; 32], code.as_slice(), &[]), test_group([2; 32], code.as_slice(), &[])];
         let head = StartHead {
             line: EntryLine { form: EntryForm::CMain, symbol: CodeSymbol(groups[0].symbol) },
@@ -2718,7 +2709,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
         let mut image = { Vec::new() };
-        build_image(head, &groups, geom, false, alloc, &mut image).expect("build image");
+        build_image(head, &groups, geom, false, &mut image).expect("build image");
         let view = ImageView::verify(&image).expect("verify inline data image");
         assert_eq!(view.header.code_exec_len, 64);
         assert_eq!(view.slot_count(), 2);
@@ -2740,9 +2731,7 @@ mod tests {
 
     #[test]
     fn decode_reports_an_earlier_groups_bad_datum_before_later_bad_code() {
-        let heap = std::alloc::Global;
-        let alloc = std::alloc::Global;
-        let code = inline_rodata_record(alloc);
+        let code = inline_rodata_record();
         let datums = [DatumInput { symbol: [3; 32], bytes: &[] }];
         let groups = [test_group([1; 32], code.as_slice(), &datums), test_group([2; 32], &[], &[])];
         let head = StartHead {
@@ -2751,7 +2740,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
         let mut image = { Vec::new() };
-        match build_image(head, &groups, geom, false, alloc, &mut image).unwrap_err() {
+        match build_image(head, &groups, geom, false, &mut image).unwrap_err() {
             BootImageError::DecodeDatum { symbol, .. } => assert_eq!(symbol, datums[0].symbol),
             other => panic!("expected a bad datum, got {other:?}"),
         }
@@ -2765,12 +2754,12 @@ mod tests {
         let alloc = std::alloc::Global;
         let entry = [1; 32];
         let rw = [2; 32];
-        let code = inline_rodata_record(alloc);
+        let code = inline_rodata_record();
         // Leave a gap in the EH rows between two entries with unwind data.
-        let read = make_test_code_record(alloc, entry, rw, "read", false, false);
-        let write = make_test_code_record(alloc, entry, rw, "write", true, false);
-        let writable = make_test_datum(alloc, DatumPlace::Writable, entry);
-        let zero = make_test_datum(alloc, DatumPlace::Zeroed { len: 64 }, entry);
+        let read = make_test_code_record(entry, rw, "read", false, false);
+        let write = make_test_code_record(entry, rw, "write", true, false);
+        let writable = make_test_datum(DatumPlace::Writable, entry);
+        let zero = make_test_datum(DatumPlace::Zeroed { len: 64 }, entry);
         // Visit weak "write" before either group, then promote it in the last group.
         let mut ro = CodeDatum::new(DatumPlace::ReadOnly, 3);
         {
@@ -2796,7 +2785,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
         let mut serial = { Vec::new() };
-        build_image(head, &groups, geom, false, alloc, &mut serial).expect("serial image");
+        build_image(head, &groups, geom, false, &mut serial).expect("serial image");
         let view = ImageView::verify(&serial).expect("verify serial image");
         assert_eq!(view.static_count(), 3);
         assert_eq!(view.unwind_count(), 2);
@@ -2819,7 +2808,7 @@ mod tests {
                 let width = par.workers();
                 let workers = (par, shared);
                 let mut attempted = [false; 4];
-                let failed = super::place_rows(&mut attempted, shared, Some(&workers), |i, seen, _| {
+                let failed = super::place_rows(&mut attempted, Some(&workers), |i, seen, _| {
                     *seen = true;
                     Err(BootImageError::MissingOutsideName { symbol: [u8::try_from(i).expect("row index"); 32] })
                 });
@@ -2828,14 +2817,14 @@ mod tests {
                     other => panic!("unexpected placement failure: {other:?}"),
                 }
                 assert_eq!(attempted, [true, width >= 4, width >= 2, width >= 4]);
-                let mut parallel = { let alloc = shared; Vec::new() };
-                build_image_par(head, &groups, geom, false, shared, &mut parallel).expect("parallel image");
+                let mut parallel = {  Vec::new() };
+                build_image_par(head, &groups, geom, false, &mut parallel).expect("parallel image");
                 assert_eq!(parallel.as_slice(), serial.as_slice(), "{width} workers");
                 for subset in [&groups[..0], &groups[..1], &zeroed_only[..]] {
                     let mut expected = { Vec::new() };
-                    build_image(head, subset, geom, true, alloc, &mut expected).expect("serial prefix");
+                    build_image(head, subset, geom, true, &mut expected).expect("serial prefix");
                     parallel.clear();
-                    build_image_par(head, subset, geom, true, shared, &mut parallel).expect("parallel prefix");
+                    build_image_par(head, subset, geom, true, &mut parallel).expect("parallel prefix");
                     assert_eq!(parallel.as_slice(), expected.as_slice(), "{width} workers, {} groups", subset.len());
                     ImageView::verify(&parallel).expect("verify sparse prefix");
                 }
@@ -2844,7 +2833,6 @@ mod tests {
 
     #[test]
     fn abs64_relocations_and_words_each_rebase_once() {
-        let alloc = std::alloc::Global;
         let mut rec = Emitted::new();
         {
             rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
@@ -2863,7 +2851,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("geometry");
         let mut image = { Vec::new() };
-        build_image(head, &[group], geom, false, alloc, &mut image).expect("build Abs64 image");
+        build_image(head, &[group], geom, false, &mut image).expect("build Abs64 image");
         let view = ImageView::verify(&image).expect("verify Abs64 image");
         assert_eq!(view.fix_count(), 3);
         let base = 0x1_0000_0000u64;
@@ -2881,7 +2869,6 @@ mod tests {
 
     #[test]
     fn round_trip_verify_determinism_and_rebase() {
-        let alloc = std::alloc::Global;
 
         let entry_sym = [0x11u8; 32];
         let pers_sym = [0x22u8; 32];
@@ -2890,11 +2877,11 @@ mod tests {
         let rw_sym = [0x55u8; 32];
         let zero_sym = [0x66u8; 32];
 
-        let code_bytes = make_test_code_record(alloc, callee_sym, rw_sym, "write", true, true);
+        let code_bytes = make_test_code_record(callee_sym, rw_sym, "write", true, true);
         let code_id = *blake3::hash(code_bytes.as_slice()).as_bytes();
-        let ro_bytes = make_test_datum(alloc, DatumPlace::ReadOnly, callee_sym);
-        let rw_bytes = make_test_datum(alloc, DatumPlace::Writable, entry_sym);
-        let zero_bytes = make_test_datum(alloc, DatumPlace::Zeroed { len: 64 }, entry_sym);
+        let ro_bytes = make_test_datum(DatumPlace::ReadOnly, callee_sym);
+        let rw_bytes = make_test_datum(DatumPlace::Writable, entry_sym);
+        let zero_bytes = make_test_datum(DatumPlace::Zeroed { len: 64 }, entry_sym);
 
         let pos_values = [42, 0, 0, 0, 9, 0, 0, 0];
         let datums = [
@@ -2919,10 +2906,10 @@ mod tests {
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
 
         let mut img_a = { Vec::new() };
-        build_image(head, &groups, geom, false, alloc, &mut img_a).expect("build A");
+        build_image(head, &groups, geom, false, &mut img_a).expect("build A");
         let mut img_b = { Vec::new() };
         img_b.extend_from_slice(b"prefix");
-        build_image(head, &groups, geom, false, alloc, &mut img_b).expect("build B");
+        build_image(head, &groups, geom, false, &mut img_b).expect("build B");
         let (before, appended) = img_b.as_slice().split_at(b"prefix".len());
         assert_eq!(before, b"prefix");
         assert_eq!(img_a.as_slice(), appended, "manifest offsets are relative to the image");
@@ -2996,13 +2983,12 @@ mod tests {
 
     #[test]
     fn closed_prefix_keeps_workspace_entry_stubbed() {
-        let alloc = std::alloc::Global;
 
         let workspace_entry = [0xaa; 32];
         let closed_fn = [0xbb; 32];
         let closed_static = [0xcc; 32];
-        let code_bytes = make_test_code_record(alloc, workspace_entry, closed_static, "getpid", false, false);
-        let ro_bytes = make_test_datum(alloc, DatumPlace::ReadOnly, closed_fn);
+        let code_bytes = make_test_code_record(workspace_entry, closed_static, "getpid", false, false);
+        let ro_bytes = make_test_datum(DatumPlace::ReadOnly, closed_fn);
         let datums = [DatumInput { symbol: closed_static, bytes: &ro_bytes }];
         let groups = [GroupInput {
             symbol: closed_fn,
@@ -3020,7 +3006,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(4096).expect("4K geometry");
         let mut img = { Vec::new() };
-        build_image(head, &groups, geom, true, alloc, &mut img).expect("closed prefix image");
+        build_image(head, &groups, geom, true, &mut img).expect("closed prefix image");
         let view = ImageView::verify(&img).expect("verified");
         assert_ne!(view.header.flags & FLAG_CLOSED_PREFIX, 0);
         assert_eq!(view.slot(0).symbol, workspace_entry);
@@ -3031,7 +3017,6 @@ mod tests {
 
     #[test]
     fn tls_image_places_descriptor_and_index_words_in_reserved_tail() {
-        let alloc = std::alloc::Global;
 
         let entry_sym = [0x12u8; 32];
         let tls_sym = [0x34u8; 32];
@@ -3076,7 +3061,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
         let mut img = { Vec::new() };
-        build_image(head, &groups, geom, false, alloc, &mut img).expect("tls image");
+        build_image(head, &groups, geom, false, &mut img).expect("tls image");
         let view = ImageView::verify(&img).expect("verified tls image");
         assert_ne!(view.header.flags & FLAG_HAS_TLS, 0);
         assert_eq!(view.tls_var_count(), 1);
@@ -3099,7 +3084,7 @@ mod tests {
         fn root_count(&self) -> usize { 0 }
         fn root_row(&self, _: usize) -> (blaze_typeck::ItemKey, &[u8]) { unreachable!() }
         fn maker_entry(&self) -> Option<blaze_typeck::ItemKey> { None }
-        fn special(&self, _: &CodeSymbol, _: &blaze_ladder::code_records::Builder, _: &mut dyn CodeStore, _: std::alloc::Global) -> Result<Option<blaze_ladder::run::special::SpecialMade>, ParentError> {
+        fn special(&self, _: &CodeSymbol, _: &blaze_ladder::code_records::Builder, _: &mut dyn CodeStore) -> Result<Option<blaze_ladder::run::special::SpecialMade>, ParentError> {
             Ok(None)
         }
     }
@@ -3143,7 +3128,7 @@ mod tests {
         fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> { Ok(entry) }
     }
 
-    fn return_constant(alloc: std::alloc::Global, value: u16) -> RecordBytes {
+    fn return_constant(value: u16) -> RecordBytes {
         let mut rec = Emitted::new();
         rec.code.extend_from_slice(&(0xd280_0000 | (u32::from(value) << 5)).to_le_bytes()); // mov x0, #value
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
@@ -3153,19 +3138,18 @@ mod tests {
 
     #[test]
     fn opt_override_supersedes_o0_and_sets_flag() {
-        let alloc = std::alloc::Global;
 
         let hot_sym = [0x11u8; 32];
         let cold_sym = [0x22u8; 32];
 
-        let o0_hot_bytes = return_constant(alloc, 0);
+        let o0_hot_bytes = return_constant(0);
         let o0_hot_id = *blake3::hash(o0_hot_bytes.as_slice()).as_bytes();
-        let opt_hot_bytes = return_constant(alloc, 42);
+        let opt_hot_bytes = return_constant(42);
         let opt_hot_id = *blake3::hash(opt_hot_bytes.as_slice()).as_bytes();
-        let o0_cold_bytes = return_constant(alloc, 1);
+        let o0_cold_bytes = return_constant(1);
         let o0_cold_id = *blake3::hash(o0_cold_bytes.as_slice()).as_bytes();
 
-        let mut store = MemoryStore::new_in(alloc);
+        let mut store = MemoryStore::new_in();
         let key_hot = CodeKey(ContentId([0xA1; 32]));
         let key_cold = CodeKey(ContentId([0xA2; 32]));
         store.put(CodeClass::Program, key_hot, o0_hot_bytes.as_slice()).expect("put hot");
@@ -3207,7 +3191,6 @@ mod tests {
             None,
             geom,
             false,
-            alloc,
             &mut img,
         )
         .expect("build with opt");
@@ -3239,8 +3222,8 @@ mod tests {
         use crate::store::plain_place::{Facts, config, open};
 
         let alloc = std::alloc::Global;
-        let mut store = MemoryStore::new_in(alloc);
-        let code = inline_rodata_record(alloc);
+        let mut store = MemoryStore::new_in();
+        let code = inline_rodata_record();
         let live = Row { symbol: Symbol([1; 32]), key: CodeKey(ContentId([2; 32])), record: RecordId(*blake3::hash(code.as_slice()).as_bytes()) };
         let stale = Row { symbol: Symbol([3; 32]), key: CodeKey(ContentId([4; 32])), record: RecordId([5; 32]) };
         let missing = Group::code(stale);
@@ -3251,14 +3234,14 @@ mod tests {
         store.put(CodeClass::Program, live.key, code.as_slice()).expect("put baseline");
         let mut refused = { Vec::new() };
         let empty = build_from_groups_with_opt(
-            head, core::iter::empty(), &DummyFront, &store, None, None, geom, false, alloc, &mut refused,
+            head, core::iter::empty(), &DummyFront, &store, None, None, geom, false, &mut refused,
         ).expect("empty admission");
         assert_eq!(empty, BootImageBuild {
             built: false, omitted: 0, first_omission: Some(BootImageMissReason::EmptyGroups),
         });
         let corrupt = Group::code(Row { key: live.key, ..stale });
         match build_from_groups_with_opt(
-            head, [corrupt, good].into_iter(), &DummyFront, &store, None, None, geom, false, alloc, &mut refused,
+            head, [corrupt, good].into_iter(), &DummyFront, &store, None, None, geom, false, &mut refused,
         ).unwrap_err() {
             BootImageError::Store(StoreError::Failed { .. }) => {}
             other => panic!("expected a store failure, got {other:?}"),
@@ -3267,7 +3250,7 @@ mod tests {
         let check = |source: &dyn CodeStore, bad: Group<'_>, reason| {
             let mut image = { Vec::new() };
             let built = build_from_groups_with_opt(
-                head, [bad, good].into_iter(), &DummyFront, source, None, None, geom, false, alloc, &mut image,
+                head, [bad, good].into_iter(), &DummyFront, source, None, None, geom, false, &mut image,
             ).expect("admit good sibling");
             assert_eq!(built, BootImageBuild { built: true, omitted: 1, first_omission: Some(reason) });
             let view = ImageView::verify(&image).expect("verify partial image");
@@ -3284,7 +3267,7 @@ mod tests {
             (live.symbol.0, [6; 32], false),
             (live.symbol.0, descriptor, true),
         ] {
-            let promoted = make_test_code_record(alloc, callee, data, "getpid", lands, false);
+            let promoted = make_test_code_record(callee, data, "getpid", lands, false);
             let mut overrides = ByHash::with_hasher(foldhash::fast::FixedState::default());
             overrides.insert(live.symbol.0, OptOverride::new(
                 live, &[], read_record(promoted.as_slice()).expect("promoted code").verified_bytes(), &[],
@@ -3292,7 +3275,7 @@ mod tests {
             let mut baseline = { Vec::new() };
             let built = build_from_groups_with_opt(
                 head, [missing, good].into_iter(), &DummyFront, &store, Some(&overrides), None,
-                geom, false, alloc, &mut baseline,
+                geom, false, &mut baseline,
             ).expect("retain the valid baseline");
             assert_eq!(built.omitted, 1);
             assert_eq!(baseline.as_slice(), image.as_slice());
@@ -3315,7 +3298,7 @@ mod tests {
         let dependent = Group { code: Row { symbol: Symbol([8; 32]), ..live }, data: &[], ..with_data };
         let mut partial = { Vec::new() };
         let result = build_from_groups_with_opt(
-            head, [with_data, dependent, good].into_iter(), &DummyFront, &store, None, None, geom, false, alloc, &mut partial,
+            head, [with_data, dependent, good].into_iter(), &DummyFront, &store, None, None, geom, false, &mut partial,
         ).expect("dependent omission");
         assert_eq!(result.omitted, 2);
         assert_eq!(partial.as_slice(), image.as_slice());
@@ -3344,14 +3327,14 @@ mod tests {
             lent = reopen(nonce);
             let held = start_list::held(&lent, &name).expect("read list").expect("committed");
             assert_eq!(held, bytes.as_slice());
-            let start_list::Held::Today(rows) = start_list::read(held, alloc).expect("list").under(&cert) else {
+            let start_list::Held::Today(rows) = start_list::read(held).expect("list").under(&cert) else {
                 panic!("same certificate");
             };
             let key = ImageKey::full(&cert, rows.head(), held, geom, isa, None);
             let (keys, mapping) = find_and_materialize(&records, &lent, key).expect("probe").expect("reused");
             assert_eq!(keys, saved);
             let view = ImageView::verify(mapping.bytes()).expect("authenticated partial image");
-            let bound = view.bound_symbols(alloc);
+            let bound = view.bound_symbols();
             let mut admitted = rows.groups().filter(|group| bound.contains_key(&group.code().symbol.0));
             assert_eq!(admitted.next().expect("admitted group").code(), live);
             assert!(admitted.next().is_none());
@@ -3400,8 +3383,8 @@ mod tests {
         let gone = LentError::TargetGone { name: key.ptr_key(), target: CasKey(ContentId([9; 32])) };
         assert_eq!(manifest_target(Err(gone)).expect("collected manifest"), Err(BootImageMissReason::MissingManifest));
         let static_symbol = [0x33; 32];
-        let code = make_test_code_record(alloc, entry, static_symbol, "getpid", false, false);
-        let datum = make_test_datum(alloc, DatumPlace::ReadOnly, entry);
+        let code = make_test_code_record(entry, static_symbol, "getpid", false, false);
+        let datum = make_test_datum(DatumPlace::ReadOnly, entry);
         let datums = [DatumInput { symbol: static_symbol, bytes: &datum }];
         let save_revision = |slot_flags| {
             let group = GroupInput {
@@ -3415,7 +3398,7 @@ mod tests {
                 slot_flags,
             };
             let mut image = { Vec::new() };
-            build_image(head, &[group], geom, false, alloc, &mut image).expect("build image");
+            build_image(head, &[group], geom, false, &mut image).expect("build image");
             let saved = save_cas(&lent, key, &image).expect("save CAS revision");
             let (selected, _) = find_and_materialize(&records, &lent, key)
                 .expect("materialize revision")

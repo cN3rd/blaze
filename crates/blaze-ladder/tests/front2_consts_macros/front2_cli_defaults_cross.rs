@@ -171,8 +171,8 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 /// must, and one note per body.
 fn outcomes<'n>(names: &'n Names<'n>, frame: &'n blaze_ladder::front2::locals::LocalSources, user: &str) -> (Vec<String>, Vec<String>) {
     let sources = [SourceFile { path: "src/main.rs", text: user }];
-    let mut front = Front2::new(names, frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+    let mut front = Front2::new(names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let prepared = &Prepares::new();
     let mut buckets = None;
     let mut failed: Vec<String> = Vec::new();

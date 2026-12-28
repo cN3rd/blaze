@@ -76,7 +76,7 @@ impl Failed {
 
     /// This request's refusals and, for each head task this request did not enter, the head
     /// notes of its block in the last lines record (the row stood, so its block holds).
-    pub(crate) fn of(heads: &HeadsStage, last: Option<&Last<'_>>, g: std::alloc::Global) -> Result<Failed, CliError> {
+    pub(crate) fn of(heads: &HeadsStage, last: Option<&Last<'_>>) -> Result<Failed, CliError> {
         let full = CliError::Text { what: "more heads failed than a request keeps (engine_head_notes.rs `MOST_FAILED`)" };
         let mut rows: std::vec::Vec<Refused> = std::vec::Vec::new();
         if heads.refused.len() > MOST_FAILED {
@@ -256,14 +256,14 @@ impl Cause {
         Self { words, kind, group: words }
     }
 
-    pub(crate) fn own<'n>(error: &FreezeError, records: &'n Records<'n>, g: std::alloc::Global) -> Self {
-        Self::from_reason(error, leak(format_args!("{}", Reason(error))), records, g)
+    pub(crate) fn own<'n>(error: &FreezeError, records: &'n Records<'n>) -> Self {
+        Self::from_reason(error, leak(format_args!("{}", Reason(error))), records)
     }
 
-    pub(crate) fn from_reason<'n>(error: &FreezeError, why: &'static str, records: &'n Records<'n>, g: std::alloc::Global) -> Self {
+    pub(crate) fn from_reason<'n>(error: &FreezeError, why: &'static str, records: &'n Records<'n>) -> Self {
         let mut cause = Self::new(RootKind::of(error), why);
         if let Some(FreezeFailure::Const { c, .. }) = error.failure() {
-            let constant = cause_label(records, Want::Head(*c), g);
+            let constant = cause_label(records, Want::Head(*c));
             cause.words = leak(format_args!("{} (constant `{constant}`)", cause.group));
         }
         // A path that did not resolve: which segment, why, the module it was looked up in and,
@@ -294,7 +294,7 @@ impl Cause {
 
 /// A label kept in a cause. An unnamed item's identity survives edits above it in
 /// its file, so its cell digest must not include a display location.
-pub(crate) fn cause_label<'n>(records: &'n Records<'n>, want: Want, g: std::alloc::Global) -> &'static str {
+pub(crate) fn cause_label<'n>(records: &'n Records<'n>, want: Want) -> &'static str {
     use blaze_ladder::front2::item_shown::ItemShown;
     use blaze_ladder::front2::keys::{MemberKind, checker_of, member_key_of};
 
@@ -341,10 +341,10 @@ pub(crate) enum Step {
 }
 
 impl Step {
-    pub(crate) fn retained<'n>(cell: Want, failure: CellFailure<'_>, records: &'n Records<'n>, g: std::alloc::Global) -> Self {
+    pub(crate) fn retained<'n>(cell: Want, failure: CellFailure<'_>, records: &'n Records<'n>) -> Self {
         match failure {
             CellFailure::Needs(next) => Self::Needs(next),
-            CellFailure::Own(error) => Self::End(cell, Cause::own(error, records, g)),
+            CellFailure::Own(error) => Self::End(cell, Cause::own(error, records)),
             CellFailure::Refused { want, why } => {
                 let kind = match why {
                     NotTheirs::Failed { .. } => RootKind::Head,
@@ -358,16 +358,16 @@ impl Step {
 
 /// A failed source read voids the evaluation, including any apparent missing text or
 /// failed dependency. Save its diagnostic before the worker releases the records.
-pub(crate) fn source_failure<'n>(records: &'n Records<'n>, g: std::alloc::Global) -> Option<&'static str> {
+pub(crate) fn source_failure<'n>(records: &'n Records<'n>) -> Option<&'static str> {
     records.first_failure().map(|why| leak(format_args!("{why}")))
 }
 
 /// Publish only the cell's own error (and the constant's name in its records) or its
 /// first failed direct need. Both are fixed by the cell's demand order. The caller's
 /// chain and the order workers reach the cell do not enter the shared row.
-pub(crate) fn published<'n>(want: Want, failure: CellFailure<'_>, records: &'n Records<'n>, g: std::alloc::Global) -> Option<(Cause, Option<Want>)> {
+pub(crate) fn published<'n>(want: Want, failure: CellFailure<'_>, records: &'n Records<'n>) -> Option<(Cause, Option<Want>)> {
     match failure {
-        CellFailure::Own(error) => Some((Cause::own(error, records, g), None)),
+        CellFailure::Own(error) => Some((Cause::own(error, records), None)),
         CellFailure::Needs(next) => {
             let error = FreezeError::failed(FreezeFailure::Again { want, failed: next });
             Some((Cause::new(RootKind::Head, leak(format_args!("{}", Reason(&error)))), Some(next)))
@@ -383,7 +383,6 @@ pub(crate) fn root_cause(
     mut step: impl FnMut(Want) -> Option<Step>,
     label: impl Fn(Want) -> &'static str,
     scratch: impl core::alloc::Allocator + Copy,
-    g: std::alloc::Global,
 ) -> Cause {
     let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), scratch);
     let mut cell = asked;
@@ -419,7 +418,7 @@ pub(crate) fn head_result<'n, N: NamesSource<'n>>(
 ) -> Result<HeadDone, Cause> {
     let Some(error) = &made.failed else { return Ok(made) };
     if source.failure(asked).is_none() && !matches!(error.failure(), Some(FreezeFailure::Again { .. } | FreezeFailure::NotTheirs { why: NotTheirs::Failed { .. }, .. })) {
-        return Err(Cause::own(error, job.records, job.g));
+        return Err(Cause::own(error, job.records));
     }
     Err(root_cause(asked, |cell| {
         if let Some(entry) = job.once.look_failed(cell) {
@@ -429,8 +428,8 @@ pub(crate) fn head_result<'n, N: NamesSource<'n>>(
             });
         }
         let (failure, _) = source.failure(cell)?;
-        Some(Step::retained(cell, failure, job.records, job.g))
-    }, |cell| cause_label(job.records, cell, job.g), job.g, job.g))
+        Some(Step::retained(cell, failure, job.records))
+    }, |cell| cause_label(job.records, cell), job.g))
 }
 
 /// Why a freeze failed, in words that hold no key: two heads refused for one reason print one

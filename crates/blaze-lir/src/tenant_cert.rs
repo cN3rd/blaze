@@ -725,7 +725,6 @@ impl TenantProofCheck {
             layout,
             attestation.item_id,
             attestation.ephemeral_handles_across_suspend,
-            alloc::alloc::Global,
         )
         .map_err(TenantViolation::DurableFrame)?;
         if frame_proof.state_bytes() > policy.max_state_bytes {
@@ -798,13 +797,13 @@ pub fn verify_fuel_coverage<A: Allocator + Copy>(
     let blocks = view.blocks();
     let arena = alloc;
     let scratch = alloc::alloc::Global;
-    let mut is_guard = proof_column(blocks, false, scratch)?;
+    let mut is_guard = proof_column(blocks, false)?;
     let mut guard_count: u32 = 0;
     let mut min_charge = u64::MAX;
     let mut expected_ptr: Option<u32> = None;
     let mut uses_yield_hook = false;
     // A cold handler can be shared by arbitrarily many guard sites.
-    let mut handlers = proof_column(blocks, None, scratch)?;
+    let mut handlers = proof_column(blocks, None)?;
 
     for &b in cfg.rpo.iter() {
         if let Some(info) = match_fuel_guard_block(&view, b, &cfg, &mut handlers) {
@@ -832,7 +831,7 @@ pub fn verify_fuel_coverage<A: Allocator + Copy>(
         Visiting,
         Visited,
     }
-    let mut color = proof_column(blocks, Color::Unvisited, scratch)?;
+    let mut color = proof_column(blocks, Color::Unvisited)?;
     let mut stack = crate::scratch_vec::<(u32, usize)>(0, scratch);
     stack.try_reserve_exact(blocks).map_err(TenantViolation::Allocation)?;
 
@@ -880,8 +879,9 @@ pub fn verify_fuel_coverage<A: Allocator + Copy>(
 fn proof_column<'a, T: Clone>(
     len: usize,
     initial: T,
-    scratch: alloc::alloc::Global,
 ) -> Result<GuardedVec<T>, TenantViolation> {
+    let scratch = alloc::alloc::Global;
+
     let column = {
         {
             let item = initial;
@@ -1273,17 +1273,18 @@ fn bounded_index(view: &View<'_>, cond: Value) -> Option<Value> {
 fn load_safety<'a, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &CfgAnalysis<A>,
-    scratch: alloc::alloc::Global,
 ) -> Result<GuardedVec<(LoadSafety, Option<Value>)>, TenantViolation> {
+    let scratch = alloc::alloc::Global;
+
     enum Visit {
         Enter(u32),
         Restore(Value, Bound),
     }
 
     let mut work = guard_vec(alloc::vec::Vec::new(), scratch);
-    let mut bounds = proof_column(view.len(), Bound::Unknown, scratch)?;
-    let mut pointers = proof_column(view.len(), LoadSafety::StaticOrBce, scratch)?;
-    let mut loads = proof_column(view.len(), (LoadSafety::StaticOrBce, None), scratch)?;
+    let mut bounds = proof_column(view.len(), Bound::Unknown)?;
+    let mut pointers = proof_column(view.len(), LoadSafety::StaticOrBce)?;
+    let mut loads = proof_column(view.len(), (LoadSafety::StaticOrBce, None))?;
     let refused = TenantViolation::Allocation;
     work.try_push(Visit::Enter(0)).map_err(refused)?;
     while let Some(event) = work.pop() {
@@ -1470,8 +1471,8 @@ pub fn harden_spectre<A: Allocator + Copy>(
     let cfg = tenant_cfg(&view, alloc)?;
     let arena = alloc;
     let scratch = alloc::alloc::Global;
-    let loads = load_safety(&view, &cfg, scratch)?;
-    let mut plans = proof_column(view.len(), ClampPlan::None, scratch)?;
+    let loads = load_safety(&view, &cfg)?;
+    let mut plans = proof_column(view.len(), ClampPlan::None)?;
     let mut index_clamps_inserted: u32 = 0;
     let mut ptr_clamps_inserted: u32 = 0;
     let mut already_hardened: u32 = 0;
@@ -1554,7 +1555,7 @@ pub fn harden_spectre<A: Allocator + Copy>(
     out.inlined.extend_from_slice(view.inlined);
     out.features.extend_from_slice(view.features);
 
-    let mut val_map = proof_column(view.len(), NONE, scratch)?;
+    let mut val_map = proof_column(view.len(), NONE)?;
     let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, scratch);
 
     for b in 0..view.blocks() {
@@ -1705,8 +1706,7 @@ pub fn verify_slh_coverage<A: Allocator + Copy>(
 
     let cfg = tenant_cfg(&view, alloc)?;
     let arena = alloc;
-    let scratch = alloc::alloc::Global;
-    let loads = load_safety(&view, &cfg, scratch)?;
+    let loads = load_safety(&view, &cfg)?;
     let mut guarded_dynamic_loads: u32 = 0;
     let mut static_or_bce_loads: u32 = 0;
 
@@ -1758,8 +1758,8 @@ pub fn mark_speculative_load_hardening<A: Allocator + Copy>(
     let cfg = tenant_cfg(&view, alloc)?;
     let arena = alloc;
     let scratch = alloc::alloc::Global;
-    let loads = load_safety(&view, &cfg, scratch)?;
-    let mut to_harden = proof_column(view.len(), NONE, scratch)?;
+    let loads = load_safety(&view, &cfg)?;
+    let mut to_harden = proof_column(view.len(), NONE)?;
     let mut dynamic_loads_hardened: u32 = 0;
     let mut already_hardened: u32 = 0;
     let mut static_or_bce_loads: u32 = 0;
@@ -1820,7 +1820,7 @@ pub fn mark_speculative_load_hardening<A: Allocator + Copy>(
     out.inlined.extend_from_slice(view.inlined);
     out.features.extend_from_slice(view.features);
 
-    let mut val_map = proof_column(view.len(), NONE, scratch)?;
+    let mut val_map = proof_column(view.len(), NONE)?;
     let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0, scratch);
 
     for b in 0..view.blocks() {
@@ -1985,7 +1985,7 @@ mod tests {
         func::{BlockKind, Conv, SlotId},
     };
 
-    fn clean_layout<'a>(_scratch: alloc::alloc::Global) -> StateLayout {
+    fn clean_layout<'a>() -> StateLayout {
         let layout = StateLayout {
             size: 32,
             align: 3,
@@ -2027,7 +2027,9 @@ mod tests {
         }
     }
 
-    fn build_loop_fn(alloc: alloc::alloc::Global) -> Func<alloc::alloc::Global> {
+    fn build_loop_fn() -> Func<alloc::alloc::Global> {
+    let alloc = alloc::alloc::Global;
+
         let mut b = Builder::<alloc::alloc::Global, Full>::new_in(64, alloc);
         let sig = b.sig(
             Conv::C,
@@ -2064,14 +2066,13 @@ mod tests {
     #[test]
     fn certify_passes_all_eight_invariants_and_wire_round_trips_deterministically() {
         let alloc = alloc::alloc::Global;
-        let mut func = build_loop_fn(alloc);
+        let mut func = build_loop_fn();
         must_ok_msg(
             instrument_fuel(&mut func, FuelPolicy::Enabled(FuelConfig::trap_on_param(0))),
             "instrument fuel",
         );
 
-        let owner = alloc;
-        let layout = clean_layout(alloc::alloc::Global);
+        let layout = clean_layout();
         let att = clean_attestation();
         let policy = TenantPolicy::strict(64);
 
@@ -2117,13 +2118,12 @@ mod tests {
     #[test]
     fn decode_rejects_v1_even_with_a_valid_v1_or_v2_digest() {
         let alloc = alloc::alloc::Global;
-        let mut func = build_loop_fn(alloc);
+        let mut func = build_loop_fn();
         must_ok_msg(
             instrument_fuel(&mut func, FuelPolicy::Enabled(FuelConfig::trap_on_param(0))),
             "instrument fuel",
         );
-        let owner = alloc;
-        let layout = clean_layout(alloc::alloc::Global);
+        let layout = clean_layout();
         let att = clean_attestation();
         let policy = TenantPolicy::strict(64);
         let mut cert = must_ok_msg(
@@ -2145,13 +2145,12 @@ mod tests {
     #[test]
     fn certification_rejects_foreign_and_forged_suspend_stamps() {
         let alloc = alloc::alloc::Global;
-        let mut func = build_loop_fn(alloc);
+        let mut func = build_loop_fn();
         must_ok_msg(
             instrument_fuel(&mut func, FuelPolicy::Enabled(FuelConfig::trap_on_param(0))),
             "instrument fuel",
         );
-        let owner = alloc;
-        let mut layout = clean_layout(alloc::alloc::Global);
+        let mut layout = clean_layout();
         let policy = TenantPolicy::strict(64);
         let mut other = clean_attestation();
         other.item_id = ContentId::of("test item", b"tenant::other");
@@ -2187,7 +2186,7 @@ mod tests {
         let alloc = alloc::alloc::Global;
 
         // 1. Uninstrumented loop fails MissingEntryFuelGuard.
-        let raw_loop = build_loop_fn(alloc);
+        let raw_loop = build_loop_fn();
         assert_eq!(
             format!("{:?}", verify_fuel_coverage(raw_loop.view(), alloc)),
             format!("{:?}", Err::<(), _>(TenantViolation::MissingEntryFuelGuard))
@@ -2348,8 +2347,7 @@ mod tests {
         let slh_proof = must_ok_msg(verify_slh_coverage(func.view(), alloc), "SLH verified");
         assert_eq!(slh_proof.guarded_dynamic_loads(), 1);
 
-        let owner = alloc;
-        let layout = clean_layout(alloc::alloc::Global);
+        let layout = clean_layout();
         let verified = must_ok_msg(
             TenantProofCheck::certify(
                 func.view(),
@@ -2366,13 +2364,12 @@ mod tests {
     #[test]
     fn tenant_gate_rejects_raw_timers_atomics_and_every_invariant_violation() {
         let alloc = alloc::alloc::Global;
-        let mut func = build_loop_fn(alloc);
+        let mut func = build_loop_fn();
         must_ok_msg(
             instrument_fuel(&mut func, FuelPolicy::Enabled(FuelConfig::trap_on_param(0))),
             "instrument fuel",
         );
-        let owner = alloc;
-        let layout = clean_layout(alloc::alloc::Global);
+        let layout = clean_layout();
         let policy = TenantPolicy::strict(64);
 
         // 1. forbid_unsafe == false
@@ -2418,7 +2415,7 @@ mod tests {
         );
 
         // 5. pinned slot in state layout
-        let mut pinned = clean_layout(alloc::alloc::Global);
+        let mut pinned = clean_layout();
         {
             pinned.fields.push(StateField {
                 what: Saved::Slot(SlotId(0)),
@@ -2549,8 +2546,7 @@ mod tests {
         assert_eq!(slh_proof.guarded_dynamic_loads(), 1);
 
         // 3. Certify under SpectrePolicy::Strict and verify SpectrePolicy round-trips in TenantCert.
-        let owner = alloc;
-        let layout = clean_layout(alloc::alloc::Global);
+        let layout = clean_layout();
         let verified = must_ok_msg(
             TenantProofCheck::certify(
                 func.view(),

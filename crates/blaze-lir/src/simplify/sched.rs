@@ -249,8 +249,9 @@ struct CfgLiveness {
 
 fn compute_cfg_liveness<'a>(
     view: &View<'_>,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<CfgLiveness> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
     let words = crate::arith::ceil_div_usize(len, 64);
@@ -1022,7 +1023,9 @@ struct Replacements<A: Allocator> {
 }
 
 impl<'a, A: Allocator + Copy> Replacements<A> {
-    fn new(alloc: A, wave_alloc: alloc::alloc::Global) -> Self {
+    fn new(alloc: A) -> Self {
+    let wave_alloc = alloc::alloc::Global;
+
         Self {
             seen: Set::with_hasher_in(FixedState::default(), alloc),
             edges: super::scratch_vec(0, wave_alloc),
@@ -1034,7 +1037,6 @@ impl<'a, A: Allocator + Copy> Replacements<A> {
         node: usize,
         param: usize,
         head: &mut [usize],
-        _wave_alloc: alloc::alloc::Global,
     ) -> bool {
         if !self.seen.insert((node, param)) {
             return false;
@@ -1054,11 +1056,10 @@ fn record_rep_with_converts<A: Allocator + Copy>(
     param_vi: usize,
     head: &mut [usize],
     reps: &mut Replacements<A>,
-    wave_alloc: alloc::alloc::Global,
 ) -> usize {
     let len = view.len();
     let mut cur_vi = arg_vi;
-    reps.record(cur_vi, param_vi, head, wave_alloc);
+    reps.record(cur_vi, param_vi, head);
     for _ in 0..MAX_CONVERT_CHAIN {
         if !matches!(view.op(cur_vi), Op::Zext | Op::Sext | Op::Trunc | Op::Bitcast) {
             break;
@@ -1071,7 +1072,7 @@ fn record_rep_with_converts<A: Allocator + Copy>(
             break;
         }
         cur_vi = src_vi;
-        reps.record(cur_vi, param_vi, head, wave_alloc);
+        reps.record(cur_vi, param_vi, head);
     }
     cur_vi
 }
@@ -1083,8 +1084,9 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     view: &View<'_>,
     func_inst: &mut FuncInstSoa<'id>,
     balloc: &A,
-    wave_alloc: alloc::alloc::Global,
 ) -> crate::GuardedVec<RepEdge> {
+    let wave_alloc = alloc::alloc::Global;
+
     let alloc = alloc::alloc::Global;
 
     let blocks = view.blocks();
@@ -1144,7 +1146,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
 
     // Scan all reachable terminators once for CFG back-edges replacing loop-header parameters.
     let (_, _, _, _, _, _, head, _, _, _, _, func_flags) = func_inst.columns_mut();
-    let mut reps = Replacements::new(alloc, wave_alloc);
+    let mut reps = Replacements::new(alloc);
     let mut pending = { alloc::vec::Vec::new() };
     let mut seen_pairs = Set::with_hasher(FixedState::default());
 
@@ -1182,7 +1184,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                 }
                 set_flag8(func_flags, param_vi, FUNC_LOOP_REPLACED_PARAM, true);
                 let root_vi =
-                    record_rep_with_converts(view, arg_vi, param_vi, head, &mut reps, wave_alloc);
+                    record_rep_with_converts(view, arg_vi, param_vi, head, &mut reps);
                 if view.op(root_vi) == Op::Param
                     && (root_vi < target_params.start || root_vi >= target_params.end)
                     && seen_pairs.len() < MAX_PARAM_PAIRS
@@ -1260,7 +1262,6 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                             loop_param_vi,
                             head,
                             &mut reps,
-                            wave_alloc,
                         );
                         if view.op(root_vi) == Op::Param && seen_pairs.len() < MAX_PARAM_PAIRS {
                             let root_blk = block_of_inst(view, root_vi);
@@ -1305,7 +1306,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
     if len < 4 {
         return Ok(SchedOutput { func: view.to_func_in(alloc), stats });
     }
-    let Some(liv) = compute_cfg_liveness(&view, wave_alloc) else {
+    let Some(liv) = compute_cfg_liveness(&view) else {
         return Ok(SchedOutput { func: view.to_func_in(alloc), stats });
     };
 
@@ -1379,7 +1380,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
             // O(V + E)) so multi-block loop bodies defer exit-only replacements even when the back-edge
             // lives in a later latch block and an earlier exit block also reads the replaced parameter.
             let global_rep_edges =
-                collect_global_loop_reps(&view, &mut func_inst, balloc, wave_alloc);
+                collect_global_loop_reps(&view, &mut func_inst, balloc);
             if !global_rep_edges.is_empty() {
                 has_loop = true;
             }
@@ -1847,7 +1848,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
                     // `Load -> Zext`) so replacements wait until the replaced parameter has no other
                     // remaining segment readers, then schedule immediately at full priority.
                     let is_iv_update_op = |op: Op| matches!(op, Op::Add | Op::Sub | Op::PtrAdd);
-                    let mut reps = Replacements::new(alloc, wave_alloc);
+                    let mut reps = Replacements::new(alloc);
                     {
                         let (_, _, _, _, _, rep_head, _, seg_flags) = seg.columns_mut();
                         let (
@@ -1892,7 +1893,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
                                             set_flag16(seg_flags, node, SEG_IV_TERM_UPDATE, true);
                                         }
                                         set_at(rep_param_stamp, param_vi, cur_stamp);
-                                        if !reps.record(node, param_vi, rep_head, wave_alloc) {
+                                        if !reps.record(node, param_vi, rep_head) {
                                             continue;
                                         }
                                         while matches!(
@@ -1922,7 +1923,7 @@ pub fn schedule_dag<A: Allocator + Copy>(
                                                     }
                                                     node = prev;
                                                     if !reps.record(
-                                                        node, param_vi, rep_head, wave_alloc,
+                                                        node, param_vi, rep_head
                                                     ) {
                                                         break;
                                                     }
@@ -2419,8 +2420,9 @@ mod tests {
 
     fn operand_uses<'a>(
         view: &View<'_>,
-        wave_alloc: alloc::alloc::Global,
     ) -> (crate::GuardedVec<u32>, crate::GuardedVec<crate::GuardedVec<usize>>) {
+    let wave_alloc = alloc::alloc::Global;
+
         let len = view.len();
         let mut rem_uses = crate::simplify::scratch_filled(len, 0u32, wave_alloc);
         let mut inst_ops = crate::simplify::scratch_vec(len, wave_alloc);
@@ -2445,9 +2447,7 @@ mod tests {
     }
 
     fn peak_live_in_block(view: View<'_>, block: Block) -> usize {
-        let wave_allocator = alloc::alloc::Global;
-        let wave_alloc = alloc::alloc::Global;
-        let (mut rem_uses, inst_ops) = operand_uses(&view, wave_alloc);
+        let (mut rem_uses, inst_ops) = operand_uses(&view);
 
         let range = view.block(block);
         let mut live = 0usize;
@@ -2874,7 +2874,6 @@ mod tests {
         let sv = sched.func.view();
         must_ok(verify(sv));
 
-        let wave_allocator = alloc::alloc::Global;
         let wave_alloc = alloc::alloc::Global;
         let mut val_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
         for inst in 0..sv.len() {
@@ -2998,7 +2997,6 @@ mod tests {
         must_ok(verify(sv));
 
         let loop_range = sv.block(Block(1));
-        let wave_allocator = alloc::alloc::Global;
         let wave_alloc = alloc::alloc::Global;
         let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
         for inst in loop_range.clone() {
@@ -3236,7 +3234,6 @@ mod tests {
         must_ok(verify(sv));
 
         let body_range = sv.block(Block(2));
-        let wave_allocator = alloc::alloc::Global;
         let wave_alloc = alloc::alloc::Global;
         let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
         for inst in body_range.clone() {
@@ -3502,7 +3499,6 @@ mod tests {
         let hdr_params = sv.params(Block(1));
         let r2_vi = hdr_params.start + 1;
         let body_range = sv.block(Block(2));
-        let wave_allocator = alloc::alloc::Global;
         let wave_alloc = alloc::alloc::Global;
         let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32, wave_alloc);
         for inst in body_range.clone() {
@@ -3676,9 +3672,7 @@ mod tests {
         let loop_range = sv.block(Block(1));
         let seg_start = sv.params(Block(1)).end;
         let term = loop_range.end - 1;
-        let wave_allocator = alloc::alloc::Global;
-        let wave_alloc = alloc::alloc::Global;
-        let (mut rem_uses, inst_ops) = operand_uses(&sv, wave_alloc);
+        let (mut rem_uses, inst_ops) = operand_uses(&sv);
 
         let mut intra_live = 0usize;
         let mut peak_intra = 0usize;
@@ -3878,9 +3872,7 @@ mod tests {
         );
 
         // 3. Peak live intra-segment values stay strictly lower than early hoisting (<= 5 vs 6).
-        let wave_allocator = alloc::alloc::Global;
-        let wave_alloc = alloc::alloc::Global;
-        let (mut rem_uses, inst_ops) = operand_uses(&sv, wave_alloc);
+        let (mut rem_uses, inst_ops) = operand_uses(&sv);
         let mut intra_live = 0usize;
         let mut peak_intra = 0usize;
         for inst in seg_start..term {
@@ -4141,9 +4133,7 @@ mod tests {
             "expected non-exit Add ({of_val_i}) to run BEFORE deferred exit-only next_of Op::Add ({next_of_i})"
         );
 
-        let wave_allocator = alloc::alloc::Global;
-        let wave_alloc = alloc::alloc::Global;
-        let (mut rem_uses, inst_ops) = operand_uses(&sv, wave_alloc);
+        let (mut rem_uses, inst_ops) = operand_uses(&sv);
         let mut intra_live = 0usize;
         let mut peak_intra = 0usize;
         for inst in seg_start..term {
@@ -4378,7 +4368,6 @@ mod tests {
             let or_k2 = b.iconst(Ty::I64, 0x2468_ace1);
             let tbl_init = b.binary(Op::Xor, Flags::NONE, seed, or_k1);
             b.store(Flags::NONE, tbl_init, tbl_p, 0, MemAttrs::aligned(3));
-            let wave_allocator = alloc::alloc::Global;
             let wave_alloc = alloc::alloc::Global;
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
@@ -4618,7 +4607,6 @@ mod tests {
                 b.store(Flags::NONE, init_v, tbl_p, off, MemAttrs::aligned(3));
             }
             let init_idx = b.binary(Op::And, Flags::NONE, seed, c7);
-            let wave_allocator = alloc::alloc::Global;
             let wave_alloc = alloc::alloc::Global;
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
@@ -4983,7 +4971,6 @@ mod tests {
             let init_idx1 = b.binary(Op::And, Flags::NONE, seed, c7);
             let shifted_seed = b.binary(Op::Lshr, Flags::NONE, seed, c3);
             let init_idx2 = b.binary(Op::And, Flags::NONE, shifted_seed, c7);
-            let wave_allocator = alloc::alloc::Global;
             let wave_alloc = alloc::alloc::Global;
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {

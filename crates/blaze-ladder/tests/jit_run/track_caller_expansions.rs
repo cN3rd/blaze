@@ -166,9 +166,8 @@ fn with_programs_kept<R: Send + 'static>(
 ) -> R {
     let run = move || {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text }];
-        let tc = Toolchain::none(a);
+        let tc = Toolchain::none();
         let texts = ProgramTexts::new(&files, ROOT, NEW, &tc, Panic::Unwind)
             .unwrap_or_else(|e| panic!("fixture texts: {e}"));
         let user = texts.user();
@@ -177,7 +176,7 @@ fn with_programs_kept<R: Send + 'static>(
         let names = inputs
             .resolve(&crates)
             .unwrap_or_else(|e| panic!("fixture names: {e}"));
-        let whole = Front2Program::new(&names, &frame, &files, a)
+        let whole = Front2Program::new(&names, &frame, &files)
             .unwrap_or_else(|e| panic!("whole program: {e}"));
         let entry = whole.function(whole.entry().must("the fixture exports main")).must("indexed function row").key;
         let scope_storage = ScopeStorage::default();
@@ -189,11 +188,11 @@ fn with_programs_kept<R: Send + 'static>(
         } else {
             &kept
         };
-        let log = Log::new(&["ladder"], a);
+        let log = Log::new(&["ladder"]);
         let keys = [names.krate(0).key];
         let storage = RecordsStorage::default();
-        let records = Records::new(&keys, kept, &log, &storage, a);
-        let mut lazy = LazyProgram::from_records(&records, &frame, &[0], Some(entry), a)
+        let records = Records::new(&keys, kept, &log, &storage);
+        let mut lazy = LazyProgram::from_records(&records, &frame, &[0], Some(entry))
             .unwrap_or_else(|e| panic!("lazy program: {e}"));
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule)
             .unwrap_or_else(|e| panic!("lazy entry: {e}"));
@@ -216,14 +215,13 @@ fn cold_position(
     offset: u32,
 ) -> Result<(u32, u32), PositionGap> {
     let scope_storage = ScopeStorage::default();
-    let a = std::alloc::Global;
     let mut kept = keep(names, &scope_storage);
     kept.0[0].text = current;
     let keys = [names.krate(0).key];
-    let log = Log::new(&["ladder"], a);
+    let log = Log::new(&["ladder"]);
     let storage = RecordsStorage::default();
-    let records = Records::new(&keys, &kept, &log, &storage, a);
-    let result = records.source_position(item, offset, a);
+    let records = Records::new(&keys, &kept, &log, &storage);
+    let result = records.source_position(item, offset);
     if result.is_ok() {
         assert!(records.errors().is_empty(), "{:?}", records.errors());
     }
@@ -661,9 +659,8 @@ fn an_expansion_record_without_a_call_part_is_a_typed_answer_and_no_records_erro
     use blaze_ladder::front2::source::NamesSource;
     let text = no_call_part_text();
     on_checker_stack(move || {
-        let a = std::alloc::Global;
         let files = [SourceFile { path: ROOT, text }];
-        let tc = Toolchain::none(a);
+        let tc = Toolchain::none();
         let texts = ProgramTexts::new(&files, ROOT, NEW, &tc, Panic::Unwind)
             .unwrap_or_else(|e| panic!("fixture texts: {e}"));
         let user = texts.user();
@@ -685,9 +682,9 @@ fn an_expansion_record_without_a_call_part_is_a_typed_answer_and_no_records_erro
         let dropped = without_call_parts(&kept);
         let keys = [names.krate(0).key];
         for (drop, served) in [(true, &dropped), (false, &kept)] {
-            let log = Log::new(&["ladder"], a);
+            let log = Log::new(&["ladder"]);
             let storage = RecordsStorage::default();
-            let records = Records::new(&keys, served, &log, &storage, a);
+            let records = Records::new(&keys, served, &log, &storage);
             for &call in &calls {
                 let origin = records.call_origin(0, call).map(|_| ());
                 let calling = records.call_text(0, call);
@@ -802,7 +799,7 @@ fn run_status(main: &str) -> u8 {
         "{RUN_HEAD}\n#[unsafe(no_mangle)]\npub extern \"C\" fn main() -> i32 {{ {main} as i32 }}\n"
     );
     let files = [SourceFile { path: ROOT, text: &text }];
-    blaze_ladder::run::run(&files, ROOT, None, NEW, std::alloc::Global)
+    blaze_ladder::run::run(&files, ROOT, None, NEW)
         .unwrap_or_else(|e| panic!("TRACK CALLER EXPANSIONS: refused: {e}"))
 }
 
@@ -887,7 +884,7 @@ struct T;
         );
         let files = [SourceFile { path: ROOT, text: &text }];
         u32::from(
-            blaze_ladder::run::run(&files, ROOT, None, NEW, std::alloc::Global)
+            blaze_ladder::run::run(&files, ROOT, None, NEW)
                 .unwrap_or_else(|e| panic!("TRACK CALLER EXPANSIONS ({expr}): refused: {e}")),
         )
     };

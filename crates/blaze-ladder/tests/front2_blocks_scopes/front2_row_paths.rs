@@ -69,7 +69,7 @@ fn main() { outer::inner::deep() }
 #[test]
 fn a_body_local_fn_row_is_named_by_its_identifier() {
     let files = [SourceFile { path: "src/main.rs", text: HOSTED_IN_A_BODY }];
-    let said = match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
+    let said = match run(&files, "src/main.rs", None, NEW) {
         Err(e) => format!("{e}"),
         Ok(status) => panic!("ROW PATHS: ran to status {status} with no host table; the hosted entry needs one"),
     };
@@ -114,7 +114,7 @@ fn main() {
 #[test]
 fn a_fn_in_an_unnamed_const_has_a_row_path() {
     let files = [SourceFile { path: "src/main.rs", text: IN_AN_UNNAMED_CONST }];
-    let said = match run(&files, "src/main.rs", None, NEW, std::alloc::Global) {
+    let said = match run(&files, "src/main.rs", None, NEW) {
         Err(e) => format!("{e}"),
         Ok(status) => format!("ran to status {status}"),
     };
@@ -125,7 +125,6 @@ fn a_fn_in_an_unnamed_const_has_a_row_path() {
 
 #[test]
 fn a_fill_error_names_its_item_by_path() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -137,7 +136,7 @@ fn a_fill_error_names_its_item_by_path() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: NESTED }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let segments = ["outer", "inner", "deep"];
     let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments })
         .unwrap_or_else(|e| panic!("`outer::inner::deep`: {e}"));

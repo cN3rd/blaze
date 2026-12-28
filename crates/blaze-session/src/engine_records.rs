@@ -160,7 +160,6 @@ pub(crate) fn open_record<'r>(
     record: Aligned16<'r>,
     key: CrateItemKey,
     counts: &mut ReadCounts,
-    alloc: std::alloc::Global,
     route: impl Route<'r>,
 ) -> Result<CrateRecords<'r>, ReadError> {
     let (_, parts) = payload_of(name, record)?;
@@ -176,7 +175,7 @@ pub(crate) fn open_record<'r>(
     if route.check_lazy() {
         Ok(crate::front_load::checked_records_lazy(name, key, exports, names, items, expansions)?)
     } else {
-        Ok(crate::front_load::checked_records(name, key, exports, names, items, expansions, alloc)?)
+        Ok(crate::front_load::checked_records(name, key, exports, names, items, expansions)?)
     }
 }
 
@@ -207,7 +206,7 @@ pub(crate) struct EngineRecords<'r> {
 }
 
 impl<'r> EngineRecords<'r> {
-    pub(crate) fn new(alloc: std::alloc::Global) -> EngineRecords<'r> {
+    pub(crate) fn new() -> EngineRecords<'r> {
         EngineRecords {
             read: Map::with_hasher(FixedState::default()),
             exports_cache: Map::with_hasher(FixedState::default()),
@@ -239,16 +238,16 @@ impl<'r> EngineRecords<'r> {
     /// [`EngineRecords::records`] reads them; the crate a test planted unreadable reads as a
     /// record gone from the store ([`LoadError::NotInStore`]), the error a refusal then names.
     #[expect(clippy::too_many_arguments, reason = "the read's handles, each named")]
-    pub(crate) fn scope_records(&mut self, store: &mut dyn Store<'r>, input: &Input, key: CrateItemKey, krate: &str, alloc: std::alloc::Global) -> Result<CrateRecords<'r>, ReadError> {
+    pub(crate) fn scope_records(&mut self, store: &mut dyn Store<'r>, input: &Input, key: CrateItemKey, krate: &str) -> Result<CrateRecords<'r>, ReadError> {
         if self.unreadable.map_or(false, |planted| planted == krate) {
             return Err(LoadError::NotInStore { name: input.name, at: input.at }.into());
         }
-        self.records(store, input, key, alloc)
+        self.records(store, input, key)
     }
 
     /// Crate `key`'s records from the record `input` names: opened in place at the first ask,
     /// the same borrow after it.
-    pub(crate) fn records(&mut self, store: &mut dyn Store<'r>, input: &Input, key: CrateItemKey, alloc: std::alloc::Global) -> Result<CrateRecords<'r>, ReadError> {
+    pub(crate) fn records(&mut self, store: &mut dyn Store<'r>, input: &Input, key: CrateItemKey) -> Result<CrateRecords<'r>, ReadError> {
         if let Some(records) = self.read.get(&(input.name, input.at)) {
             self.counts.hits += 1;
             // The meter (D169): an ask answered from the read list, no key reached the store:
@@ -259,7 +258,7 @@ impl<'r> EngineRecords<'r> {
             return Err(LoadError::NotInStore { name: input.name, at: input.at }.into());
         };
         let record = held.place.map_err(|why| ReadError::NotInPlace { name: input.name, why })?;
-        let records = open_record(input.name, record, key, &mut self.counts, alloc, InPlace)?;
+        let records = open_record(input.name, record, key, &mut self.counts, InPlace)?;
         self.read.insert((input.name, input.at), records);
         Ok(records)
     }

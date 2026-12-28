@@ -131,7 +131,6 @@ impl core::fmt::Display for SubmoduleRefused<'_> {
 pub fn submodules<'v, 'a>(
     view: &PackView<'v>,
     parent: &str,
-    alloc: Global,
 ) -> Result<CapVec<Submodule<'v>>, SubmoduleRefused<'v>> {
     let mut out = CapVec::new();
     if !view.entries().any(|entry| entry.mode == Mode::Submodule) {
@@ -151,7 +150,7 @@ pub fn submodules<'v, 'a>(
     let Ok(text) = core::str::from_utf8(bytes.as_slice()) else {
         return Err(SubmoduleRefused::NotUtf8);
     };
-    let mut entries = gitmodules(text, alloc)?;
+    let mut entries = gitmodules(text)?;
     // Index the declarations once. Only paths with a gitlink participate in resolution.
     entries.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(b.0));
     let entries = entries.as_slice();
@@ -180,7 +179,6 @@ pub fn submodules<'v, 'a>(
 /// comments, a value in double quotes); a key of another section, or another key, is not read.
 pub fn gitmodules<'t, 'a>(
     text: &'t str,
-    alloc: Global,
 ) -> Result<CapVec<(&'t str, &'t str)>, SubmoduleRefused<'static>> {
     let mut out = CapVec::new();
     read_gitmodules(text, |pair| Ok(out.push(pair)))?;

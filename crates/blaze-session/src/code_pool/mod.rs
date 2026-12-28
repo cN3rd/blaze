@@ -77,7 +77,6 @@ type PoolQueue<T> = crossbeam_utils::CachePadded<channel::Channel<T>>;
 fn pool_queue<T>(
     name: &'static str,
     capacity: core::num::NonZeroUsize,
-    _shared: std::alloc::Global,
 ) -> PoolQueue<T> {
     crossbeam_utils::CachePadded::new(channel::Channel::new(name, capacity.get()))
 }
@@ -100,8 +99,6 @@ impl CodePool {
         next_row: &mut usize,
         progress: WalkProgress<'_>,
         host: &mut H,
-        alloc: std::alloc::Global,
-        heap: std::alloc::Global,
     ) -> Result<(), H::Error>
     where
         S: WorkerSource,
@@ -115,8 +112,6 @@ impl CodePool {
             next_row,
             progress,
             host,
-            alloc,
-            heap,
         )
     }
 
@@ -138,7 +133,6 @@ impl CodePool {
         machine: ExportLtoMachine,
         collect_sizes: bool,
         wake_override: Option<std::sync::Arc<blaze_core::linked::channel::WakePipe>>,
-        heap: std::alloc::Global,
     ) -> Result<TieredJitPool<'s, 'n, 't, S::Grant, S::PendingBatch>, TieredJitError>
     where
         S: WorkerSource + 's,
@@ -157,7 +151,6 @@ impl CodePool {
             machine,
             collect_sizes,
             wake_override,
-            heap,
         )
     }
 
@@ -175,7 +168,6 @@ impl CodePool {
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
         wake: std::sync::Arc<blaze_core::linked::channel::WakePipe>,
-        heap: std::alloc::Global,
     ) -> Result<CachedLirTierPool<'s, 't>, TieredJitError>
     where
         't: 's,
@@ -188,7 +180,6 @@ impl CodePool {
             blzlir_cache,
             machine,
             wake,
-            heap,
         )
     }
 
@@ -206,13 +197,12 @@ impl CodePool {
         typed: SyncTypedFrom<'t>,
         procs: Procs<'n>,
         config: MultiSuiteConfig,
-        heap: std::alloc::Global,
     ) -> Result<MultiSuitePool<'s, 'n>, MultiSuiteError>
     where
         'n: 's,
         't: 's,
     {
-        MultiSuiteDriver::start(scope, clock, root, suites, typed, procs, config, heap)
+        MultiSuiteDriver::start(scope, clock, root, suites, typed, procs, config)
     }
 
     /// Constructs a sealed single-threaded [`SerialMaker`] from an explicit [`MakerStart`]
@@ -231,7 +221,6 @@ impl CodePool {
         shared_front: Option<&SharedLazyFrontHandle>,
         lto_lir: Option<(ExportLtoMachine, EmitMode, std::alloc::Global)>,
         export_override_crates: Option<&[usize]>,
-        tables: std::alloc::Global,
     ) -> SerialMaker<'n, G, T>
     where
         T: Typing<RecordsProgram<'n>>,
@@ -246,7 +235,6 @@ impl CodePool {
             shared_front.cloned(),
             lto_lir,
             export_override_crates,
-            tables,
             None,
         ))
     }
@@ -293,7 +281,6 @@ impl CodePool {
         shared_front: Option<&SharedLazyFrontHandle>,
         lto_lir: Option<(ExportLtoMachine, EmitMode, std::alloc::Global)>,
         export_override_crates: Option<&[usize]>,
-        tables: std::alloc::Global,
     ) -> SerialMaker<'n, G, T>
     where
         T: Typing<RecordsProgram<'n>>,
@@ -308,7 +295,6 @@ impl CodePool {
             shared_front,
             lto_lir,
             export_override_crates,
-            tables,
         )
     }
 
@@ -327,7 +313,6 @@ impl CodePool {
         shared_front: Option<&SharedLazyFrontHandle>,
         lto_lir: Option<(ExportLtoMachine, EmitMode, std::alloc::Global)>,
         export_override_crates: Option<&[usize]>,
-        tables: std::alloc::Global,
         world: Option<WorldImage<'n>>,
     ) -> SerialMaker<'n, G, T>
     where
@@ -343,7 +328,6 @@ impl CodePool {
             shared_front.cloned(),
             lto_lir,
             export_override_crates,
-            tables,
             world,
         ))
     }
@@ -355,8 +339,7 @@ mod tests {
 
     #[test]
     fn suite_front_reuses_live_arc_and_drops_when_unreferenced() {
-        let shared = std::alloc::Global;
-        let front = SuiteFront::new(shared, None, None);
+        let front = SuiteFront::new(None, None);
         let h1 = front.handle();
         let h2 = front.handle();
         assert!(

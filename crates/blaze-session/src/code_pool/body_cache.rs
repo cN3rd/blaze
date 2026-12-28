@@ -176,20 +176,20 @@ pub(crate) enum DepBodyIrWriteback {
 pub(crate) fn encode_built_lir_in<A: Allocator, B: Allocator>(
     built: &BuiltLir<A>,
     declared: &DeclaredList,
-    scratch: std::alloc::Global,
     out: &mut Vec<u8, B>,
 ) -> Option<()> {
     blaze_ladder::run::make_one::export_lto::encode_built_lir_with_declared_into(
         built,
         declared.len(),
         |i| declared.row(i),
-        scratch,
         out,
     )
 }
 
 /// Decodes a 16-byte-aligned `BLZLIR03` cached LIR payload into owned columns.
-pub(crate) fn decode_built_lir_in(bytes: &[u8], alloc: std::alloc::Global) -> Option<BuiltLir<std::alloc::Global>> {
+pub(crate) fn decode_built_lir_in(bytes: &[u8]) -> Option<BuiltLir<std::alloc::Global>> {
+    let alloc = std::alloc::Global;
+
     blaze_ladder::run::make_one::export_lto::decode_built_lir_body_in(bytes, alloc)
 }
 
@@ -210,15 +210,15 @@ where
     T: Typing<RecordsProgram<'n>>,
 {
     let scratch = std::alloc::Global;
-    let mut declared = DeclaredList::new_in(scratch);
+    let mut declared = DeclaredList::new_in();
     let Ok(mut built) = maker.build_lir_with_scratch(grant, tabled, name, Some(&mut declared), scratch, Some(scratch)) else {
         return false;
     };
     let is_noreturn = (built.func.view().head.attrs & blaze_lir::func::FnAttrs::NORETURN) != 0;
     !is_noreturn
-        && prepare_built_lir_in_place(&mut built, machine, scratch).is_ok()
+        && prepare_built_lir_in_place(&mut built, machine).is_ok()
         && blaze_lir::verify::verify_in(built.func.view(), scratch).is_ok()
-        && encode_built_lir_in(&built, &declared, scratch, out).is_some()
+        && encode_built_lir_in(&built, &declared, out).is_some()
         && !out.is_empty()
 }
 
@@ -276,15 +276,15 @@ pub(crate) struct BlzlirBodyCache {
 
 impl BlzlirBodyCache {
     pub(crate) fn new() -> Self {
-        let shared = std::alloc::Global;
-        Self::with_limits_in(MAX_BLZLIR_BODY_CACHE_BYTES, MAX_BLZLIR_BODY_CACHE_ENTRIES, shared)
+        Self::with_limits_in(MAX_BLZLIR_BODY_CACHE_BYTES, MAX_BLZLIR_BODY_CACHE_ENTRIES)
     }
 
     pub(crate) fn with_limits_in(
         max_bytes: usize,
         max_entries: usize,
-        shared: std::alloc::Global,
     ) -> Self {
+    let shared = std::alloc::Global;
+
         Self {
             admission: Arc::new(super::sched::TierBudget::default()),
             entries: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
@@ -444,9 +444,9 @@ impl<'r> BlzlirBodies<'r> {
         root: &'r BuiltLir<std::alloc::Global>,
         cache: &BlzlirBodyCache,
         machine: ExportLtoMachine,
-        scratch: std::alloc::Global,
         is_stopped: &dyn Fn() -> bool,
     ) -> Self {
+
         {
             let root_id = BodyId(root_sym.0);
             let mut callees = Vec::new();
@@ -476,7 +476,7 @@ impl<'r> BlzlirBodies<'r> {
                     let Some(entry) = pinned.get(&sym.0) else {
                         continue;
                     };
-                    let Some(decoded) = decode_built_lir_in(entry.bytes.as_slice(), scratch) else {
+                    let Some(decoded) = decode_built_lir_in(entry.bytes.as_slice()) else {
                         continue;
                     };
                     (entry.digest, decoded)
@@ -484,8 +484,8 @@ impl<'r> BlzlirBodies<'r> {
                 if !decoded.func.view().data_positions.is_empty() {
                     continue;
                 }
-                if prepare_built_lir_in_place(&mut decoded, machine, scratch).is_err()
-                    || blaze_lir::verify::verify_in(decoded.func.view(), scratch).is_err()
+                if prepare_built_lir_in_place(&mut decoded, machine).is_err()
+                    || blaze_lir::verify::verify_in(decoded.func.view(), std::alloc::Global).is_err()
                 {
                     continue;
                 }
@@ -612,17 +612,18 @@ fn emit_opt_code_record_with_cache_in<'a>(
     blzlir_bytes: &[u8],
     body_cache: Option<&BlzlirBodyCache>,
     machine: ExportLtoMachine,
-    scratch: std::alloc::Global,
     is_stopped: &dyn Fn() -> bool,
 ) -> Option<([u8; 32], EncodedRecord<'a>, Vec<([u8; 32], [u8; 32])>)> {
+    let scratch = std::alloc::Global;
+
     if is_stopped() {
         return None;
     }
-    let mut built = decode_built_lir_in(blzlir_bytes, scratch)?;
+    let mut built = decode_built_lir_in(blzlir_bytes)?;
     if is_stopped() {
         return None;
     }
-    prepare_built_lir_in_place(&mut built, machine, scratch).ok()?;
+    prepare_built_lir_in_place(&mut built, machine).ok()?;
     if is_stopped() {
         return None;
     }
@@ -642,7 +643,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
     // Declared before `funcs`/`c_statics` so any borrowed C symbol slices from spliced callees
     // strictly outlive `funcs`/`c_statics` across `emit_code_record_for_machine`.
     let bodies_opt = body_cache
-        .map(|cache| BlzlirBodies::build(root_symbol, &built, cache, machine, scratch, is_stopped))
+        .map(|cache| BlzlirBodies::build(root_symbol, &built, cache, machine, is_stopped))
         .filter(|b| !b.callees.is_empty());
     if is_stopped() {
         return None;
@@ -834,7 +835,6 @@ fn emit_opt_code_record_with_cache_in<'a>(
             Routines::NONE,
             traps,
             machine,
-            scratch,
         )
         .ok()?;
         if !extra_declared.is_empty() {
@@ -859,7 +859,7 @@ pub(crate) fn compile_blzlir_to_opt_with_cache_in<'t>(
     is_stopped: &dyn Fn() -> bool,
 ) -> Option<CompiledOpt<'t>> {
     let (record_id, code, inlined) = emit_opt_code_record_with_cache_in(
-        symbol, blzlir_bytes, body_cache, machine, std::alloc::Global, is_stopped,
+        symbol, blzlir_bytes, body_cache, machine, is_stopped,
     )?;
     let code_bytes = storage.code.push_get(code);
     let inlined_callees: &[InlinedCallee] = if inlined.is_empty() { &[] } else { storage.inlined.push_get(inlined) };
@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn replacement_must_fit_before_the_old_body_is_displaced() {
-        let cache = BlzlirBodyCache::with_limits_in(24, 2, std::alloc::Global);
+        let cache = BlzlirBodyCache::with_limits_in(24, 2);
         let first = CodeSymbol([1; 32]);
         let second = CodeSymbol([2; 32]);
         let mut large = [0u8; 16];
@@ -919,9 +919,8 @@ mod tests {
 
     #[test]
     fn sharded_dep_pool_and_blzlir_cache_handle_concurrent_access_and_exact_caps() {
-        let shared = std::alloc::Global;
         let pool = Arc::new(DepBodyIrPool::new());
-        let cache = Arc::new(BlzlirBodyCache::with_limits_in(4096, 64, shared));
+        let cache = Arc::new(BlzlirBodyCache::with_limits_in(4096, 64));
         let workers = 8usize;
         let keys_per_round = 128usize;
         let claims = AtomicUsize::new(0);
@@ -956,10 +955,9 @@ mod tests {
 
     #[test]
     fn decode_built_lir_rejects_bad_magic_and_truncated_input() {
-        let alloc = std::alloc::Global;
-        assert!(decode_built_lir_in(b"", alloc).is_none());
-        assert!(decode_built_lir_in(b"NOTLIR02\0\0\0\0\0\0\0\0", alloc).is_none());
-        assert!(decode_built_lir_in(BUILT_LIR_CACHE_MAGIC, alloc).is_none());
+        assert!(decode_built_lir_in(b"").is_none());
+        assert!(decode_built_lir_in(b"NOTLIR02\0\0\0\0\0\0\0\0").is_none());
+        assert!(decode_built_lir_in(BUILT_LIR_CACHE_MAGIC).is_none());
     }
 
     #[test]
@@ -970,7 +968,6 @@ mod tests {
             func::{Conv, RefKind},
         };
 
-        let shared = std::alloc::Global;
         let alloc = std::alloc::Global;
         let machine = crate::own_process::portable_opt_machine(blaze_emit::Isa {
             arch: blaze_emit::Arch::Arm64,
@@ -995,9 +992,9 @@ mod tests {
                 traps: Vec::new(),
                 c_text: Vec::new(),
             };
-            let declared = DeclaredList::new_in(alloc);
+            let declared = DeclaredList::new_in();
             let mut out = Vec::new();
-            encode_built_lir_in(&built, &declared, alloc, &mut out).expect("encode BLZLIR03");
+            encode_built_lir_in(&built, &declared, &mut out).expect("encode BLZLIR03");
             out
         };
 
@@ -1043,7 +1040,7 @@ mod tests {
         assert_eq!(scanned.as_slice(), &[sym_helper]);
 
         // Verify Rule 18 byte/entry bounds and zero-clone Arc sharing in `BlzlirBodyCache`.
-        let tiny_cache = BlzlirBodyCache::with_limits_in(helper_v1.len(), 1, shared);
+        let tiny_cache = BlzlirBodyCache::with_limits_in(helper_v1.len(), 1);
         assert!(tiny_cache.insert(sym_helper, helper_v1.as_slice()));
         assert!(!tiny_cache.insert(sym_caller, caller_blzlir.as_slice()), "cap must reject over-budget insert");
         assert_eq!(tiny_cache.len(), 1);

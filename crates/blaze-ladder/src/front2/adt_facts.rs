@@ -173,14 +173,14 @@ impl<'s, 'a> AdtFactsInput<'s> {
         Some(match col {
             Err(u) => {
                 h.tag(0);
-                hash_failed_type(h, tys, ty, self.alloc);
+                hash_failed_type(h, tys, ty);
                 hash_unread(h, u);
                 Err(AdtFactsRefusal::Regions(u))
             }
             Ok(c) => {
                 h.tag(1);
                 let lo = self.laid.len();
-                let result = lay_hashed(h, tys, ty, arity, c, &mut self.laid, self.alloc);
+                let result = lay_hashed(h, tys, ty, arity, c, &mut self.laid);
                 result.map(|()| ((lo, self.laid.len()), c)).map_err(AdtFactsRefusal::Laid)
             }
         })
@@ -305,7 +305,7 @@ impl<'s, 'a> AdtFactsInput<'s> {
                             if let Some(current) = self.rows.last_mut() {
                                 let h = &mut current.input;
                                 h.tag(0xfa);
-                                hash_failed_type(h, tys, c.ty(), self.alloc);
+                                hash_failed_type(h, tys, c.ty());
                                 h.u64(((c.as_slice().len()) as u64));
                                 for &r in c.as_slice() {
                                     hash_region(h, r);
@@ -330,7 +330,7 @@ impl<'s, 'a> AdtFactsInput<'s> {
     /// Retain the laid fields for a diagnostic if a covariance assertion fails.
     pub(super) fn solve_asserted(&mut self) -> AdtFactsTable {
         let alloc = self.alloc;
-        self.solve_inner(alloc)
+        self.solve_inner()
     }
 
     /// Replay only the failing ADT against the settled variances. The first
@@ -356,7 +356,7 @@ impl<'s, 'a> AdtFactsInput<'s> {
         None
     }
 
-    fn solve_inner(&mut self, alloc: std::alloc::Global) -> AdtFactsTable {
+    fn solve_inner(&mut self) -> AdtFactsTable {
         self.rows.sort_unstable_by_key(|r| r.key);
         let mut previous = None;
         self.rows.retain_mut(|row| previous.replace(row.key) != Some(row.key));
@@ -372,7 +372,7 @@ impl<'s, 'a> AdtFactsInput<'s> {
             table.rows.push(FactsRow { key: row.key, input, state: RowState::Pending, at: (0, 0), ostate: RowState::Pending, oat: ((0, 0), (0, 0)), result: 0 });
         }
         // An unrepresentable graph or a missing slot invalidates the whole fixed point.
-        if self.solve_groups(&mut table, alloc).is_none() {
+        if self.solve_groups(&mut table).is_none() {
             // All refusals depend on the entire input when grouping fails.
             let mut group = StableHasher::new(GROUP_DOMAIN);
             group.u32(ADT_FACTS_VERSION);
@@ -397,7 +397,7 @@ impl<'s, 'a> AdtFactsInput<'s> {
         table
     }
 
-    fn solve_groups(&self, table: &mut AdtFactsTable, alloc: std::alloc::Global) -> Option<()> {
+    fn solve_groups(&self, table: &mut AdtFactsTable) -> Option<()> {
         let n = self.rows.len().min(MOST_ADTS);
         // Each ADT's edges: the given ADTs its fields name, sorted, no repeats.
         let mut edge_at = Vec::with_capacity(n);
@@ -427,14 +427,14 @@ impl<'s, 'a> AdtFactsInput<'s> {
             edges.truncate(lo + w);
             edge_at.push((u32::try_from(lo).ok()?, u32::try_from(edges.len()).ok()?));
         }
-        let groups = tarjan(&edge_at, &edges, alloc)?;
+        let groups = tarjan(&edge_at, &edges)?;
         let mut ctx = Vec::new();
         let mut next = Vec::new();
         for g in groups.groups.iter() {
             let members = groups.members.as_slice().get(usize::try_from(g.0).ok()?..usize::try_from(g.1).ok()?)?;
             let group_key = self.group_key(members, &edge_at, &edges, table)?;
             self.solve_variances(members, table, &mut ctx, &mut next)?;
-            self.solve_outlives(members, table, alloc)?;
+            self.solve_outlives(members, table)?;
             for &m in members.iter() {
                 let result = table.result_digest(usize::try_from(m).ok()?, group_key)?;
                 table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?.result = result;
@@ -593,7 +593,7 @@ impl<'s, 'a> AdtFactsInput<'s> {
     /// The outlives requirements of a group (declared and inferred): the fixed point from the
     /// empty set up (Jacobi rounds; the sets only grow), a member that cannot be read refused
     /// and the rounds started again without it.
-    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable, alloc: std::alloc::Global) -> Option<()> {
+    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable) -> Option<()> {
         let capacity = members.len().min(MOST_ADTS);
         let mut old = Vec::with_capacity(capacity);
         let mut new = Vec::with_capacity(capacity);
@@ -963,7 +963,7 @@ impl<'a> ImpliedInput {
         }
         let lo = self.laid.len();
         h.tag(1);
-        if let Err(e) = lay_hashed(h, tys, ty, arity, col, &mut self.laid, self.alloc) {
+        if let Err(e) = lay_hashed(h, tys, ty, arity, col, &mut self.laid) {
             self.refused = Some(ImpliedRefusal::Laid(e));
             return;
         }
@@ -1017,7 +1017,7 @@ struct Groups {
 
 const UNSEEN: u32 = u32::MAX;
 
-fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], _alloc: std::alloc::Global) -> Option<Groups> {
+fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups> {
     let n = edge_at.len();
     let mut index = Vec::from_iter(core::iter::repeat_n(UNSEEN, n));
     let mut low = Vec::from_iter(core::iter::repeat_n(0u32, n));
@@ -1086,7 +1086,7 @@ fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], _alloc: std::alloc::Global)
 /// Commit both the column and the observed layout before rolling back partial output.
 fn lay_hashed<F: Arity + ?Sized>(
     h: &mut StableHasher, tys: tc::PTys<'_>, ty: tc::PTy, arity: &F,
-    col: &[Region], laid: &mut Vec<LaidNode>, alloc: std::alloc::Global,
+    col: &[Region], laid: &mut Vec<LaidNode>
 ) -> Result<(), LaidError> {
     h.u64(((col.len()) as u64));
     for &r in col {
@@ -1094,7 +1094,7 @@ fn lay_hashed<F: Arity + ?Sized>(
     }
     let lo = laid.len();
     let len = u32::try_from(col.len()).unwrap_or(u32::MAX);
-    let result = { lay_out(tys, ty, arity, len, laid, alloc) };
+    let result = { lay_out(tys, ty, arity, len, laid) };
     h.u64(((laid.len() - lo) as u64));
     for node in laid.as_slice().get(lo..).ok_or(LaidError::Bound { ty })? {
         hash_node(h, node);
@@ -1103,7 +1103,7 @@ fn lay_hashed<F: Arity + ?Sized>(
         Ok(()) => h.tag(1),
         Err(e) => {
             h.tag(0);
-            hash_failed_type(h, tys, ty, alloc);
+            hash_failed_type(h, tys, ty);
             hash_laid_error(h, e);
             laid.truncate(lo);
         }
@@ -1113,7 +1113,7 @@ fn lay_hashed<F: Arity + ?Sized>(
 
 /// A failed layout may have emitted no nodes. Walk only this root, numbering shared
 /// nodes by discovery order so unrelated table entries cannot move a digest.
-fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy, alloc: std::alloc::Global) {
+fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy) {
     let mut stack = Vec::new();
     let mut seen = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
     stack.push(root);

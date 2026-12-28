@@ -39,7 +39,6 @@ fn main() {}
 /// Each body's verdict in a crate of `edition`: `Some(true)` a borrow finding, `Some(false)`
 /// clean, `None` refused (not checked), with the verdict printed.
 fn verdicts(edition: &str) -> Vec<(&'static str, Option<bool>)> {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/ift/src/main.rs";
@@ -53,11 +52,11 @@ fn verdicts(edition: &str) -> Vec<(&'static str, Option<bool>)> {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
     let mut out = Vec::new();
     for name in ["if_let_else", "if_let_then", "plain_cond", "plain_cond_twin"] {
-        let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)), alloc);
+        let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)));
         println!("{edition} {name}: types clean {}, {v:?}", types.is_clean());
         assert!(types.is_clean(), "{edition} `{name}`'s types: {types:?}");
         let got = if v.refused.is_some() { None } else { Some(!v.findings.is_empty()) };

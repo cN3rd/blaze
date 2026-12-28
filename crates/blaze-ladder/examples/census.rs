@@ -239,7 +239,7 @@ fn seen(lowered: &ZirBody<'_>, item_start: u32) -> Seen {
     if out.is_empty() { Seen::Clean } else { Seen::Refused(out) }
 }
 
-fn tally(root: &Path, alloc: std::alloc::Global) -> Tally {
+fn tally(root: &Path) -> Tally {
     let mut t = Tally::default();
     for path in rust_files(root) {
         let shown = path.display().to_string();
@@ -460,7 +460,7 @@ struct Found {
 }
 
 /// The first refusal of an enabled function.
-fn census_fn(shown: &str, text: &str, item: &blaze_surface::Item, outline_ok: bool, alloc: std::alloc::Global) -> Option<Found> {
+fn census_fn(shown: &str, text: &str, item: &blaze_surface::Item, outline_ok: bool) -> Option<Found> {
     let start = item.range.start;
     if !outline_ok {
         return Some(Found { at: place(shown, text, start), stage: "outline", cause: "a syntax error in the file".into() });
@@ -494,7 +494,7 @@ fn census_fn(shown: &str, text: &str, item: &blaze_surface::Item, outline_ok: bo
 }
 
 /// The census of one measured list: per function, the first stage that refuses it and why.
-fn functions(list: &Path, roots: &[String], alloc: std::alloc::Global) {
+fn functions(list: &Path, roots: &[String]) {
     let list = std::fs::read_to_string(list).unwrap_or_else(|error| {
         eprintln!("census: {}: {error}", list.display());
         std::process::exit(2);
@@ -544,7 +544,7 @@ fn functions(list: &Path, roots: &[String], alloc: std::alloc::Global) {
                 if !matches {
                     continue;
                 }
-                if let Some(result) = census_fn(shown, text, item, ok, alloc) {
+                if let Some(result) = census_fn(shown, text, item, ok) {
                     hit = Some(result);
                     break;
                 }
@@ -587,14 +587,13 @@ fn main() {
     // The program's one allocator, made here at its top and handed down: a frame, whose memory
     // comes from the OS (no global heap).
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let alloc = std::alloc::Global;
     if args[0] == "--fns" {
-        functions(Path::new(&args[1]), &args[2..], alloc);
+        functions(Path::new(&args[1]), &args[2..]);
         return;
     }
     let mut all = Tally::default();
     for a in &args {
-        let t = tally(Path::new(a), alloc);
+        let t = tally(Path::new(a));
         t.print(a);
         all.add(&t);
     }

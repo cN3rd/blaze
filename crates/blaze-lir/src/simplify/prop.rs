@@ -118,8 +118,8 @@ fn propagate_inner<A: Allocator + Copy>(
     let Ok(_) = core::alloc::Layout::array::<Alias>(len) else { return Err(invalid()) };
     let Ok(_) = core::alloc::Layout::array::<Option<u128>>(len) else { return Err(invalid()) };
     let mut jump = scratch_filled(len, NONE, wave_alloc);
-    let reached = reachable(&view, &jump, wave_alloc);
-    let into = incoming(&view, &reached, &jump, wave_alloc)?;
+    let reached = reachable(&view, &jump);
+    let into = incoming(&view, &reached, &jump)?;
 
     // Single pass over reached blocks: build CSR def-use edges for values that can ever gain a
     // fact, initialize each eligible block parameter's meet, and seed the worklist.
@@ -129,7 +129,7 @@ fn propagate_inner<A: Allocator + Copy>(
     let mut use_counts = scratch_filled(offsets, 0u32, wave_alloc);
     let mut raw_edges = scratch_vec(0, wave_alloc);
     let mut call_indirects = scratch_vec(0, wave_alloc);
-    let mut queue = Queue::new(len, wave_alloc);
+    let mut queue = Queue::new(len);
     let mut in_work = scratch_filled(len, false, wave_alloc);
 
     for b in (0..view.blocks()).filter(|&b| at(&reached, b, false)) {
@@ -317,7 +317,9 @@ struct Queue {
 }
 
 impl<'a> Queue {
-    fn new(len: usize, alloc: alloc::alloc::Global) -> Self {
+    fn new(len: usize) -> Self {
+    let alloc = alloc::alloc::Global;
+
         Self { buf: scratch_filled(len.max(1), 0u32, alloc), head: 0, tail: 0, count: 0 }
     }
 

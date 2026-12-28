@@ -18,7 +18,9 @@ fn key(n: u32) -> Key {
     Key(ContentId::of("plain frontier test key", &n.to_le_bytes()))
 }
 
-fn config(process: u64, boot: u64, alloc: Global) -> PlainConfig<Global> {
+fn config(process: u64, boot: u64) -> PlainConfig<Global> {
+    let alloc = Global;
+
     let mut writes = Vec::new();
     writes.push(Namespace::LOCAL);
     PlainConfig {
@@ -43,7 +45,7 @@ fn re_pgm_serves_sealed_sorted_segment_lookups() {
         Driven::with(
             Sim::new(37, Faults::default()),
             Path::new("/sim"),
-            config(0, 1, alloc),
+            config(0, 1),
             alloc,
         ),
         "open writer",
@@ -56,7 +58,7 @@ fn re_pgm_serves_sealed_sorted_segment_lookups() {
     assert!(must_ok(store.seal_foreground(), "seal segment"));
     let ribbon = must_some(FileName::new("plain/ribbon"), "ribbon path");
     assert_persisted_accel(&store.driver().contents(&ribbon), 128, false);
-    let mut reader = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2, alloc), alloc), "reopen sealed segment");
+    let mut reader = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2), alloc), "reopen sealed segment");
     assert_eq!(reader.mapped_of_named(), (0, 1));
     for n in 0..128u32 {
         let found = must_some(must_ok(reader.get(&key(n)), "read committed key"), "committed key present");
@@ -84,7 +86,7 @@ fn large_sealed_segment_persists_ptrhash_with_zero_cold_rebuild() {
         Driven::with(
             Sim::new(37, Faults::default()),
             Path::new("/sim"),
-            config(0, 1, alloc),
+            config(0, 1),
             alloc,
         ),
         "open writer",
@@ -98,7 +100,7 @@ fn large_sealed_segment_persists_ptrhash_with_zero_cold_rebuild() {
     assert!(must_ok(store.seal_foreground(), "seal segment"));
     let ribbon = must_some(FileName::new("plain/ribbon"), "ribbon path");
     assert_persisted_accel(&store.driver().contents(&ribbon), count, true);
-    let mut reader = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2, alloc), alloc), "reopen sealed segment");
+    let mut reader = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2), alloc), "reopen sealed segment");
     assert_eq!(reader.mapped_of_named(), (0, 1));
     let keys = [0, count / 2, count - 1];
     for n in keys {
@@ -129,7 +131,7 @@ fn lthash_ribbon_ptrhash_track_and_probe_a_sealed_segment() {
         Driven::with(
             Sim::new(37, Faults::default()),
             Path::new("/sim"),
-            config(0, 1, alloc),
+            config(0, 1),
             alloc,
         ),
         "open writer",
@@ -149,7 +151,7 @@ fn lthash_ribbon_ptrhash_track_and_probe_a_sealed_segment() {
     assert!(must_ok(store.seal_foreground(), "seal segments"));
     let ribbon = must_some(FileName::new("plain/ribbon"), "ribbon path");
     assert_persisted_accel(&store.driver().contents(&ribbon), 500, true);
-    let mut store = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2, alloc), alloc), "reopen sealed segments");
+    let mut store = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2), alloc), "reopen sealed segments");
     assert_eq!(store.mapped_of_named(), (0, 2));
     assert_eq!(store.core().segment_set_checksum(), expected.checksum());
     for n in 0..1000u32 {

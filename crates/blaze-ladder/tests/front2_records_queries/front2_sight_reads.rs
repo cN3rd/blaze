@@ -46,7 +46,6 @@ fn id(key: blaze_id::CrateItemKey) -> u128 {
 #[test]
 fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let a = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
@@ -67,26 +66,26 @@ fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
         rows.iter().filter(|r| sight.sees_read(r)).count()
     };
 
-    let b = Buckets::lazy_in(&names, std::alloc::Global);
+    let b = Buckets::lazy_in(&names);
     assert!(
         matches!(b.sight_made(Seen::From(core)), Err(Unseen::NotMade { krate }) if krate == core),
         "before any trait question of core's bodies, core's sight is refused by name, never the program's"
     );
-    let sight = b.sight(&names, Seen::From(core), a).unwrap_or_else(|e| panic!("core's sight: {e}"));
+    let sight = b.sight(&names, Seen::From(core)).unwrap_or_else(|e| panic!("core's sight: {e}"));
     assert!(sight.sees(Some(core)) && !sight.sees(Some(program)), "core sees core and not the program's crate downstream of it");
     let core_kept = kept(&b, Seen::From(core));
     assert!(rows.iter().filter(|r| r.krate != program_id).all(|r| b.sight_made(Seen::From(core)).is_ok_and(|s| s.sees_read(r))), "core keeps the whole graph's fact and its own bucket");
     assert_eq!(core_kept, 2, "core's read rows drop the program's crate's bucket alone");
-    let sight = b.sight(&names, Seen::From(program), a).unwrap_or_else(|e| panic!("the program's sight: {e}"));
+    let sight = b.sight(&names, Seen::From(program)).unwrap_or_else(|e| panic!("the program's sight: {e}"));
     assert!(sight.sees(Some(core)) && sight.sees(Some(program)), "the program sees core and itself");
     let program_kept = kept(&b, Seen::From(program));
     assert_eq!(program_kept, 3, "the program's read rows keep every row");
     assert_eq!(kept(&b, Seen::Program), 3, "a ground question's rows are the whole program's");
 
     // The control: the cause removed, core's rows keep the program's crate's bucket again.
-    let mut planted = Buckets::lazy_in(&names, std::alloc::Global);
+    let mut planted = Buckets::lazy_in(&names);
     planted.plant_whole_program_sight();
-    let _ = planted.sight(&names, Seen::From(core), a).unwrap_or_else(|e| panic!("core's planted sight: {e}"));
+    let _ = planted.sight(&names, Seen::From(core)).unwrap_or_else(|e| panic!("core's planted sight: {e}"));
     let planted_kept = kept(&planted, Seen::From(core));
     assert_eq!(planted_kept, 3, "the control: with every crate seen, core keeps the program's crate's row (else the sight is not what dropped it)");
     println!("sight reads: core keeps {core_kept} of 3 rows, the program {program_kept} of 3, planted {planted_kept} of 3");

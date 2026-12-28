@@ -74,10 +74,10 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-    let (mut buckets, mut consts) = (None, Consts::new_in(std::alloc::Global));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
+    let (mut buckets, mut consts) = (None, Consts::new_in());
     let mut got = Vec::new();
     for &n in fns {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
@@ -774,7 +774,7 @@ fn main() {}
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+        let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let impl_key = names
             .krate(0)
             .tables
@@ -836,14 +836,14 @@ fn moving_module_across_path_files_invalidates_file_macro_head_const_key() {
             Some(inputs.environment_inventory(core::iter::empty(), core::iter::empty()))
         }
         fn folder(&self, _: usize) -> Option<&str> { None }
-        fn shown_file<'b>(&self, _: usize, path: &str, alloc: std::alloc::Global) -> Option<String> {
+        fn shown_file<'b>(&self, _: usize, path: &str) -> Option<String> {
             Some(str::to_owned(path))
         }
         fn script_file(&self, _: usize, _: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> { None }
-        fn run_proc_macro<'b>(&self, _: usize, _: &blaze_expand::MacroDefinition, _: blaze_expand::ProcCall<'_>, _: std::alloc::Global) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
+        fn run_proc_macro<'b>(&self, _: usize, _: &blaze_expand::MacroDefinition, _: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
             Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused })
         }
-        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>, _: std::alloc::Global) -> u32 { 0 }
+        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>) -> u32 { 0 }
         fn left_package(&self, _: usize, _: blaze_scope::include_place::LeftPackage<'_>) {}
     }
     struct SourcedEval<'r, 'n, S> {
@@ -885,7 +885,7 @@ impl Check<{ file!().len() }> for S {}
             SourceFile { path: mod_path.as_str(), text: MOD_TEXT },
         ];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+        let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let impl_key = names
             .krate(0)
             .tables
@@ -1138,21 +1138,21 @@ fn main() {}
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let opts = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Opts"] })
         .unwrap_or_else(|e| panic!("Opts: {e}"))
         .whole(1)
         .must("Opts key")
         .key;
     let sized = front.index.lang("sized");
-    let mut maker = Store::new(sized, &frame, alloc);
+    let mut maker = Store::new(sized, &frame);
     let mut maker_keys = Keys::new();
     maker.ensure(&names, &mut maker_keys, Want::Adt(opts)).unwrap_or_else(|e| panic!("ensure Opts: {e}"));
-    let bytes = export(&names, &maker_keys, &mut maker, Want::Adt(opts), Plant::None, alloc).unwrap_or_else(|e| panic!("export Opts: {e}"));
+    let bytes = export(&names, &maker_keys, &mut maker, Want::Adt(opts), Plant::None).unwrap_or_else(|e| panic!("export Opts: {e}"));
     let frozen = FrozenHead::read(&bytes).unwrap_or_else(|e| panic!("read frozen Opts: {e}"));
-    let mut seeded = Store::new(sized, &frame, alloc);
+    let mut seeded = Store::new(sized, &frame);
     let mut seeded_keys = Keys::new();
-    file_frozen(&names, Want::Adt(opts), frozen, &seeded, &seeded_keys, alloc).unwrap_or_else(|e| panic!("file_frozen Opts: {e}"));
+    file_frozen(&names, Want::Adt(opts), frozen, &seeded, &seeded_keys).unwrap_or_else(|e| panic!("file_frozen Opts: {e}"));
     let dk = seeded.field_defaults.get(&checker_of(opts)).must("field_defaults")[0].must("first default key");
     let prepared = &Prepares::new();
     let (mut buckets, mut consts) = (None, Consts::default());
@@ -1244,7 +1244,7 @@ fn main() {}
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+        let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let impl_key = names
             .krate(0)
             .tables
@@ -1334,7 +1334,7 @@ fn main() {}
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+        let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let impl_key = names
             .krate(0)
             .tables
@@ -1344,14 +1344,14 @@ fn main() {}
             .must("impl OkTr for S")
             .key;
         let sized = front.index.lang("sized");
-        let mut maker = Store::new(sized, &frame, alloc);
+        let mut maker = Store::new(sized, &frame);
         let mut maker_keys = Keys::new();
         maker.ensure(&names, &mut maker_keys, Want::Impl(impl_key)).unwrap_or_else(|e| panic!("ensure impl: {e}"));
-        let bytes = export(&names, &maker_keys, &mut maker, Want::Impl(impl_key), Plant::None, alloc).unwrap_or_else(|e| panic!("export impl: {e}"));
+        let bytes = export(&names, &maker_keys, &mut maker, Want::Impl(impl_key), Plant::None).unwrap_or_else(|e| panic!("export impl: {e}"));
         let frozen = FrozenHead::read(&bytes).unwrap_or_else(|e| panic!("read frozen impl: {e}"));
-        let mut seeded = Store::new(sized, &frame, alloc);
+        let mut seeded = Store::new(sized, &frame);
         let mut seeded_keys = Keys::new();
-        file_frozen(&names, Want::Impl(impl_key), frozen, &seeded, &seeded_keys, alloc).unwrap_or_else(|e| panic!("file_frozen impl: {e}"));
+        file_frozen(&names, Want::Impl(impl_key), frozen, &seeded, &seeded_keys).unwrap_or_else(|e| panic!("file_frozen impl: {e}"));
         let cond_key = seeded
             .preds
             .get(&checker_of(impl_key))
@@ -1408,7 +1408,7 @@ fn main() {}
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let cfg = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Config"] })
         .unwrap_or_else(|e| panic!("Config: {e}"))
         .whole(1)
@@ -1417,7 +1417,7 @@ fn main() {}
     let sized = front.index.lang("sized");
 
     // Fresh store: registers structural record defaults under `schema.scoped_defaults_key(tag)`.
-    let mut maker = Store::new(sized, &frame, alloc);
+    let mut maker = Store::new(sized, &frame);
     let mut maker_keys = Keys::new();
     maker.ensure(&names, &mut maker_keys, Want::Head(cfg)).unwrap_or_else(|e| panic!("ensure Config: {e}"));
     let schema = RecordSchema::of_sorted_names(&[Name::of("n")]);
@@ -1428,7 +1428,7 @@ fn main() {}
     let dk = maker.field_defaults.get(&rk).must("record field_defaults")[0].must("first record default key");
     let encoded_dk = {
         let head_ref = head_record::from_store(&maker, HeadAt::Fn(dk)).unwrap_or_else(|e| panic!("from_store dk: {e}"));
-        head_record::encode(head_ref, maker.tys.view(), alloc).unwrap_or_else(|e| panic!("encode dk: {e}"))
+        head_record::encode(head_ref, maker.tys.view()).unwrap_or_else(|e| panic!("encode dk: {e}"))
     };
     let prepared = &Prepares::new();
     {
@@ -1442,7 +1442,7 @@ fn main() {}
     // decoded frozen `Head::Fn(dk)` and the structural record's `field_defaults` row (under `rk`,
     // NOT `checker_of(cfg)`).
     let strings = elsa::FrozenVec::<String>::new();
-    let mut seeded = Store::new(sized, &frame, alloc);
+    let mut seeded = Store::new(sized, &frame);
     let mut seeded_keys = Keys::new();
     let mut keep_text = |s: &str| -> &str { strings.push_get(s.to_owned()) };
     let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &seeded.tys, alloc, &mut keep_text, &mut |_, _| Ok(()))
@@ -1559,12 +1559,12 @@ fn main() {}
     let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
 
     // 1. Fresh store check (`ok_all` clean with `DEF_VAL == 5 + 2 == 7`, `bad_len` reports E0308).
     let sized = front.index.lang("sized");
-    let mut store = Store::new(sized, &frame, alloc);
+    let mut store = Store::new(sized, &frame);
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut got = CapVec::new();
     for &n in &["ok_all", "bad_len"] {
@@ -1614,17 +1614,17 @@ fn main() {}
         .find(|i| i.header.contains("MacroWhereEnum"))
         .must("impl CheckTr for MacroS")
         .key;
-    let mut maker = Store::new(sized, &frame, alloc);
+    let mut maker = Store::new(sized, &frame);
     let mut maker_keys = Keys::new();
     maker.ensure(&names, &mut maker_keys, Want::Adt(opts)).unwrap_or_else(|e| panic!("ensure MacroOpts: {e}"));
     maker.ensure(&names, &mut maker_keys, Want::Impl(impl_key)).unwrap_or_else(|e| panic!("ensure MacroS impl: {e}"));
-    let opts_bytes = export(&names, &maker_keys, &mut maker, Want::Adt(opts), Plant::None, alloc).unwrap_or_else(|e| panic!("export MacroOpts: {e}"));
-    let impl_bytes = export(&names, &maker_keys, &mut maker, Want::Impl(impl_key), Plant::None, alloc).unwrap_or_else(|e| panic!("export MacroS impl: {e}"));
+    let opts_bytes = export(&names, &maker_keys, &mut maker, Want::Adt(opts), Plant::None).unwrap_or_else(|e| panic!("export MacroOpts: {e}"));
+    let impl_bytes = export(&names, &maker_keys, &mut maker, Want::Impl(impl_key), Plant::None).unwrap_or_else(|e| panic!("export MacroS impl: {e}"));
 
-    let mut seeded = Store::new(sized, &frame, alloc);
+    let mut seeded = Store::new(sized, &frame);
     let mut seeded_keys = Keys::new();
-    file_frozen(&names, Want::Adt(opts), FrozenHead::read(&opts_bytes).must("read MacroOpts"), &seeded, &seeded_keys, alloc).unwrap_or_else(|e| panic!("file_frozen MacroOpts: {e}"));
-    file_frozen(&names, Want::Impl(impl_key), FrozenHead::read(&impl_bytes).must("read MacroS impl"), &seeded, &seeded_keys, alloc).unwrap_or_else(|e| panic!("file_frozen MacroS impl: {e}"));
+    file_frozen(&names, Want::Adt(opts), FrozenHead::read(&opts_bytes).must("read MacroOpts"), &seeded, &seeded_keys).unwrap_or_else(|e| panic!("file_frozen MacroOpts: {e}"));
+    file_frozen(&names, Want::Impl(impl_key), FrozenHead::read(&impl_bytes).must("read MacroS impl"), &seeded, &seeded_keys).unwrap_or_else(|e| panic!("file_frozen MacroS impl: {e}"));
     let dk = seeded.field_defaults.get(&checker_of(opts)).must("MacroOpts defaults")[0].must("MacroOpts.n default");
     let cond_key = seeded
         .preds
@@ -1736,9 +1736,9 @@ fn main() {}
     let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
+    let mut store = Store::new(front.index.lang("sized"), &frame);
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut got = CapVec::new();
     for &n in &["self_ok", "self_bad", "tag_ok", "tag_bad"] {
@@ -1910,9 +1910,9 @@ fn main() {}
         crate_names.push(k.name);
     }
     let load = SolvedLoad { solved, records: &loaded };
-    let log = Log::new(&crate_names, alloc);
+    let log = Log::new(&crate_names);
     let storage = blaze_ladder::front2::source::RecordsStorage::default();
-    let records = &SourceRecords::new(&crate_keys, &load, &log, &storage, alloc);
+    let records = &SourceRecords::new(&crate_keys, &load, &log, &storage);
 
     let line_impl = solved.krate(0).tables.impls.iter().find(|i| i.header.contains("LineEnum")).must("line impl").key;
     let plain_impl = solved.krate(0).tables.impls.iter().find(|i| i.header.contains("PlainTr")).must("plain impl").key;
@@ -1925,7 +1925,7 @@ fn main() {}
 
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = &blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(solved, frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let front = Front2::new(solved, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let sized = front.index.lang("sized");
 
     let mut results = CapVec::new();
@@ -2027,9 +2027,9 @@ fn main() {}
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
+    let mut store = Store::new(front.index.lang("sized"), &frame);
     let (mut buckets, mut consts) = (None, Consts::default());
 
     let impl_key = names.krate(0).tables.impls.iter().find(|i| i.header.contains("impl S")).must("impl S").key;
@@ -2289,9 +2289,9 @@ fn main() {}
     let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
+    let mut store = Store::new(front.index.lang("sized"), &frame);
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut got = CapVec::new();
     for &n in &["ok_len", "bad_len"] {
@@ -2650,7 +2650,7 @@ fn main() {}
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let lookup = |ns, segs: &[&str]| {
         names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: segs })
             .unwrap_or_else(|e| panic!("{segs:?}: {e}"))
@@ -2661,7 +2661,7 @@ fn main() {}
     let rec_a = lookup(Namespace::Types, &["a", "Rec"]);
     let rec_b = lookup(Namespace::Types, &["b", "Rec"]);
 
-    let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
+    let mut store = Store::new(front.index.lang("sized"), &frame);
     let mut keys = Keys::new();
     let schema = RecordSchema::of_sorted_names(&[Name::of("n")]);
 
@@ -2902,8 +2902,8 @@ fn main() {}
     let crates_after = inputs_after.crates();
     let names_after = inputs_after.resolve(&crates_after).unwrap_or_else(|e| panic!("resolve after: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let front_before = Front2::new(&names_before, &frame, &[SourceFile { path: "src/main.rs", text: BEFORE }], alloc).unwrap_or_else(|e| panic!("front before: {e}"));
-    let front_after = Front2::new(&names_after, &frame, &[SourceFile { path: "src/main.rs", text: AFTER }], alloc).unwrap_or_else(|e| panic!("front after: {e}"));
+    let front_before = Front2::new(&names_before, &frame, &[SourceFile { path: "src/main.rs", text: BEFORE }]).unwrap_or_else(|e| panic!("front before: {e}"));
+    let front_after = Front2::new(&names_after, &frame, &[SourceFile { path: "src/main.rs", text: AFTER }]).unwrap_or_else(|e| panic!("front after: {e}"));
     let find_opts = |names: &blaze_scope::resolve::Names<'_>| {
         names::path(names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Opts"] })
             .unwrap_or_else(|e| panic!("Opts: {e}"))
@@ -2916,14 +2916,14 @@ fn main() {}
     let sized = front_before.index.lang("sized");
 
     // Lower and freeze `Opts` at BEFORE (line 3 -> 3 + 2 = 5).
-    let mut maker = Store::new(sized, &frame, alloc);
+    let mut maker = Store::new(sized, &frame);
     let mut maker_keys = Keys::new();
     maker.ensure(&names_before, &mut maker_keys, Want::Adt(opts_before)).unwrap_or_else(|e| panic!("ensure before: {e}"));
     let dk_before = maker.field_defaults.get(&checker_of(opts_before)).must("defaults before")[0].must("dk_before");
-    let frozen_bytes = export(&names_before, &maker_keys, &mut maker, Want::Adt(opts_before), Plant::None, alloc).unwrap_or_else(|e| panic!("export before: {e}"));
+    let frozen_bytes = export(&names_before, &maker_keys, &mut maker, Want::Adt(opts_before), Plant::None).unwrap_or_else(|e| panic!("export before: {e}"));
     let encoded_dk = {
         let head_ref = head_record::from_store(&maker, HeadAt::Fn(dk_before)).unwrap_or_else(|e| panic!("from_store dk_before: {e}"));
-        head_record::encode(head_ref, maker.tys.view(), alloc).unwrap_or_else(|e| panic!("encode dk_before: {e}"))
+        head_record::encode(head_ref, maker.tys.view()).unwrap_or_else(|e| panic!("encode dk_before: {e}"))
     };
     let prepared = &Prepares::new();
     let val_before = {
@@ -2935,16 +2935,16 @@ fn main() {}
 
     // 1) Importing the stale frozen cell into AFTER must fail validation (line shifted 3 -> 4).
     let frozen = FrozenHead::read(&frozen_bytes).unwrap_or_else(|e| panic!("read frozen: {e}"));
-    let seeded_check = Store::new(front_after.index.lang("sized"), &frame, alloc);
+    let seeded_check = Store::new(front_after.index.lang("sized"), &frame);
     let seeded_keys = Keys::new();
     assert!(
-        file_frozen(&names_after, Want::Adt(opts_after), frozen, &seeded_check, &seeded_keys, alloc).is_err(),
+        file_frozen(&names_after, Want::Adt(opts_after), frozen, &seeded_check, &seeded_keys).is_err(),
         "file_frozen must reject stale frozen ADT field default after blank-line shift"
     );
 
     // 2) Even if seeded directly via `file_heads`, `ensure_field_default_site` must refuse the stale key.
     let strings = elsa::FrozenVec::<String>::new();
-    let mut direct = Store::new(front_after.index.lang("sized"), &frame, alloc);
+    let mut direct = Store::new(front_after.index.lang("sized"), &frame);
     let mut direct_keys = Keys::new();
     let mut keep_text = |s: &str| -> &str { strings.push_get(s.to_owned()) };
     let decoded = head_record::decode_with_origins_boxed_inline(&encoded_dk, None, &direct.tys, alloc, &mut keep_text, &mut |_, _| Ok(()))
@@ -2959,7 +2959,7 @@ fn main() {}
     );
 
     // 3) Freshly lowering `Opts` on AFTER produces a new key evaluating to line 4 + 2 = 6.
-    let mut fresh = Store::new(front_after.index.lang("sized"), &frame, alloc);
+    let mut fresh = Store::new(front_after.index.lang("sized"), &frame);
     let mut fresh_keys = Keys::new();
     fresh.ensure(&names_after, &mut fresh_keys, Want::Adt(opts_after)).unwrap_or_else(|e| panic!("ensure after: {e}"));
     let dk_after = fresh.field_defaults.get(&checker_of(opts_after)).must("defaults after")[0].must("dk_after");
@@ -3068,9 +3068,9 @@ fn main() {}
     let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
+    let mut store = Store::new(front.index.lang("sized"), &frame);
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut got = CapVec::new();
     for &n in &["alias_ok", "alias_bad", "ret_ok", "ret_bad", "gen_ret_ok", "gen_ret_bad"] {
@@ -3267,9 +3267,9 @@ fn main() {}
     let names = resolve_crates(&crates, sysroot, &texts, &blaze_scope::task::Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
-    let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
+    let mut store = Store::new(front.index.lang("sized"), &frame);
     let (mut buckets, mut consts) = (None, Consts::default());
     let cases = [
         ("plain_struct_ok", true),

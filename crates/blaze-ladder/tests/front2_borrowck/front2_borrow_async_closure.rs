@@ -199,7 +199,6 @@ fn main() {}
 
 #[test]
 fn an_async_closure_is_a_stored_closure_value() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/asyncclosure/src/main.rs";
@@ -217,14 +216,14 @@ fn an_async_closure_is_a_stored_closure_value() {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
 
     // 1 and 2: the type check's verdict on `Send` of the future (the witness). The oracles:
     // clean, no gap (their closures capture nothing, so the call future's witness is
     // `Complete`: blaze-typeck rules/closure.rs `owns_environment` holds by `rows.is_empty()`).
     for name in ["execute", "execute_info"] {
-        let got = world.check(BodyRef::Free(key_of(name)), alloc);
+        let got = world.check(BodyRef::Free(key_of(name)));
         std::println!("{name}: {got:?}");
         assert!(got.gaps.is_empty() && got.refused.is_none() && got.undecided.is_empty(), "{name}: no witness gap: {got:?}");
         assert!(got.diagnostics.is_empty(), "{name}: clean (rustc accepts it): {got:?}");
@@ -253,7 +252,7 @@ fn an_async_closure_is_a_stored_closure_value() {
     // `hold_rc` calls `c()` directly (not exclusively via `FnOnce`/`AsyncFnOnce`), so its call
     // future remains `CapturesUnknown`.
     {
-        let got = world.check(BodyRef::Free(key_of("execute_rc")), alloc);
+        let got = world.check(BodyRef::Free(key_of("execute_rc")));
         std::println!("execute_rc: {got:?}");
         let the_row = |g: &Gap| {
             matches!(g, Gap::CoroutineRow { ordinal, path, why, .. }
@@ -267,7 +266,7 @@ fn an_async_closure_is_a_stored_closure_value() {
     // `info_rc` passes `async move |_s: &str| *r` exclusively to an `AsyncFnOnce` bound, so the
     // future owns its environment and proves `Rc<u8>: !Send` (E0277, zero gaps).
     {
-        let got = world.check(BodyRef::Free(key_of("execute_info_rc")), alloc);
+        let got = world.check(BodyRef::Free(key_of("execute_info_rc")));
         std::println!("execute_info_rc: {got:?}");
         assert!(
             got.diagnostics.iter().any(|d| d.code == "E0277") && got.gaps.is_empty() && got.undecided.is_empty(),
@@ -279,7 +278,7 @@ fn an_async_closure_is_a_stored_closure_value() {
     // `lower_async_witness`, so `Rc<u8>` held across `.await` is E0277 and dropped before `.await`
     // is clean with zero gaps.
     for name in ["returned_rc", "simulate_rc", "spawn_move_capture_rc"] {
-        let got = world.check(BodyRef::Free(key_of(name)), alloc);
+        let got = world.check(BodyRef::Free(key_of(name)));
         std::println!("{name}: {got:?}");
         assert!(
             got.diagnostics.iter().any(|d| d.code == "E0277") && got.gaps.is_empty(),
@@ -287,13 +286,13 @@ fn an_async_closure_is_a_stored_closure_value() {
         );
     }
     for name in ["returned_dropped", "spawn_move_capture_send", "call_build_send", "launch_node_arc_closure_unsize"] {
-        let got = world.check(BodyRef::Free(key_of(name)), alloc);
+        let got = world.check(BodyRef::Free(key_of(name)));
         std::println!("{name}: {got:?}");
         assert!(got.is_clean() && got.gaps.is_empty() && got.undecided.is_empty(), "{name}: clean with zero gaps: {got:?}");
     }
 
     // 3: CONTROL, the borrow lowering: refused by name.
-    let (types, borrows) = world.check_borrows(BodyRef::Free(key_of("hold")), alloc);
+    let (types, borrows) = world.check_borrows(BodyRef::Free(key_of("hold")));
     std::println!("hold: types {types:?} borrows refused {:?}", borrows.refused.as_ref().map(|r| std::format!("{r}")));
     assert!(types.is_clean(), "hold's types: {types:?}");
     assert!(

@@ -303,7 +303,6 @@ pub(crate) fn run_options(
     opts: CleanOpts<'_>,
     home: Option<crate::store::HomeRoot<'_>>,
     out: &mut dyn Write,
-    heap: std::alloc::Global,
 ) -> Result<u8, crate::CliError> {
     let checkout = match opts.checkout {
         Some(raw) => std::fs::canonicalize(raw).map_err(crate::CliError::Fs)?,

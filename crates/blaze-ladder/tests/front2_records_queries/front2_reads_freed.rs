@@ -54,7 +54,7 @@ fn kept_checks_hold_no_read_list() {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: BODY }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let key = |n: &str| {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
             .unwrap_or_else(|e| panic!("`{n}`: {e}"));
@@ -65,7 +65,7 @@ fn kept_checks_hold_no_read_list() {
     let sized = front.index.lang("sized");
 
     // N bodies checked over one store, every `Checked` kept.
-    let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
+    let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new_in());
     let mut kept = Vec::new();
     let mut owners = Vec::new();
     for (&k, name) in keys.iter().zip(FNS) {
@@ -83,7 +83,7 @@ fn kept_checks_hold_no_read_list() {
     assert_eq!(store.reads.len(), FNS.len(), "each clean body filed one digest");
 
     // The control: the same bodies over a fresh store, their lists handed back.
-    let (mut fresh, mut buckets, mut consts) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
+    let (mut fresh, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new_in());
     let mut filed_bytes = 0;
     for ((&k, name), owner) in keys.iter().zip(FNS).zip(&owners) {
         let body = lower_fn(&names, prepared, &mut front.keys, &mut fresh, k).unwrap_or_else(|e| panic!("lowering `{name}` again: {e}"));
@@ -95,7 +95,7 @@ fn kept_checks_hold_no_read_list() {
         assert_eq!(checked.read_list_bytes(), 0, "`{name}`: the `Checked` beside its filed list holds none");
         assert!(filed.live_bytes() > 0, "`{name}`: its read list is empty, so the count above proves nothing");
         filed_bytes += filed.live_bytes();
-        let digest = ReadsDigest::of(&filed.reads, std::alloc::Global);
+        let digest = ReadsDigest::of(&filed.reads);
         assert_eq!(store.reads.get(*owner), Some(digest), "`{name}`: the digest filed is not its list's");
     }
     assert!(fresh.reads.is_empty(), "check_body_filed files nothing in the store: its caller holds the list");

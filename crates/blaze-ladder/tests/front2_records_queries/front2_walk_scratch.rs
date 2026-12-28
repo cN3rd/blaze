@@ -215,10 +215,9 @@ fn with_records(test: impl for<'n> FnOnce(&Names<'n>, &'n Records<'n>, &'n [u8])
     let items_bytes = aligned(&items_record::encode(c).must("app's items record"), &scope_storage);
     let kept = Kept { names: names_bytes, items: items_bytes };
     let keys = [c.key];
-    let alloc = std::alloc::Global;
-    let log = Log::new(&["app"], alloc);
+    let log = Log::new(&["app"]);
     let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
-    let records = Records::new(&keys, &kept, &log, &reader_storage, alloc);
+    let records = Records::new(&keys, &kept, &log, &reader_storage);
     test(&names, &records, items_bytes);
 }
 

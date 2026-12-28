@@ -85,7 +85,7 @@ fn mask_stores_pack_lane_zero_lowest_and_preserve_byte_boundaries() {
         let packed = b.load(int, Flags::NONE, ptr, 1, MemAttrs::aligned(0));
         b.ret(&[packed]);
         let mut func = must_ok_msg(b.finish_checked(), "valid mask store");
-        must_ok_msg(legalize(&mut func, &NoRoutines, alloc::alloc::Global), "pack the mask");
+        must_ok_msg(legalize(&mut func, &NoRoutines), "pack the mask");
         let outcome = must_ok_msg(
             run_in(func.view(), &[], 10_000, alloc::alloc::Global),
             "evaluate packed store",
@@ -123,7 +123,7 @@ fn only_wide_arguments_split_and_only_reductions_read_lanes() {
         b.ret(&results);
         let mut func = must_ok_msg(b.finish_checked(), "mixed vector widths");
         must_ok_msg(
-            legalize_for(&mut func, &|_| None, alloc::alloc::Global, Some(&Registers(native))),
+            legalize_for(&mut func, &|_| None, Some(&Registers(native))),
             "split the wide argument",
         );
         let view = func.view();
@@ -182,7 +182,6 @@ fn rejected_vector_params_repack_after_the_full_prefix() {
             legalize_for(
                 &mut func,
                 &|_| None,
-                alloc::alloc::Global,
                 Some(&ScalarParams(Registers(native))),
             ),
             "scalar edges",
@@ -195,7 +194,7 @@ fn rejected_vector_params_repack_after_the_full_prefix() {
         assert!(view.block(join).any(|i| view.op(i) == Op::Add && Ty(view.tys[i]) == native));
 
         must_ok_msg(
-            legalize(&mut func, &NoRoutines, alloc::alloc::Global),
+            legalize(&mut func, &NoRoutines),
             "expand retained vectors",
         );
         let outcome = must_ok_msg(
@@ -227,7 +226,7 @@ fn scalarized_producer_feeds_native_add() {
     b.ret(&[result]);
     let mut func = must_ok_msg(b.finish_checked(), "subtraction followed by addition");
     must_ok_msg(
-        legalize_for(&mut func, &|_| None, alloc::alloc::Global, Some(&Registers(native))),
+        legalize_for(&mut func, &|_| None, Some(&Registers(native))),
         "repack subtraction",
     );
     let view = func.view();
@@ -239,7 +238,7 @@ fn scalarized_producer_feeds_native_add() {
     assert_eq!(count(Op::Add, Ty::I32), 0);
 
     // The evaluator takes scalar LIR, so expand the retained vectors before checking the result.
-    must_ok_msg(legalize(&mut func, &NoRoutines, alloc::alloc::Global), "expand retained vectors");
+    must_ok_msg(legalize(&mut func, &NoRoutines), "expand retained vectors");
     let outcome = must_ok_msg(
         run_in(func.view(), &[Val::Int(7), Val::Int(4)], 10_000, alloc::alloc::Global),
         "evaluate",
@@ -309,7 +308,7 @@ fn next(state: &mut u64) -> u64 {
 fn scalarize_add_v4i32() {
     let mut func = add_v4i32();
     let stats = must_ok_msg(
-        legalize(&mut func, &NoRoutines, alloc::alloc::Global),
+        legalize(&mut func, &NoRoutines),
         "a vector add legalizes",
     );
     assert!(stats.scalarized >= 1, "{stats:?}");
@@ -350,7 +349,7 @@ fn f128_add_becomes_call() {
     assert_eq!(SoftFloat::AddTf3.symbol(), "__addtf3");
     let (mut func, addtf3) = add_f128();
     let stats = must_ok_msg(
-        legalize(&mut func, &AddOnly(addtf3), alloc::alloc::Global),
+        legalize(&mut func, &AddOnly(addtf3)),
         "an f128 add legalizes",
     );
     assert_eq!((stats.calls, stats.routines), (1, SoftFloat::AddTf3.bit()), "{stats:?}");
@@ -363,7 +362,7 @@ fn f128_add_becomes_call() {
     assert!(!text.contains("fadd"), "an `fadd` is left:\n{text}");
 
     let (mut unbound, _) = add_f128();
-    let refused = legalize(&mut unbound, &NoRoutines, alloc::alloc::Global);
+    let refused = legalize(&mut unbound, &NoRoutines);
     assert_eq!(
         format!("{:?}", refused),
         format!("{:?}", Err::<(), _>(LegalizeError::NoRoutine(SoftFloat::AddTf3)))
@@ -375,7 +374,7 @@ fn targeted_quad_binding_reuses_the_existing_function_reference() {
     let (mut func, addtf3) = add_f128();
     let target = Registers(must_some(Ty::vector(Scalar::I32, 4)));
     let stats = must_ok_msg(
-        legalize_for(&mut func, &|_| Some(0), alloc::alloc::Global, Some(&target)),
+        legalize_for(&mut func, &|_| Some(0), Some(&target)),
         "bind by place",
     );
     assert_eq!(stats.routines, SoftFloat::AddTf3.bit());

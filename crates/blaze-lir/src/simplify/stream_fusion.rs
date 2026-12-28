@@ -304,7 +304,7 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
         let op = view.op(i);
         strict_op(op)
             || op == Op::Freeze
-            || at(defined.get_or_insert_with(|| known_defined(&view, |_| false, wave_alloc)), i)
+            || at(defined.get_or_insert_with(|| known_defined(&view, |_| false)), i)
     };
 
     for inst in 0..len {
@@ -603,8 +603,9 @@ pub(crate) fn strict_operands(view: &View<'_>, inst: usize, mut visit: impl FnMu
 pub(crate) fn known_defined<'a>(
     view: &View<'_>,
     has_pred: impl Fn(usize) -> bool,
-    wave_alloc: alloc::alloc::Global,
 ) -> crate::GuardedVec<bool> {
+    let wave_alloc = alloc::alloc::Global;
+
     let mut defined = super::scratch_filled(view.len(), true, wave_alloc);
     let mut work = super::scratch_vec(0, wave_alloc);
     let mut heads = super::scratch_filled(view.len(), None::<usize>, wave_alloc);
@@ -833,7 +834,7 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
 
     // An earlier strict use proves a value defined only on paths through that
     // block. Stamp facts with the branch block so they never leak to a sibling.
-    let defined = known_defined(&view, |b| at(&pred_count, b) != 0, wave_alloc);
+    let defined = known_defined(&view, |b| at(&pred_count, b) != 0);
     let mut observed = super::scratch_filled(len, NONE, wave_alloc);
 
     // Find the first eligible pure filter/map diamond.

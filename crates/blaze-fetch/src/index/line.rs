@@ -297,14 +297,13 @@ pub fn parse_in<'a>(
     bytes: &[u8],
     validator: Validator<'_>,
     limits: IndexLimits,
-    alloc: Global,
 ) -> Result<CapVec<u8>, IndexRefused> {
     let most = limits.most_bytes.min(IndexLimits::REAL.most_bytes);
     if (bytes.len() as u64) > most {
         return Err(refused(0, Field::File, Bad::TooLarge { len: (bytes.len() as u64), most }));
     }
     let most_lines = limits.most_lines.min(IndexLimits::REAL.most_lines);
-    let mut table = Table::new_in(alloc);
+    let mut table = Table::new_in();
     let mut parsed = CapVec::<(semver::Version, u32, &[u8])>::new();
     let mut no = 0u32;
     // A final newline adds no row. Exclude its empty suffix so the one-based
@@ -354,7 +353,7 @@ pub fn parse_in<'a>(
     }
     drop(parsed);
     table
-        .into_record_in(order.as_slice(), name, validator, alloc)
+        .into_record_in(order.as_slice(), name, validator)
         .map_err(|bad| refused(0, Field::File, bad))
 }
 

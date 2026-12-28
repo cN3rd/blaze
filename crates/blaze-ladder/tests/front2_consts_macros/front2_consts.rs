@@ -49,8 +49,8 @@ fn constants_evaluate_through_front2() {
     note("names resolved");
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let mut store = Store::new(front.index.lang("sized"), front.frame, std::alloc::Global);
+        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
     let prepared = &Prepares::new();
     let root = names.root(0);
@@ -64,7 +64,7 @@ fn constants_evaluate_through_front2() {
     let (b, c, m) = (lib("B"), lib("C"), lib("M"));
     let (b, c, m) = (front.keys.item(b).must("B's key"), front.keys.item(c).must("C's key"), front.keys.item(m).must("M's key"));
     let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let mut consts = Consts::new_in(std::alloc::Global);
+    let mut consts = Consts::new_in();
 
     // `const A: u32 = 3; const B: u32 = A * 2 + 1;`: B reads A, evaluated first.
     note("evaluating B");

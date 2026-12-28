@@ -91,7 +91,7 @@ fn rule_key(rules: Option<&RuleSet>) -> [u8; 32] {
     rules.map_or_else(|| RuleSet::only(&[]).id(), RuleSet::id)
 }
 
-pub(crate) fn plan<'h>(outlined: &[Outlined], external: &[Name], rules: Option<&RuleSet>, alloc: std::alloc::Global) -> SVec<Planned> {
+pub(crate) fn plan<'h>(outlined: &[Outlined], external: &[Name], rules: Option<&RuleSet>) -> SVec<Planned> {
     let mut planned = SVec::new();
     let Some(rules) = rules else { return planned };
     let set = rules.id();
@@ -541,7 +541,6 @@ pub(crate) struct LintsStage {
 
 impl LintsStage {
     pub(crate) fn new(rules: Option<RuleSet>, tool: ContentId) -> LintsStage {
-        let g = Global;
         LintsStage {
             rules,
             tool,
@@ -649,7 +648,6 @@ impl LintsStage {
         tasks: &[Task],
         buffer: &mut Buffer,
         times: &mut crate::engine_times::Times,
-        alloc: std::alloc::Global,
     ) {
         if tasks.is_empty() {
             return;
@@ -664,13 +662,13 @@ impl LintsStage {
                 .and_then(|job| self.run_job_in(root, &job, &mut counts));
             add_counts(&mut phase_counts, &counts);
             times.push(task.planned.name, crate::engine_times::ns(began.elapsed()));
-            match ran.and_then(|linted| file_done(task, linted, alloc)) {
+            match ran.and_then(|linted| file_done(task, linted)) {
                 Ok((done, one)) => {
                     buffer.done.push(done);
                     made.push(one);
                 }
                 Err(why) => {
-                    buffer.done.push(crate::engine_tasks::failed(task, alloc));
+                    buffer.done.push(crate::engine_tasks::failed(task));
                     refused.push((task.planned.name, why));
                 }
             }
@@ -822,7 +820,7 @@ struct FileText<'p> {
 /// the request keeps of it: the one conversion from a worker's [`FileLinted`] to the engine's
 /// `Done`, for the phase path's join and the `Ready` driver's [`LintsStage::lint_one`] alike
 /// (rule 30).
-fn file_done<'a>(task: &Task, linted: FileLinted, alloc: std::alloc::Global) -> Result<(Done, Made), Why> {
+fn file_done<'a>(task: &Task, linted: FileLinted) -> Result<(Done, Made), Why> {
     let FileLinted { record, placed, relinted, units, cost } = linted;
     let name = task.planned.name;
     let mut defines = SVec::with_capacity(1);
@@ -843,17 +841,17 @@ pub(crate) enum UnitKept {
 impl LintsStage {
     /// One file's entered `Lint` task for the `Ready` driver (D187), run directly on a `Ready`
     /// worker concurrently with `BodyCheck`: returns the engine row and what the request keeps.
-    pub(crate) fn lint_one<'a>(&self, root: &Path, one: &Outlined, task: &Task, alloc: std::alloc::Global) -> (Done, UnitKept) {
+    pub(crate) fn lint_one<'a>(&self, root: &Path, one: &Outlined, task: &Task) -> (Done, UnitKept) {
         let outlined = core::slice::from_ref(one);
         let mut local_counts = LintCounts::default();
         let ran = self.job_of(outlined, task).and_then(|job| {
             let linted = self.run_job_in(root, &job, &mut local_counts)?;
-            file_done(task, linted, alloc)
+            file_done(task, linted)
         });
         self.counts.add(&local_counts);
         match ran {
             Ok((done, kept)) => (done, UnitKept::Made(kept)),
-            Err(why) => (crate::engine_tasks::failed(task, alloc), UnitKept::Refused(task.planned.name, why)),
+            Err(why) => (crate::engine_tasks::failed(task), UnitKept::Refused(task.planned.name, why)),
         }
     }
 
@@ -881,7 +879,7 @@ impl LintsStage {
 fn lint_file_in(root: &Path, job: &FileJob<'_>, under: &Under, rules: Option<&RuleSet>, counts: &mut LintCounts) -> Result<FileLinted, Why> {
     let refused = |what: &'static str| Why::Refused { what, rule: RULE };
     let path = core::str::from_utf8(job.text.path).map_err(|_| refused("its file's path is not UTF-8"))?;
-    let units = { let alloc = std::alloc::Global;
+    let units = {
         let mut units = std::vec::Vec::new();
         units.extend(iter_units(job.parts, job.task.planned.name));
         units
@@ -941,7 +939,6 @@ fn lint_text_in(
     counts: &mut LintCounts,
 ) -> Result<FileLinted, Why> {
     let refused = |what: &'static str| Why::Refused { what, rule: RULE };
-    let alloc = std::alloc::Global;
     let entries = {
         let mut entries = std::vec::Vec::with_capacity(view.len());
         entries.extend(view.items().map(|one| one.item));
@@ -1071,7 +1068,6 @@ mod chunk_tests {
 
     #[test]
     fn lint_findings_follow_the_source_across_reconciliation() -> Result<(), crate::CliError> {
-        let alloc = std::alloc::Global;
         let outline = |slot: u8, path: &[u8], edition: u8| {
             let name = Name::new(Kind::FileItems, ContentId([slot; 32]));
             let mut bytes = SVec::new();
@@ -1092,7 +1088,7 @@ mod chunk_tests {
             relinted: std::vec::Vec::new(), units: 1, cost: (0, Cost::NONE),
         }));
         let files = [outline(1, b"data.txt", blaze_drive::record::DATA_FILE), src];
-        let mut lines = Lines::builder_in(alloc);
+        let mut lines = Lines::builder_in();
         assert!(matches!(stage.lines(name, &files[..1], &mut lines), Err(EngineCheckError::Unplaced { .. })));
         assert!(lines.validated()?.blocks().next().is_none());
         stage.lines(name, &files, &mut lines).expect("place lint");
@@ -1100,7 +1096,7 @@ mod chunk_tests {
         let (_, block) = lines.blocks().next().expect("lint block");
         assert!(block.windows(b"src/lib.rs".len()).any(|bytes| bytes == b"src/lib.rs"));
 
-        let mut rejected = Lines::builder_in(alloc);
+        let mut rejected = Lines::builder_in();
         stage.made[0].record.findings[0].4 = 5;
         assert!(matches!(stage.lines(name, &files, &mut rejected), Err(EngineCheckError::Unplaced { .. })));
         stage.made[0].record.findings[0].4 = 4;

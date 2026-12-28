@@ -222,7 +222,7 @@ enum Role {
 }
 
 /// The body flag and cfg-expanded attributes come from the same signature lowering.
-fn carries<'n, S: NamesSource<'n>>(names: S, krate: usize, text: &str, role: Role, alloc: std::alloc::Global) -> Result<bool, ()> {
+fn carries<'n, S: NamesSource<'n>>(names: S, krate: usize, text: &str, role: Role) -> Result<bool, ()> {
     // The attribute is a word of the item's own text wherever it is written (an expansion's
     // text included): a text without it carries none, and nothing is lowered for it.
     if !text.contains(ATTR) {
@@ -247,7 +247,7 @@ fn carries<'n, S: NamesSource<'n>>(names: S, krate: usize, text: &str, role: Rol
 /// `name`: such a declaration is not bound by name here. `lib` is the key holding the item's
 /// value rows (links.rs `values_key`): a value written as a macro call is the names' row of it
 /// (links.rs `symbol_of`).
-fn renamed<'n, S: NamesSource<'n>>(names: S, krate: usize, lib: LibKey, text: &str, name: &str, alloc: std::alloc::Global) -> Result<bool, ()> {
+fn renamed<'n, S: NamesSource<'n>>(names: S, krate: usize, lib: LibKey, text: &str, name: &str) -> Result<bool, ()> {
     if !text.contains("link_name") {
         return Ok(false);
     }
@@ -288,7 +288,7 @@ fn runtime_attr(text: &str, outline: &blaze_zir::file_items::Outline) -> bool {
     })
 }
 
-fn marked_runtime<'n, S: NamesSource<'n>>(names: S, krate: usize, alloc: std::alloc::Global) -> Option<bool> {
+fn marked_runtime<'n, S: NamesSource<'n>>(names: S, krate: usize) -> Option<bool> {
     if let Some(solved) = names.solved() {
         return Some(is_panic_runtime(solved, krate));
     }
@@ -304,7 +304,7 @@ fn marked_runtime<'n, S: NamesSource<'n>>(names: S, krate: usize, alloc: std::al
 /// linked into the program and are skipped, as the index skips them. Two candidates are
 /// [`InternalRefused::DefinedTwice`] naming the two smallest keys, so the answer is the same
 /// in any order the graph is walked.
-pub fn definition<'n, S: NamesSource<'n>>(names: S, name: &str, panic: Panic, alloc: std::alloc::Global) -> Result<LibKey, InternalRefused> {
+pub fn definition<'n, S: NamesSource<'n>>(names: S, name: &str, panic: Panic) -> Result<LibKey, InternalRefused> {
     let runtime = is_runtime_name(name);
     let wanted = runtime_crate(panic);
     let mut found: Option<LibKey> = None;
@@ -320,7 +320,7 @@ pub fn definition<'n, S: NamesSource<'n>>(names: S, name: &str, panic: Panic, al
             if names.module_path(root).ok_or_else(unread)? != wanted {
                 continue;
             }
-            if !marked_runtime(names, krate, alloc).ok_or_else(unread)? {
+            if !marked_runtime(names, krate).ok_or_else(unread)? {
                 continue;
             }
             runtime_seen = true;
@@ -330,7 +330,7 @@ pub fn definition<'n, S: NamesSource<'n>>(names: S, name: &str, panic: Panic, al
             if failure.is_some() || names.name_of(key) != Some(name) {
                 return;
             }
-            match candidate(names, krate, key, name, alloc) {
+            match candidate(names, krate, key, name) {
                 Ok(false) => return,
                 Err(why) => {
                     failure = Some(why);
@@ -371,13 +371,13 @@ pub fn definition<'n, S: NamesSource<'n>>(names: S, name: &str, panic: Panic, al
     }
 }
 
-fn candidate<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, name: &str, alloc: std::alloc::Global) -> Result<bool, InternalRefused> {
+fn candidate<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, name: &str) -> Result<bool, InternalRefused> {
     let unread = || InternalRefused::Unread { name: name.into(), krate };
     if names.kind_of_item(key).ok_or_else(unread)? != blaze_surface::ItemKind::Function {
         return Ok(false);
     }
     let text = names.text_of(key).ok_or_else(unread)?.text;
-    carries(names, krate, text, Role::Definition, alloc).map_err(|()| InternalRefused::Attrs { name: name.into() })
+    carries(names, krate, text, Role::Definition).map_err(|()| InternalRefused::Attrs { name: name.into() })
 }
 
 /// A code-cache hit can reuse the caller before instance resolution runs. File the search
@@ -391,7 +391,7 @@ pub(crate) fn record_search<'n>(
     let searches = facts.rows.iter().filter(|r| r.fact.kind == FactKind::Head).any(|r| {
         // A type check can finish before linkage is decided. An unread declaration keeps
         // the covering reads too. Linkage reports its own typed refusal at the call.
-        !matches!(declares(tables, store, ItemKey(r.fact.key), store.work_alloc()), Ok(None))
+        !matches!(declares(tables, store, ItemKey(r.fact.key)), Ok(None))
     });
     if searches {
         for k in 0..tables.crate_count() {
@@ -422,7 +422,7 @@ fn may_declare(head: &super::heads::FnHead<'_>) -> bool {
 /// `#[link_name]` naming another symbol. `Ok(None)` for every other item;
 /// [`InternalRefused::NotInRustBlock`] when the block's ABI is not `"Rust"`. `alloc` holds the
 /// signature's lowering, dropped on return.
-pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key: ItemKey, alloc: std::alloc::Global) -> Result<Option<Declared<'n>>, InternalRefused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key: ItemKey) -> Result<Option<Declared<'n>>, InternalRefused> {
     let Some(h) = store.fns.get(&key) else { return Ok(None) };
     if !may_declare(h) {
         return Ok(None);
@@ -446,13 +446,13 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key:
     let Some(abi) = abi else { return Ok(None) };
     let attrs = || InternalRefused::Attrs { name: Box::from(name) };
     let krate = names.crate_of(h.lib).ok_or_else(attrs)?;
-    if !carries(names, krate, h.text, Role::Declaration, alloc).map_err(|()| attrs())? {
+    if !carries(names, krate, h.text, Role::Declaration).map_err(|()| attrs())? {
         return Ok(None);
     }
     if abi != "Rust" {
         return Err(InternalRefused::NotInRustBlock { name: Box::from(name) });
     }
-    if renamed(names, krate, super::links::values_key(names, store, h.lib), h.text, name, alloc).map_err(|()| attrs())? {
+    if renamed(names, krate, super::links::values_key(names, store, h.lib), h.text, name).map_err(|()| attrs())? {
         return Ok(None);
     }
     Ok(Some(Declared { lib: h.lib, name }))
@@ -460,8 +460,8 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key:
 
 /// The definition a call of this declaration runs. Filing the library key checks the same
 /// collision in the reach walk and when the records supply a definition for the first time.
-pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, keys: &Keys, d: Declared<'_>, panic: Panic, alloc: std::alloc::Global) -> Result<ItemKey, InternalRefused> {
-    let lib = definition(names, d.name, panic, alloc)?;
+pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, keys: &Keys, d: Declared<'_>, panic: Panic) -> Result<ItemKey, InternalRefused> {
+    let lib = definition(names, d.name, panic)?;
     keys.item(lib).map_err(|_| InternalRefused::KeyClash { name: d.name.into() })
 }
 
@@ -473,13 +473,13 @@ fn failed(why: &InternalRefused) -> Reached {
 /// declaration: [`Reached::NoBody`] and its definition to queue (its key filed), or the
 /// refusal naming why there is none. `None` for every other fn: the next binding's
 /// ([`super::panic_entry::reached`]) to say.
-pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, panic: Panic, alloc: std::alloc::Global) -> Option<(Reached, Option<ItemKey>)> {
-    let d = match declares(r.names, r.store, k, alloc) {
+pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, panic: Panic) -> Option<(Reached, Option<ItemKey>)> {
+    let d = match declares(r.names, r.store, k) {
         Ok(None) => return None,
         Err(why) => return Some((failed(&why), None)),
         Ok(Some(d)) => d,
     };
-    Some(match bound(r.names, r.keys, d, panic, alloc) {
+    Some(match bound(r.names, r.keys, d, panic) {
         Err(why) => (failed(&why), None),
         Ok(def) => (Reached::NoBody, Some(def)),
     })

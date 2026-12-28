@@ -154,11 +154,10 @@ fn def_block_of(view: &View<'_>, block_of: &[u32], v: usize) -> u32 {
 fn suspend_depths<'a, A: Allocator + Copy>(
     view: &View<'_>,
     dom: &CfgAnalysis<A>,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<crate::GuardedVec<u32>, CoroutineError> {
-    let mut depth = try_filled(dom.blocks, 0u32, wave_alloc)?;
-    let mut heads = try_filled(dom.blocks, NONE, wave_alloc)?;
-    let mut next = try_filled(dom.blocks, NONE, wave_alloc)?;
+    let mut depth = try_filled(dom.blocks, 0u32)?;
+    let mut heads = try_filled(dom.blocks, NONE)?;
+    let mut next = try_filled(dom.blocks, NONE)?;
     let mut reach = |b: u32, from: u32, heads: &mut [u32], next: &mut [u32]| {
         let d = from.min(dom.dom_level(b));
         let i = to_idx(b);
@@ -242,8 +241,9 @@ fn color_saved_values<'a>(
     prefix_bytes: u32,
     prefix_align: u32,
     can_sync_complete: bool,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<CoroFramePlan, CoroutineError> {
+    let wave_alloc = alloc::alloc::Global;
+
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
             inst: 0,
@@ -254,8 +254,8 @@ fn color_saved_values<'a>(
     let blocks = view.blocks();
     let len = view.len();
 
-    let mut unique_saved = try_scratch_vec(saved_insts.len().min(len), wave_alloc)?;
-    let mut saved_ord = try_filled(len, NONE, wave_alloc)?;
+    let mut unique_saved = try_scratch_vec(saved_insts.len().min(len))?;
+    let mut saved_ord = try_filled(len, NONE)?;
     for &inst in saved_insts {
         let inst_idx = to_idx(inst);
         if inst_idx >= len {
@@ -291,8 +291,8 @@ fn color_saved_values<'a>(
         });
     }
 
-    let mut sizes = try_scratch_vec(n, wave_alloc)?;
-    let mut def_blks = try_scratch_vec(n, wave_alloc)?;
+    let mut sizes = try_scratch_vec(n)?;
+    let mut def_blks = try_scratch_vec(n)?;
     let mut total_align = base_align;
     for &inst in unique_saved.iter() {
         let inst_idx = to_idx(inst);
@@ -310,7 +310,7 @@ fn color_saved_values<'a>(
 
     // Group saved value ordinals by defining block in a flat CSR.
     let mut def_off =
-        try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32, wave_alloc)?;
+        try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
     for (ord, &db) in def_blks.iter().enumerate() {
         let dbi = to_idx(db);
         let Some(count) = dbi.checked_add(1).and_then(|index| def_off.get_mut(index)) else {
@@ -323,7 +323,7 @@ fn color_saved_values<'a>(
     }
 
     // Deterministic ordering by descending `(align, size)` then ascending `inst` (Rule 25).
-    let mut order = try_scratch_vec(n, wave_alloc)?;
+    let mut order = try_scratch_vec(n)?;
     for i in 0..n {
         order.push(i);
     }
@@ -333,7 +333,7 @@ fn color_saved_values<'a>(
     });
 
     // Naive sequential layout: distinct non-overlapping offset for every saved value.
-    let mut offsets = try_filled(n, 0u32, wave_alloc)?;
+    let mut offsets = try_filled(n, 0u32)?;
     let mut naive_at = u64::from(prefix_bytes);
     for &i in order.iter() {
         let (size, align) = at_pair(&sizes, i);
@@ -355,7 +355,7 @@ fn color_saved_values<'a>(
     };
 
     let finish = |offsets: &[u32], total_bytes: u32| -> Result<CoroFramePlan, CoroutineError> {
-        let mut slots = try_scratch_vec(n, wave_alloc)?;
+        let mut slots = try_scratch_vec(n)?;
         for i in 0..n {
             let (size, align) = at_pair(&sizes, i);
             slots.push(CoroFrameSlot {
@@ -393,11 +393,11 @@ fn color_saved_values<'a>(
             *cur += prev;
         }
     }
-    let mut def_cur = try_filled(blocks, 0u32, wave_alloc)?;
+    let mut def_cur = try_filled(blocks, 0u32)?;
     for b in 0..blocks {
         set_at(&mut def_cur, b, at_u32(&def_off, b));
     }
-    let mut def_ords = try_filled(n, 0u32, wave_alloc)?;
+    let mut def_ords = try_filled(n, 0u32)?;
     for (ord, &db) in def_blks.iter().enumerate() {
         let dbi = to_idx(db);
         let pos = to_idx(at_u32(&def_cur, dbi));
@@ -407,7 +407,7 @@ fn color_saved_values<'a>(
 
     // Build exact spill-slot interference bit matrix over saved values.
     let rw = crate::arith::ceil_div_usize(n, 64);
-    let mut conflicts = try_filled(n * rw, 0u64, wave_alloc)?;
+    let mut conflicts = try_filled(n * rw, 0u64)?;
 
     // 1. Saved values defined in the same block always interfere (both are live-out when spilled).
     for b in 0..blocks {
@@ -433,7 +433,7 @@ fn color_saved_values<'a>(
     }
 
     // 2. Same-block def-before-first-use conflicts and non-defining use-block collection.
-    let mut seen_blk = try_filled(n, NONE, wave_alloc)?;
+    let mut seen_blk = try_filled(n, NONE)?;
     let mut use_pairs = crate::guard_vec(alloc::vec::Vec::new(), wave_alloc);
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -480,9 +480,9 @@ fn color_saved_values<'a>(
     // 3. Backward live-out walk per saved value: if `ord` is live-out of `pred`, it conflicts
     //    with every saved value defined in `pred`.
     use_pairs.sort_unstable();
-    let mut live_in_seen = try_filled(blocks, NONE, wave_alloc)?;
-    let mut live_out_seen = try_filled(blocks, NONE, wave_alloc)?;
-    let mut work = try_scratch_vec(blocks, wave_alloc)?;
+    let mut live_in_seen = try_filled(blocks, NONE)?;
+    let mut live_out_seen = try_filled(blocks, NONE)?;
+    let mut work = try_scratch_vec(blocks)?;
     let mut pi = 0usize;
     while pi < use_pairs.len() {
         let ord_u32 = at_pair(&use_pairs, pi).0;
@@ -519,8 +519,8 @@ fn color_saved_values<'a>(
     }
 
     // Share byte ranges only among non-conflicting values.
-    let mut placed = try_filled(n, false, wave_alloc)?;
-    let mut taken = try_scratch_vec(n, wave_alloc)?;
+    let mut placed = try_filled(n, false)?;
+    let mut taken = try_scratch_vec(n)?;
     let mut colored_end = u64::from(prefix_bytes);
 
     for &i in order.iter() {
@@ -575,8 +575,9 @@ fn color_saved_values<'a>(
 
 fn frame_cfg<'a>(
     view: &View<'_>,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<(CfgAnalysis<alloc::alloc::Global>, crate::GuardedVec<u32>), CoroutineError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let dom = CfgAnalysis::build(view, wave_alloc);
     // An incomplete graph would hide uses and let interfering spills share a slot.
     if !dom.dom_settled {
@@ -585,7 +586,7 @@ fn frame_cfg<'a>(
             what: "incomplete coroutine control flow",
         });
     }
-    let mut block_of = try_filled(view.len(), NONE, wave_alloc)?;
+    let mut block_of = try_filled(view.len(), NONE)?;
     for b in 0..view.blocks() {
         let block = to_u32(b);
         for inst in view.block(Block(block)) {
@@ -606,8 +607,9 @@ pub(crate) fn pack_coroutine_frame_colored_for<'a>(
     saved_insts: &[u32],
     prefix_bytes: u32,
     prefix_align: u32,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<CoroFramePlan, CoroutineError> {
+    let wave_alloc = alloc::alloc::Global;
+
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
             inst: 0,
@@ -635,7 +637,7 @@ pub(crate) fn pack_coroutine_frame_colored_for<'a>(
         });
     }
 
-    let (dom, block_of) = frame_cfg(&view, wave_alloc)?;
+    let (dom, block_of) = frame_cfg(&view)?;
 
     color_saved_values(
         &view,
@@ -645,7 +647,6 @@ pub(crate) fn pack_coroutine_frame_colored_for<'a>(
         prefix_bytes,
         prefix_align,
         false,
-        wave_alloc,
     )
 }
 
@@ -655,8 +656,9 @@ pub fn pack_coroutine_frame_colored<'a>(
     view: View<'_>,
     prefix_bytes: u32,
     prefix_align: u32,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<CoroFramePlan, CoroutineError> {
+    let wave_alloc = alloc::alloc::Global;
+
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
             inst: 0,
@@ -668,13 +670,13 @@ pub fn pack_coroutine_frame_colored<'a>(
     let view = crate::verify_in(view, wave_alloc).map_err(CoroutineError::Verify)?.view();
     let blocks = view.blocks();
     let len = view.len();
-    let (dom, block_of) = frame_cfg(&view, wave_alloc)?;
+    let (dom, block_of) = frame_cfg(&view)?;
 
     // 1. Check `can_sync_complete`: path from entry block 0 to `Op::Return` visiting zero `Op::Suspend`.
     let mut can_sync_complete = false;
     {
-        let mut seen = try_filled(blocks, false, wave_alloc)?;
-        let mut work = try_scratch_vec(blocks, wave_alloc)?;
+        let mut seen = try_filled(blocks, false)?;
+        let mut work = try_scratch_vec(blocks)?;
         set_at(&mut seen, 0, true);
         work.push(0);
         while let Some(b) = work.pop() {
@@ -697,9 +699,9 @@ pub fn pack_coroutine_frame_colored<'a>(
     }
 
     // 2. Share one CFG traversal across all suspends and all SSA values.
-    let depth = suspend_depths(&view, &dom, wave_alloc)?;
+    let depth = suspend_depths(&view, &dom)?;
     let entry_params = view.params(Block(0));
-    let mut is_saved = try_filled(len, false, wave_alloc)?;
+    let mut is_saved = try_filled(len, false)?;
     for &b in &dom.rpo {
         let limit = at_u32(&depth, to_idx(b));
         if limit == 0 {
@@ -736,7 +738,6 @@ pub fn pack_coroutine_frame_colored<'a>(
         prefix_bytes,
         prefix_align,
         can_sync_complete,
-        wave_alloc,
     )
 }
 
@@ -765,24 +766,23 @@ mod tests {
         b.begin(cancel);
         b.cancelled();
         let mut body = must_ok(b.finish_checked());
-        let alloc = alloc::alloc::Global;
-        assert!(pack_coroutine_frame_colored(body.view(), 0, 1, alloc).is_ok());
+        assert!(pack_coroutine_frame_colored(body.view(), 0, 1).is_ok());
         let missing = View { block_starts: &[], block_kinds: &[], ..body.view() };
         assert!(matches!(
-            pack_coroutine_frame_colored(missing, 0, 1, alloc),
+            pack_coroutine_frame_colored(missing, 0, 1),
             Err(CoroutineError::Verify(_))
         ));
 
         // Suspend's second word names its resume block. The final word is the return value.
         *must_some(body.extra.get_mut(1)) = u32::MAX;
         assert!(matches!(
-            pack_coroutine_frame_colored(body.view(), 0, 1, alloc),
+            pack_coroutine_frame_colored(body.view(), 0, 1),
             Err(CoroutineError::Verify(_))
         ));
         *must_some(body.extra.get_mut(1)) = resume.0;
         *must_some(body.extra.last_mut()) = u32::MAX;
         assert!(matches!(
-            pack_coroutine_frame_colored(body.view(), 0, 1, alloc),
+            pack_coroutine_frame_colored(body.view(), 0, 1),
             Err(CoroutineError::Verify(_))
         ));
     }
@@ -838,7 +838,7 @@ mod tests {
         let seq_coro = must_ok(b.finish_checked());
 
         let plan =
-            must_ok(pack_coroutine_frame_colored(seq_coro.view(), 16, 8, alloc::alloc::Global));
+            must_ok(pack_coroutine_frame_colored(seq_coro.view(), 16, 8));
         assert_eq!(
             plan.stats.saved_values, 4,
             "all 4 phase locals cross their respective suspends"
@@ -904,7 +904,7 @@ mod tests {
 
         let sync_coro = must_ok(sb.finish_checked());
         let sync_plan =
-            must_ok(pack_coroutine_frame_colored(sync_coro.view(), 0, 8, alloc::alloc::Global));
+            must_ok(pack_coroutine_frame_colored(sync_coro.view(), 0, 8));
         assert!(sync_plan.stats.can_sync_complete, "fast path reaches Return with zero suspends");
         assert_eq!(sync_plan.stats.saved_values, 1);
         assert_eq!(sync_plan.stats.colored_bytes, 8);
@@ -948,7 +948,7 @@ mod tests {
         let branch_coro = must_ok(b.finish_checked());
 
         let plan =
-            must_ok(pack_coroutine_frame_colored(branch_coro.view(), 16, 8, alloc::alloc::Global));
+            must_ok(pack_coroutine_frame_colored(branch_coro.view(), 16, 8));
         assert_eq!(plan.stats.saved_values, 2);
         assert_eq!(plan.slots().len(), 2);
         assert_ne!(
@@ -992,7 +992,6 @@ mod tests {
             def_before_use.view(),
             16,
             8,
-            alloc::alloc::Global,
         ));
         assert_eq!(plan2.stats.saved_values, 2);
         assert_eq!(plan2.slots().len(), 2);

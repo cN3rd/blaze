@@ -14,7 +14,7 @@ const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", sh
 /// The refusals of the program of `files` (crate root `src/main.rs`): none when it builds, else
 /// its build's error as findings ([`crate::run::RunError::refusals`]).
 fn refusals(files: &[SourceFile<'_>]) -> Vec<Refusal> {
-    match build_new(files, "src/main.rs", NEW, std::alloc::Global) {
+    match build_new(files, "src/main.rs", NEW) {
         Ok(_) => Vec::new(),
         Err(error) => error.refusals(),
     }
@@ -55,8 +55,7 @@ fn a_where_const_condition_is_evaluated_at_the_impl_arguments() {
              trait Flat {{ fn flat(&self) -> i32 {{ 42 }} }}\nimpl<T> Flat for T where const {{ small::<T>() }} {{}}\n\
              fn main() {{ let x = 0u8; let _ = x.flat(); }}"
         );
-        let alloc = std::alloc::Global;
-        let tc = Toolchain::none(alloc);
+        let tc = Toolchain::none();
         let root = "/where-const/src/main.rs";
         let app_files = [(root.to_owned(), text.clone())];
         let user = UserCrate {
@@ -71,11 +70,11 @@ fn a_where_const_condition_is_evaluated_at_the_impl_arguments() {
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let names = crate::must_ok(inputs.resolve(&inputs.crates()), "fixture names");
         let files = [SourceFile { path: "src/main.rs", text: &text }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files, alloc), "project world");
+        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files), "project world");
         let main = names.items(0).find_map(|(key, _, _)| {
             (names.item_text(key).and_then(|item| item.name) == Some("main")).then_some(key)
         }).unwrap_or_else(|| panic!("missing fixture main"));
-        let verdict = world.check(BodyRef::Free(main), alloc);
+        let verdict = world.check(BodyRef::Free(main));
         if holds {
             assert!(verdict.is_clean(), "{value} {body}: {verdict:?}");
         } else {

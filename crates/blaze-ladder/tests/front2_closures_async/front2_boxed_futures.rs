@@ -81,7 +81,6 @@ fn main() {}
 "#;
 
 fn check_future_imports(program: &str, cases: &[(&str, Option<&str>)]) {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let files = [("/imports/src/main.rs".to_owned(), program.to_owned())];
@@ -92,14 +91,14 @@ fn check_future_imports(program: &str, cases: &[(&str, Option<&str>)]) {
     let names = crate::must_ok(inputs.resolve(&crates), "resolve the fixture");
     let sources = [SourceFile { path: "src/main.rs", text: program }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front end");
-    let bodies = world.bodies(alloc);
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front end");
+    let bodies = world.bodies();
     for &(name, error) in cases {
         let b = bodies.iter().find_map(|&(b, _)| match b {
             BodyRef::Free(k) if names.item_text(k)?.name == Some(name) => Some(b),
             BodyRef::Free(_) | BodyRef::Member { .. } => None,
         }).unwrap_or_else(|| panic!("missing {name}"));
-        let got = world.check(b, alloc);
+        let got = world.check(b);
         assert!(got.gaps.is_empty() && got.refused.is_none() && got.undecided.is_empty(), "{name}: {got:?}");
         let codes: Vec<_> = got.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes.as_slice(), error.as_slice(), "{name}: {got:?}");
@@ -140,7 +139,6 @@ fn main() {}
 
 #[test]
 fn boxed_return_values_keep_the_future_output_and_stream_item() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "open the installed toolchain");
     let files = [("/boxed/src/main.rs".to_owned(), PROGRAM.to_owned())];
@@ -151,8 +149,8 @@ fn boxed_return_values_keep_the_future_output_and_stream_item() {
     let names = crate::must_ok(inputs.resolve(&crates), "resolve the boxed-return crate");
     let sources = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front end");
-    let bodies = world.bodies(alloc);
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front end");
+    let bodies = world.bodies();
     let body = |name: &str| {
         bodies.iter().find_map(|&(b, _)| {
             let written = match b {
@@ -163,7 +161,7 @@ fn boxed_return_values_keep_the_future_output_and_stream_item() {
         }).unwrap_or_else(|| panic!("missing body for `{name}`"))
     };
     for name in ["immediate", "suspending", "boxed", "boxed_stream", "listed", "inherited"] {
-        let (types, borrows) = world.check_borrows(body(name), alloc);
+        let (types, borrows) = world.check_borrows(body(name));
         assert!(types.is_clean() && types.findings.is_empty() && types.undecided.is_empty(), "{name}: {types:?}");
         assert!(types.reads.is_some(), "{name}: {types:?}");
         assert!(borrows.is_clean(), "{name}: {borrows:?}");
@@ -173,13 +171,13 @@ fn boxed_return_values_keep_the_future_output_and_stream_item() {
         let b = body(name);
         let BodyRef::Free(k) = b else { panic!("expected a free fn for {name}") };
         let item = crate::must_some(names.item_text(k), "the fn's text").text;
-        let types = world.check(b, alloc);
+        let types = world.check(b);
         assert!(types.gaps.is_empty() && types.refused.is_none() && types.undecided.is_empty(), "{name}: {types:?}");
         let [diag] = types.diagnostics.as_slice() else { panic!("{name}: expected one type mismatch, got {types:?}") };
         assert_eq!(diag.code, "E0308", "{name}: {types:?}");
         assert_eq!(item.get(crate::must_ok(usize::try_from(diag.start), "source offset")..crate::must_ok(usize::try_from(diag.end), "source offset")), Some("value"), "{name}: {types:?}");
     }
-    let types = world.check(body("absent"), alloc);
+    let types = world.check(body("absent"));
     assert!(types.gaps.is_empty() && types.refused.is_none() && types.undecided.is_empty(), "{types:?}");
     let [diag] = types.diagnostics.as_slice() else { panic!("expected an unmet Send obligation: {types:?}") };
     assert_eq!(diag.code, "E0277", "{types:?}");

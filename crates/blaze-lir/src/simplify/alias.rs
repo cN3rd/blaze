@@ -1009,7 +1009,7 @@ mod tests {
                 f.flags[inst] = Flags::NONE.0;
             }
         }
-        must_ok_msg(legalize(&mut f, &NoRoutines, heap), "legalize succeeds");
+        must_ok_msg(legalize(&mut f, &NoRoutines), "legalize succeeds");
         must_ok_msg(verify(f.view()), "legalized fn verifies");
         f.view().to_func_in(alloc::alloc::Global)
     }
@@ -1408,7 +1408,7 @@ mod tests {
         // Direct API check: `provably_noalias_loop_accesses` MUST return `false`!
         let sv = scalar.view();
         let cfg = CfgAnalysis::build(&sv, alloc::alloc::Global);
-        let assumes = collect_dominating_assumes(&sv, &cfg, 0, alloc::alloc::Global);
+        let assumes = collect_dominating_assumes(&sv, &cfg, 0);
         assert!(
             !provably_noalias_loop_accesses(
                 &sv,

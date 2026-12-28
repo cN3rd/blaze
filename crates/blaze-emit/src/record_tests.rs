@@ -224,7 +224,6 @@ fn moving_the_untracked_caller_preserves_the_record() {
         let (sealed, _) = must_ok_msg(sealed_of(func.view(), &ByPlace, ISA), "the untracked caller emits a record");
         encode(&sealed)
     };
-    let alloc = ::alloc::alloc::Global;
     let mut moved = String::new();
     moved.push_str("\n\n\n");
     moved.push_str(CALLER);
@@ -538,7 +537,6 @@ mod runs {
             let _ = b.data_addr(s);
             a
         });
-        let alloc = ::alloc::alloc::Global;
         let Ok(verified) = blaze_lir::verify(func.view()) else { panic!("func verifies") };
         let Ok((mut rec, _)) = emit_record(verified, &MixedC, &blaze_tier::RoutinePlaces::NONE, crate::Isa { arch: crate::Arch::Arm64, lse: true, os: crate::Os::Linux }) else {
             panic!("emit_record must accept Named::WeakC and Named::C");

@@ -64,7 +64,7 @@ impl RootStart {
     /// the two agree by construction). `atoms` are the crate's cfg atoms (the items record's
     /// `cfg_atoms`, or the crate input's), `alloc` holds the outline and is dropped by the
     /// caller.
-    pub fn of_root(std: StdIs, root_text: &str, edition: Edition, atoms: &[(&str, Option<&str>)], alloc: std::alloc::Global) -> RootStart {
+    pub fn of_root(std: StdIs, root_text: &str, edition: Edition, atoms: &[(&str, Option<&str>)]) -> RootStart {
         let outline = blaze_zir::file_items::outline_auto_extensions(root_text, edition, blaze_zir::Bodies::Skipped);
         let cfg = blaze_scope::task::Cfg::from_atoms(atoms);
         let attrs = blaze_scope::task::file_attrs(&cfg, &outline, root_text);
@@ -140,8 +140,8 @@ impl core::fmt::Display for EntryRefusal {
 /// THE RUN'S ENTRY over any names source: the entry rule ([`exported_entry`]), then
 /// `start`. Reads only crate 0's items record (its rows, its fns' texts). `alloc` holds the
 /// entry rule's lists for the call.
-pub fn run_entry<'n, S: NamesSource<'n>>(names: S, start: RootStart, alloc: std::alloc::Global) -> Result<RunEntry, EntryRefusal> {
-    match exported_entry(names, alloc).map_err(EntryRefusal::Rule)? {
+pub fn run_entry<'n, S: NamesSource<'n>>(names: S, start: RootStart) -> Result<RunEntry, EntryRefusal> {
+    match exported_entry(names).map_err(EntryRefusal::Rule)? {
         Some(Entry2::Hosted(lib)) => return Ok(RunEntry { key: checker_of(lib), lib, how: EntryHow::Hosted }),
         Some(Entry2::CMain(lib)) => return Ok(RunEntry { key: checker_of(lib), lib, how: EntryHow::CMain }),
         // `exported_entry` answers only the two exported arms.

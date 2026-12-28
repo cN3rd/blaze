@@ -203,7 +203,7 @@ impl<'t, 'n> Tables<'t, 'n> {
 impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     /// Record the whole inventory and each current file, including files
     /// without item rows. Their contents can change independently of Items.
-    fn code_unit<'a>(self, krate: usize, alloc: std::alloc::Global) -> Inventory<'a>
+    fn code_unit<'a>(self, krate: usize) -> Inventory<'a>
     where
         'n: 'a,
     {
@@ -217,7 +217,7 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
                 self.reads.read(TableRead::File { krate: prefix, file });
             }
         }
-        self.records.code_unit(krate, alloc)
+        self.records.code_unit(krate)
     }
 
     fn code_host_alloc(self) -> Option<std::alloc::Global> {
@@ -313,8 +313,8 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     /// Each crate whose link facts (`proc_macro`, extern prelude, `Origin::ExternCrate` bindings)
     /// are inspected by the link closure gets one [`NameCell::Links`] read, instead of recording
     /// every crate's names and items sections whole.
-    fn linked<'a>(self, roots: &[usize], alloc: std::alloc::Global) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> {
-        self.records.linked_logged(roots, alloc, |krate| {
+    fn linked<'a>(self, roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> {
+        self.records.linked_logged(roots, |krate| {
             if let Some(prefix) = self.prefix(krate) {
                 self.cell(NameCell::Links { krate: prefix });
             }
@@ -358,12 +358,12 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.module_origin(module)
     }
 
-    fn traits_in_scope<'b>(self, module: ItemKey, alloc: std::alloc::Global) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
-        self.records.traits_in_scope_logged(&NamesInto(self.reads), module, alloc)
+    fn traits_in_scope<'b>(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+        self.records.traits_in_scope_logged(&NamesInto(self.reads), module)
     }
 
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey, alloc: std::alloc::Global) -> Result<Vec<ItemKey>, PathError> {
-        self.records.traits_exported_for_logged(&NamesInto(self.reads), target, caller, alloc)
+    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+        self.records.traits_exported_for_logged(&NamesInto(self.reads), target, caller)
     }
 
     fn variants(self, owner: ItemKey) -> Option<source::VariantRows<'n>> {
@@ -673,11 +673,11 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.each_item(krate, each)
     }
 
-    fn each_export_candidate(self, krate: usize, alloc: std::alloc::Global, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
+    fn each_export_candidate(self, krate: usize, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
         if let Some(prefix) = self.prefix(krate) {
             self.cell(NameCell::Exports { krate: prefix });
         }
-        self.records.each_export_candidate(krate, alloc, each)
+        self.records.each_export_candidate(krate, each)
     }
 
     fn block_binding(self, module: ItemKey, ns: Namespace, name: &str) -> Option<Option<blaze_surface::Binding>> {
@@ -741,8 +741,8 @@ impl<'n> BodySource<'n> for Tables<'_, 'n> {
     }
 
     /// WHOLE, as [`BodySource::own_file`].
-    fn with_outline(self, file: u32, alloc: std::alloc::Global, each: &mut dyn FnMut(&str, &blaze_zir::file_items::Outline)) -> bool {
+    fn with_outline(self, file: u32, each: &mut dyn FnMut(&str, &blaze_zir::file_items::Outline)) -> bool {
         self.whole(0, Section::Items);
-        BodySource::with_outline(self.records, file, alloc, each)
+        BodySource::with_outline(self.records, file, each)
     }
 }

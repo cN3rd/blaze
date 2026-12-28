@@ -47,8 +47,7 @@ fn layout(def: ComptimeTypeDef<'_>) -> (Layouts<alloc::alloc::Global>, LayoutId)
         match types.intern(KEY, def, |id| {
             [(BYTE.ty, byte), (WORD.ty, word), (FLAG, flag)].into_iter()
                 .find_map(|(key, ty)| (key == id).then_some(ty))
-        },
-        alloc) {
+        }) {
             Ok(reg) => reg,
             Err(err) => panic!("synthesized ADT: {err:?}"),
         }
@@ -130,7 +129,6 @@ fn rust_enum_uses_bool_niche_for_the_unit_variant() {
 
 #[test]
 fn only_complete_definitions_can_be_replayed() {
-    let alloc = alloc::alloc::Global;
     let mut fields = G::new();
     let byte = fields.n(PNode::Uint(UintTy::U8));
     let word = fields.n(PNode::Uint(UintTy::U32));
@@ -138,24 +136,24 @@ fn only_complete_definitions_can_be_replayed() {
     let mut types = ComptimeTypes::new(fields.t.view(), &|_| false);
     {
         assert!(matches!(
-            types.intern(KEY, structure(SynthRepr::U8), resolve, alloc),
+            types.intern(KEY, structure(SynthRepr::U8), resolve),
             Err(Error::Synth(SynthTypeError::InvalidRepr { is_enum: false, .. }))
         ));
         let def = structure(SynthRepr::C);
         assert!(matches!(
-            types.intern(KEY, def, |id| (id == BYTE.ty).then_some(byte), alloc),
+            types.intern(KEY, def, |id| (id == BYTE.ty).then_some(byte)),
             Err(Error::MissingFieldType(id)) if id == WORD.ty
         ));
-        let first = match types.intern(KEY, def, resolve, alloc) {
+        let first = match types.intern(KEY, def, resolve) {
             Ok(value) => value,
             Err(err) => panic!("new: {err:?}"),
         };
         assert!(!first.cache_hit);
         assert!(matches!(
-            types.intern(KEY, structure(SynthRepr::Packed), resolve, alloc),
+            types.intern(KEY, structure(SynthRepr::Packed), resolve),
             Err(Error::Synth(SynthTypeError::ConflictingDefinition { .. }))
         ));
-        let replay = match types.intern(KEY, def, resolve, alloc) {
+        let replay = match types.intern(KEY, def, resolve) {
             Ok(value) => value,
             Err(err) => panic!("replay: {err:?}"),
         };
@@ -165,7 +163,7 @@ fn only_complete_definitions_can_be_replayed() {
         let occupied = |key| key == first.item;
         let mut other = ComptimeTypes::new(fields.t.view(), &occupied);
         assert!(matches!(
-            other.intern(KEY, def, resolve, alloc),
+            other.intern(KEY, def, resolve),
             Err(Error::Collision(key)) if key == first.item
         ));
     }

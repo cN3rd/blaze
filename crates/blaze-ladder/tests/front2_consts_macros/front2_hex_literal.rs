@@ -423,7 +423,7 @@ fn check<'n, S: BodySource<'n>>(world: &mut ProjectWorld<'n, S>, provider: Provi
     };
     let inbox = (provider == Provider::Alloy).then_some("inbox_token");
     for name in ["in_body", "BYTES", "STATIC_BYTES", "argument", "TWO_LITERALS"].into_iter().chain(inbox).chain(wrappers.iter().copied()) {
-        let result = world.check(BodyRef::Free(item(names, 0, &[name])), std::alloc::Global);
+        let result = world.check(BodyRef::Free(item(names, 0, &[name])));
         match case {
             Case::Valid => assert!(result.is_clean() && result.undecided.is_empty(), "{label} {name}: {result:?}"),
             Case::Longer => {
@@ -471,9 +471,9 @@ fn check<'n, S: BodySource<'n>>(world: &mut ProjectWorld<'n, S>, provider: Provi
         }
     }
     if case != Case::Valid { return; }
-    let mut consts = Consts::new_in(std::alloc::Global);
+    let mut consts = Consts::new_in();
     let prepared = &Prepares::new();
-    let mut store = Store::new(world.front.index.lang("sized"), world.front.frame, std::alloc::Global);
+    let mut store = Store::new(world.front.index.lang("sized"), world.front.frame);
     store.pointers = blaze_ladder::front2::receiver::Pointers::find(&world.front.index, world.front.resolver);
     let mut buckets = None;
     let mut check = Check { names, keys: &mut world.front.keys, index: &world.front.index, store: &mut store,
@@ -586,7 +586,7 @@ fn caller_request<'engine>(
 
 fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<Answer<'engine>>) -> Option<Answer<'engine>> {
     let alloc = std::alloc::Global;
-    let tc = Toolchain::none(alloc);
+    let tc = Toolchain::none();
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let edition = edition::PackageEdition { syntax: edition::Edition::Edition2024 };
     let unit = |name, root, shown_from, deps| CrateInput {
@@ -624,7 +624,7 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
     let names = resolve_crates(crates, sysroot, &texts, &Serial, &scope_storage).must("resolve app and dep");
     let sources = [SourceFile { path: "src/lib.rs", text: &app }];
     {
-        let mut solved = ProjectWorld::new(&names, &solve_frame, &sources, alloc).must("world over names");
+        let mut solved = ProjectWorld::new(&names, &solve_frame, &sources).must("world over names");
         check(&mut solved, provider, case, "names");
     }
 
@@ -633,15 +633,15 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
     let saved = Saved::new(&names, &scope_storage);
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let lang = [0, 2];
-    let log = Log::new(&labels, alloc);
+    let log = Log::new(&labels);
     let reader_storage = RecordsStorage::default();
-    let records = &Records::new(&keys, &saved, &log, &reader_storage, alloc);
-    let base = Front2::from_records(records, &frame, &lang, std::alloc::Global).must("records front end");
+    let records = &Records::new(&keys, &saved, &log, &reader_storage);
+    let base = Front2::from_records(records, &frame, &lang).must("records front end");
     let len = item(records, dep_index, len_path);
     let recorder = Recorder::new(RecorderOpts { alloc });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &lang, reads: &recorder });
     let front = Front2 { names: tables, resolver: Paths { names: tables }, index: base.index, keys: base.keys, texts: base.texts, frame: &frame };
-    let mut world = ProjectWorld::over(front, alloc);
+    let mut world = ProjectWorld::over(front);
     let request = matches!(case, Case::Valid | Case::Longer).then(|| {
         let caller = item(records, 0, &["in_body"]);
         let caller_text = records.text_of(caller).must("caller's item text").text;
@@ -653,7 +653,7 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
                 let setup = recorder.keys().must("fixture setup reads");
                 assert!(!setup.contains(&metadata) && !setup.contains(&text));
             }
-            let result = world.check(BodyRef::Free(caller), alloc);
+            let result = world.check(BodyRef::Free(caller));
             if case == Case::Valid {
                 assert!(result.is_clean(), "{result:?}");
             } else {

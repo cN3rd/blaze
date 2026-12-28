@@ -121,7 +121,9 @@ impl<A: Allocator + Clone> Memory<A> {
         Some(())
     }
 
-    pub(super) fn new_in(alloc: A, grant: alloc::alloc::Global) -> Memory<A> {
+    pub(super) fn new_in(alloc: A) -> Memory<A> {
+    let grant = alloc::alloc::Global;
+
         Memory {
             grant,
             allocs: crate::guard_vec(alloc::vec::Vec::new(), grant),

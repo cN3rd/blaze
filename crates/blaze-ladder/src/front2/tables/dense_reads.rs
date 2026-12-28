@@ -23,7 +23,7 @@ pub(super) struct CoarseBitset {
 }
 
 impl<'a> CoarseBitset {
-    fn new(_alloc: std::alloc::Global) -> Self {
+    fn new() -> Self {
         Self { inline: [0; INLINE_WORDS], spill: Vec::new(), touched: Vec::new() }
     }
 
@@ -82,7 +82,7 @@ pub(super) struct DenseReadIndex<K> {
 }
 
 impl<'a, K: Copy + Eq + Hash> DenseReadIndex<K> {
-    pub(super) fn new(_alloc: std::alloc::Global) -> Self {
+    pub(super) fn new() -> Self {
         Self {
             inline: None,
             small: 0,
@@ -217,11 +217,11 @@ pub struct BodyReadScratch {
 }
 
 impl<'a> BodyReadScratch {
-    pub fn new(alloc: std::alloc::Global) -> Self {
+    pub fn new() -> Self {
         Self {
-            seen: DenseReadIndex::new(alloc),
-            mapped: DenseReadIndex::new(alloc),
-            coarse: CoarseBitset::new(alloc),
+            seen: DenseReadIndex::new(),
+            mapped: DenseReadIndex::new(),
+            coarse: CoarseBitset::new(),
         }
     }
 
@@ -232,7 +232,7 @@ impl<'a> BodyReadScratch {
 
     pub fn reset(&mut self) {
         if self.bytes() > RETAIN_BYTES {
-            *self = Self::new(std::alloc::Global);
+            *self = Self::new();
             return;
         }
         self.seen.clear();

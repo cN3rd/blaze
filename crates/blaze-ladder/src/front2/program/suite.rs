@@ -138,7 +138,6 @@ impl<'n> Front2Program<'n> {
         user: &[SourceFile<'_>],
         tests: &TestsRecord<'r>,
         left_out: Option<&mut Vec<(Box<str>, super::LeftOut)>>,
-        alloc: std::alloc::Global,
     ) -> Result<Suite<'n, 'r>, SuiteError> {
         // The roots: every `#[test]` row, in the record's (path) order; a bench is not entered.
         let mut roots = CapVec::new();
@@ -151,7 +150,7 @@ impl<'n> Front2Program<'n> {
             }
         }
         // A suite of given files: no package and no proc-macro runner, so no body sources.
-        let made = Self::make_from(names, frame, user, left_out, Starts::Tests(&roots), None, alloc).map_err(SuiteError::Program)?;
+        let made = Self::make_from(names, frame, user, left_out, Starts::Tests(&roots), None).map_err(SuiteError::Program)?;
         let program = made.program;
         let mut rows = { CapVec::with_capacity(listed.len()) };
         let mut root = 0usize;
@@ -210,7 +209,7 @@ impl<'n, 'r> Suite<'n, 'r> {
 
     /// Row `row`'s static reach (module docs): `None` past the last row. A work list over the
     /// walk's sorted steps, a bit per key; no recursion; the same suite gives the same bytes.
-    pub fn reach_of<'b>(&self, row: usize, _alloc: std::alloc::Global) -> Option<Reach> {
+    pub fn reach_of<'b>(&self, row: usize) -> Option<Reach> {
         let (test, report) = self.roots_of(row)?;
         let edges = &self.program.edges;
         let index = |k: ItemKey| self.nodes.binary_search(&k).ok();

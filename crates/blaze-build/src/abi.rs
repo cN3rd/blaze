@@ -120,7 +120,6 @@ pub(crate) fn sig_scratch<'a>(
     inputs: &[Pass],
     ptr_facts: &[u8],
     ret: Pass,
-    _alloc: alloc::alloc::Global,
 ) -> (
     alloc::vec::Vec<Param>,
     alloc::vec::Vec<Param>,
@@ -203,7 +202,6 @@ mod tests {
 
     #[test]
     fn ptr_facts_attach_to_wide_data_and_scalar_ptrs_only() {
-        let alloc = alloc::alloc::Global;
         let ro_slice = ParamFactsRec::NOALIAS | ParamFactsRec::NONNULL | ParamFactsRec::READONLY;
         let mut_ref = ParamFactsRec::NOALIAS | ParamFactsRec::NONNULL;
         let inputs = [
@@ -216,7 +214,7 @@ mod tests {
         // Deliberately pass non-zero bits for the f32 scalar (must be ignored) and omit the
         // trailing entry (must default to 0).
         let facts = [mut_ref, ro_slice, mut_ref, mut_ref];
-        let (params, rets) = sig_scratch(&inputs, &facts, Pass::Ignore, alloc);
+        let (params, rets) = sig_scratch(&inputs, &facts, Pass::Ignore);
         let ptr_facts = |bits| Param { facts: Facts { bits, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
         assert_eq!(
             params.as_slice(),
@@ -238,7 +236,6 @@ mod tests {
             &[Pass::Wide { metadata: Ty::I64 }],
             &[mut_ref],
             Pass::Ref,
-            alloc,
         );
         assert_eq!(
             sret_params.as_slice(),
@@ -247,19 +244,18 @@ mod tests {
         assert!(sret_rets.is_empty());
 
         // Omitted facts leave even the data pointer unannotated.
-        let (plain_params, _) = sig_scratch(&inputs, &[], Pass::Ignore, alloc);
+        let (plain_params, _) = sig_scratch(&inputs, &[], Pass::Ignore);
         assert_eq!(plain_params.get(1), Some(&Param::of(Ty::PTR)));
     }
 
     #[test]
     fn hfa_sig_expands_lanes_and_guards_v7_straddle() {
-        let alloc = alloc::alloc::Global;
         let rect = Pass::Hfa { ty: Ty::F64, count: 4 };
         let v3 = Pass::Hfa { ty: Ty::F32, count: 3 };
         let d = Pass::Scalar { ty: Ty::F64, ext: Ext::None, agg: false };
         let ptr = Pass::Scalar { ty: Ty::PTR, ext: Ext::None, agg: false };
 
-        let (params, rets) = sig_scratch(&[ptr, ptr, rect], &[], rect, alloc);
+        let (params, rets) = sig_scratch(&[ptr, ptr, rect], &[], rect);
         assert_eq!(
             params.as_slice(),
             &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64)],

@@ -132,7 +132,7 @@ fn close_of(tokens: &[blaze_expand::Token], open: usize) -> Option<usize> {
 /// The cfg atoms `text` (one item's, its attributes included) evaluates under `cfg`, sorted by
 /// atom, once each. A superset of what its lowering asks (a predicate inside a macro's
 /// definition is read too): a superset only recomputes more, never shares wrongly.
-pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)], alloc: std::alloc::Global) -> Result<Vec<CfgRead>, CfgReadError> {
+pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)]) -> Result<Vec<CfgRead>, CfgReadError> {
     let stream = lex(text, edition).map_err(|_| CfgReadError::Lex)?;
     let tokens = stream.tokens();
     let mut out: Vec<CfgRead> = Vec::new();
@@ -227,7 +227,7 @@ pub struct ByPlace {
 
 impl<'a> ByPlace {
     /// The places of crate `krate` of `names`.
-    pub fn of_names(names: &Names<'_>, krate: usize, _alloc: std::alloc::Global) -> Option<ByPlace> {
+    pub fn of_names(names: &Names<'_>, krate: usize) -> Option<ByPlace> {
         let owner = names.try_krate(krate)?;
         let key = owner.key;
         let own_crate = u128::from_be_bytes(key.0.fingerprint().0.to_le_bytes());
@@ -293,7 +293,7 @@ pub struct SharedReads {
 }
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
-pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], _alloc: std::alloc::Global) -> SharedReads {
+pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read]) -> SharedReads {
     let mut out: Vec<Read> = { Vec::with_capacity(facts.len()) };
     for r in facts {
         out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });

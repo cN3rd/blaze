@@ -73,7 +73,6 @@ pub(crate) fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     exec: &tc::CheckedExecBody<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<Option<Exacts>, tc::CheckError> {
     let mut coroutines = blaze_build::coroutines_in(exec).peekable();
     if coroutines.peek().is_none() {
@@ -81,9 +80,9 @@ pub(crate) fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
     }
     let done = exec.checked();
     let langs = BorrowLangs::of(r.index);
-    let facts = gather_facts(r, body.typeck.owner, done, langs, alloc);
+    let facts = gather_facts(r, body.typeck.owner, done, langs);
     // Every fn's signature regions are its head record's, read in place (D148).
-    let reader = r.store.regions.reader(r.store.work_alloc());
+    let reader = r.store.regions.reader();
     let nested = NestedFacts::new(facts.read_by(&reader, r.store.tys.view()));
     let tys = body.tys.view(&r.store.tys)?;
     let view = tc::BodyView { types: tys, ..exec.body() };

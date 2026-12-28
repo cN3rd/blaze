@@ -242,13 +242,13 @@ pub(crate) struct ReachableWave<Tail = WaveTail> {
 }
 
 impl<'a> ReachableWave {
-    pub(crate) fn for_run(boot_image_hit: bool, alloc: std::alloc::Global) -> Option<Self> {
-        (!boot_image_hit).then(|| Self::new(alloc, wave_capacity(0)))
+    pub(crate) fn for_run(boot_image_hit: bool) -> Option<Self> {
+        (!boot_image_hit).then(|| Self::new(wave_capacity(0)))
     }
 }
 
 impl<'a, Tail> ReachableWave<Tail> {
-    pub(crate) fn new(alloc: std::alloc::Global, max_spec_inflight: usize) -> Self {
+    pub(crate) fn new(max_spec_inflight: usize) -> Self {
         Self {
             items: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             staged: { Vec::new() },
@@ -405,7 +405,7 @@ impl<'a, Tail> ReachableWave<Tail> {
         }
         self.replace(symbol, Some(Item { phase: Phase::Ready, spec_depth }));
         if spec_depth < COLD_SPEC_MAX_DEPTH {
-            { let alloc = std::alloc::Global; self.parents.push_back((symbol, spec_depth)); }
+            {  self.parents.push_back((symbol, spec_depth)); }
         }
     }
 
@@ -464,7 +464,6 @@ impl<'a, Tail> ReachableWave<Tail> {
     // One coordinator owns all deques. No worker waits on a peer or holds
     // a queue lock while compiling, sending a completion or asking for procs.
     fn partition(&mut self, workers: u32, available: usize) {
-        let alloc = std::alloc::Global;
         while self.workers.len() < usize::try_from(workers).unwrap_or(usize::MAX) {
             self.workers.push(Worker {
                 local: VecDeque::new(),
@@ -628,12 +627,12 @@ mod tests {
     }
 
     fn cold() -> ReachableWave {
-        ReachableWave::for_run(false, std::alloc::Global).expect("cold frontier")
+        ReachableWave::for_run(false).expect("cold frontier")
     }
 
     #[test]
     fn warm_image_has_no_frontier_or_dispatch() {
-        assert!(ReachableWave::for_run(true, std::alloc::Global).is_none());
+        assert!(ReachableWave::for_run(true).is_none());
     }
 
     #[test]
@@ -765,8 +764,7 @@ mod tests {
         {
             assert!(!cold_path(path));
         }
-        let alloc = std::alloc::Global;
-        let shared = std::sync::Arc::new(SharedLazyFront::new_in(alloc));
+        let shared = std::sync::Arc::new(SharedLazyFront::new_in());
         assert!(shared.put_fn_row_facts(
             ItemKey(1), false, FnKind::Free, blaze_build::Abi::Rust, false, false,
             FnAttrs(FnAttrs::COLD), At { file: 1, place: 1 }, "rare", "", None, None,

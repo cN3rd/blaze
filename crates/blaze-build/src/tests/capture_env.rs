@@ -15,7 +15,7 @@ use blaze_typeck::{
 use super::BodyBuf;
 use crate::layout::environment_by;
 
-fn empty_record(a: alloc::alloc::Global) -> Checked<'static> {
+fn empty_record() -> Checked<'static> {
     Checked {
         types: PortableTys::new_in(),
         expr_ty: std::vec::Vec::new(),
@@ -75,9 +75,9 @@ fn tuple(t: &mut PortableTys<'_>, items: &[PTy]) -> PTy {
 fn both(c: &Checked<'_>, e: ExprId, out: &mut PortableTys<'_>) -> (PTy, PTy) {
     let fixture = BodyBuf::new();
     let body = BodyView { types: c.types.view(), ..fixture.view(ItemKey(1), ExprId(0)) };
-    let whole = environment_by::<WholeBindings>(&body, c, e, &[], out, alloc())
+    let whole = environment_by::<WholeBindings>(&body, c, e, &[], out)
         .unwrap_or_else(|err| panic!("whole bindings: {err}"));
-    let places = environment_by::<Places>(&body, c, e, &[], out, alloc())
+    let places = environment_by::<Places>(&body, c, e, &[], out)
         .unwrap_or_else(|err| panic!("places: {err}"));
     (whole, places)
 }
@@ -90,7 +90,7 @@ fn both(c: &Checked<'_>, e: ExprId, out: &mut PortableTys<'_>) -> (PTy, PTy) {
 #[test]
 fn one_field_per_place_in_analysis_order() {
     let a = alloc();
-    let mut c = empty_record(a);
+    let mut c = empty_record();
     let u64t = ty(&mut c.types, PNode::Uint(UintTy::U64));
     let u32t = ty(&mut c.types, PNode::Uint(UintTy::U32));
     let pair = tuple(&mut c.types, &[u64t, u32t]);
@@ -130,7 +130,7 @@ fn one_field_per_place_in_analysis_order() {
 #[test]
 fn a_by_reference_field_points_at_the_place() {
     let a = alloc();
-    let mut c = empty_record(a);
+    let mut c = empty_record();
     let u64t = ty(&mut c.types, PNode::Uint(UintTy::U64));
     let u32t = ty(&mut c.types, PNode::Uint(UintTy::U32));
     let pair = tuple(&mut c.types, &[u64t, u32t]);
@@ -170,7 +170,7 @@ fn a_by_reference_field_points_at_the_place() {
 #[test]
 fn an_undecided_owner_keeps_its_whole_bindings() {
     let a = alloc();
-    let mut c = empty_record(a);
+    let mut c = empty_record();
     let u64t = ty(&mut c.types, PNode::Uint(UintTy::U64));
     let ref_u64 = ty(&mut c.types, PNode::Ref(Mutbl::Not, u64t));
     c.local_ty.push(u64t);

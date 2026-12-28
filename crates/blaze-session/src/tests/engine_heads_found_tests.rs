@@ -160,13 +160,12 @@ fn read_all(table: &HeadsOnce<Records>, features: u8, when: &'static str) -> Res
 }
 
 /// One command on `store`'s home (module docs).
-fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant, heap: std::alloc::Global) -> Result<Ran, Broke> {
-    let g = std::alloc::Global;
+fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant) -> Result<Ran, Broke> {
     let once_plant = match plant {
         Plant::ForgetAtPut => OncePlant::ForgetAtPut,
         Plant::Rule | Plant::FeatureBlindKey => OncePlant::Rule,
     };
-    let mut table: HeadsOnce<Records> = HeadsOnce::empty(heap, once_plant, Sources::Job);
+    let mut table: HeadsOnce<Records> = HeadsOnce::empty(once_plant, Sources::Job);
     let mut crates = std::vec::Vec::new();
     let mut krate = [0u8; 32];
     krate[..8].copy_from_slice(&PREFIX);
@@ -200,7 +199,7 @@ fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant, heap
         }
     }
     // The phase's commit: the puts, sorted, each over its names key.
-    let puts = table.pending_puts(g);
+    let puts = table.pending_puts();
     let mut keys = GuardedVec::new();
     for (key, names_at, bytes) in puts.iter() {
         store.put(*key, [&names_at.0.0[..], *bytes].concat())?;
@@ -221,16 +220,16 @@ fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant, heap
 }
 
 /// Two commands on one home (module docs), the oracle over both.
-fn two_commands(tape: &Tape, plant: Plant, heap: std::alloc::Global) -> Result<(), Broke> {
+fn two_commands(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let mut store = ModelStore::new();
     let first_features = u8::from(tape.bool("the first command's features"));
     let second_features = u8::from(tape.bool("the second command's features"));
-    let first = command(tape, &mut store, first_features, plant, heap)?;
+    let first = command(tape, &mut store, first_features, plant)?;
     let cells = u32::try_from(CELLS).expect("cell count fits u32");
     if first.found != 0 || first.frozen < cells {
         return Err(oracle("the first command on an empty home found a head or froze fewer than its cells"));
     }
-    let second = command(tape, &mut store, second_features, plant, heap)?;
+    let second = command(tape, &mut store, second_features, plant)?;
     let kept = !first.crashed && first_features == second_features;
     match kept {
         true if second.found != cells || second.frozen != 0 => Err(oracle("the second command on the same home froze a dependency head again")),
@@ -244,7 +243,7 @@ fn two_commands(tape: &Tape, plant: Plant, heap: std::alloc::Global) -> Result<(
 #[test]
 fn a_closed_dependency_head_is_frozen_once_a_machine_and_found_by_key() {
     let heap = heap();
-    sim_check(Config::cases(500), |tape| two_commands(tape, Plant::Rule, heap));
+    sim_check(Config::cases(500), |tape| two_commands(tape, Plant::Rule));
 }
 
 /// CONTROL: a put taken as stored before its commit leaves a reader unanswered.
@@ -253,7 +252,7 @@ fn the_oracle_catches_a_head_taken_as_stored_before_its_commit() {
     let heap = heap();
     {
         let config = Config::cases(2000);
-        let run = |tape: &blaze_sim::Tape, plant| two_commands(tape, plant, heap);
+        let run = |tape: &blaze_sim::Tape, plant| two_commands(tape, plant);
         let expected = "not answered after its put";
         blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::Rule))
             .expect("the clean run must pass");
@@ -273,7 +272,7 @@ fn the_oracle_catches_a_key_that_omits_the_features() {
     let heap = heap();
     {
         let config = Config::cases(2000);
-        let run = |tape: &blaze_sim::Tape, plant| two_commands(tape, plant, heap);
+        let run = |tape: &blaze_sim::Tape, plant| two_commands(tape, plant);
         let expected = "other bytes than its cell's freeze";
         blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::Rule))
             .expect("the clean run must pass");

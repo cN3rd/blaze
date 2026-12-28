@@ -419,7 +419,7 @@ fn census_with_the_world() {
     let mut out = format!("census with the world: names resolved in {:?}; crates {crate_names:?}\n", start.elapsed());
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     // A comma-separated list of crates, each its own census and table, in the order given.
     let list = want.unwrap_or_else(|| if crate_names.contains(&"bstd") { "bstd".to_string() } else { "blaze_std".to_string() });
     for w in list.split(',') {
@@ -565,9 +565,9 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
     let mut ex_idx: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     let prepared = &Prepares::new();
     let sized = front.index.lang("sized");
-    let mut shared_store = Store::new(sized, front.frame, std::alloc::Global);
+    let mut shared_store = Store::new(sized, front.frame);
     let mut shared_buckets = None;
-    let mut shared_consts = Consts::new_in(std::alloc::Global);
+    let mut shared_consts = Consts::new_in();
     let mut heads: BTreeMap<String, Result<(), (String, String)>> = BTreeMap::new();
     // class -> (count, examples)
     let mut classes: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
@@ -584,7 +584,7 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
         }
         let got = if fresh {
             heads.clear();
-            let (mut fs, mut fb, mut fc) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
+            let (mut fs, mut fb, mut fc) = (Store::new(sized, front.frame), None, Consts::new_in());
             one(names, front, &mut fs, &mut fb, &mut fc, prepared, &mut heads, e.target)
         } else {
             one(names, front, &mut shared_store, &mut shared_buckets, &mut shared_consts, prepared, &mut heads, e.target)
@@ -625,7 +625,7 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
             let mut other = Vec::new();
             for &i in idx {
                 heads.clear();
-                let (mut fs, mut fb, mut fc) = (Store::new(sized, front.frame, std::alloc::Global), None, Consts::new_in(std::alloc::Global));
+                let (mut fs, mut fb, mut fc) = (Store::new(sized, front.frame), None, Consts::new_in());
                 match one(names, front, &mut fs, &mut fb, &mut fc, prepared, &mut heads, entries[i].target) {
                     Err((c, _)) if &c == class => same += 1,
                     Err((c, _)) => other.push(c),

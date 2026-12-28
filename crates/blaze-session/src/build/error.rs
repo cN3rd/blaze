@@ -417,7 +417,7 @@ impl core::error::Error for ExportCliError {}
 pub(crate) struct ErrorText(pub(super) CapString);
 
 impl ErrorText {
-    pub(super) fn format(args: fmt::Arguments<'_>, alloc: std::alloc::Global) -> Self {
+    pub(super) fn format(args: fmt::Arguments<'_>) -> Self {
         Self(std::fmt::format(args))
     }
 
@@ -438,25 +438,24 @@ impl fmt::Debug for ErrorText {
     }
 }
 
-pub(super) fn owned_str(text: &str, alloc: std::alloc::Global) -> ErrorText {
-    let _ = alloc;
+pub(super) fn owned_str(text: &str) -> ErrorText {
+    let alloc = std::alloc::Global;
+
     ErrorText(str::to_owned(text))
 }
 
 pub(crate) fn owned_fmt(
     args: fmt::Arguments<'_>,
-    alloc: std::alloc::Global,
 ) -> ErrorText {
-    ErrorText::format(args, alloc)
+    ErrorText::format(args)
 }
 
-pub(super) fn box_err(error: ExportCliError, heap: std::alloc::Global) -> CliError {
+pub(super) fn box_err(error: ExportCliError) -> CliError {
     CliError::Export(Box::new(error))
 }
 
 pub(super) fn export_err_string(
     why: fmt::Arguments<'_>,
-    alloc: std::alloc::Global,
 ) -> String {
     use core::fmt::Write as _;
     let mut s = String::new();

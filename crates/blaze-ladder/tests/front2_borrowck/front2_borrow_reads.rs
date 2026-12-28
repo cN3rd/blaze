@@ -140,8 +140,8 @@ fn version(text: &'static str) -> Version {
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.bodies(std::alloc::Global);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
@@ -149,10 +149,10 @@ fn version(text: &'static str) -> Version {
         }
     };
     let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
-    let (moves, borrows) = world.check_borrows(find("moves"), std::alloc::Global);
+    let (moves, borrows) = world.check_borrows(find("moves"));
     assert!(borrows.is_clean(), "`moves` is borrow checked clean: {borrows:?}");
     let moves = seen("moves", &moves);
-    let (calls, borrows) = world.check_borrows(find("calls"), std::alloc::Global);
+    let (calls, borrows) = world.check_borrows(find("calls"));
     assert!(borrows.findings.is_empty(), "`calls` has no borrow finding: {borrows:?}");
     let calls = seen("calls", &calls);
     Version { moves, calls }
@@ -256,8 +256,8 @@ where
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-        let bodies = world.bodies(std::alloc::Global);
+        let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let bodies = world.bodies();
         let Some(target) = bodies
             .iter()
             .find(|(b, _)| match b {
@@ -266,7 +266,7 @@ where
             })
             .map(|(b, _)| *b)
         else { panic!("`check_outlives` listed") };
-        let (types, borrows) = world.check_borrows(target, std::alloc::Global);
+        let (types, borrows) = world.check_borrows(target);
         assert!(borrows.is_clean(), "`check_outlives` is borrow checked clean: {borrows:?}");
         seen("check_outlives", &types)
     };
@@ -300,8 +300,8 @@ fn fn_ptr_abi_and_wide_tuple_clause_subjects_move_clauses_read_digest() {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: text.as_str() }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-        let bodies = world.bodies(std::alloc::Global);
+        let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let bodies = world.bodies();
         let Some(target) = bodies
             .iter()
             .find(|(b, _)| match b {
@@ -310,7 +310,7 @@ fn fn_ptr_abi_and_wide_tuple_clause_subjects_move_clauses_read_digest() {
             })
             .map(|(b, _)| *b)
         else { panic!("`target` listed") };
-        let (types, borrows) = world.check_borrows(target, std::alloc::Global);
+        let (types, borrows) = world.check_borrows(target);
         assert!(borrows.is_clean(), "`target` is borrow checked clean: {borrows:?}");
         seen("target", &types)
     };
@@ -368,8 +368,8 @@ where
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-        let bodies = world.bodies(std::alloc::Global);
+        let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let bodies = world.bodies();
         let Some(target) = bodies
             .iter()
             .find(|(b, _)| match b {
@@ -378,7 +378,7 @@ where
             })
             .map(|(b, _)| *b)
         else { panic!("`unread_owner` listed") };
-        let (types, _borrows) = world.check_borrows(target, std::alloc::Global);
+        let (types, _borrows) = world.check_borrows(target);
         seen("unread_owner", &types)
     };
     const CLAUSES_DETAIL: u64 = 11;
@@ -407,8 +407,8 @@ fn conditional_copy_impl_default_and_adt_outlives_move_read_digests() {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: text.as_str() }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = ProjectWorld::new(&names, &frame, &sources, std::alloc::Global).unwrap_or_else(|e| panic!("front2: {e}"));
-        let bodies = world.bodies(std::alloc::Global);
+        let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let bodies = world.bodies();
         let Some(target) = bodies
             .iter()
             .find(|(b, _)| match b {
@@ -417,7 +417,7 @@ fn conditional_copy_impl_default_and_adt_outlives_move_read_digests() {
             })
             .map(|(b, _)| *b)
         else { panic!("`target` listed") };
-        let (types, _borrows) = world.check_borrows(target, std::alloc::Global);
+        let (types, _borrows) = world.check_borrows(target);
         seen("target", &types)
     };
 

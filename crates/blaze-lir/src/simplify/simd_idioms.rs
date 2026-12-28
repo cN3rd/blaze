@@ -330,8 +330,9 @@ struct CfgInfo<A: Allocator> {
 fn build_cfg_info<'a, A: Allocator + Copy>(
     view: &View<'_>,
     alloc: &A,
-    wave_alloc: alloc::alloc::Global,
 ) -> Result<CfgInfo<A>, SimplifyError> {
+    let wave_alloc = alloc::alloc::Global;
+
     let blocks = view.blocks();
     let len = view.len();
     let mut inst_block = super::scratch_filled(len, 0u32, wave_alloc);
@@ -1838,7 +1839,6 @@ fn lower_lut_with_features<A: Allocator + Copy>(
     }
 
     let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
     let mut current: Option<Func<A>> = None;
     let mut tbl_loops = 0u32;
 
@@ -1847,7 +1847,7 @@ fn lower_lut_with_features<A: Allocator + Copy>(
             Some(f) => f.view(),
             None => view,
         };
-        let cfg = build_cfg_info(&cur_view, &alloc, wave_alloc)?;
+        let cfg = build_cfg_info(&cur_view, &alloc)?;
         let Some(plan) = find_lut_plan(&cur_view, &cfg, enable_dotprod) else {
             break;
         };
@@ -2376,7 +2376,6 @@ pub fn lower_dotprod_loops<A: Allocator + Copy>(
     }
 
     let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
     let mut current: Option<Func<A>> = None;
     let mut dotprod_loops = 0u32;
 
@@ -2385,7 +2384,7 @@ pub fn lower_dotprod_loops<A: Allocator + Copy>(
             Some(f) => f.view(),
             None => view,
         };
-        let cfg = build_cfg_info(&cur_view, &alloc, wave_alloc)?;
+        let cfg = build_cfg_info(&cur_view, &alloc)?;
         let Some(plan) = find_dotprod_plan(&cur_view, &cfg) else {
             break;
         };
@@ -2552,8 +2551,9 @@ fn match_compare_swap_diamond<'a, A: Allocator + Copy>(
     view: &View<'_>,
     cfg: &CfgInfo<A>,
     blk: u32,
-    wave_alloc: alloc::alloc::Global,
 ) -> Option<DiamondRewrite> {
+    let wave_alloc = alloc::alloc::Global;
+
     if to_idx(blk) >= view.blocks() {
         return None;
     }
@@ -2660,7 +2660,7 @@ pub fn lower_sorting_networks<A: Allocator + Copy>(
         });
     }
 
-    let cfg = build_cfg_info(&view, &alloc, wave_alloc)?;
+    let cfg = build_cfg_info(&view, &alloc)?;
 
     // 1. Detect `Select(Icmp(ord, a, b), a, b)` / `Select(Icmp(ord, a, b), b, a)` rewrites.
     let mut sel_rewrites = super::scratch_filled(len, None::<SelectRewrite>, wave_alloc);
@@ -2721,7 +2721,7 @@ pub fn lower_sorting_networks<A: Allocator + Copy>(
     let mut diamond_rewrites = super::scratch_vec::<Option<DiamondRewrite>>(blocks, wave_alloc);
     let mut diamond_swaps = 0u32;
     for b in 0..blocks {
-        let plan = match_compare_swap_diamond(&view, &cfg, to_u32(b), wave_alloc);
+        let plan = match_compare_swap_diamond(&view, &cfg, to_u32(b));
         if plan.is_some() {
             diamond_swaps = diamond_swaps.saturating_add(1);
         }
@@ -4485,7 +4485,6 @@ pub fn lower_crc32_table_loops<A: Allocator + Copy>(
     }
 
     let wave_allocator = alloc;
-    let wave_alloc = alloc::alloc::Global;
     let mut current: Option<Func<A>> = None;
     let mut crc32_loops = 0u32;
 
@@ -4494,7 +4493,7 @@ pub fn lower_crc32_table_loops<A: Allocator + Copy>(
             Some(f) => f.view(),
             None => view,
         };
-        let cfg = build_cfg_info(&cur_view, &alloc, wave_alloc)?;
+        let cfg = build_cfg_info(&cur_view, &alloc)?;
         let Some(plan) = find_crc32_table_loop(&cur_view, &cfg) else {
             break;
         };
@@ -5613,7 +5612,6 @@ mod tests {
     }
 
     fn eval_crc32_func(callee: View<'_>, bytes: &[u8], align_off: usize) -> u32 {
-        let wave_allocator = alloc::alloc::Global;
         let wave_alloc = alloc::alloc::Global;
         let mut padded =
             super::super::scratch_vec::<u8>(align_off + bytes.len().max(1), wave_alloc);

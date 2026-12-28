@@ -151,7 +151,6 @@ fn both_emitters_use_the_supplied_routine_table() {
     let func = add();
     let verified = must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR");
     let names = Quad::all();
-    let alloc = ::alloc::alloc::Global;
     let emit_fast = |names: &Quad| {
         emit_opt_record_with_profile(verified, names, &names.routines, machine, EmitProfile::Fast, &[])
             .map(|(record, _, called)| (record, called))

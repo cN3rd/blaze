@@ -221,7 +221,6 @@ fn main() {}
 
 #[test]
 fn closure_signatures_elaborate_supertraits_end_to_end() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let files = [("/closure_super/src/main.rs".to_owned(), PROGRAM.to_owned())];
@@ -239,8 +238,8 @@ fn closure_signatures_elaborate_supertraits_end_to_end() {
     let names = crate::must_ok(inputs.resolve(&crates), "resolve");
     let sources = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front end");
-    let bodies = world.bodies(alloc);
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front end");
+    let bodies = world.bodies();
 
     let find = |name: &str| {
         bodies
@@ -268,7 +267,7 @@ fn closure_signatures_elaborate_supertraits_end_to_end() {
         "fnonce_supertrait_consume_ok",
     ] {
         let b = find(name);
-        let (types, borrows) = world.check_borrows(b, alloc);
+        let (types, borrows) = world.check_borrows(b);
         assert!(
             types.is_clean() && types.gaps.is_empty() && types.refused.is_none(),
             "POSITIVE `{name}` typeck failed: {types:?}"
@@ -287,7 +286,7 @@ fn closure_signatures_elaborate_supertraits_end_to_end() {
         "hrtb_need_sig_escape_err",
         "fnmut_supertrait_consume_err",
     ] {
-        let (bad_ty, bad_br) = world.check_borrows(find(name), alloc);
+        let (bad_ty, bad_br) = world.check_borrows(find(name));
         assert!(
             bad_ty.is_clean() && bad_ty.gaps.is_empty() && bad_ty.refused.is_none(),
             "NEGATIVE `{name}` typeck failed: {bad_ty:?}"
@@ -299,7 +298,7 @@ fn closure_signatures_elaborate_supertraits_end_to_end() {
     }
 
     // Negative 1a: wrong future output inside async block fails with E0271 (`Future::Output == bool`).
-    let bad_ret = world.check(find("readiness_wrong_return"), alloc);
+    let bad_ret = world.check(find("readiness_wrong_return"));
     let bad_ret_codes: Vec<&str> = bad_ret.diagnostics.iter().map(|d| d.code).collect();
     assert!(
         bad_ret_codes.contains(&"E0271"),
@@ -307,7 +306,7 @@ fn closure_signatures_elaborate_supertraits_end_to_end() {
     );
 
     // Negative 1b: wrong direct return type fails with E0308.
-    let bad_box_ret = world.check(find("box_check_wrong_return"), alloc);
+    let bad_box_ret = world.check(find("box_check_wrong_return"));
     let bad_box_ret_codes: Vec<&str> = bad_box_ret.diagnostics.iter().map(|d| d.code).collect();
     assert!(
         bad_box_ret_codes.contains(&"E0308"),
@@ -315,7 +314,7 @@ fn closure_signatures_elaborate_supertraits_end_to_end() {
     );
 
     // Negative 2: wrong closure arity must fail with an error.
-    let bad_arity = world.check(find("wrong_arity_err"), alloc);
+    let bad_arity = world.check(find("wrong_arity_err"));
     let bad_arity_codes: Vec<&str> = bad_arity.diagnostics.iter().map(|d| d.code).collect();
     assert!(
         !bad_arity_codes.is_empty(),

@@ -491,7 +491,6 @@ fn hash_clause_ty(
     h: &mut StableHasher,
     stack: &mut Vec<tc::PTy>,
     seen: &mut Map<u32, u32, foldhash::fast::FixedState>,
-    _alloc: std::alloc::Global,
 ) {
     stack.clear();
     seen.clear();
@@ -667,7 +666,7 @@ fn hash_clause_ty(
 }
 
 /// The row of what the borrow check read of item `item`'s region clauses and lifetime count.
-pub(crate) fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFacts, tys: tc::PTys<'_>, alloc: std::alloc::Global) -> Read {
+pub(crate) fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFacts, tys: tc::PTys<'_>) -> Read {
     let mut h = StableHasher::new(CLAUSES_DOMAIN);
     let key = tc::ItemKey(item);
     match regions.lifetime_params(key) {
@@ -689,7 +688,7 @@ pub(crate) fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::R
             for cv in cls {
                 h.u32(cv.nth);
                 h.u32(cv.binders);
-                hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack, &mut seen, alloc);
+                hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack, &mut seen);
                 h.u32(u32::try_from(cv.col.as_slice().len()).unwrap_or(u32::MAX));
                 for &r in cv.col.as_slice() {
                     region(&mut h, r);
@@ -767,7 +766,7 @@ pub(crate) fn field_alias_super_read(trait_: u128, digest: u64) -> Read {
 /// Files the borrow check's `rows` into the body's read list in `verdict` (sorted by fact, one
 /// row per fact) and makes its digest again. A list already refused stays refused; one fact
 /// with two answers refuses the list by name (rule 21), never merged.
-pub(crate) fn file_borrow_reads<'a>(verdict: &mut BodyVerdict, rows: &[Read], alloc: std::alloc::Global) {
+pub(crate) fn file_borrow_reads<'a>(verdict: &mut BodyVerdict, rows: &[Read]) {
     if rows.is_empty() {
         return;
     }
@@ -779,6 +778,6 @@ pub(crate) fn file_borrow_reads<'a>(verdict: &mut BodyVerdict, rows: &[Read], al
         return;
     }
     if verdict.reads.is_some() {
-        verdict.reads = Some(list.digest(alloc));
+        verdict.reads = Some(list.digest());
     }
 }

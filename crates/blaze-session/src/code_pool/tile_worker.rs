@@ -224,7 +224,7 @@ pub(super) fn make<'n, G, T: Typing<RecordsProgram<'n>>>(
     match order.kind {
         RowKind::Instance => {
             maker.set_checked_body_digest(order.checked_body_digest);
-            maker.make_instance_in(grant, order.tabled, name, entry, std::alloc::Global)
+            maker.make_instance_in(grant, order.tabled, name, entry)
                 .map_err(|why| WalkError::Make { tabled: order.tabled, why })
         }
         RowKind::Static | RowKind::ThreadLocal => order.make(maker, grant, name, entry),

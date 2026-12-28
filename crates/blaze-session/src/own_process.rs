@@ -963,12 +963,11 @@ pub(crate) fn probe_direct_mmap_for_start<D: Driver>(
     builder: &Builder,
     native_library: Option<[u8; 32]>,
     program_shape: Option<blaze_ids::ContentId>,
-    alloc: std::alloc::Global,
 ) -> Result<Option<[u8; 32]>, OwnError> {
     let Some(held_bytes) = start_list::held(lent, &today.name).map_err(OwnError::StartList)? else {
         return Ok(None);
     };
-    let view = match start_list::read(held_bytes, alloc) {
+    let view = match start_list::read(held_bytes) {
         Ok(view) => view,
         // The ordinary launch path reports the old version and replaces it on exit.
         Err(start_list::ReadError::Old { .. }) => return Ok(None),
@@ -1044,8 +1043,9 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     counted: &mut Option<crate::run_parent::RunTally>,
     // Bounded top-N per-function compilation stats for `blaze run --stats`.
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
-    heap: std::alloc::Global,
 ) -> Result<u8, OwnError> {
+    let heap = std::alloc::Global;
+
     let package = picked.package;
     let image_opt_storage = ImageOptStorage::default();
     let blaze_home = std::env::var(blaze_paths::env_vars::BLAZE_HOME).ok();
@@ -1081,12 +1081,12 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         let producer_id = crate::producers::lto_producer_id(&builder).map_err(OwnError::WarmPlan)?;
         let image_key = |key| checked_opt_image_key(producer_id, machine.features, key);
         let tier_storage = TierStorage::default();
-        let mut front = TierUpFront::new(front, lent, builder.isa, machine, producer_id, alloc);
+        let mut front = TierUpFront::new(front, lent, builder.isa, machine, producer_id);
         front.live = launch.live;
         let mut codes = HomeCodeStore::new(lent);
         // THE SEAM LINE: how the records reach the program (run_bytes.rs `Delivery`; `Inline` sends
         // them over descriptor 3 and files none).
-        let mut lazy = Lazy::new(front, Chosen::of(Delivery::Inline, RecordsDir { dir: &folder }, alloc), &mut codes, builder, alloc);
+        let mut lazy = Lazy::new(front, Chosen::of(Delivery::Inline, RecordsDir { dir: &folder }), &mut codes, builder);
         let store = home_root.format_subpath(RECORDS).map_err(|why| OwnError::Parent(ParentError::Home(why)))?;
         // 2. Prefer today's exact descriptor. Only consult the previous generation on a miss.
         let held = start_list::held(lent, &today.name).map_err(OwnError::StartList)?;
@@ -1106,7 +1106,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         // What the list was, for the profile's start-list line (an older form is said there too).
         let mut listed = run_parent::ListHeld::None;
         let mut wire_memo = None;
-        let list = match candidate.map(|bytes| start_list::read(bytes, alloc)) {
+        let list = match candidate.map(|bytes| start_list::read(bytes)) {
             None => None,
             Some(Ok(view)) if previous.is_some() => match view.under(&today.certificate) {
                 other @ start_list::Held::Other(_) => Some(other),
@@ -1123,7 +1123,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 None
             }
         };
-        let mut needs = Needs::new(alloc);
+        let mut needs = Needs::new();
         let mut ahead = wire_out();
         let mut placed = { Vec::new() };
         let boot_geom = match crate::boot_image::Geometry::for_host() {
@@ -1157,7 +1157,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         };
         let mut tier_table = SymbolTierTable::new();
         let mut pre_opt_cas_keys = CapVec::new();
-        let shared = std::alloc::Global;
         let sota_epoch = load_sota_scan_epoch(lent, overrides.program_shape)?;
         let sota_root = overrides.program_shape.and_then(|shape| lent.root_named(sota_scan_root(shape).as_str()));
         let mut startup_spec_jobs = CapVec::new();
@@ -1257,8 +1256,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             },
                         ).map_err(OwnError::Parent)?;
                         let opt_changed = match existing.as_ref() {
-                            Some((_, view)) => !image_matches_opt(view, &pre_opt, alloc, |row| {
-                                crate::run_bytes::admitted_functions(row, lazy.image_sources(), alloc)
+                            Some((_, view)) => !image_matches_opt(view, &pre_opt, |row| {
+                                crate::run_bytes::admitted_functions(row, lazy.image_sources())
                             })?,
                             None => true,
                         };
@@ -1289,7 +1288,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                 (!settled.is_empty()).then_some(&settled),
                                 geom,
                                 false,
-                                alloc,
                                 &mut img_buf,
                             ).map_err(OwnError::BootImage)?;
                             if boot_build.built {
@@ -1298,7 +1296,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                     "rebuilt image disagrees with today's entry or geometry",
                                 )?;
                                 boot_image = attach_image(
-                                    &view, &mut boot_build, &mut placed, &mut needs, &mut tier_table, alloc,
+                                    &view, &mut boot_build, &mut placed, &mut needs, &mut tier_table
                                 )?;
                                 let keys = save_image(img_key, img_buf.as_slice()).map_err(OwnError::BootImage)?;
                                 lazy.note_boot_image_loaded(placed.as_slice());
@@ -1328,7 +1326,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                     let usable = boot_image == BootImageOutcome::Miss && boot_miss.is_none();
                     if let Some((keys, view)) = existing.filter(|_| usable) {
                         boot_image = attach_image(
-                            &view, &mut boot_build, &mut placed, &mut needs, &mut tier_table, alloc,
+                            &view, &mut boot_build, &mut placed, &mut needs, &mut tier_table
                         )?;
                         lazy.note_boot_image_loaded(placed.as_slice());
                         boot_image_keys.extend_from_slice(&img_key.rooted(keys.all()));
@@ -1370,21 +1368,21 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             listed = run_parent::ListHeld::Other;
             lazy.make_by(run_parent::Codes::Pooled);
             let closed = if let Some(hint) = previous {
-                let mut cache = crate::test_cache::VerifiedCache::new(std::alloc::Global);
+                let mut cache = crate::test_cache::VerifiedCache::new();
                 cache.load_split(lent, hint.verified, *today.certificate.bytes(), closed_crates_digest)
                     .map_err(|why| OwnError::Parent(ParentError::VerifiedCache(why)))?;
-                let closed = cache.closed_contents(alloc);
+                let closed = cache.closed_contents();
                 inherited = Some(cache);
                 closed
             } else {
-                lazy.verified_closed_contents(alloc)
+                lazy.verified_closed_contents()
             };
             let mut hit_head = None;
             if let Some(geom) = boot_geom {
                 let closed_groups = if closed.is_empty() {
                     Vec::new()
                 } else {
-                    crate::boot_image::filter_standing_groups(symbols.closed_groups(&closed), alloc)
+                    crate::boot_image::filter_standing_groups(symbols.closed_groups(&closed))
                 };
                 let fresh_head = lazy.head().map_err(OwnError::Parent)?;
                 if fresh_head.line.form != EntryForm::Comptime {
@@ -1411,7 +1409,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         if let Some((keys, view)) = mapped_image(extent.as_ref(), fresh_head.line.symbol.0, geom, true, None)? {
                             placed.extend_from_slice(closed_groups.as_slice());
                             boot_image = attach_image(
-                                &view, &mut boot_build, &mut placed, &mut needs, &mut tier_table, alloc,
+                                &view, &mut boot_build, &mut placed, &mut needs, &mut tier_table
                             )?;
                             lazy.note_boot_image_loaded(placed.as_slice());
                             boot_image_keys.extend_from_slice(&closed_key.rooted(keys.all()));
@@ -1434,7 +1432,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             frontier.as_slice(),
                             closed_placed.as_slice(),
                             closed_statics.as_slice(),
-                            alloc,
                         ).map_err(OwnError::Parent)?;
 
                         'overlay: {
@@ -1544,7 +1541,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                 None,
                                 geom,
                                 true,
-                                alloc,
                                 &mut img_buf,
                             ).map_err(OwnError::BootImage)?;
                             if boot_build.built {
@@ -1555,7 +1551,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                     "overlay disagrees with today's entry or geometry",
                                 )?;
                                 record_loaded_slot_flags(&view, &mut tier_table);
-                                let bound = view.bound_symbols(alloc);
+                                let bound = view.bound_symbols();
                                 needs.load_boot_image_groups(
                                     &view,
                                     combined_groups.iter().copied().filter(|g| bound.contains_key(&g.code.symbol.0)),
@@ -1607,19 +1603,19 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let mut wave = if head.line.form == EntryForm::Comptime {
         None
     } else {
-        ReachableWave::for_run(boot_image == BootImageOutcome::Reused, alloc)
+        ReachableWave::for_run(boot_image == BootImageOutcome::Reused)
     };
     let demand_hint = overrides.program_shape.map(|shape| DemandHint::target(shape, builder.isa));
     if let Some(frontier) = wave.as_mut() {
         if let Some(symbols) = demand_hint.and_then(|hint| hint.load(lent)) {
-            needs.replay = Some(run_parent::DemandReplay::new(symbols, alloc));
+            needs.replay = Some(run_parent::DemandReplay::new(symbols));
         }
         lazy.make_by(run_parent::Codes::Pooled);
         lazy.head().map_err(OwnError::Parent)?;
         let start = lazy.start().ok_or_else(|| OwnError::Parent(ParentError::NothingAsked))?;
         let roots = ReachableRoots::new(start);
         if let Some(main) = roots.0 {
-            if lazy.prefetch_entry(main, shared, &mut startup_spec_jobs) {
+            if lazy.prefetch_entry(main, &mut startup_spec_jobs) {
                 frontier.ready(main, 0);
                 let _ = needs
                     .publish_unsolicited(SpeculatedSym(WireSymbol(main)), &mut lazy, &mut ahead)
@@ -1768,7 +1764,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             }
             startup_spec_jobs.clear();
             lazy.make_by(run_parent::Codes::Serial);
-            run_loop::run_program(&started, &mut needs, &mut lazy, &ahead, alloc)
+            run_loop::run_program(&started, &mut needs, &mut lazy, &ahead)
         } else {
             // Parallel `JitScheduler` Tier-0 + Tier-1 worker pool is the one path (Rules 3 & 24):
             // keep `Codes::Pooled` active always, spawning Tier-0 workers eagerly when the front
@@ -1784,7 +1780,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             }
             let mut live_session = if launch.live {
                 let checkout = std::path::Path::new(overrides.workspace_root.unwrap_or(WORKING_DIR));
-                match crate::hot_reload::LiveReloadSession::open(checkout, heap) {
+                match crate::hot_reload::LiveReloadSession::open(checkout) {
                     Ok(session) => {
                         report_own(
                             format_args!(
@@ -2095,12 +2091,12 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 })
                 // A demand may have repaired a missing group without changing its
                 // canonical row. Rebuild a partial image to include recovered code.
-                && (start_tally.resolved == 0 || view.bound_symbols(alloc).len() == match &source {
+                && (start_tally.resolved == 0 || view.bound_symbols().len() == match &source {
                     ImageGroups::Full => needs.first().groups().len(),
                     ImageGroups::Closed { groups } => groups.len(),
                 })
-                && image_matches_opt(view, image_opts, alloc, |row| {
-                    crate::run_bytes::admitted_functions(row, (img_front, img_store), alloc)
+                && image_matches_opt(view, image_opts, |row| {
+                    crate::run_bytes::admitted_functions(row, (img_front, img_store))
                 })? => Some(*keys),
                 Some(_) | None => None,
             };
@@ -2114,10 +2110,10 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 let mut buf = { Vec::new() };
                 let built = match source {
                     ImageGroups::Full => crate::boot_image::build_from_groups_with_opt(
-                        head, needs.first().groups(), img_front, img_store, opt, no_tierup_arg, geom, closed, alloc, &mut buf,
+                        head, needs.first().groups(), img_front, img_store, opt, no_tierup_arg, geom, closed, &mut buf,
                     ),
                     ImageGroups::Closed { groups } => crate::boot_image::build_from_today_groups_with_opt(
-                        head, groups, img_front, img_store, opt, no_tierup_arg, geom, closed, alloc, &mut buf,
+                        head, groups, img_front, img_store, opt, no_tierup_arg, geom, closed, &mut buf,
                     ),
                 }.map_err(OwnError::BootImage)?;
                 if !closed {
@@ -2158,16 +2154,15 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         // 2. `Closed` prefix warm-boot image so the next 1-line workspace edit (`Held::Other`)
         //    maps all closed toolchain/dependency functions in ~15 ms and only overlays changed fns.
         if let Some(ref verified_ref) = verified {
-            let closed_set = verified_ref.closed_contents(alloc);
+            let closed_set = verified_ref.closed_contents();
             if !closed_set.is_empty() {
-                let list_view = start_list::read(bytes.as_slice(), alloc)
+                let list_view = start_list::read(bytes.as_slice())
                     .map_err(|_| OwnError::WarmPlan("cannot decode the newly written start list"))?;
                 let start_list::Held::Today(today_rows) = list_view.under(&today.certificate) else {
                     return Err(OwnError::WarmPlan("new start list has a different certificate"));
                 };
                 let closed_groups = crate::boot_image::filter_standing_groups(
                     today_rows.groups().filter(|g| closed_set.contains(&g.code().key.0.0)),
-                    alloc,
                 );
                 if !closed_groups.is_empty() {
                     let closed_key = image_key(crate::boot_image::ImageKey::closed_prefix(
@@ -2310,7 +2305,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     }
     let persist_plan = PostExitPersistPlan::decide(reuse_list, tally.made);
     if let Some(verified) = verified.filter(|cache| workers_kept && (cache.dirty || !persist_plan.skip_verified_cache)) {
-        if let Err(why) = verified.save_split(lent, run_verified_id, *today.certificate.bytes(), closed_crates_digest, alloc) {
+        if let Err(why) = verified.save_split(lent, run_verified_id, *today.certificate.bytes(), closed_crates_digest) {
             if ran.is_ok() {
                 return Err(OwnError::Parent(ParentError::VerifiedCache(why)));
             }
@@ -2629,7 +2624,6 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'l, F, D> {
         isa: Isa,
         machine: ExportLtoMachine,
         producer: LtoProducerId,
-        alloc: std::alloc::Global,
     ) -> TierUpFront<'l, F, D> {
         TierUpFront {
             inner,
@@ -2659,10 +2653,9 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'l, F, D> {
         selected_deps: Option<&mut CapVec<([u8; 32], [u8; 32])>>,
         roots: &mut CapVec<(CasKey, CasKey)>,
     ) -> Result<Option<VerifiedRecordBytes<'l>>, ParentError> {
-        let alloc = std::alloc::Global;
         match load_opt_cas_for_machine_with_deps(
             self.lent, symbol, key.0.0, self.isa, self.machine.features, self.producer(),
-            baseline, selected_deps, roots, alloc,
+            baseline, selected_deps, roots
         ).map_err(ParentError::OptStore)? {
             OptLookup::Hit((ptr, rec, bytes)) => {
                 roots.push((ptr, rec));
@@ -2848,8 +2841,8 @@ impl<F: Front, D: Driver> Front for TierUpFront<'_, F, D> {
         self.inner.deferred_verify_parts(maker)
     }
 
-    fn verified_closed_contents<'v>(&self, alloc: std::alloc::Global) -> crate::test_cache::VerifiedClosedContents {
-        self.inner.verified_closed_contents(alloc)
+    fn verified_closed_contents<'v>(&self) -> crate::test_cache::VerifiedClosedContents {
+        self.inner.verified_closed_contents()
     }
 
     fn take_verified(&mut self, maker: Option<&mut Self::Maker>) -> Option<crate::test_cache::VerifiedCache> {
@@ -3344,7 +3337,6 @@ fn mapped_image(
 fn image_matches_opt<'a>(
     view: &crate::boot_image::ImageView<'_>,
     overrides: &ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState>,
-    alloc: std::alloc::Global,
     mut declarations: impl FnMut(start_list::Row) -> Result<Option<hashbrown::HashSet<[u8; 32], foldhash::fast::FixedState>>, ParentError>,
 ) -> Result<bool, OwnError> {
     // The image seal authenticates the header and slots, but does not prove
@@ -3354,7 +3346,7 @@ fn image_matches_opt<'a>(
     if !overrides.is_empty() {
         // Re-evaluate cold edges against the same baseline as the builder.
         // An old stub neither proves a declaration nor limits new targets.
-        let bound = view.bound_symbols(alloc);
+        let bound = view.bound_symbols();
         let mut available = ByHash::with_capacity_and_hasher(view.static_count(), foldhash::fast::FixedState::default());
         for index in 0..view.static_count() {
             let datum = view.static_entry(index).map_err(OwnError::BootImage)?;
@@ -3398,13 +3390,12 @@ fn attach_image(
     groups: &mut Vec<start_list::TodayGroup<'_>>,
     needs: &mut Needs<'_>,
     tiers: &mut SymbolTierTable<'_>,
-    alloc: std::alloc::Global,
 ) -> Result<BootImageOutcome, OwnError> {
     let count = groups.len();
     // Needs checks exact membership, uniqueness and record identity. Only
     // partial images need a separate map to filter out omitted groups.
     if record_loaded_slot_flags(view, tiers) != count {
-        let bound = view.bound_symbols(alloc);
+        let bound = view.bound_symbols();
         let mut kept = 0;
         for read in 0..count {
             let group = groups[read];
@@ -3456,7 +3447,7 @@ struct PromotedOpt<'a, 't> {
     inlined_callees: &'a [[u8; 32]],
 }
 
-fn inlined_symbols<'a>(deps: &[([u8; 32], [u8; 32])], alloc: std::alloc::Global) -> Vec<[u8; 32]> {
+fn inlined_symbols<'a>(deps: &[([u8; 32], [u8; 32])]) -> Vec<[u8; 32]> {
     let mut symbols = { Vec::with_capacity(deps.len()) };
     symbols.extend(deps.iter().map(|&(sym, _)| sym));
     symbols
@@ -3475,7 +3466,7 @@ const DEMAND_BOUND: Nanos = Nanos(180_000_000_000);
 /// Fixed `RunId` for the single child process driven by `drive_tiered_with_live`.
 const TIERED_RUN_ID: RunId = RunId(0);
 
-fn run_err_string(why: fmt::Arguments<'_>, alloc: std::alloc::Global) -> String {
+fn run_err_string(why: fmt::Arguments<'_>) -> String {
     use core::fmt::Write as _;
     let mut s = String::new();
     if s.write_fmt(why).is_err() {
@@ -3619,14 +3610,13 @@ where
         pctx.maker_start,
         None,
         true,
-        pctx.heap,
     )
     .with_world_image(pctx.world);
     PoolBacking { source, shared_front: pctx.shared_front.clone() }
 }
 
-fn tiered_jit_error(symbol: [u8; 32], err: impl fmt::Display, shared: std::alloc::Global) -> LoopError {
-    let walk = run_err_string(format_args!("{err}"), shared);
+fn tiered_jit_error(symbol: [u8; 32], err: impl fmt::Display) -> LoopError {
+    let walk = run_err_string(format_args!("{err}"));
     LoopError::Parent(ParentError::CodeRefused {
         symbol,
         why: run_parent::CodeRefusal {
@@ -3643,9 +3633,8 @@ fn tiered_jit_error(symbol: [u8; 32], err: impl fmt::Display, shared: std::alloc
 fn jit_sched_error(
     symbol: [u8; 32],
     err: blaze_run::jit_sched::JitSchedError,
-    shared: std::alloc::Global,
 ) -> LoopError {
-    tiered_jit_error(symbol, format_args!("tiered JIT scheduler invariant violated: {err}"), shared)
+    tiered_jit_error(symbol, format_args!("tiered JIT scheduler invariant violated: {err}"))
 }
 
 /// Computes the immutable `(tier0_compile_workers, tier1_tier_up_workers)` split ONCE upfront from
@@ -3694,9 +3683,8 @@ where
         if let Some(wake) = self.wake.as_ref() {
             return Ok(std::sync::Arc::clone(wake));
         }
-        let shared = std::alloc::Global;
         let wake = std::sync::Arc::new(
-            WakePipe::new().map_err(|err| tiered_jit_error([0; 32], TieredJitError::WakePipe(err), shared))?
+            WakePipe::new().map_err(|err| tiered_jit_error([0; 32], TieredJitError::WakePipe(err)))?
         );
         self.wake = Some(std::sync::Arc::clone(&wake));
         Ok(wake)
@@ -3719,12 +3707,11 @@ where
             Some(self.blzlir_cache),
             self.machine,
             wake,
-            self.heap,
         )
-        .map_err(|err| tiered_jit_error([0; 32], err, std::alloc::Global))?;
+        .map_err(|err| tiered_jit_error([0; 32], err))?;
         if started.workers() < want {
             started.join_and_drain(WALK_END_WAIT, |_| {})
-                .map_err(|why| tiered_jit_error([0; 32], why, std::alloc::Global))?;
+                .map_err(|why| tiered_jit_error([0; 32], why))?;
             return Ok(false);
         }
         self.cached_lir_pool = Some(started);
@@ -3764,14 +3751,13 @@ where
             self.machine,
             true,
             Some(wake),
-            self.heap,
         )
-        .map_err(|err| tiered_jit_error([0; 32], err, std::alloc::Global))?;
+        .map_err(|err| tiered_jit_error([0; 32], err))?;
         let wanted = usize::try_from(cfg.compile_workers).unwrap_or(usize::MAX);
         if started.compile_workers() < wanted {
             let spawned = started.compile_workers();
             started.join_and_drain(WALK_END_WAIT, |_| {}, |_| {})
-                .map_err(|why| tiered_jit_error([0; 32], why, std::alloc::Global))?;
+                .map_err(|why| tiered_jit_error([0; 32], why))?;
             return Err(tiered_jit_error(
                 [0; 32],
                 TieredJitError::InsufficientCompileWorkers {
@@ -3779,7 +3765,6 @@ where
                     spawned,
                     scope_workers: self.pool_config.compile_workers.saturating_add(self.pool_config.tier_up_workers).saturating_add(1),
                 },
-                std::alloc::Global,
             ));
         }
         self.pool = Some(started);
@@ -3827,7 +3812,7 @@ where
 
     fn serve_procs(&mut self) -> Result<(), LoopError> {
         if let Some(pool) = self.pool.as_ref() {
-            pool.serve_procs().map_err(|err| tiered_jit_error([0; 32], err, std::alloc::Global))?;
+            pool.serve_procs().map_err(|err| tiered_jit_error([0; 32], err))?;
         }
         Ok(())
     }
@@ -3849,7 +3834,7 @@ where
             return Err(LoopError::Parent(ParentError::NothingAsked));
         };
         pool.dispatch_compile(worker, req)
-            .map_err(|err| tiered_jit_error(symbol, err, std::alloc::Global))
+            .map_err(|err| tiered_jit_error(symbol, err))
     }
 
     fn try_recv_compile(&mut self) -> Result<Option<CompileDone>, LoopError> {
@@ -3903,7 +3888,7 @@ where
             };
             return cached
                 .dispatch(worker, CachedLirWork { slot, symbol, base_key, blzlir_bytes })
-                .map_err(|err| tiered_jit_error(symbol, err, std::alloc::Global));
+                .map_err(|err| tiered_jit_error(symbol, err));
         }
         if !self.ensure_pool(lazy)? {
             return Ok(false);
@@ -3936,7 +3921,7 @@ where
             return Ok(false);
         }
         pool.dispatch_tier_up(worker, work)
-            .map_err(|err| tiered_jit_error(symbol, err, std::alloc::Global))
+            .map_err(|err| tiered_jit_error(symbol, err))
     }
 
     fn try_recv_tier_up(&mut self) -> Option<TierUpOutcome<'t>> {
@@ -4035,7 +4020,6 @@ fn append_tier_up_ready(
     slot: Slot,
     symbol: [u8; 32],
     prom: VerifiedPromotion<'_, '_>,
-    alloc: std::alloc::Global,
     out: &mut WireOut,
 ) -> Result<(), LoopError> {
     let mut buf: Vec<u8> = { Vec::new() };
@@ -4057,7 +4041,6 @@ fn append_tier_up_skip(
     seq: &mut u64,
     slot: Slot,
     symbol: [u8; 32],
-    alloc: std::alloc::Global,
     out: &mut WireOut,
 ) -> Result<(), LoopError> {
     let mut buf: Vec<u8> = { Vec::new() };
@@ -4120,7 +4103,6 @@ fn compile_osr_ready_payload<'r, 'a, 'm, F: Front, StoreD: Driver>(
     isa: Isa,
     machine: ExportLtoMachine,
     blzlir_cas_keys: &mut CapVec<CasKey>,
-    alloc: std::alloc::Global,
 ) -> Option<PendingOsrReady> {
     let fast_rec_id = needs.published_record(&symbol)?;
     let mut fast_buf = std::vec::Vec::new();
@@ -4138,7 +4120,7 @@ fn compile_osr_ready_payload<'r, 'a, 'm, F: Front, StoreD: Driver>(
     };
 
     let (record_id, code_bytes) =
-        run_parent::compile_osr_variant_in(fast_buf.as_slice(), blzlir_bytes, header, machine, alloc)?;
+        run_parent::compile_osr_variant_in(fast_buf.as_slice(), blzlir_bytes, header, machine)?;
     Some(PendingOsrReady { record_id, code_bytes, values: CapVec::new() })
 }
 
@@ -4292,7 +4274,6 @@ where
         host_cores, heap, wave, startup_spec_jobs, tier_table, opt_cas_keys, blzlir_cas_keys,
         pending_typed_batches, pending_dep_air, hit_program_air, live_reload, alloc,
     } = run;
-    let shared = std::alloc::Global;
     let isa = builder.isa;
     let dep_air_pool = DepBodyIrPool::new();
     let blzlir_cache = BlzlirBodyCache::new();
@@ -4362,10 +4343,9 @@ where
                         machine,
                         true,
                         None,
-                        heap,
                     )
                     .map(Some)
-                    .map_err(|err| tiered_jit_error([0; 32], err, shared))
+                    .map_err(|err| tiered_jit_error([0; 32], err))
                 }
                 None => Ok(None),
             };
@@ -4417,14 +4397,12 @@ where
                     jit_config,
                     &mut live_pool,
                     dock,
-                    shared,
                     startup_spec_jobs,
                     wave,
                     tier_table,
                     opt_cas_keys,
                     blzlir_cas_keys,
                     live_reload,
-                    alloc,
                 );
                 // The driver has reaped the guest (or failed). Stop both producers
                 // before finishing the UI or joining either pool. Keep result channels
@@ -4450,12 +4428,12 @@ where
                             live_pool.pending_dep_air.push(dep_ir);
                         }
                     }) {
-                        result = shutdown_error(result, tiered_jit_error([0; 32], why, shared));
+                        result = shutdown_error(result, tiered_jit_error([0; 32], why));
                     }
                 }
                 if let Some(cached) = live_pool.cached_lir_pool.take() {
                     if let Err(why) = cached.join_and_drain(WALK_END_WAIT, persist_done) {
-                        result = shutdown_error(result, tiered_jit_error([0; 32], why, shared));
+                        result = shutdown_error(result, tiered_jit_error([0; 32], why));
                     }
                 }
                 drop(live_pool);
@@ -4504,12 +4482,11 @@ fn persist_tier_up<'r, 'a, 'm, 't, F: Front, D: Driver>(
             return false;
         }
     };
-    let alloc = std::alloc::Global;
     let first_binding = opt_cas_keys.len();
     table.save_opt(sym, || {
         save_opt_cas_with_inlined(
             front.lent, sym, done.base_key, front.isa, front.machine.features, front.producer(), code_bytes.bytes(), done.inlined_callees,
-            |s| needs.symbol_slot_key(s).map(|(_, k)| k.0.0), opt_cas_keys, alloc,
+            |s| needs.symbol_slot_key(s).map(|(_, k)| k.0.0), opt_cas_keys
         )
     });
     // The save appends the code pointer and optionally its inline manifest.
@@ -4533,7 +4510,7 @@ fn persist_tier_up<'r, 'a, 'm, 't, F: Front, D: Driver>(
     if done.inlined_callees.iter().any(|(callee, _)| needs.symbol_slot_key(callee).is_none()) {
         return false;
     }
-    let callees = inlined_symbols(done.inlined_callees, alloc);
+    let callees = inlined_symbols(done.inlined_callees);
     table.record_promoted(sym, record_id, code_bytes, callees.as_slice());
     true
 }
@@ -4555,9 +4532,7 @@ fn prepare_tier_up_dispatch<'r, 'a, 'm, 't, F: Front, StoreD: Driver>(
     blzlir_cache: Option<&BlzlirBodyCache>,
     isa: Isa,
     machine: ExportLtoMachine,
-    shared: std::alloc::Global,
     blzlir_cas_keys: &mut CapVec<CasKey>,
-    alloc: std::alloc::Global,
 ) -> Result<run_parent::TierUpPlan<TierUpDispatch<'t>>, ParentError>
 where
     'm: 't,
@@ -4587,7 +4562,7 @@ where
         TierUpLoweringPolicy::CachedOnly => TierUpPlan::Unavailable,
         TierUpLoweringPolicy::AllowFrontendLower => {
             let producer = lazy.image_sources().0.producer();
-            match lazy.begin_blzlir_job(sym, base_key, producer, machine, shared)? {
+            match lazy.begin_blzlir_job(sym, base_key, producer, machine)? {
                 TierUpPlan::Ready(job) => TierUpPlan::Ready(TierUpDispatch::LowerAndOptimize { slot, job }),
                 TierUpPlan::NonInstance => TierUpPlan::NonInstance,
                 TierUpPlan::Unavailable => TierUpPlan::Unavailable,
@@ -4610,7 +4585,6 @@ fn request_tier_up<'r, 'a, 'm, 't, F: Front, StoreD: Driver>(
     needs: &Needs<'a>,
     lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
     blzlir_cache: Option<&BlzlirBodyCache>,
-    shared: std::alloc::Global,
     tier_table: &mut SymbolTierTable<'t>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
     blzlir_cas_keys: &mut CapVec<CasKey>,
@@ -4620,7 +4594,6 @@ fn request_tier_up<'r, 'a, 'm, 't, F: Front, StoreD: Driver>(
     out: &mut WireOut,
     tier_up_seq: &mut u64,
     out_effects: &mut GuardedVec<JitEffect>,
-    alloc: std::alloc::Global,
 ) -> Result<(), LoopError>
 where
     'm: 't,
@@ -4634,7 +4607,7 @@ where
     };
     if lazy.image_sources().0.live {
         if let Some(slot) = requested {
-            append_tier_up_skip(tier_up_seq, slot, sym, alloc, out)?;
+            append_tier_up_skip(tier_up_seq, slot, sym, out)?;
         }
         return Ok(());
     }
@@ -4652,7 +4625,7 @@ where
                 },
                 out_effects,
             )
-            .map_err(|err| jit_sched_error(sym, err, shared))
+            .map_err(|err| jit_sched_error(sym, err))
     };
     // A live request can join a proactive job. Never dispatch the same symbol twice.
     if known {
@@ -4667,9 +4640,9 @@ where
         let resolved = VerifiedPromotion::resolve(sym, prom, lazy, needs, &mut values, &mut inlined)
             .map_err(LoopError::Parent)?;
         if let Some(ready) = resolved {
-            append_tier_up_ready(tier_up_seq, slot, sym, ready, alloc, out)?;
+            append_tier_up_ready(tier_up_seq, slot, sym, ready, out)?;
         } else {
-            append_tier_up_skip(tier_up_seq, slot, sym, alloc, out)?;
+            append_tier_up_skip(tier_up_seq, slot, sym, out)?;
         }
         return Ok(());
     }
@@ -4677,7 +4650,7 @@ where
     let eligible = !tier_table.should_skip_tier_up(&sym) && !front.is_opt_served_on_first_need(&sym);
     let Some((published_slot, base_key)) = eligible.then(|| needs.symbol_slot_key(&sym)).flatten() else {
         if let Some(slot) = requested {
-            append_tier_up_skip(tier_up_seq, slot, sym, alloc, out)?;
+            append_tier_up_skip(tier_up_seq, slot, sym, out)?;
         }
         return Ok(());
     };
@@ -4691,13 +4664,13 @@ where
     tier_table.bind_opts(&opt_cas_keys.as_slice()[first_binding..]);
     if let Some(code_bytes) = cached {
         let record_id = *blake3::hash(code_bytes.bytes()).as_bytes();
-        let callees = inlined_symbols(inlined_deps.as_slice(), alloc);
+        let callees = inlined_symbols(inlined_deps.as_slice());
         let prom = PromotedOpt { record_id, code_bytes, inlined_callees: callees.as_slice() };
         let Some(ready) = VerifiedPromotion::resolve(sym, prom, lazy, needs, &mut values, &mut inlined)
             .map_err(LoopError::Parent)? else {
             lazy.image_sources().0.opt_rejected_target();
             if requested.is_some() {
-                append_tier_up_skip(tier_up_seq, slot, sym, alloc, out)?;
+                append_tier_up_skip(tier_up_seq, slot, sym, out)?;
             }
             return Ok(());
         };
@@ -4717,13 +4690,13 @@ where
             if requested.is_none() {
                 out_flush.compact(out);
             }
-            append_tier_up_ready(tier_up_seq, slot, sym, ready, alloc, out)?;
+            append_tier_up_ready(tier_up_seq, slot, sym, ready, out)?;
             return Ok(());
         }
     } else if replay.is_none() {
         match prepare_tier_up_dispatch(
             slot, sym, base_key.0.0, policy, needs, lazy, lent, blzlir_cache, isa, machine,
-            shared, blzlir_cas_keys, alloc,
+            blzlir_cas_keys
         ) {
             Ok(run_parent::TierUpPlan::Ready(dispatch)) => {
                 enqueue(slot)?;
@@ -4742,7 +4715,7 @@ where
         }
     }
     if requested.is_some() {
-        append_tier_up_skip(tier_up_seq, slot, sym, alloc, out)?;
+        append_tier_up_skip(tier_up_seq, slot, sym, out)?;
     }
     Ok(())
 }
@@ -4760,7 +4733,6 @@ fn enqueue_speculative(
     sched: &mut JitScheduler,
     now: Nanos,
     effects: &mut GuardedVec<JitEffect>,
-    shared: std::alloc::Global,
 ) -> Result<(), LoopError> {
     let run = TIERED_RUN_ID;
     // Pop in dispatch order while retaining the buffer for the next batch.
@@ -4774,7 +4746,7 @@ fn enqueue_speculative(
         let affinity = Some(compile_affinity(&job));
         pending.insert(symbol.0, job);
         sched.step_with_affinity(JitEvent::EnqueueSpeculative { run, symbol, weight, now }, affinity, effects)
-            .map_err(|err| jit_sched_error(symbol.0, err, shared))?;
+            .map_err(|err| jit_sched_error(symbol.0, err))?;
     }
     Ok(())
 }
@@ -4822,7 +4794,6 @@ impl DemandTarget {
         waiter: Option<Waiter>,
         now: Nanos,
         effects: &mut GuardedVec<JitEffect>,
-        shared: std::alloc::Global,
     ) -> Result<(), LoopError> {
         let run = TIERED_RUN_ID;
         let event = if self.dep != symbol.0 {
@@ -4834,7 +4805,7 @@ impl DemandTarget {
             return Ok(());
         };
         sched.step_with_affinity(event, self.affinity, effects)
-            .map_err(|err| jit_sched_error(symbol.0, err, shared))
+            .map_err(|err| jit_sched_error(symbol.0, err))
     }
 }
 
@@ -4902,11 +4873,9 @@ fn drain_tiered_effects<'r, 'a, 'm, 't, F, StoreD, P, D>(
     jit_config: JitConfig,
     pool: &mut P,
     dock: &mut D,
-    shared: std::alloc::Global,
     tier_table: &mut SymbolTierTable<'t>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
     blzlir_cas_keys: &mut CapVec<CasKey>,
-    alloc: std::alloc::Global,
 ) -> Result<(), LoopError>
 where
     'm: 't,
@@ -4932,7 +4901,7 @@ where
                 let cached_start = state.new_cached_ready.len();
                 let front = pool.shared_front();
                 let depth = if let Some(job) = state.replay.as_mut().and_then(|prior| {
-                    prior.next(lazy, needs, limit, shared, &mut state.new_cached_ready)
+                    prior.next(lazy, needs, limit, &mut state.new_cached_ready)
                 }) {
                     state.new_spec_jobs.push((job, 0));
                     1
@@ -4941,7 +4910,7 @@ where
                 } else {
                     let Some((parent, depth)) = frontier.next_parent(limit) else { break };
                     lazy.prefetch_wave(
-                        parent, depth, limit, shared, front, frontier,
+                        parent, depth, limit, front, frontier,
                         &mut state.new_spec_jobs, &mut state.new_cached_ready,
                     );
                     depth
@@ -4963,7 +4932,7 @@ where
             }
             let refill_now = nanos_of(child.clock().now());
             frontier.dispatch(jit_config, &mut state.sched, TIERED_RUN_ID, refill_now, &mut state.effects)
-                .map_err(|(sym, why)| jit_sched_error(sym, why, shared))?;
+                .map_err(|(sym, why)| jit_sched_error(sym, why))?;
             refill_now
         }
     };
@@ -4984,10 +4953,10 @@ where
                         let probe = if let Some(job) = pending_compile_jobs.remove(&symbol.0) {
                             PooledLookup::Begun(job)
                         } else {
-                            match lazy.begin_pooled_demand(&WireSymbol(symbol.0), shared).map_err(LoopError::Parent)? {
+                            match lazy.begin_pooled_demand(&WireSymbol(symbol.0)).map_err(LoopError::Parent)? {
                                 PooledLookup::AlreadyInFlight { waiting_on } if waiting_on == symbol.0 => {
                                     let _ = lazy.abandon_pooled_symbol(symbol.0).map_err(LoopError::Parent)?;
-                                    lazy.begin_pooled_demand(&WireSymbol(symbol.0), shared).map_err(LoopError::Parent)?
+                                    lazy.begin_pooled_demand(&WireSymbol(symbol.0)).map_err(LoopError::Parent)?
                                 }
                                 other => other,
                             }
@@ -5026,10 +4995,10 @@ where
                         sched.step(
                             JitEvent::CompileFinished { worker, run: TIERED_RUN_ID, symbol, ok: true, now: now_ns },
                             follow_effects,
-                        ).map_err(|err| jit_sched_error(symbol.0, err, shared))?;
+                        ).map_err(|err| jit_sched_error(symbol.0, err))?;
                     }
                     JitEffect::SettleDemand { symbol, .. } => {
-                        match lazy.begin_pooled_demand(&WireSymbol(symbol.0), shared).map_err(LoopError::Parent)? {
+                        match lazy.begin_pooled_demand(&WireSymbol(symbol.0)).map_err(LoopError::Parent)? {
                             PooledLookup::Ready | PooledLookup::Unknown => {
                                 settle_blocked.remove(&symbol.0);
                             }
@@ -5061,7 +5030,7 @@ where
                                     aff,
                                     follow_effects,
                                 )
-                                .map_err(|err| jit_sched_error(symbol.0, err, shared))?;
+                                .map_err(|err| jit_sched_error(symbol.0, err))?;
                         } else if *open {
                             out_flush.compact(out);
                             let need = waiter_need(symbol, waiter);
@@ -5080,7 +5049,7 @@ where
                                 } else {
                                     lazy.prefetch_last_served(
                                         jit_config.max_speculative_queued,
-                                        shared, new_spec_jobs, new_cached_ready,
+                                        new_spec_jobs, new_cached_ready,
                                     );
                                 }
                                 *served = served.saturating_add(1);
@@ -5095,7 +5064,7 @@ where
                                 // Never silently drop a waiter if `needs.answer` returned
                                 // `Ok(false)` (`Resolved::Waiting`, Rule 3/18): re-probe
                                 // `lazy` to re-queue/block the waiter, or fail explicitly.
-                                let lookup = lazy.begin_pooled_demand(&WireSymbol(symbol.0), shared)
+                                let lookup = lazy.begin_pooled_demand(&WireSymbol(symbol.0))
                                     .map_err(LoopError::Parent)?;
                                 let Some(target) = DemandTarget::stage(symbol.0, lookup, pending_compile_jobs, wave.as_mut()) else {
                                     return Err(LoopError::Parent(ParentError::NotReady { symbol: symbol.0 }));
@@ -5103,7 +5072,7 @@ where
                                 if target.dep != symbol.0 {
                                     settle_blocked.insert(symbol.0, target.dep);
                                 }
-                                target.schedule(sched, symbol, Some(waiter), now_ns, follow_effects, shared)?;
+                                target.schedule(sched, symbol, Some(waiter), now_ns, follow_effects)?;
                             }
                         }
                     }
@@ -5123,10 +5092,10 @@ where
                                 // also be waiting on an unrelated speculative refusal.
                                 // The scheduler removed its waiter, so reattach or answer it.
                                 settle_blocked.remove(&symbol.0);
-                                let lookup = lazy.begin_pooled_demand(&WireSymbol(symbol.0), shared)
+                                let lookup = lazy.begin_pooled_demand(&WireSymbol(symbol.0))
                                     .map_err(LoopError::Parent)?;
                                 if let Some(target) = DemandTarget::stage(symbol.0, lookup, pending_compile_jobs, wave.as_mut()) {
-                                    target.schedule(sched, symbol, Some(waiter), now_ns, follow_effects, shared)?;
+                                    target.schedule(sched, symbol, Some(waiter), now_ns, follow_effects)?;
                                 } else {
                                     follow_effects.push(JitEffect::WakeWaiter { run: TIERED_RUN_ID, symbol, waiter });
                                 }
@@ -5163,10 +5132,10 @@ where
                         let _ = lazy.abandon_pooled_symbol(symbol.0).map_err(LoopError::Parent)?;
                     }
                     JitEffect::ResumeBlockedDemand { symbol, .. } => {
-                        let lookup = lazy.begin_pooled_demand(&WireSymbol(symbol.0), shared)
+                        let lookup = lazy.begin_pooled_demand(&WireSymbol(symbol.0))
                             .map_err(LoopError::Parent)?;
                         if let Some(target) = DemandTarget::stage(symbol.0, lookup, pending_compile_jobs, wave.as_mut()) {
-                            target.schedule(sched, symbol, None, now_ns, follow_effects, shared)?;
+                            target.schedule(sched, symbol, None, now_ns, follow_effects)?;
                         } else {
                             settle_blocked.remove(&symbol.0);
                             sched.settle_resumed_demand(TIERED_RUN_ID, symbol, follow_effects);
@@ -5183,7 +5152,7 @@ where
                             sched.step(
                                 JitEvent::TierUpFinished { worker, run: TIERED_RUN_ID, symbol, ok: false, now: now_ns },
                                 follow_effects,
-                            ).map_err(|err| jit_sched_error(symbol.0, err, shared))?;
+                            ).map_err(|err| jit_sched_error(symbol.0, err))?;
                         }
                     }
                     JitEffect::EmitTierUpReady { slot, symbol, .. } => {
@@ -5195,9 +5164,9 @@ where
                                 symbol.0, prom, lazy, needs, &mut val_scratch, &mut inlined,
                             ).map_err(LoopError::Parent)?;
                             if let Some(ready) = resolved {
-                                append_tier_up_ready(tier_up_seq, Slot(slot.0), symbol.0, ready, alloc, out)?;
+                                append_tier_up_ready(tier_up_seq, Slot(slot.0), symbol.0, ready, out)?;
                             } else {
-                                append_tier_up_skip(tier_up_seq, Slot(slot.0), symbol.0, alloc, out)?;
+                                append_tier_up_skip(tier_up_seq, Slot(slot.0), symbol.0, out)?;
                             }
                         }
                     }
@@ -5205,7 +5174,7 @@ where
                         pending_tier_up_jobs.remove(&symbol.0);
                         if *open {
                             out_flush.compact(out);
-                            append_tier_up_skip(tier_up_seq, Slot(slot.0), symbol.0, alloc, out)?;
+                            append_tier_up_skip(tier_up_seq, Slot(slot.0), symbol.0, out)?;
                         }
                     }
                     JitEffect::DispatchOsr { run, symbol, header, .. } => {
@@ -5219,7 +5188,6 @@ where
                             isa,
                             machine,
                             blzlir_cas_keys,
-                            alloc,
                         ) {
                             let proof = read_record(&ready.code_bytes)
                                 .map_err(|why| LoopError::Parent(ParentError::Decode { symbol: symbol.0, why }))?
@@ -5238,7 +5206,7 @@ where
                                 JitEvent::OsrFinished { run, symbol, header, ok, now: now_ns },
                                 follow_effects,
                             )
-                            .map_err(|err| jit_sched_error(symbol.0, err, shared))?;
+                            .map_err(|err| jit_sched_error(symbol.0, err))?;
                     }
                     JitEffect::EmitOsrReady { slot, symbol, header, .. } => {
                         if let Some(ready) = pending_osr_ready.remove(&(symbol.0, header)).filter(|_| *open) {
@@ -5285,7 +5253,7 @@ where
         if new_spec_jobs.is_empty() && effects.is_empty() {
             break;
         }
-        enqueue_speculative(new_spec_jobs, pending_compile_jobs, sched, now_ns, effects, shared)?;
+        enqueue_speculative(new_spec_jobs, pending_compile_jobs, sched, now_ns, effects)?;
     }
     Ok(())
 }
@@ -5307,14 +5275,12 @@ fn drive_tiered_with_live<'r, 'a, 'm, 't, S, F, StoreD, P, D>(
     jit_config: JitConfig,
     pool: &mut P,
     dock: &mut D,
-    shared: std::alloc::Global,
     startup_spec_jobs: &mut CapVec<(run_parent::PooledJob, u64)>,
     wave: Option<ReachableWave>,
     tier_table: &mut SymbolTierTable<'t>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
     blzlir_cas_keys: &mut CapVec<CasKey>,
     mut live_reload: Option<LiveDriver<'_>>,
-    alloc: std::alloc::Global,
 ) -> Result<Ran, LoopError>
 where
     'm: 't,
@@ -5324,6 +5290,8 @@ where
     P: TieredPool<'r, 'a, 'm, 't, F, StoreD>,
     D: JitDock,
 {
+    let alloc = std::alloc::Global;
+
     let sched = JitScheduler::new(jit_config).map_err(|_| LoopError::Parent(ParentError::NothingAsked))?;
     let run_start = child.clock().now();
     let elapsed_ms_of = |at: Duration| u64::try_from(at.saturating_sub(run_start).as_millis()).unwrap_or(u64::MAX);
@@ -5364,8 +5332,8 @@ where
                    blzlir_cas_keys: &mut CapVec<CasKey>| -> Result<(), LoopError> {
         drain_tiered_effects(
             turn, state, run_start, child, channel, bounds, needs, lazy, out, lent, isa, machine,
-            jit_config, pool, dock, shared, tier_table, opt_cas_keys,
-            blzlir_cas_keys, alloc,
+            jit_config, pool, dock, tier_table, opt_cas_keys,
+            blzlir_cas_keys
         )
     };
 
@@ -5382,7 +5350,7 @@ where
             }
         }
         frontier.dispatch(jit_config, &mut state.sched, TIERED_RUN_ID, boot_now, &mut state.effects)
-            .map_err(|(sym, why)| jit_sched_error(sym, why, shared))?;
+            .map_err(|(sym, why)| jit_sched_error(sym, why))?;
         advance(
             Turn::Drain(boot_now), &mut state, &child, channel, needs, lazy, out, pool,
             dock, tier_table, opt_cas_keys, blzlir_cas_keys,
@@ -5392,7 +5360,7 @@ where
             dock, tier_table, opt_cas_keys, blzlir_cas_keys,
         )?;
     } else {
-        enqueue_speculative(startup_spec_jobs, &mut state.pending_compile_jobs, &mut state.sched, boot_now, &mut state.effects, shared)?;
+        enqueue_speculative(startup_spec_jobs, &mut state.pending_compile_jobs, &mut state.sched, boot_now, &mut state.effects)?;
     }
 
     // A verified Today image already accounts for all other slots. Recheck
@@ -5402,10 +5370,10 @@ where
         let mut accepted = BootOverlay::default();
         for &sym in overlay.entries() {
             request_tier_up(
-                sym, TierUpTrigger::Overlay(&mut accepted), boot_now, needs, lazy, pool.blzlir_cache(), shared,
+                sym, TierUpTrigger::Overlay(&mut accepted), boot_now, needs, lazy, pool.blzlir_cache(),
                 tier_table, opt_cas_keys, blzlir_cas_keys,
                 &mut state.pending_tier_up_jobs, &mut state.sched, &mut state.out_flush, out,
-                &mut state.tier_up_seq, &mut state.effects, alloc,
+                &mut state.tier_up_seq, &mut state.effects
             )?;
         }
         tier_table.overlay = Some(accepted);
@@ -5440,7 +5408,6 @@ where
                             made.lir.as_deref(),
                             made.poly_artifact.as_ref(),
                             prefetch_limit,
-                            shared,
                             &mut state.new_spec_jobs,
                             &mut state.new_cached_ready,
                         )
@@ -5460,7 +5427,6 @@ where
                             key,
                             under,
                             prefetch_limit,
-                            shared,
                             &mut state.new_spec_jobs,
                             &mut state.new_cached_ready,
                         )
@@ -5493,7 +5459,7 @@ where
                 return Err(LoopError::Parent(err));
             }
             if let Some(err) = sched_err {
-                return Err(jit_sched_error(done.symbol, err, shared));
+                return Err(jit_sched_error(done.symbol, err));
             }
             advance(
                 Turn::Drain(now_ns), &mut state, &child, channel, needs, lazy, out, pool,
@@ -5518,7 +5484,7 @@ where
                     },
                     &mut state.effects,
                 )
-                .map_err(|err| jit_sched_error(done.symbol, err, shared))?;
+                .map_err(|err| jit_sched_error(done.symbol, err))?;
             advance(
                 Turn::Drain(now_ns), &mut state, &child, channel, needs, lazy, out, pool,
                 dock, tier_table, opt_cas_keys, blzlir_cas_keys,
@@ -5529,7 +5495,7 @@ where
         //    hot-reload file watcher (`blaze run --live` / `--hot`).
         state.sched
             .step(JitEvent::Tick { now: now_ns }, &mut state.effects)
-            .map_err(|err| jit_sched_error([0; 32], err, shared))?;
+            .map_err(|err| jit_sched_error([0; 32], err))?;
         advance(
             Turn::Drain(now_ns), &mut state, &child, channel, needs, lazy, out, pool,
             dock, tier_table, opt_cas_keys, blzlir_cas_keys,
@@ -5539,7 +5505,7 @@ where
             if state.open {
                 state.out_flush.compact(out);
                 live.sync_published_slots(needs, out, &mut state.tier_up_seq)
-                    .map_err(|why| tiered_jit_error([0; 32], why, shared))?;
+                    .map_err(|why| tiered_jit_error([0; 32], why))?;
             } else {
                 live.defer_pending();
             }
@@ -5555,7 +5521,7 @@ where
                             } else {
                                 live.compile_candidates(
                                     &edit, needs, driver.picked, driver.builder,
-                                    driver.shelf, driver.program_unit, std::alloc::Global,
+                                    driver.shelf, driver.program_unit
                                 )
                             };
                             let prepared = match candidates {
@@ -5568,7 +5534,7 @@ where
                                 Err(why) => {
                                     live.defer_edit(edit);
                                     report_own(format_args!("[blaze live] hot-reload refused: {why}"))
-                                        .map_err(|error| tiered_jit_error([0; 32], error, shared))?;
+                                        .map_err(|error| tiered_jit_error([0; 32], error))?;
                                 }
                                 Ok((candidates, delivery)) => {
                                     for candidate in &candidates {
@@ -5577,14 +5543,14 @@ where
                                         }
                                     }
                                     match live.diff_and_emit_patch(
-                                        edit, &candidates, out, &mut state.tier_up_seq, now_ns.0, alloc,
-                                    ).map_err(|why| tiered_jit_error([0; 32], why, shared))? {
+                                        edit, &candidates, out, &mut state.tier_up_seq, now_ns.0
+                                    ).map_err(|why| tiered_jit_error([0; 32], why))? {
                                         DiffOutcome::Unchanged => {}
                                         DiffOutcome::Deferred => {
                                             report_own(format_args!(
                                                 "[blaze live] edit deferred until all changed functions have new live records [gen #{}]",
                                                 live.generation()
-                                            )).map_err(|why| tiered_jit_error([0; 32], why, shared))?;
+                                            )).map_err(|why| tiered_jit_error([0; 32], why))?;
                                         }
                                         DiffOutcome::Dispatched { .. } => {
                                             for candidate in &candidates {
@@ -5605,14 +5571,14 @@ where
                             // Rule 3: report exact compile error without killing live child.
                             report_own(
                                 format_args!("[blaze live] compile error: {syntax_err}"),
-                            ).map_err(|why| tiered_jit_error([0; 32], why, shared))?;
+                            ).map_err(|why| tiered_jit_error([0; 32], why))?;
                         }
                     }
                 }
                 Ok(Some(_)) | Ok(None) => {}
                 Err(why) => {
                     report_own(format_args!("{why}"))
-                        .map_err(|error| tiered_jit_error([0; 32], error, shared))?;
+                        .map_err(|error| tiered_jit_error([0; 32], error))?;
                 }
             }
         }
@@ -5743,7 +5709,7 @@ where
                                     } else if promoted {
                                         lazy.prefetch_executed_symbol(
                                             symbol.0, jit_config.max_speculative_queued,
-                                            shared, &mut state.new_spec_jobs, &mut state.new_cached_ready,
+                                            &mut state.new_spec_jobs, &mut state.new_cached_ready,
                                         );
                                     }
                                     Ok::<(), LoopError>(())
@@ -5766,10 +5732,10 @@ where
                                         tier_table.record_heat(sym, TIER_UP_CALL_THRESHOLD);
                                         request_tier_up(
                                             sym, TierUpTrigger::Runtime(req.slot, pool.runtime_lowering()), msg_now_ns,
-                                            needs, lazy, pool.blzlir_cache(), shared,
+                                            needs, lazy, pool.blzlir_cache(),
                                             tier_table, opt_cas_keys, blzlir_cas_keys,
                                             &mut state.pending_tier_up_jobs, &mut state.sched, &mut state.out_flush, out,
-                                            &mut state.tier_up_seq, &mut state.effects, alloc,
+                                            &mut state.tier_up_seq, &mut state.effects
                                         )?;
                                     }
                                     TierUpUp::OsrRequest { slot, symbol, header, loop_depth, urgency: _ } => {
@@ -5788,7 +5754,7 @@ where
                                                 },
                                                 &mut state.effects,
                                             )
-                                            .map_err(|err| jit_sched_error(sym, err, shared))?;
+                                            .map_err(|err| jit_sched_error(sym, err))?;
                                     }
                                 }
                                 state.served = state.served.saturating_add(1);
@@ -5798,7 +5764,7 @@ where
                                 if let Some(driver) = live_reload.as_mut() {
                                     let status_line = driver.session.on_child_reply(reply, msg_now_ns.0);
                                     report_own(format_args!("[blaze live] {status_line}"))
-                                        .map_err(|why| tiered_jit_error([0; 32], why, shared))?;
+                                        .map_err(|why| tiered_jit_error([0; 32], why))?;
                                 }
                                 state.served = state.served.saturating_add(1);
                             } else {
@@ -5824,7 +5790,7 @@ where
                                             } else {
                                                 lazy.prefetch_executed_symbol(
                                                     sym.0, jit_config.max_speculative_queued,
-                                                    shared, &mut state.new_spec_jobs, &mut state.new_cached_ready,
+                                                    &mut state.new_spec_jobs, &mut state.new_cached_ready,
                                                 );
                                             }
                                             state.served = state.served.saturating_add(1);
@@ -5861,15 +5827,15 @@ where
                                                         },
                                                         &mut state.effects,
                                                     )
-                                                    .map_err(|err| jit_sched_error(sym.0, err, shared))?;
+                                                    .map_err(|err| jit_sched_error(sym.0, err))?;
                                             } else {
-                                                let lookup = lazy.begin_pooled_demand(&sym, shared)
+                                                let lookup = lazy.begin_pooled_demand(&sym)
                                                     .map_err(LoopError::Parent)?;
                                                 if let Some(target) = DemandTarget::stage(
                                                     sym.0, lookup, &mut state.pending_compile_jobs, state.wave.as_mut(),
                                                 ) {
                                                     target.schedule(
-                                                        &mut state.sched, RunSymbol(sym.0), Some(waiter), msg_now_ns, &mut state.effects, shared,
+                                                        &mut state.sched, RunSymbol(sym.0), Some(waiter), msg_now_ns, &mut state.effects
                                                     )?;
                                                 } else {
                                                     let clock = lazy.clock();
@@ -5896,7 +5862,7 @@ where
                                                         } else {
                                                             lazy.prefetch_last_served(
                                                                 jit_config.max_speculative_queued,
-                                                                shared, &mut state.new_spec_jobs, &mut state.new_cached_ready,
+                                                                &mut state.new_spec_jobs, &mut state.new_cached_ready,
                                                             );
                                                         }
                                                         state.served = state.served.saturating_add(1);
@@ -6073,8 +6039,7 @@ mod tests {
     fn patch_and_demand_share_only_records_taken_by_the_wire_writer() {
         use crate::run_parent::Folder;
 
-        let alloc = std::alloc::Global;
-        let mut folder = Chosen::Inline(crate::run_bytes::RunBytes::new(alloc));
+        let mut folder = Chosen::Inline(crate::run_bytes::RunBytes::new());
         let baseline = folder.file(b"baseline").must("queue the demand answer");
         assert_eq!(folder.take().each().count(), 1);
         let edited = folder.file(b"edited").must("queue an unfinished answer");
@@ -6123,11 +6088,10 @@ mod tests {
             lent: &'m Lent<Sim, StoreAlloc>,
             files: RecordsDir<'r>,
             store: &'r mut dyn CodeStore,
-            alloc: std::alloc::Global,
         ) -> Lazy<'r, TierUpFront<'m, SimFront, Sim>, Chosen<'r>> {
-            let front = TierUpFront::new(inner, lent, self.isa, self.machine, self.producer_bytes, alloc);
-            let folder = Chosen::of(Delivery::Files, files, alloc);
-            let mut lazy = Lazy::new(front, folder, store, self.builder, alloc);
+            let front = TierUpFront::new(inner, lent, self.isa, self.machine, self.producer_bytes);
+            let folder = Chosen::of(Delivery::Files, files);
+            let mut lazy = Lazy::new(front, folder, store, self.builder);
             lazy.make_by(run_parent::Codes::Pooled);
             lazy
         }
@@ -6143,8 +6107,6 @@ mod tests {
             lazy: &mut Lazy<'r, TierUpFront<'m, SimFront, Sim>, Chosen<'r>>,
             config: JitConfig,
             pool: &mut P,
-            shared: std::alloc::Global,
-            alloc: std::alloc::Global,
             inspect: impl FnOnce(Result<Ran, LoopError>, &SymbolTierTable<'t>) -> R,
         ) -> R
         where
@@ -6158,12 +6120,12 @@ mod tests {
                 let wave = if self.startup.is_empty() {
                     None
                 } else {
-                    ReachableWave::for_run(false, alloc)
+                    ReachableWave::for_run(false)
                 };
                 let result = drive_tiered_with_live(
                     child, channel, needs, lazy, &[], &self.bounds, &mut self.signals, &mut self.inbox, &mut self.out,
-                    lent, isa, machine, config, pool, &mut crate::jit_progress::NoopJitDock, shared,
-                    &mut self.startup, wave, &mut table, &mut self.opt, &mut self.lir, None, alloc,
+                    lent, isa, machine, config, pool, &mut crate::jit_progress::NoopJitDock,
+                    &mut self.startup, wave, &mut table, &mut self.opt, &mut self.lir, None
                 );
                 inspect(result, &table)
             }
@@ -6185,7 +6147,7 @@ mod tests {
         buf
     }
 
-    fn encode_tier_up<'a>(slot: Slot, sym: [u8; 32], id: u64, alloc: std::alloc::Global) -> Vec<u8> {
+    fn encode_tier_up<'a>(slot: Slot, sym: [u8; 32], id: u64) -> Vec<u8> {
         let mut buf: Vec<u8> = { Vec::new() };
         TierUpUp::Request(TierUpRequest { slot, symbol: WireSymbol(sym) })
             .encode_into(id, &mut buf)
@@ -6193,8 +6155,8 @@ mod tests {
         buf
     }
 
-    fn placed_needs<'a>(cert: [u8; 32], rows: &[start_list::Row], alloc: std::alloc::Global) -> Needs<'a> {
-        let mut needs = Needs::new(alloc);
+    fn placed_needs<'a>(cert: [u8; 32], rows: &[start_list::Row]) -> Needs<'a> {
+        let mut needs = Needs::new();
         let mut boot_out = wire_out();
         let cert = start_list::Certificate::for_tests(cert);
         let head = StartHead {
@@ -6203,7 +6165,7 @@ mod tests {
         };
         let mut bytes = { Vec::new() };
         start_list::encode_lines(&cert, head, rows, &mut bytes).must("encode start list");
-        let start_list::Held::Today(today) = start_list::read(bytes.as_slice(), alloc).must("read").under(&cert)
+        let start_list::Held::Today(today) = start_list::read(bytes.as_slice()).must("read").under(&cert)
         else {
             panic!("expected Today");
         };
@@ -6467,14 +6429,14 @@ mod tests {
         let Ok(lent) = sim_store(17, 1, &settings, alloc) else { panic!("open store") };
         let shape = ContentId([1; 32]);
         let isa = Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true };
-        let code = test_code_record(alloc);
+        let code = test_code_record();
         // Write new code, repeat the identical save, then change only the callee's base key.
         for (callee_base, expected) in [(2, 2), (2, 2), (3, 3)] {
             let epoch = load_sota_scan_epoch(&lent, Some(shape)).must("load epoch");
             let mut opt_cas_keys = CapVec::new();
             let wrote = save_opt_cas_with_inlined(
                 &lent, [4; 32], [5; 32], isa, 1, LtoProducerId::for_tests(b"epoch"), &code, &[([6; 32], [7; 32])],
-                |_| Some([callee_base; 32]), &mut opt_cas_keys, alloc,
+                |_| Some([callee_base; 32]), &mut opt_cas_keys
             ).must("save optimized code and dependencies");
             assert_eq!(opt_cas_keys.len(), 2);
             assert_eq!(wrote, expected != epoch.0);
@@ -6612,7 +6574,7 @@ mod tests {
         let m4_features = portable_features | ExportLtoMachine::SME | ExportLtoMachine::SME2;
         let OptLookup::Hit((hp, hr, hbytes)) = load_opt_cas_for_machine_with_deps(
             &lent, [0x66u8; 32], [0x77u8; 32], mac_isa, m4_features, producer,
-            |_| None, None, &mut CapVec::new(), alloc,
+            |_| None, None, &mut CapVec::new()
         ).must("load portable") else {
             panic!("expected portable hit");
         };
@@ -6634,7 +6596,9 @@ mod tests {
         assert!(matches!(load_opt_cas(&lent, local_ptr, mac_isa).must("check code digest"), OptLookup::Malformed));
     }
 
-    fn test_leaf_blzlir(alloc: std::alloc::Global) -> Vec<u8> {
+    fn test_leaf_blzlir() -> Vec<u8> {
+    let alloc = std::alloc::Global;
+
         use blaze_lir::{
             BlockKind, Builder as LirBuilder, Flags, Full, Op, Ty,
             builder::{Param, Variadic},
@@ -6663,9 +6627,9 @@ mod tests {
             traps: Vec::new(),
             c_text: Vec::new(),
         };
-        let declared = DeclaredList::new_in(alloc);
+        let declared = DeclaredList::new_in();
         let mut encoded = Vec::new();
-        crate::code_pool::encode_built_lir_in(&built, &declared, alloc, &mut encoded)
+        crate::code_pool::encode_built_lir_in(&built, &declared, &mut encoded)
             .must("encode_built_lir_in must succeed");
         encoded
     }
@@ -6673,8 +6637,8 @@ mod tests {
     #[test]
     fn tier_up_job_from_retained_blzlir_compiles_to_opt_and_persists_cas() {
         let alloc = std::alloc::Global;
-        let encoded = test_leaf_blzlir(alloc);
-        assert!(decode_built_lir_in(encoded.as_slice(), alloc).is_some(), "BLZLIR03 round-trip must decode");
+        let encoded = test_leaf_blzlir();
+        assert!(decode_built_lir_in(encoded.as_slice()).is_some(), "BLZLIR03 round-trip must decode");
 
         // Stage non-CAS `BLZLIR03` bytes, send via `TierUpWork<'t>`,
         // compile to a verified opt `CodeRecord`, save to CAS, and reload cleanly.
@@ -6739,7 +6703,6 @@ mod tests {
         }
 
         let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let mut root_name = [0u8; 20];
         root_name[..16].copy_from_slice(&ROOT_ITEM.to_le_bytes());
         let root_sym = blaze_ladder::symbols::fn_symbol_of_name(&root_name).0;
@@ -6755,20 +6718,19 @@ mod tests {
         let tier_storage = TierStorage::default();
         let base_key = [0x99u8; 32];
 
-        let mut cold_store = MemoryStore::new_in(alloc);
+        let mut cold_store = MemoryStore::new_in();
         let cold_front = TierUpFront::new(
             sim_front(),
             &lent,
             isa,
             machine,
             producer_bytes,
-            alloc,
         );
-        let mut cold_lazy = Lazy::new(cold_front, RecordsDir { dir: root_dir }, &mut cold_store, builder, alloc);
+        let mut cold_lazy = Lazy::new(cold_front, RecordsDir { dir: root_dir }, &mut cold_store, builder);
         let _ = cold_lazy.head().must("cold head");
 
         let run_parent::TierUpPlan::Ready(job) = cold_lazy
-            .begin_blzlir_job(root_sym, base_key, producer_bytes, machine, shared)
+            .begin_blzlir_job(root_sym, base_key, producer_bytes, machine)
             .must("prepare cold root") else { panic!("expected runnable cold root") };
         assert_eq!(job.tabled.0, ROOT_ITEM);
         assert_eq!(job.name.as_slice(), root_name.as_slice());
@@ -6777,7 +6739,7 @@ mod tests {
 
         // Publish a worker result using the descriptor's exact key and base pointer.
         let lir_key = job.lir_cas_key.must("keyed body");
-        let encoded = test_leaf_blzlir(alloc);
+        let encoded = test_leaf_blzlir();
         cold_lazy.image_sources().0.persist_blzlir_bytes(
             CodeSymbol(job.symbol), job.base_key, lir_key, encoded.as_slice(),
         );
@@ -6799,24 +6761,23 @@ mod tests {
         // Missing from this walk is not proof of permanent ineligibility.
         assert!(matches!(
             cold_lazy
-                .begin_blzlir_job([0xee; 32], base_key, producer_bytes, machine, shared)
+                .begin_blzlir_job([0xee; 32], base_key, producer_bytes, machine)
                 .must("probe unknown symbol"),
             run_parent::TierUpPlan::Unavailable
         ));
 
         // Initialize body IDs for a fresh walk, without dispatching another worker.
-        let mut warm_store = MemoryStore::new_in(alloc);
+        let mut warm_store = MemoryStore::new_in();
         let warm_front = TierUpFront::new(
             sim_front(),
             &lent,
             isa,
             machine,
             producer_bytes,
-            alloc,
         );
-        let mut warm_lazy = Lazy::new(warm_front, RecordsDir { dir: root_dir }, &mut warm_store, builder, alloc);
+        let mut warm_lazy = Lazy::new(warm_front, RecordsDir { dir: root_dir }, &mut warm_store, builder);
         let run_parent::TierUpPlan::Ready(warm_job) = warm_lazy
-            .begin_blzlir_job(root_sym, base_key, producer_bytes, machine, shared)
+            .begin_blzlir_job(root_sym, base_key, producer_bytes, machine)
             .must("prepare warm root") else { panic!("expected runnable warm root") };
         assert_eq!(warm_job.lir_cas_key, Some(lir_key));
         let warm_cas_key = warm_lazy.cached_blzlir_key(root_sym, base_key, producer_bytes, machine)
@@ -6886,12 +6847,10 @@ mod tests {
             front
         }
 
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let target = SimTarget::new(b"drive-tiered-dst");
 
-        let leaf_encoded = test_leaf_blzlir(alloc);
+        let leaf_encoded = test_leaf_blzlir();
         let tier_storage = TierStorage::default();
         let leaf_blzlir: &[u8] = leaf_encoded.as_slice();
 
@@ -6899,8 +6858,8 @@ mod tests {
         let m_a_t1 = encode_need(sym_of(M_A), 1, 2);
         let m_a_t2 = encode_need(sym_of(M_A), 2, 3);
         let m_b_t3 = encode_need(sym_of(M_B), 3, 4);
-        let tu_a = encode_tier_up(Slot(1), sym_of(M_A), 5, alloc);
-        let tu_b = encode_tier_up(Slot(2), sym_of(M_B), 6, alloc);
+        let tu_a = encode_tier_up(Slot(1), sym_of(M_A), 5);
+        let tu_b = encode_tier_up(Slot(2), sym_of(M_B), 6);
         let ms = Duration::from_millis;
 
         let acts = [
@@ -6926,20 +6885,20 @@ mod tests {
             let settings = StoreSettings { trusted_writer: false, ..StoreSettings::default() };
             let lent = sim_store(seed + 200, seed + 1, &settings, alloc).must("open store");
 
-            let mut code_store = MemoryStore::new_in(alloc);
+            let mut code_store = MemoryStore::new_in();
             let mut lazy = target.pooled(
                 sim_front(), &lent,
-                RecordsDir { dir: root_dir }, &mut code_store, alloc,
+                RecordsDir { dir: root_dir }, &mut code_store
             );
 
-            let mut needs = Needs::new(alloc);
-            let mut sim_io = SimIo::new(alloc);
+            let mut needs = Needs::new();
+            let mut sim_io = SimIo::new();
 
-            let mut pool = SimPool::new(alloc, seed, target.machine, &tier_storage, leaf_blzlir, SimWork::Demand(M_A));
+            let mut pool = SimPool::new(seed, target.machine, &tier_storage, leaf_blzlir, SimWork::Demand(M_A));
             let jit_config = JitConfig::new(4, 2, DEMAND_BOUND);
             let (child, mut channel, child_log) = ScriptChild::spawn(&acts);
             let (ran, promoted_a, promoted_b, tier_main, tier_a, tier_b) = sim_io.drive(
-                child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc,
+                child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool,
                 |result, tier_table| {
                     let ran = result.unwrap_or_else(|e| panic!("seed {seed} failed: {e:?}"));
                     let promoted_a = tier_table.promoted_of(&sym_of(M_A)).is_some();
@@ -6983,15 +6942,15 @@ mod tests {
         let root_dir = records.path();
         let settings = StoreSettings { trusted_writer: false, ..StoreSettings::default() };
         let lent = sim_store(889, 100, &settings, alloc).must("open store");
-        let mut code_store = MemoryStore::new_in(alloc);
+        let mut code_store = MemoryStore::new_in();
         let mut lazy = target.pooled(
             sim_front(), &lent,
-            RecordsDir { dir: root_dir }, &mut code_store, alloc,
+            RecordsDir { dir: root_dir }, &mut code_store
         );
 
-        let mut needs = Needs::new(alloc);
-        let mut sim_io = SimIo::new(alloc);
-        let mut fail_pool = SimPool::new(alloc, 9, target.machine, &tier_storage, leaf_blzlir, SimWork::Demand(M_A));
+        let mut needs = Needs::new();
+        let mut sim_io = SimIo::new();
+        let mut fail_pool = SimPool::new(9, target.machine, &tier_storage, leaf_blzlir, SimWork::Demand(M_A));
         fail_pool.fail_dispatch_symbol = Some(sym_of(M_A));
         let fail_acts = [
             Act::Send { after: ms(1), message: &m_main },
@@ -7002,7 +6961,7 @@ mod tests {
         ];
         let (fail_child, mut channel, _child_log) = ScriptChild::spawn(&fail_acts);
         let err = sim_io.drive(
-            fail_child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut fail_pool, shared, alloc,
+            fail_child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut fail_pool,
             |result, _| result.unwrap_err(),
         );
         drop(_child_log);
@@ -7018,7 +6977,7 @@ mod tests {
     /// threads pulling from one shared MPMC inbox: 1,000 rapid back-to-back jobs must deliver
     /// with 0 dropped jobs even under tight `recv`/`send` queue-lock contention (regression guard
     /// for the old `let _ = ...try_send(...)` silent-drop hang).
-    fn test_code_record(alloc: std::alloc::Global) -> Vec<u8> {
+    fn test_code_record() -> Vec<u8> {
         use blaze_tier::record::{Emitted, Reloc, RelocKind, encode, seal};
 
         let mut emitted = Emitted::new();
@@ -7155,11 +7114,11 @@ mod tests {
                                 symbol: job.symbol,
                                 result: Err(run_parent::CodeRefusal {
                                     at: None, cause: None, instance: None, site: None, whole: true,
-                                    walk: run_err_string(format_args!("speculative refusal"), self.shared),
+                                    walk: run_err_string(format_args!("speculative refusal")),
                                 }),
                             }));
                         }
-                        let entry = make_entry(job.order.tabled.0, self.shared);
+                        let entry = make_entry(job.order.tabled.0);
                         let wave_calls = (job.order.tabled == ItemKey(C_D3)).then(|| {
                             // C_ERROR is declared for demand but called only in a cold block.
                             (&[sym_of(C_D4)]).to_vec()
@@ -7185,7 +7144,6 @@ mod tests {
         }
 
         let jit_config = JitConfig::for_cores(18, crate::code_pool::MAX_WORKERS, DEMAND_BOUND);
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
         let shared = std::alloc::Global;
         let target = SimTarget::new(b"cold-wavefront-dst");
@@ -7203,33 +7161,32 @@ mod tests {
             &seed_ids,
             &target.builder,
             &target.builder.producer,
-            alloc,
         )
         .must("cached_key");
-        let cached_entry = make_entry(C_CACHED, shared);
+        let cached_entry = make_entry(C_CACHED);
 
         for seed in 0..=8u64 {
             let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
             let root_dir = records.path();
             let lent = sim_store(seed + 800, seed + 20, &StoreSettings::default(), alloc).must("open store");
 
-            let mut code_store = MemoryStore::new_in(alloc);
+            let mut code_store = MemoryStore::new_in();
             code_store
                 .put(blaze_ladder::code_records::CodeClass::Toolchain, cached_key, cached_entry.as_slice())
                 .must("seed C_CACHED");
 
             let mut lazy = target.pooled(
                 sim_front(), &lent,
-                RecordsDir { dir: root_dir }, &mut code_store, alloc,
+                RecordsDir { dir: root_dir }, &mut code_store
             );
 
-            let mut needs = Needs::new(alloc);
-            let mut sim_io = SimIo::new(alloc);
+            let mut needs = Needs::new();
+            let mut sim_io = SimIo::new();
 
             use blaze_ladder::front2::program::lazy::SharedLazyFront;
             use blaze_ladder::front_words::{At, FnKind};
             use blaze_lir::func::FnAttrs;
-            let front = std::sync::Arc::new(SharedLazyFront::new_in(shared));
+            let front = std::sync::Arc::new(SharedLazyFront::new_in());
             for (id, path, attrs) in [
                 (C_COLD, "rare", FnAttrs::COLD),
                 (C_COLD + 1, "core::panicking::panic_fmt", 0),
@@ -7252,7 +7209,7 @@ mod tests {
 
             lazy.head().must("seed cold walk");
             let roots = ReachableRoots::new(lazy.start().must("start"));
-            assert!(!lazy.prefetch_entry(roots.0.must("main"), shared, &mut sim_io.startup));
+            assert!(!lazy.prefetch_entry(roots.0.must("main"), &mut sim_io.startup));
             assert_eq!(sim_io.startup.len(), 1);
             if pool.refuse_main {
                 // Both waiters probe an unknown symbol while the only flight
@@ -7263,7 +7220,7 @@ mod tests {
                 let acts = [Act::Await { answers: 2 }, Act::Exit { after: ms(5), status: 0 }];
                 let (child, mut channel, _child_log) = ScriptChild::spawn(&acts);
                 let ran = sim_io.drive(
-                    child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc, |result, _| result.must("failed speculation releases blocked probes"),
+                    child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool, |result, _| result.must("failed speculation releases blocked probes"),
                 );
                 assert_eq!(ran.served, 2);
                 assert!(needs.is_settled(&WireSymbol(unknown)));
@@ -7281,7 +7238,7 @@ mod tests {
             // expansion excludes it by its cold attribute on every seed.
             let replay_cold = seed == 2;
             if replay_cold {
-                needs.replay = Some(run_parent::DemandReplay::new(&[sym_of(C_COLD)], alloc));
+                needs.replay = Some(run_parent::DemandReplay::new(&[sym_of(C_COLD)]));
             }
             let first_wave = C_D1_COUNT + 16 + u32::from(replay_cold);
             let stop = [Act::Await { answers: first_wave }, Act::Exit { after: ms(5), status: 0 }];
@@ -7297,7 +7254,7 @@ mod tests {
             let acts = if advance_wave { advance.as_slice() } else { stop.as_slice() };
             let (child, mut channel, _child_log) = ScriptChild::spawn(acts);
             let ran = sim_io.drive(
-                child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool, shared, alloc,
+                child, &mut channel, &mut needs, &mut lazy, jit_config, &mut pool,
                 |result, _| result.unwrap_or_else(|e| panic!("seed {seed} failed: {e:?}")),
             );
 
@@ -7375,9 +7332,7 @@ mod tests {
             }
         }
 
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let target = SimTarget::new(b"opt-identical-test");
 
         let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
@@ -7387,7 +7342,7 @@ mod tests {
 
         // Compile a real 0-position opt `CodeRecord` and use the exact same bytes for both the
         // published `-O0` slot record and the cached opt CAS record.
-        let leaf_encoded = test_leaf_blzlir(alloc);
+        let leaf_encoded = test_leaf_blzlir();
         let tier_storage = TierStorage::default();
         let (rec_hash, rec_bytes) = compile_blzlir_to_opt_in(
             leaf_encoded.as_slice(),
@@ -7416,18 +7371,18 @@ mod tests {
             key: CodeKey(ContentId(base_key)),
             record: rec_id,
         };
-        let mut needs = placed_needs([0x55; 32], &[row], alloc);
+        let mut needs = placed_needs([0x55; 32], &[row]);
         assert_eq!(needs.published_record(&sym), Some(rec_id));
 
-        let mut code_store = MemoryStore::new_in(alloc);
+        let mut code_store = MemoryStore::new_in();
         let mut lazy = target.pooled(
             SimFront::empty(sym, &EmptyForm), &lent,
-            RecordsDir { dir: root_dir }, &mut code_store, alloc,
+            RecordsDir { dir: root_dir }, &mut code_store
         );
 
         // Child also sends a runtime `TierUpUp::Request` for `sym` and expects exactly 1 reply
         // (`TierUpDown::Skip`, with ZERO unsolicited proactive `TierUpDown::Ready` frames!).
-        let tu_req = encode_tier_up(Slot(0), sym, 1, alloc);
+        let tu_req = encode_tier_up(Slot(0), sym, 1);
         let ms = Duration::from_millis;
         let acts = [
             Act::Send { after: ms(1), message: tu_req.as_slice() },
@@ -7435,11 +7390,11 @@ mod tests {
             Act::Exit { after: ms(1), status: 0 },
         ];
         let (child, mut channel, child_log) = ScriptChild::spawn(&acts);
-        let mut sim_io = SimIo::new(alloc);
+        let mut sim_io = SimIo::new();
         let mut pool = NoopPool { tier_up_dispatches: 0 };
 
         let (ran, promoted_empty) = sim_io.drive(
-            child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, shared, alloc,
+            child, &mut channel, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut pool,
             |result, tier_table| {
                 let ran = result.must("drive_tiered_with_live byte-identical opt run");
                 let warm = finish_sota_scan_epoch(&lent, shape, seeded, tier_table.wrote_new_opt, &mut walked).must("warm epoch");
@@ -7472,18 +7427,18 @@ mod tests {
         let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
         let root_dir = records.path();
         let lent = sim_store(158, 42, &StoreSettings::default(), alloc).must("store");
-        let mut store = MemoryStore::new_in(alloc);
+        let mut store = MemoryStore::new_in();
         let caller = sym_of(1);
         let callee = sym_of(2);
         let mut lazy = SimTarget::new(b"inline slots").pooled(
             SimFront::empty(caller, &EmptyForm), &lent,
-            RecordsDir { dir: root_dir }, &mut store, alloc,
+            RecordsDir { dir: root_dir }, &mut store
         );
         let rows = [caller, callee].map(|sym| start_list::Row {
             symbol: WireSymbol(sym), key: CodeKey(ContentId(sym)), record: RecordId(sym),
         });
-        let needs = placed_needs([3; 32], &rows, alloc);
-        let bytes = test_code_record(alloc);
+        let needs = placed_needs([3; 32], &rows);
+        let bytes = test_code_record();
         let record_id = *blake3::hash(&bytes).as_bytes();
         let code_bytes = read_record(&bytes).must("code").verified_bytes();
         let mut values = CapVec::new();
@@ -7516,8 +7471,8 @@ mod tests {
 
     #[test]
     fn symbol_tier_table_preserves_promotions_and_heat_across_growth() {
-        let a = test_code_record(std::alloc::Global);
-        let b = test_code_record(std::alloc::Global);
+        let a = test_code_record();
+        let b = test_code_record();
         let code_a = read_record(&a).must("code A").verified_bytes();
         let code_b = read_record(&b).must("code B").verified_bytes();
         {
@@ -7622,7 +7577,6 @@ mod tests {
             &[(sym_callee, digest_v1)],
             |s| (*s == sym_callee).then_some(base_callee_v1),
             &mut rooted,
-            alloc,
         ) {
             Ok(wrote) => assert!(wrote),
             Err(err) => panic!("save v1 inlined opt: {err:?}"),
@@ -7641,7 +7595,6 @@ mod tests {
             |s| (*s == sym_callee).then_some(base_callee_v1),
             None,
             &mut load_roots,
-            alloc,
         ) {
             Ok(OptLookup::Hit(v)) => v,
             Ok(OptLookup::Miss | OptLookup::Malformed | OptLookup::RejectedDependency) => panic!("must hit when callee unchanged"),
@@ -7654,7 +7607,7 @@ mod tests {
         let richer = features | ExportLtoMachine::SME;
         let portable = load_opt_cas_for_machine_with_deps(
             &lent, sym_caller, base_caller, isa, richer, producer,
-            |s| (*s == sym_callee).then_some(base_callee_v1), None, &mut load_roots, alloc,
+            |s| (*s == sym_callee).then_some(base_callee_v1), None, &mut load_roots
         ).must("probe portable inline");
         assert!(matches!(portable,
             OptLookup::Hit((p, r, proof)) if (p, r, proof.bytes()) == (hit.0, hit.1, hit.2.bytes())));
@@ -7662,13 +7615,13 @@ mod tests {
         load_roots.clear();
         let stale = load_opt_cas_for_machine_with_deps(
             &lent, sym_caller, base_caller, isa, richer, producer,
-            |s| (*s == sym_callee).then_some(base_callee_v2), None, &mut load_roots, alloc,
+            |s| (*s == sym_callee).then_some(base_callee_v2), None, &mut load_roots
         ).must("validate portable dependency");
         assert!(matches!(stale, OptLookup::RejectedDependency));
         assert!(load_roots.is_empty());
         let changed = load_opt_cas_for_machine_with_deps(
             &lent, sym_caller, base_caller, isa, features, LtoProducerId::for_tests(b"optimizer v2"),
-            |s| (*s == sym_callee).then_some(base_callee_v1), None, &mut load_roots, alloc,
+            |s| (*s == sym_callee).then_some(base_callee_v1), None, &mut load_roots
         ).must("probe changed producer");
         assert!(matches!(changed, OptLookup::Miss));
         assert!(load_roots.is_empty());
@@ -7684,7 +7637,6 @@ mod tests {
             |s| (*s == sym_callee).then_some(base_callee_v2),
             None,
             &mut load_roots,
-            alloc,
         ) {
             Ok(v) => v,
             Err(err) => panic!("load after edit: {err:?}"),
@@ -7703,7 +7655,6 @@ mod tests {
             &[(sym_callee, digest_v2)],
             |s| (*s == sym_callee).then_some(base_callee_v2),
             &mut rooted,
-            alloc,
         ) {
             Ok(wrote) => assert!(wrote),
             Err(err) => panic!("save v2 inlined opt: {err:?}"),
@@ -7718,7 +7669,6 @@ mod tests {
             |s| (*s == sym_callee).then_some(base_callee_v2),
             None,
             &mut load_roots,
-            alloc,
         ) {
             Ok(OptLookup::Hit(v)) => v,
             Ok(OptLookup::Miss | OptLookup::Malformed | OptLookup::RejectedDependency) => panic!("must hit refreshed v2"),
@@ -7736,7 +7686,7 @@ mod tests {
         load_roots.clear();
         let hit = load_opt_cas_for_machine_with_deps(
             &lent, sym_caller, base_caller, isa, features, producer,
-            |s| (*s == sym_callee).then_some(base_callee_v2), None, &mut load_roots, alloc,
+            |s| (*s == sym_callee).then_some(base_callee_v2), None, &mut load_roots
         ).must("check manifest digest");
         assert!(matches!(hit, OptLookup::Malformed));
         assert!(load_roots.is_empty());
@@ -7744,28 +7694,25 @@ mod tests {
 
     #[test]
     fn opt_inlined_deps_previous_magic_is_rejected() {
-        let alloc = std::alloc::Global;
         let dep = OptInlinedDep {
             callee_sym: [0x11u8; 32],
             callee_base_key: [0x22u8; 32],
             callee_lir_digest: [0x33u8; 32],
         };
-        let mut cur = encode_opt_inlined_deps_in(&[dep], alloc).must("encode current BZSI");
-        assert!(decode_opt_inlined_deps_in(cur.as_slice(), alloc).is_some());
+        let mut cur = encode_opt_inlined_deps_in(&[dep]).must("encode current BZSI");
+        assert!(decode_opt_inlined_deps_in(cur.as_slice()).is_some());
 
         // Old magic `BZS1` (which collided with wire_segment) MUST be rejected.
         cur[0..4].copy_from_slice(b"BZS1");
-        assert!(decode_opt_inlined_deps_in(cur.as_slice(), alloc).is_none());
+        assert!(decode_opt_inlined_deps_in(cur.as_slice()).is_none());
     }
 
     #[test]
     fn cached_lir_tier_pool_compiles_and_drains_outcomes_on_stop() {
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let isa = Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true };
         let machine = export_machine(isa);
-        let leaf_encoded = test_leaf_blzlir(alloc);
+        let leaf_encoded = test_leaf_blzlir();
         let tier_storage = TierStorage::default();
         let leaf_blzlir: &[u8] = leaf_encoded.as_slice();
 
@@ -7783,7 +7730,6 @@ mod tests {
                 None,
                 machine,
                 wake,
-                heap,
             ) {
                 Ok(p) => p,
                 Err(err) => panic!("start cached-LIR pool: {err:?}"),
@@ -7844,13 +7790,13 @@ mod tests {
         let mut list = { Vec::new() };
         start_list::encode(&cert, head, &[start_list::Group::code(row)], &mut list).must("baseline");
         start_list::write(&lent, &name, None, &list).must("keep baseline");
-        let code = test_code_record(alloc);
+        let code = test_code_record();
         let record_id = *blake3::hash(&code).as_bytes();
         let mut bytes = { Vec::new() };
         build_image(head, &[GroupInput {
             symbol: sym, record_id, code_bytes: &code, proof: None, values: &[], datums: &[],
             names_tls_desc: false, slot_flags: SLOT_FLAG_OPT,
-        }], geom, false, alloc, &mut bytes).must("promoted image");
+        }], geom, false, &mut bytes).must("promoted image");
         let key_for = |producer, features, held: &[u8]| checked_opt_image_key(
             producer, features, ImageKey::full(&cert, head, held, geom, target.isa, None),
         );
@@ -7894,7 +7840,7 @@ mod tests {
         }
         for _ in 2..=3 {
             let held = start_list::held(&lent, &name).must("held").must("start list");
-            let start_list::Held::Today(rows) = start_list::read(held, alloc).must("decode").under(&cert) else {
+            let start_list::Held::Today(rows) = start_list::read(held).must("decode").under(&cert) else {
                 panic!("same certificate");
             };
             let key = key_for(target.producer_bytes, target.machine.features, held);
@@ -7909,13 +7855,13 @@ mod tests {
             let (_, view) = mapped_image(Some(&extent), sym, geom, false, Some(meta.image)).must("map").must("hit");
             assert_eq!(view.header.opt_digest, opt_digest_of(&mut [(sym, record_id)]));
             let mut candidates = ByHash::with_hasher(foldhash::fast::FixedState::default());
-            assert!(!image_matches_opt(&view, &candidates, alloc, |_| unreachable!()).must("missing promotion"));
+            assert!(!image_matches_opt(&view, &candidates, |_| unreachable!()).must("missing promotion"));
             for symbol in [sym, [0xee; 32]] {
                 candidates.insert(symbol, OptOverride::new(
                     row, &[], read_record(&code).must("candidate").verified_bytes(), &[],
                 ));
             }
-            assert!(image_matches_opt(&view, &candidates, alloc, |_| unreachable!()).must("ignore absent caller"));
+            assert!(image_matches_opt(&view, &candidates, |_| unreachable!()).must("ignore absent caller"));
             // A producer can seal a stale summary over otherwise valid slots.
             let mut stale = GuardedVec::new();
             stale.extend_from_slice(view.raw());
@@ -7926,7 +7872,7 @@ mod tests {
             blaze_launch_rt::bzex::seal_image(stale.as_mut_slice()).must("reseal stale summary");
             let stale_view = crate::boot_image::ImageView::verify(stale.as_slice()).must("valid image seal");
             assert_ne!(stale_view.header.opt_digest, digest);
-            assert!(!image_matches_opt(&stale_view, &candidates, alloc, |_| unreachable!()).must("stale digest"));
+            assert!(!image_matches_opt(&stale_view, &candidates, |_| unreachable!()).must("stale digest"));
             {
                 let mut tiers = SymbolTierTable::new();
                 let mut probes = CapVec::new();
@@ -7934,11 +7880,11 @@ mod tests {
                     Some(PrevWarmImage { identity: meta.identity, slots: &[] }),
                     CertMatch::Today, &mut probes, current,
                 ).must("no rescan or rebuild"));
-                let mut needs = Needs::new(alloc);
+                let mut needs = Needs::new();
                 let mut placed = { Vec::new() };
                 placed.extend(rows.groups());
                 let mut build = BootImageBuild::default();
-                let outcome = attach_image(&view, &mut build, &mut placed, &mut needs, &mut tiers, alloc)
+                let outcome = attach_image(&view, &mut build, &mut placed, &mut needs, &mut tiers)
                     .must("attach without wire placement");
                 assert_eq!(outcome, BootImageOutcome::Reused);
                 assert_eq!(build, BootImageBuild::default());
@@ -7962,7 +7908,7 @@ mod tests {
                 let proof = read_record(&replacement).must("replacement").verified_bytes();
                 let mut changed = ByHash::with_hasher(foldhash::fast::FixedState::default());
                 changed.insert(sym, OptOverride::new(row, &[], proof, &[]));
-                assert!(!image_matches_opt(&view, &changed, alloc, |_| unreachable!()).must("same count, new record"));
+                assert!(!image_matches_opt(&view, &changed, |_| unreachable!()).must("same count, new record"));
                 let mut fresh = SymbolTierTable::new();
                 fresh.record_promoted(sym, record_id, read_record(&code).must("promotion").verified_bytes(), &[sym]);
                 assert_eq!(fresh.promoted_of(&sym).must("promotion").record_id, record_id);
@@ -7984,7 +7930,7 @@ mod tests {
         let symbol = [1; 32];
         let head = StartHead { line: EntryLine { form: EntryForm::Unit, symbol: CodeSymbol(symbol) }, personality: None };
         let geom = Geometry::for_page_size(4096).must("geometry");
-        let code = test_code_record(alloc);
+        let code = test_code_record();
         let group = GroupInput {
             symbol,
             record_id: *blake3::hash(&code).as_bytes(),
@@ -7996,7 +7942,7 @@ mod tests {
             slot_flags: 0,
         };
         let mut bytes = { Vec::new() };
-        build_image(head, &[group], geom, false, alloc, &mut bytes).must("build image");
+        build_image(head, &[group], geom, false, &mut bytes).must("build image");
         let keys = save_cas(&lent, ImageKey(ContentId([2; 32])), &bytes).must("save image");
         let extent = (keys, blaze_core::Mapping::copy(&bytes));
         let (_, view) = mapped_image(Some(&extent), symbol, geom, false, None).must("valid image").must("hit");
@@ -8030,7 +7976,7 @@ mod tests {
         assert!(hint.load(&lent).is_none());
         let mut needs = placed_needs([1; 32], &[start_list::Row {
             symbol: WireSymbol(sym_of(1)), key: CodeKey(ContentId([6; 32])), record: RecordId([7; 32]),
-        }], alloc);
+        }]);
         needs.observe_demand(WireSymbol(sym_of(9)));
         needs.observe_demand(WireSymbol(sym_of(1)));
         needs.observe_demand(WireSymbol(sym_of(1)));
@@ -8060,9 +8006,7 @@ mod tests {
     fn demand_frontier_rekeys_after_edit_and_demand_overtakes_replay() {
         use blaze_run::jit_sched::JobClass;
 
-        let heap = std::alloc::Global;
         let alloc = std::alloc::Global;
-        let shared = std::alloc::Global;
         let records = tempfile::Builder::new().prefix("own-process-").tempdir_in(".").must("records");
         let dir = records.path();
         let lent = sim_store(2043, 91, &StoreSettings::default(), alloc).must("store");
@@ -8072,24 +8016,24 @@ mod tests {
         let prior = [9, 6, 2, 7, 4, 3, 1, 5].map(sym_of);
         DemandHint::target(shape, old.isa).save(&lent, &prior).must("save");
         let symbols = DemandHint::target(shape, current.isa).load(&lent).must("same target");
-        let mut replay = run_parent::DemandReplay::new(symbols, alloc);
-        let mut store = MemoryStore::new_in(alloc);
+        let mut replay = run_parent::DemandReplay::new(symbols);
+        let mut store = MemoryStore::new_in();
         let ids = SimFront::new(&[6], &EmptyForm, [1; 32], [2; 32]).ids().must("ids");
         let stale = blaze_ladder::body_ids::instance_key(
-            CodeSymbol(sym_of(6)), ItemKey(6), &name_of(6), &ids, &old.builder, &old.builder.producer, alloc,
+            CodeSymbol(sym_of(6)), ItemKey(6), &name_of(6), &ids, &old.builder, &old.builder.producer
         ).must("old key");
-        store.put(blaze_ladder::code_records::CodeClass::Toolchain, stale, make_entry(6, shared).as_slice())
+        store.put(blaze_ladder::code_records::CodeClass::Toolchain, stale, make_entry(6).as_slice())
             .must("old entry");
         let mut lazy = current.pooled(
             SimFront::new(&[1, 2, 3, 4, 5, 6], &EmptyForm, [1; 32], [3; 32]),
-            &lent, RecordsDir { dir }, &mut store, alloc,
+            &lent, RecordsDir { dir }, &mut store
         );
         lazy.head().must("current roots");
         let needs = placed_needs([8; 32], &[start_list::Row {
             symbol: WireSymbol(sym_of(2)), key: CodeKey(ContentId([4; 32])), record: RecordId([5; 32]),
-        }], alloc);
+        }]);
         let mut cached = CapVec::new();
-        let mut wave = ReachableWave::for_run(false, alloc).must("miss");
+        let mut wave = ReachableWave::for_run(false).must("miss");
         // The wave owns the backlog. Even a single scheduler queue slot
         // suffices because dispatch only hands tickets to idle workers.
         let config = JitConfig { max_speculative_queued: 1, ..JitConfig::new(4, 0, DEMAND_BOUND) };
@@ -8098,10 +8042,10 @@ mod tests {
         let mut pending = ByHash::with_hasher(foldhash::fast::FixedState::default());
         for id in [6, 4, 3, 1, 5] {
             if id == 4 {
-                assert!(replay.next(&mut lazy, &needs, 1, shared, &mut cached).is_none());
+                assert!(replay.next(&mut lazy, &needs, 1, &mut cached).is_none());
                 assert!(replay.pending(&lazy), "no credit must preserve ranked rows");
             }
-            let job = replay.next(&mut lazy, &needs, wave.limit(config), shared, &mut cached).must("fresh job");
+            let job = replay.next(&mut lazy, &needs, wave.limit(config), &mut cached).must("fresh job");
             assert_eq!(job.symbol, sym_of(id));
             assert!(wave.enqueue(job.symbol, 1, Locality::of(&job, None, None)));
             pending.insert(job.symbol, job);
@@ -8112,11 +8056,11 @@ mod tests {
         assert_eq!(sched.speculative_busy(), 3);
         let symbol = [6, 4, 3, 1, 5].map(sym_of).into_iter()
             .find(|s| !sched.is_compile_active(TIERED_RUN_ID, RunSymbol(*s))).must("queued");
-        let lookup = lazy.begin_pooled_demand(&WireSymbol(symbol), shared).must("join");
+        let lookup = lazy.begin_pooled_demand(&WireSymbol(symbol)).must("join");
         let target = DemandTarget::stage(symbol, lookup, &mut pending, Some(&mut wave)).must("promote");
         let waiter = Waiter { run: TIERED_RUN_ID, thread: ThreadId(1), slot: None, asked_at: Nanos(2) };
         effects.clear();
-        target.schedule(&mut sched, RunSymbol(symbol), Some(waiter), Nanos(2), &mut effects, shared).must("trap");
+        target.schedule(&mut sched, RunSymbol(symbol), Some(waiter), Nanos(2), &mut effects).must("trap");
         assert!(matches!(effects.as_slice(), [JitEffect::DispatchCompile {
             symbol: RunSymbol(s), class: JobClass::Demand, ..
         }] if *s == symbol));
@@ -8384,7 +8328,7 @@ mod tests {
             for i in 0..16_384u32 {
                 tiers.mark_loaded_opt(*blake3::hash(&i.to_le_bytes()).as_bytes());
             }
-            let needs = Needs::new(alloc);
+            let needs = Needs::new();
             let start = needs.start_tally(run_parent::Built::No, run_parent::ListHeld::Today);
             let indexed = lent.named().indexed;
             assert!(defer_image_republish(BootImageOutcome::Reused, tiers.promoted_len()));
@@ -8489,7 +8433,7 @@ mod tests {
         let mut previous = BootOverlay::default();
         let mut walked = std::vec::Vec::new();
         let target = SimTarget::new(b"small deltas");
-        let code = test_code_record(alloc);
+        let code = test_code_record();
         {
             for n in 1u8..=16 {
                 let mut tiers = SymbolTierTable::new();

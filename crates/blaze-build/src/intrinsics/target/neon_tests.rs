@@ -71,7 +71,6 @@ fn run(call: NeonCall, a: [u8; 16], x: [u8; 16]) -> [u8; 16] {
 
 /// The 8 bytes at `at` of the result of `call` of `ops` with immediate `imm`.
 fn word_of_ops(call: NeonCall, ops: &[[u8; 16]], imm: u32, at: i32) -> u64 {
-    let heap = alloc::alloc::Global;
     let mut b = Builder::<Global, Full>::new_in(64, Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -104,7 +103,7 @@ fn word_of_ops(call: NeonCall, ops: &[[u8; 16]], imm: u32, at: i32) -> u64 {
 
     let alloc = alloc::alloc::Global;
     let mut legal = f.view().to_func_in(alloc);
-    if let Err(e) = legalize(&mut legal, &NoRoutines, alloc) {
+    if let Err(e) = legalize(&mut legal, &NoRoutines) {
         panic!("{}: the vector operations legalize: {e:?}", call.link_name());
     }
     let outcome = match run_in(legal.view(), &[], 1_000_000, Global) {
@@ -125,7 +124,6 @@ fn word_of_ops(call: NeonCall, ops: &[[u8; 16]], imm: u32, at: i32) -> u64 {
 
 /// Runs a scalar `.i32` NEON narrowing-shift call on 64-bit input `a` with immediate `imm`.
 fn run_scalar_i32(call: NeonCall, a: u64, imm: u32) -> u32 {
-    let heap = alloc::alloc::Global;
     let mut b = Builder::<Global, Full>::new_in(64, Global);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
@@ -142,7 +140,7 @@ fn run_scalar_i32(call: NeonCall, a: u64, imm: u32) -> u32 {
     };
     let alloc = alloc::alloc::Global;
     let mut legal = f.view().to_func_in(alloc);
-    if let Err(e) = legalize(&mut legal, &NoRoutines, alloc) {
+    if let Err(e) = legalize(&mut legal, &NoRoutines) {
         panic!("{}: legalizes: {e:?}", call.link_name());
     }
     let outcome = match run_in(legal.view(), &[], 1_000_000, Global) {

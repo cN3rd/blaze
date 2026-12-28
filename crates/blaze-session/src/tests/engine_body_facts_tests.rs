@@ -68,7 +68,7 @@ fn stored_facts(io: &TestWorld) -> std::vec::Vec<(Name, std::vec::Vec<u8>)> {
             Ok(None) => panic!("a stored answer"),
             Err(e) => panic!("the store reads: {e:?}"),
         };
-        let (kept, _) = match crate::engine_answer::load_answer(store, pointer.root, std::alloc::Global) {
+        let (kept, _) = match crate::engine_answer::load_answer(store, pointer.root) {
             Ok(Ok(ans)) => ans,
             Ok(Err(e)) => panic!("its pages read: {e:?}"),
             Err(e) => panic!("the store reads: {e:?}"),

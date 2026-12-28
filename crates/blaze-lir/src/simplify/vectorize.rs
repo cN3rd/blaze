@@ -915,8 +915,9 @@ struct LoopHeader<'a> {
 fn foreign_users<'a>(
     view: &View<'_>,
     owners: &[u32],
-    scratch: alloc::alloc::Global,
 ) -> GuardedVec<u32> {
+    let scratch = alloc::alloc::Global;
+
     let mut users = scratch_filled(view.len(), NONE, scratch);
     for inst in 0..view.len() {
         let user = at(owners, inst);
@@ -1189,9 +1190,9 @@ pub fn recognize_parallel_call_reductions<A: Allocator + Copy>(
     }
     let heap = alloc;
     let scratch = alloc::alloc::Global;
-    let owners = super::dce::scratch_owners(&view, scratch);
+    let owners = super::dce::scratch_owners(&view);
     let preds = crate::cfg::AllPreds::build(&view, alloc);
-    let users = foreign_users(&view, &owners, scratch);
+    let users = foreign_users(&view, &owners);
     let mut uses = scratch_filled(view.len(), 0u8, scratch);
     for h in 1..view.blocks() {
         let Some(candidate) = recognize_header(&view, h, &owners, &users, &preds) else { continue };
@@ -1446,8 +1447,9 @@ fn find_vectorizable_loop<'a, 'id, A: Allocator + Copy>(
     preds: &crate::cfg::AllPreds<A>,
     vi: &mut Option<ValueInfo<'id>>,
     balloc: &A,
-    scratch: alloc::alloc::Global,
 ) -> Option<VecLoopPlan<'a>> {
+    let scratch = alloc::alloc::Global;
+
     let alloc = alloc::alloc::Global;
     let len = view.len();
     let mut alias_cfg = None;
@@ -3724,9 +3726,9 @@ pub fn auto_vectorize_loops_with_width<A: Allocator + Copy>(
         (|balloc| {
             let mut vi: Option<ValueInfo<'_>> = None;
             let (vec_plan, scan_plan) = {
-                let inst_block = super::dce::scratch_owners(&view, scratch);
+                let inst_block = super::dce::scratch_owners(&view);
                 let preds = crate::cfg::AllPreds::build(&view, alloc);
-                let users = foreign_users(&view, &inst_block, scratch);
+                let users = foreign_users(&view, &inst_block);
                 if let Some(plan) = find_vectorizable_loop(
                     &view,
                     vec_bytes,
@@ -3735,7 +3737,6 @@ pub fn auto_vectorize_loops_with_width<A: Allocator + Copy>(
                     &preds,
                     &mut vi,
                     balloc,
-                    scratch,
                 ) {
                     (Some(plan), None)
                 } else {
@@ -6305,10 +6306,10 @@ pub fn vectorize_iv_div_loops<A: Allocator + Copy>(
     let blocks = view.blocks();
     let len = view.len();
 
-    let inst_block = super::dce::scratch_owners(&view, scratch);
+    let inst_block = super::dce::scratch_owners(&view);
     let preds = crate::cfg::AllPreds::build(&view, alloc);
 
-    let users = foreign_users(&view, &inst_block, scratch);
+    let users = foreign_users(&view, &inst_block);
 
     struct DivSite {
         lshr_inst: u32,
@@ -7726,7 +7727,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
         let mut out = must_ok(auto_vectorize_loops(func.view(), alloc));
         assert_eq!(out.stats.loops_vectorized, 1);
-        must_ok(legalize(&mut out.func, &NoRoutines, alloc));
+        must_ok(legalize(&mut out.func, &NoRoutines));
         for view in [func.view(), out.func.view()] {
             let Outcome::Returned(result) =
                 must_ok(eval::run_in(view, &[], 200_000, alloc::alloc::Global))
@@ -7906,12 +7907,11 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let erased = alloc::alloc::Global;
         let ae1 =
-            must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true), alloc::alloc::Global));
+            must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
         let (hoisted, _) = must_ok(hoist_loop_invariants(ae1.func.view(), alloc::alloc::Global));
         let opt =
-            must_ok(aegraph_optimize(hoisted.view(), AegraphOpts::new(true), alloc::alloc::Global));
+            must_ok(aegraph_optimize(hoisted.view(), AegraphOpts::new(true)));
         let vec = must_ok(vectorize_iv_div_loops(opt.func.view(), alloc::alloc::Global));
         assert_eq!(vec.stats.loops_vectorized, 1);
         let v = vec.func.view();
@@ -7984,9 +7984,8 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let erased = alloc::alloc::Global;
         let opt =
-            must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true), alloc::alloc::Global));
+            must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
         assert!(
             (0..opt.func.view().len()).any(|idx| opt.func.view().op(idx) == Op::Fma),
             "expected egraph to contract fadd(fmul) into Op::Fma"
@@ -8129,9 +8128,8 @@ mod tests {
         m.ret(&[]);
         let matmul = must_ok(m.finish_checked());
 
-        let erased = alloc::alloc::Global;
         let mat_opt =
-            must_ok(aegraph_optimize(matmul.view(), AegraphOpts::new(true), alloc::alloc::Global));
+            must_ok(aegraph_optimize(matmul.view(), AegraphOpts::new(true)));
         let mat_out = must_ok(auto_vectorize_loops(mat_opt.func.view(), alloc::alloc::Global));
         must_ok(verify(mat_out.func.view()));
         assert_eq!(mat_out.stats.loops_vectorized, 1);
@@ -9003,7 +9001,7 @@ mod tests {
             assert!((0..v.len()).any(|k| v.op(k) == Op::ReduceAdd && Ty(v.tys[k]) == Ty::I64));
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &n in &[0usize, 1, 7, 8, 15, 16, 33] {
@@ -9168,7 +9166,7 @@ mod tests {
             );
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             let thresh_val = 50u32;
@@ -9338,7 +9336,7 @@ mod tests {
         );
 
         let mut legalized = out.func;
-        must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+        must_ok(legalize(&mut legalized, &NoRoutines));
         must_ok(verify(legalized.view()));
 
         for &init_f in &[0.0_f32, -0.0_f32] {
@@ -9545,7 +9543,7 @@ mod tests {
             );
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &n in &[0usize, 1, 7, 8, 9, 16, 240, 250, 300] {
@@ -9625,7 +9623,7 @@ mod tests {
             );
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &n in &[0usize, 1, 15, 16, 17, 35] {
@@ -9702,7 +9700,7 @@ mod tests {
             );
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &n in &[0usize, 1, 7, 63, 64, 65, 130] {
@@ -9949,7 +9947,7 @@ mod tests {
             assert_eq!(vloop_fadds, chunk);
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &n in &[0usize, 1, 3, 4, 7, 8, 15, 16, 17, 31, 32, 33, DOT_LEN] {
@@ -10867,7 +10865,7 @@ mod tests {
             );
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for n in LENGTHS {
@@ -11182,7 +11180,7 @@ mod tests {
             );
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &len_val in lengths {
@@ -11289,7 +11287,7 @@ mod tests {
             );
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &len_val in lengths {
@@ -11395,7 +11393,7 @@ mod tests {
             );
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &len_val in lengths {
@@ -11506,7 +11504,7 @@ mod tests {
             }));
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &len_val in lengths {
@@ -11611,7 +11609,7 @@ mod tests {
             );
 
             let mut legalized = out.func;
-            must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+            must_ok(legalize(&mut legalized, &NoRoutines));
             must_ok(verify(legalized.view()));
 
             for &len_val in lengths {
@@ -11736,7 +11734,7 @@ mod tests {
         );
 
         let mut legalized = out.func;
-        must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+        must_ok(legalize(&mut legalized, &NoRoutines));
         must_ok(verify(legalized.view()));
 
         for &(len_val, px_off) in
@@ -11859,7 +11857,7 @@ mod tests {
         );
 
         let mut legalized = out.func;
-        must_ok(legalize(&mut legalized, &NoRoutines, alloc::alloc::Global));
+        must_ok(legalize(&mut legalized, &NoRoutines));
         must_ok(verify(legalized.view()));
 
         for &(len_val, dst_off) in

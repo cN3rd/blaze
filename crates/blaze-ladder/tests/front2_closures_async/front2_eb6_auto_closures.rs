@@ -64,7 +64,6 @@ fn main() {}
 
 #[test]
 fn send_depends_on_captures_and_suspended_state() {
-    let alloc = std::alloc::Global;
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
     let root = "/eb6/src/main.rs";
@@ -78,7 +77,7 @@ fn send_depends_on_captures_and_suspended_state() {
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
+    let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     for (name, send) in [
         ("captures", true), ("captures_rc", false), ("only_returns_rc", true),
         ("borrows_cell", false), ("owns_cell", true), ("holds_rc", false),
@@ -88,7 +87,7 @@ fn send_depends_on_captures_and_suspended_state() {
         let key = crate::must_some(names.items(0).find_map(|(key, _, _)| {
             (names.item_text(key)?.name == Some(name)).then_some(key)
         }), "fixture body");
-        let (v, _) = world.check_borrows(BodyRef::Free(key), alloc);
+        let (v, _) = world.check_borrows(BodyRef::Free(key));
         assert!(v.refused.is_none() && v.gaps.is_empty() && v.undecided.is_empty(), "{name}: {v:?}");
         if send {
             assert!(v.is_clean() && v.reads.is_some(), "{name}: {v:?}");

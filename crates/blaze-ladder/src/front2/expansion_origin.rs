@@ -120,18 +120,18 @@ fn line_col(text: &str, at: u32) -> (u32, u32) {
 /// member's text is, and filed as the container's ([`file_range`]). Before this every finding of
 /// an impl's or a trait's fn printed "not mapped to its source: NoPlace" (lane RF13: core's
 /// `<impl ErrorKind>::from_prim`).
-pub(crate) fn file_member_range<'n, S: NamesSource<'n>>(names: S, container: LibKey, member: &str, range: tc::Range, alloc: std::alloc::Global) -> Filed {
+pub(crate) fn file_member_range<'n, S: NamesSource<'n>>(names: S, container: LibKey, member: &str, range: tc::Range) -> Filed {
     let Some(whole) = names.text_of(container) else { return Filed::Unmapped(Unmapped::NoPlace) };
     let Some(offset) = blaze_scope::expansion_origins::offset_in(whole.text, member) else {
         return Filed::Unmapped(Unmapped::MemberText { container });
     };
     let moved = tc::Range { start: range.start.saturating_add(offset), end: range.end.saturating_add(offset) };
-    file_range(names, Some(container), moved, alloc)
+    file_range(names, Some(container), moved)
 }
 
 /// Files a finding of item `lib` at `range` (relative to the item's first byte, as the checker's
 /// ranges are). `alloc` holds the input's places while one level is mapped.
-pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: tc::Range, alloc: std::alloc::Global) -> Filed {
+pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: tc::Range) -> Filed {
     let Some(lib) = lib else { return Filed::Unmapped(Unmapped::NoPlace) };
     let (Some(place), Some((at, first))) = (names.place_of(lib), names.item_start(lib)) else {
         return Filed::Unmapped(Unmapped::NoPlace);

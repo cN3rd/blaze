@@ -124,7 +124,6 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
     let solved = blaze_scope::resolve::resolve_crates(&inputs, sysroot, &MemTexts, &blaze_scope::task::Serial, &scope_storage)
         .unwrap_or_else(|e| panic!("resolve test crates: {e:?}"));
 
-    let g = std::alloc::Global;
     let mut crate_recs = std::vec::Vec::new();
     for (idx, c) in solved.crates().iter().enumerate() {
         let e = blaze_scope::crate_scope::error_record(c.key, c.name, c.edition).expect("exports record");
@@ -259,7 +258,6 @@ fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
     use blaze_manifest::lock::LockId;
     use blaze_unit_graph::{CfgAtom, ExtraUnit, Unit, UnitKind};
 
-    let alloc = std::alloc::Global;
     let txt = |s: &str| s.to_owned();
     let mk_unit = |kind: UnitKind, for_host: bool, crate_name: &str, root: &str, has_test: bool| -> Unit {
         let mut cfg = Vec::new();
@@ -314,7 +312,7 @@ fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
         (13, super::unit_member_sig(&units[3]).expect("bin test sig")),
         (14, super::unit_member_sig(&units[4]).expect("it sig")),
     ];
-    let index = super::MemberUnitIndex::build_from_rows(&units, rows, rows.len(), alloc);
+    let index = super::MemberUnitIndex::build_from_rows(&units, rows, rows.len());
     assert_eq!(index.resolve(&units[0]), Some(10), "Lib resolves cleanly");
     assert_eq!(index.resolve(&units[1]), Some(11), "Lib test resolves distinctly from Lib");
     assert_eq!(index.resolve(&units[2]), Some(12), "Bin resolves distinctly from Bin test");
@@ -328,7 +326,7 @@ fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
         (10, super::unit_member_sig(&units[0]).expect("lib sig")),
         (99, super::unit_member_sig(&units[0]).expect("dup lib sig")),
     ];
-    let dup_index = super::MemberUnitIndex::build_from_rows(&units, dup_rows, dup_rows.len(), alloc);
+    let dup_index = super::MemberUnitIndex::build_from_rows(&units, dup_rows, dup_rows.len());
     assert_eq!(dup_index.resolve(&units[0]), None, "duplicate crate-list signature must fall back");
 
     // Ambiguous units (two target units sharing the same signature) must return None.
@@ -337,6 +335,6 @@ fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
         mk_unit(UnitKind::Lib, false, "pkg", "src/lib.rs", false),
     ];
     let one_row = [(10, super::unit_member_sig(&dup_units[0]).expect("lib sig"))];
-    let dup_unit_index = super::MemberUnitIndex::build_from_rows(&dup_units, one_row, one_row.len(), alloc);
+    let dup_unit_index = super::MemberUnitIndex::build_from_rows(&dup_units, one_row, one_row.len());
     assert_eq!(dup_unit_index.resolve(&dup_units[0]), None, "duplicate target unit signature must fall back");
 }

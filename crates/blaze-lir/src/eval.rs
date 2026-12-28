@@ -738,8 +738,7 @@ fn from_exposed_cannot_restore_an_empty_stack() {
 
 #[test]
 fn stack_restore_keeps_only_active_saves_of_the_current_frame() {
-    let scratch = alloc::alloc::Global;
-    let mut memory = Memory::new_in(alloc::alloc::Global, alloc::alloc::Global);
+    let mut memory = Memory::new_in(alloc::alloc::Global);
     let root = memory.next;
     let guessed = Val::Ptr { slot: root, offset: 0 };
     assert_eq!(memory.reserve_inputs(&[guessed]), Some(()));

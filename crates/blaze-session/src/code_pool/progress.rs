@@ -381,7 +381,6 @@ mod tests {
 
     #[test]
     fn active_worker_slots_ranks_slowest_three_and_noop_when_disabled() {
-        let shared = std::alloc::Global;
 
         // Enabled slots rank slowest-first with deterministic lowest-worker tie-breaking.
         let slots = ActiveWorkerSlots::new(6, true);
@@ -443,7 +442,6 @@ mod tests {
 
     #[test]
     fn walk_progress_slot_updates_board_in_place_and_preserves_start_time() {
-        let shared = std::alloc::Global;
         let board = Board::new(&Asking::NONE, Duration::ZERO);
         let running = board.show_kind(
             Stage::Scripts,
@@ -507,7 +505,6 @@ mod tests {
 
     #[test]
     fn walk_progress_screen_emits_top_three_with_extra_and_throttles_to_run_every_ms() {
-        let shared = std::alloc::Global;
         let watch = CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
         let slots = ActiveWorkerSlots::new(5, true);
         slots.begin(0, 0, 0);
@@ -563,7 +560,6 @@ mod tests {
 
     #[test]
     fn walk_progress_screen_caps_in_flight_to_worker_slots_capacity() {
-        let shared = std::alloc::Global;
 
         // 4-vCPU Linux runner: 3 walk workers with PER_WORKER_IN_FLIGHT = 4 -> 12 in-flight jobs
         // must report at most 3 active workers (never 12).

@@ -242,18 +242,18 @@ fn kept_with_app(app: &'static str) -> &'static Kept {
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
     let g = a();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()), g)));
-    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())), g)))
+    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
+    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 /// Every crate's impl tables (lane BK's E3), written from the reader's rows.
 fn impl_tables(records: &'static Records<'static>) -> &'static TableSet<'static> {
     let g = a();
-    let mut tables = TableSet::new(g);
+    let mut tables = TableSet::new();
     for krate in [APP_AT, CORE_AT] {
         let mut rows = Vec::new();
         assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)), "crate {krate} has impl rows");
-        tables.put(write_impl_tables(records, krate, &rows, g).unwrap_or_else(|e| panic!("crate {krate}'s impl tables: {e}")));
+        tables.put(write_impl_tables(records, krate, &rows).unwrap_or_else(|e| panic!("crate {krate}'s impl tables: {e}")));
     }
     Box::leak(Box::new(tables))
 }
@@ -261,9 +261,9 @@ fn impl_tables(records: &'static Records<'static>) -> &'static TableSet<'static>
 /// The program's bodies, by their item keys (a member by its own key), in key order.
 fn bodies(records: &'static Records<'static>) -> Vec<(ItemKey, BodyRef<'static>)> {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let world = ProjectWorld::from_records(records, frame, LANG, a()).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let world = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mut out = Vec::new();
-    for (body, _) in world.bodies(a()).iter() {
+    for (body, _) in world.bodies().iter() {
         let key = match *body {
             BodyRef::Free(k) => k,
             BodyRef::Member { container, name, .. } => {
@@ -308,7 +308,7 @@ fn run(records: &'static Records<'static>, impls: Option<&'static TableSet<'stat
     let g = a();
     let unused = Recorder::new(RecorderOpts { alloc: g });
     let tables = Tables::new(TablesOpts { records, impls, lang_crates: LANG, reads: &unused });
-    check_body(tables, &task_of(key), frame, make, std::alloc::Global).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
+    check_body(tables, &task_of(key), frame, make).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
 }
 
 fn body_frame(plant: Option<NameCell>) -> BodyFrame<'static> {
@@ -334,15 +334,15 @@ fn the_task_answers_as_todays_path() {
     let list = bodies(records);
     assert!(list.len() >= 8, "the program's bodies: {list:?}");
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG, a()).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let tables = impl_tables(reader(kept));
     let make = MapMake { edited: Vec::new() };
     let mut e0308 = 0;
     let mut entries = 0usize;
     for (key, body) in list.iter() {
-        let (verdict, borrows) = today.check_borrows(*body, a());
-        let want = verdict_bytes(&verdict, &borrows, Facts::Digest, a()).must("today's bytes");
-        let want_left = verdict_bytes(&verdict, &borrows, Facts::Left, a()).must("today's bytes");
+        let (verdict, borrows) = today.check_borrows(*body);
+        let want = verdict_bytes(&verdict, &borrows, Facts::Digest).must("today's bytes");
+        let want_left = verdict_bytes(&verdict, &borrows, Facts::Left).must("today's bytes");
         let got = run(records, None, *key, &body_frame(None), &make);
         entries += 1;
         let label = NamesSource::name_of(records, *key).unwrap_or("?");
@@ -423,7 +423,7 @@ fn several_runs_read_one_shelf() {
     for krate in [APP_AT, CORE_AT] {
         let mut rows = Vec::new();
         assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)), "crate {krate} has impl rows");
-        let done = impl_tables_task(records, krate, &rows, a());
+        let done = impl_tables_task(records, krate, &rows);
         assert!(done.failed.is_none(), "crate {krate}'s tables task failed: {:?}", done.failed);
         let key = NamesSource::crate_key(records, krate).must("the crate's key");
         assert_eq!(done.name, impl_tables_name(key), "the task's name is its crate's");
@@ -446,7 +446,7 @@ fn several_runs_read_one_shelf() {
                 let keys = &keys;
                 s.spawn(move || {
                     let records = reader(kept);
-                    let lent: &'static TableSet<'static> = Box::leak(Box::new(TableSet::lent(shelf, a())));
+                    let lent: &'static TableSet<'static> = Box::leak(Box::new(TableSet::lent(shelf)));
                     let make = MapMake { edited: Vec::new() };
                     let mine: Vec<(ItemKey, BodyOut)> = keys.iter().enumerate().filter(|(i, _)| i % 8 == w).map(|(_, k)| (*k, run(records, Some(lent), *k, &body_frame(None), &make))).collect();
                     shown(&mine)
@@ -496,7 +496,7 @@ fn a_paged_shelf_answers_as_the_whole_one() {
     for krate in [APP_AT, CORE_AT] {
         let mut rows = Vec::new();
         assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)), "crate {krate} has impl rows");
-        let done = impl_tables_task(records, krate, &rows, a());
+        let done = impl_tables_task(records, krate, &rows);
         let tables = done.records.must("the task's records");
         let key = NamesSource::crate_key(records, krate).must("the crate's key");
         let bytes: &'static [u8] = aligned(&framed(&tables, std::alloc::Global), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
@@ -520,11 +520,11 @@ fn a_paged_shelf_answers_as_the_whole_one() {
     let half: &'static ImplShelf = Box::leak(Box::new(half));
     let empty: &'static ImplShelf = Box::leak(Box::new(ImplShelf::new(ImplShelfOpts {})));
     let source: &'static Framed = Box::leak(Box::new(Framed { by_key, asks: std::sync::atomic::AtomicUsize::new(0) }));
-    let lent: &'static TableSet<'static> = Box::leak(Box::new(TableSet::lent(whole, a())));
+    let lent: &'static TableSet<'static> = Box::leak(Box::new(TableSet::lent(whole)));
     let want: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(lent), *k, &body_frame(None), &make))).collect();
     for (label, shelf, most) in [("an empty shelf", empty, crates), ("a shelf of one crate", half, crates - 1)] {
         source.asks.store(0, std::sync::atomic::Ordering::Relaxed);
-        let paged: &'static TableSet<'static> = Box::leak(Box::new(TableSet::paged(shelf, source, a())));
+        let paged: &'static TableSet<'static> = Box::leak(Box::new(TableSet::paged(shelf, source)));
         let got: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(paged), *k, &body_frame(None), &make))).collect();
         assert_eq!(shown(&got), shown(&want), "over {label} and the source, the bodies answer otherwise than over the whole shelf");
         let asks = source.asks.load(std::sync::atomic::Ordering::Relaxed);
@@ -533,7 +533,7 @@ fn a_paged_shelf_answers_as_the_whole_one() {
         assert!(shelf.len() == crates || asks >= 1, "over {label}: the source was never asked, so the paged path did not run");
     }
     let nothing: &'static Framed = Box::leak(Box::new(Framed { by_key: Vec::new(), asks: std::sync::atomic::AtomicUsize::new(0) }));
-    let bare: &'static TableSet<'static> = Box::leak(Box::new(TableSet::paged(empty, nothing, a())));
+    let bare: &'static TableSet<'static> = Box::leak(Box::new(TableSet::paged(empty, nothing)));
     let core_key = NamesSource::crate_key(records, CORE_AT).must("the crate's key");
     assert!(bare.directory(core_key).is_err() && bare.no_impls_of(core_key).is_err(), "CONTROL: a crate no source holds has no tables");
     assert!(lent.directory(core_key).is_ok(), "the whole shelf holds it");

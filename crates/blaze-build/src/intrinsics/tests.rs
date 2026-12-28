@@ -925,7 +925,7 @@ fn type_id_is_one_value_per_type() {
     let (u32b, u8b) = (b.n(U32), b.n(U8));
     let pair_b = b.tuple(&[u8b, u32b]);
     assert_ne!(pair_a, pair_b, "the control: the type's index differs between the tables");
-    let h = |g: &G, t: PTy| match type_id_hash(t, g.t.view(), alloc::alloc::Global) {
+    let h = |g: &G, t: PTy| match type_id_hash(t, g.t.view()) {
         Ok(hash) => hash,
         Err(err) => panic!("a ground type: {err:?}"),
     };
@@ -956,7 +956,7 @@ fn type_id_is_the_one_hash_at_run_time() {
     let pair = env.g.tuple(&[u8_, u32_]);
     let tid = env.g.array(u64_, 2);
     for t in [u8_, pair] {
-        let want = match crate::instance::type_id_hash(t, env.g.t.view(), alloc::alloc::Global) {
+        let want = match crate::instance::type_id_hash(t, env.g.t.view()) {
             Ok(value) => value,
             Err(err) => panic!("a ground type: {err:?}"),
         };

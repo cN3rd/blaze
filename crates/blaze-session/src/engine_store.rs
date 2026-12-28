@@ -191,7 +191,9 @@ pub(crate) fn children<A: core::alloc::Allocator + Copy>(
 
 /// Puts every record in key order, borrowing a prepared header or building one in `alloc`.
 /// Counts each put in `ledger` under `stage` and returns the number of records.
-pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>, puts: &mut [Put<'_>], stage: Stage, ledger: &mut Ledger, alloc: std::alloc::Global) -> Result<u32, CliError> {
+pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>, puts: &mut [Put<'_>], stage: Stage, ledger: &mut Ledger) -> Result<u32, CliError> {
+    let alloc = std::alloc::Global;
+
     puts.sort_unstable_by_key(|put| put.key);
     let mut workspace = if stage == Stage::Units {
         puts.iter().find(|put| put.name == Name::units()).map(|put| put.key)

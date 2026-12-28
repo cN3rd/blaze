@@ -29,7 +29,6 @@ pub(crate) fn execute(
     _out: &mut (dyn Write + Send),
     err: &mut (dyn Write + Send),
     phases: &mut Phases,
-    heap: std::alloc::Global,
 ) -> Result<u8, CliError> {
     let want_stats = opts.stats
         || crate::env_var(blaze_paths::env_vars::BLAZE_STATS)?
@@ -38,7 +37,7 @@ pub(crate) fn execute(
     let manifest = JitBuildManifest::decode_hex(opts.manifest).map_err(|why| {
         CliError::Export(std::boxed::Box::new(
             crate::build::ExportCliError::JitManifest {
-                shown: crate::build::owned_fmt_err(format_args!("{why}"), std::alloc::Global),
+                shown: crate::build::owned_fmt_err(format_args!("{why}")),
             },
         ))
     })?;
@@ -75,7 +74,6 @@ pub(crate) fn execute(
     let status = crate::engine_check::open_pinned_standing(
         err,
         phases,
-        heap,
         &manifest.checkout,
         manifest.store_home.as_deref(),
         manifest.blaze_home.as_deref(),

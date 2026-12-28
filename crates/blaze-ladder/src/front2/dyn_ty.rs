@@ -31,7 +31,6 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
     sized: Option<LibKey>,
     pointers: &super::receiver::Pointers,
     marks: Option<blaze_scope::crate_roots::TextMarks<'_>>,
-    alloc: std::alloc::Global,
     detail: Member,
     v: &ZirBodyView<'_>,
 ) -> Result<MemberShape, Why> {
@@ -134,7 +133,7 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
         if let lf::TypeRef::Macro(_) = v.ty(t)? {
             let r = v.site(v.type_range(t)?)?;
             let text = v.text_at(v.type_range(t)?)?;
-            let Ok(x) = super::type_expand::expand_type_text(resolver.names, module, owner, text, marks, r, alloc) else {
+            let Ok(x) = super::type_expand::expand_type_text(resolver.names, module, owner, text, marks, r) else {
                 return Ok(MemberShape::Unread(Unread::SignatureType));
             };
             let xv = x.view();
@@ -388,7 +387,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         if last.return_notation {
             return Err(Why::Unsupported("return type notation (`Tr(..)`)", r));
         }
-        let _alloc = std::alloc::Global;
         let mut given: Vec<PTy> = Vec::new();
         let mut binds: Vec<(Name, PTy)> = Vec::new();
         let mut at = 0usize;
@@ -471,7 +469,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         principal: &mut Option<(LibKey, List)>,
         preds: &mut Vec<PTy>,
     ) -> Result<(), Why> {
-        let _alloc = std::alloc::Global;
         // The traits this bound names (`Self` erased) and its `Name = T` projections (the
         // owner's checker key, its arguments `Self` first): one trait and its bindings, or
         // what a trait alias stands for (the unstable book, `trait_alias`: `dyn Alias` is
@@ -584,7 +581,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         // `step_upcast`) relies on them being present on the object type.
         if let Some((p_key, p_args)) = principal {
             const MOST_SUPERS: usize = 256;
-            let _alloc = std::alloc::Global;
             let mut todo: Vec<(LibKey, List)> = Vec::new();
             let mut seen: Vec<(LibKey, List)> = Vec::new();
             todo.push((p_key, p_args));

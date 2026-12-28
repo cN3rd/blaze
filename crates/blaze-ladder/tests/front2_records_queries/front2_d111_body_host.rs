@@ -67,7 +67,6 @@ impl Member {
 
 #[test]
 fn a_body_call_s_read_outside_the_member_is_one_finding_the_item_host_s() {
-    let alloc: std::alloc::Global = std::alloc::Global;
     let facts = EnvFacts {
         crate_name: "user",
         package: Some(("user", "0.1.0")),
@@ -95,7 +94,7 @@ fn a_body_call_s_read_outside_the_member_is_one_finding_the_item_host_s() {
     let own = CallReads { at: Some(Range { start: 33, end: 45 }), path: String::from("macros::own"), shape: CallShape::FnLike, reads: 4..5 };
 
     // The body host: one finding, at the call, naming it.
-    assert_eq!(file_body_left_reads(sources, 0, body, core::slice::from_ref(&sol), &reads, alloc), 1);
+    assert_eq!(file_body_left_reads(sources, 0, body, core::slice::from_ref(&sol), &reads), 1);
     let body_told = member.take();
     let want: Told = ("/0/crates/m/src/lib.rs".to_string(), 116, "macros::sol".to_string(), CallShape::FnLike, "/0/crates/sibling/x.json".to_string());
     assert_eq!(body_told, [want.clone()], "the body call's read outside the member is one finding");
@@ -106,12 +105,12 @@ fn a_body_call_s_read_outside_the_member_is_one_finding_the_item_host_s() {
     assert_eq!(member.take(), body_told, "the item host gives the body host's finding, byte for byte");
 
     // Control 2: a call that read only the member's own file gives none.
-    assert_eq!(file_body_left_reads(sources, 0, body, core::slice::from_ref(&own), &reads, alloc), 0);
+    assert_eq!(file_body_left_reads(sources, 0, body, core::slice::from_ref(&own), &reads), 0);
     assert!(member.take().is_empty(), "no outside read, no finding");
 
     // Lowered twice: the sink keeps one (rule 77).
-    file_body_left_reads(sources, 0, body, core::slice::from_ref(&sol), &reads, alloc);
-    file_body_left_reads(sources, 0, body, core::slice::from_ref(&sol), &reads, alloc);
+    file_body_left_reads(sources, 0, body, core::slice::from_ref(&sol), &reads);
+    file_body_left_reads(sources, 0, body, core::slice::from_ref(&sol), &reads);
     let mut twice = member.take();
     twice.sort();
     twice.dedup();

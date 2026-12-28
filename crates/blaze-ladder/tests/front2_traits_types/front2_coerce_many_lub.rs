@@ -157,7 +157,6 @@ fn main() {}
 
 #[test]
 fn coerce_many_unconstrained_expected_positive_and_negative_controls() {
-    let alloc = std::alloc::Global;
     let home = std::env::var("HOME").must("HOME");
     let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
         .must("installed toolchain");
@@ -176,8 +175,8 @@ fn coerce_many_unconstrained_expected_positive_and_negative_controls() {
     let names = inputs.resolve(&crates).must("fixture names");
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources, alloc).must("body checker");
-    let bodies = world.bodies(alloc);
+    let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
+    let bodies = world.bodies();
     let named = |body: BodyRef<'_>| -> Option<String> {
         match body {
             BodyRef::Free(key) => names.item_text(key)?.name.map(str::to_owned),
@@ -215,7 +214,7 @@ fn coerce_many_unconstrained_expected_positive_and_negative_controls() {
             .filter(|&b| named(b).as_deref() == Some(name))
             .collect();
         assert_eq!(matching.len(), 1, "{name}: expected 1 body");
-        let v = world.check(matching[0], alloc);
+        let v = world.check(matching[0]);
         assert!(
             v.reads.is_some() && v.gaps.is_empty() && v.refused.is_none() && v.undecided.is_empty(),
             "{name}: {v:?}"
